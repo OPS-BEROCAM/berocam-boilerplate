@@ -1,0 +1,16 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+export type DireccionClienteCreate = {
+    etiqueta?: (string | null);
+    calle?: (string | null);
+    numero_calle: (number | null);
+    referencia?: (string | null);
+    sector?: (string | null);
+    poblacion?: (string | null);
+    provincia?: (string | null);
+    codigo_postal?: (string | null);
+    cliente_id: string;
+};
+

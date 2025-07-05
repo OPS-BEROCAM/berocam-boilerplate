@@ -1,0 +1,64 @@
+from pydantic import BaseModel, EmailStr
+from typing import Optional
+from uuid import UUID
+from datetime import date
+from enum import Enum
+
+
+# 🧩 Enum igual que en el modelo
+class TipoCliente(str, Enum):
+    persona = "persona"
+    empresa = "empresa"
+
+
+# 🧱 Base común (sin empresa_id aquí)
+class ClienteBase(BaseModel):
+    tipo_documento: Optional[str]
+    numero_documento: Optional[str]
+    nacionalidad: Optional[str]
+    tipo_cliente: Optional[TipoCliente]
+
+    nombre: Optional[str]
+    apellido_1: Optional[str]
+    apellido_2: Optional[str]
+    sexo: Optional[str]
+    fecha_nacimiento: Optional[date]
+
+    telefono: Optional[str]
+    email: Optional[EmailStr]
+
+    fecha_baja: Optional[date] = None
+
+
+class ClienteUpdate(BaseModel):
+    id: UUID
+    tipo_documento: Optional[str] = None
+    numero_documento: Optional[str] = None
+    nacionalidad: Optional[str] = None
+    tipo_cliente: Optional[TipoCliente] = None
+
+    nombre: Optional[str] = None
+    apellido_1: Optional[str] = None
+    apellido_2: Optional[str] = None
+    sexo: Optional[str] = None
+    fecha_nacimiento: Optional[date] = None
+
+    telefono: Optional[str] = None
+    email: Optional[EmailStr] = None
+    fecha_alta: date
+    empresa_id: UUID
+    fecha_baja: Optional[date] = None
+    
+
+# 📥 Para creación (POST)
+class ClienteCreate(ClienteBase):
+    pass  # no incluimos empresa_id, se inyecta desde la ruta
+
+
+# 📤 Para respuesta
+class ClienteOut(ClienteBase):
+    id: UUID
+    fecha_alta: date
+    empresa_id: UUID
+
+ 

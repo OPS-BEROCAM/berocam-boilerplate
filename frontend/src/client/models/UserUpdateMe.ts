@@ -1,0 +1,12 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+export type UserUpdateMe = {
+    email?: (string | null);
+    nombre?: (string | null);
+    apellido_1?: (string | null);
+    apellido_2?: (string | null);
+    is_active?: (boolean | null);
+};
+

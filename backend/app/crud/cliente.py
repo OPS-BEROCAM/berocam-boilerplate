@@ -1,0 +1,56 @@
+# app/crud/crud_cliente.py
+from sqlalchemy.orm import Session
+from uuid import UUID
+from typing import List, Optional
+
+from app.models.cliente import Cliente
+from app.models.contacto import Contacto
+from app.schemas.cliente import ClienteCreate, ClienteUpdate
+
+class CRUDCliente:
+    def get(self, db: Session, cliente_id: UUID, empresa_id: UUID) -> Optional[Cliente]:
+        return db.query(Cliente).filter(
+            Cliente.id == cliente_id,
+            Cliente.empresa_id == empresa_id
+        ).first()
+
+    def get_all(self, db: Session, empresa_id: UUID) -> List[Cliente]:
+        return db.query(Cliente).filter(
+            Cliente.empresa_id == empresa_id
+        ).all()
+
+    def get_by_doc(self, db: Session, numero_documento: str, empresa_id: UUID) -> Optional[Cliente]:
+        return db.query(Cliente).filter(
+            Cliente.numero_documento == numero_documento,
+            Cliente.empresa_id == empresa_id
+        ).first()
+
+    def create(self, db: Session, cliente_in: ClienteCreate, empresa_id: UUID) -> Cliente:
+        cliente = Cliente(**cliente_in.dict(), empresa_id=empresa_id)
+        db.add(cliente)
+        db.commit()
+        db.refresh(cliente)
+        return cliente
+
+    def update(self, db: Session, db_obj: Cliente, cliente_in: ClienteUpdate) -> Cliente:
+        for campo, valor in cliente_in.dict(exclude_unset=True).items():
+            setattr(db_obj, campo, valor)
+        db.commit()
+        db.refresh(db_obj)
+        return db_obj
+
+    def remove(self, db: Session, db_obj: Cliente):
+        db.delete(db_obj)
+        db.commit()
+        return db_obj
+
+    def get_by_user_id(self, db: Session, user_id: UUID, empresa_id: UUID) -> Optional[Cliente]:
+        return (
+            db.query(Cliente)
+            .join(Cliente.contactos)
+            .filter(Contacto.user_id == user_id, Cliente.empresa_id == empresa_id)
+            .first()
+    
+        )
+
+crud_cliente = CRUDCliente()

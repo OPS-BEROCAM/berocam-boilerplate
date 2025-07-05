@@ -1,0 +1,49 @@
+	{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "lint": "biome check --apply-unsafe --no-errors-on-unmatched --files-ignore-unknown=true ./",
+    "preview": "vite preview",
+    "generate-client": "openapi-ts",
+    "generate": "tsr generate"
+  },
+  "dependencies": {
+    "@chakra-ui/icons": "^2.2.4",
+    "@chakra-ui/react": "^3.19.1",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.0",
+    "@tanstack/react-query": "^5.28.14",
+    "@tanstack/react-query-devtools": "^5.74.9",
+    "@tanstack/react-router": "1.19.1",
+    "axios": "1.9.0",
+    "form-data": "4.0.2",
+    "framer-motion": "^12.15.0",
+    "next-themes": "^0.4.6",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-error-boundary": "^5.0.0",
+    "react-hook-form": "7.49.3",
+    "react-icons": "^5.5.0",
+    "uuid": "^11.1.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@hey-api/openapi-ts": "^0.57.0",
+    "@playwright/test": "^1.52.0",
+    "@tanstack/router-cli": "^1.122.0",
+    "@tanstack/router-devtools": "1.19.1",
+    "@tanstack/router-vite-plugin": "1.19.0",
+    "@types/node": "^22.15.29",
+    "@types/react": "^18.3.23",
+    "@types/react-dom": "^18.2.15",
+    "@vitejs/plugin-react-swc": "^3.9.0",
+    "dotenv": "^16.4.5",
+    "openapi-typescript-codegen": "^0.29.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.4"
+  }
+}

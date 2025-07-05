@@ -1,0 +1,72 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+export { ApiError } from './core/ApiError';
+export { CancelablePromise, CancelError } from './core/CancelablePromise';
+export { OpenAPI } from './core/OpenAPI';
+export type { OpenAPIConfig } from './core/OpenAPI';
+
+export type { Body_chat_send_question } from './models/Body_chat_send_question';
+export type { Body_loginAccessToken } from './models/Body_loginAccessToken';
+export { CanalAcceso } from './models/CanalAcceso';
+export type { ChatMessageRead } from './models/ChatMessageRead';
+export type { ChatSessionRead } from './models/ChatSessionRead';
+export type { ClienteCreate } from './models/ClienteCreate';
+export type { ClienteOut } from './models/ClienteOut';
+export type { ClienteUpdate } from './models/ClienteUpdate';
+export type { ContactoCreate } from './models/ContactoCreate';
+export type { ContactoRead } from './models/ContactoRead';
+export type { ContactoUpdate } from './models/ContactoUpdate';
+export type { DetalleOrdenServicioCreate } from './models/DetalleOrdenServicioCreate';
+export type { DetalleOrdenServicioRead } from './models/DetalleOrdenServicioRead';
+export type { DetalleOrdenServicioUpdate } from './models/DetalleOrdenServicioUpdate';
+export type { DireccionClienteCreate } from './models/DireccionClienteCreate';
+export type { DireccionClienteRead } from './models/DireccionClienteRead';
+export type { DireccionClienteUpdate } from './models/DireccionClienteUpdate';
+export type { EmpresaCreate } from './models/EmpresaCreate';
+export type { EmpresaOut } from './models/EmpresaOut';
+export type { HTTPValidationError } from './models/HTTPValidationError';
+export type { ItemCreate } from './models/ItemCreate';
+export type { ItemPublic } from './models/ItemPublic';
+export type { ItemsPublic } from './models/ItemsPublic';
+export type { ItemUpdate } from './models/ItemUpdate';
+export type { Message } from './models/Message';
+export type { NewPassword } from './models/NewPassword';
+export type { OrdenServicioCreate } from './models/OrdenServicioCreate';
+export type { OrdenServicioRead } from './models/OrdenServicioRead';
+export type { OrdenServicioUpdate } from './models/OrdenServicioUpdate';
+export type { PrivateUserCreate } from './models/PrivateUserCreate';
+export type { RoleRead } from './models/RoleRead';
+export type { ServicioCreate } from './models/ServicioCreate';
+export type { ServicioOut } from './models/ServicioOut';
+export { TipoCliente } from './models/TipoCliente';
+export type { Token } from './models/Token';
+export type { UpdatePassword } from './models/UpdatePassword';
+export type { UserCreate } from './models/UserCreate';
+export type { UserPublic } from './models/UserPublic';
+export type { UserRegister } from './models/UserRegister';
+export type { UsersPublic } from './models/UsersPublic';
+export type { UserUpdate } from './models/UserUpdate';
+export type { UserUpdateMe } from './models/UserUpdateMe';
+export type { UsuarioCanalCreate } from './models/UsuarioCanalCreate';
+export type { UsuarioCanalRead } from './models/UsuarioCanalRead';
+export type { UsuarioCanalUpdate } from './models/UsuarioCanalUpdate';
+export type { ValidationError } from './models/ValidationError';
+
+export { ChatService } from './services/ChatService';
+export { ClientesService } from './services/ClientesService';
+export { ContactosService } from './services/ContactosService';
+export { DefaultService } from './services/DefaultService';
+export { DetalleOrdenServicioService } from './services/DetalleOrdenServicioService';
+export { DireccionClienteService } from './services/DireccionClienteService';
+export { EmpresasService } from './services/EmpresasService';
+export { ItemsService } from './services/ItemsService';
+export { LoginService } from './services/LoginService';
+export { OrdenServicioService } from './services/OrdenServicioService';
+export { PrivateService } from './services/PrivateService';
+export { RolesService } from './services/RolesService';
+export { ServiciosService } from './services/ServiciosService';
+export { UsersService } from './services/UsersService';
+export { UsuarioCanalService } from './services/UsuarioCanalService';
+export { UtilsService } from './services/UtilsService';

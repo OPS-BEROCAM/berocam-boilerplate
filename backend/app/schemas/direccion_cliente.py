@@ -1,0 +1,39 @@
+from typing import Optional
+from uuid import UUID
+from pydantic import BaseModel, Field
+
+
+class DireccionClienteBase(BaseModel):
+    etiqueta: Optional[str] = Field(None, max_length=120)
+    calle: Optional[str] = Field(None, max_length=128)
+    numero_calle: Optional[int]
+    referencia: Optional[str] = Field(None, max_length=128)
+    sector: Optional[str] = Field(None, max_length=128)
+    poblacion: Optional[str] = Field(None, max_length=128)
+    provincia: Optional[str] = Field(None, max_length=128)
+    codigo_postal: Optional[str] = Field(None, max_length=20)
+
+
+class DireccionClienteCreate(DireccionClienteBase):
+    cliente_id: UUID
+    
+
+
+class DireccionClienteUpdate(DireccionClienteBase):
+    etiqueta: Optional[str] = None
+    calle: Optional[str] = None
+    numero_calle: Optional[int] = None
+    referencia: Optional[str] = None
+    sector: Optional[str] = None
+    poblacion: Optional[str] = None
+    provincia: Optional[str] = None
+    codigo_postal: Optional[str] = None
+
+
+class DireccionClienteRead(DireccionClienteBase):
+    id: UUID
+    cliente_id: UUID
+    empresa_id: UUID
+
+    class Config:
+        from_attributes  = True

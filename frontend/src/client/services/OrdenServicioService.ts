@@ -1,0 +1,135 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+import type { OrdenServicioCreate } from '../models/OrdenServicioCreate';
+import type { OrdenServicioRead } from '../models/OrdenServicioRead';
+import type { OrdenServicioUpdate } from '../models/OrdenServicioUpdate';
+import type { CancelablePromise } from '../core/CancelablePromise';
+import { OpenAPI } from '../core/OpenAPI';
+import { request as __request } from '../core/request';
+export class OrdenServicioService {
+    /**
+     * Crear Orden Servicio
+     * @param requestBody
+     * @returns OrdenServicioRead Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioCrearOrdenServicio(
+        requestBody: OrdenServicioCreate,
+    ): CancelablePromise<OrdenServicioRead> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/ordenes-servicio/',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Listar Ordenes Servicio
+     * @returns OrdenServicioRead Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioListarOrdenesServicio(): CancelablePromise<Array<OrdenServicioRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/ordenes-servicio/',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Obtener Orden Servicio
+     * @param ordenId
+     * @returns OrdenServicioRead Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioObtenerOrdenServicio(
+        ordenId: string,
+    ): CancelablePromise<OrdenServicioRead> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/ordenes-servicio/{orden_id}',
+            path: {
+                'orden_id': ordenId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Actualizar Orden Servicio
+     * @param ordenId
+     * @param requestBody
+     * @returns OrdenServicioRead Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioActualizarOrdenServicio(
+        ordenId: string,
+        requestBody: OrdenServicioUpdate,
+    ): CancelablePromise<OrdenServicioRead> {
+        return __request(OpenAPI, {
+            method: 'PATCH',
+            url: '/ordenes-servicio/{orden_id}',
+            path: {
+                'orden_id': ordenId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Eliminar Orden Servicio
+     * @param ordenId
+     * @returns void
+     * @throws ApiError
+     */
+    public static ordenServicioEliminarOrdenServicio(
+        ordenId: string,
+    ): CancelablePromise<void> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/ordenes-servicio/{orden_id}',
+            path: {
+                'orden_id': ordenId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Listar Ordenes Por Cliente
+     * @param clienteId
+     * @returns OrdenServicioRead Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioListarOrdenesPorCliente(
+        clienteId: string,
+    ): CancelablePromise<Array<OrdenServicioRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/ordenes-servicio/cliente/{cliente_id}',
+            path: {
+                'cliente_id': clienteId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+}

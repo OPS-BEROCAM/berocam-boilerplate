@@ -1,0 +1,49 @@
+import uuid
+from typing import Optional, Any
+from sqlalchemy.orm import Session
+from sqlalchemy import select
+
+from app.core.security import get_password_hash, verify_password
+from app.models import User
+from app.schemas import UserCreate, UserUpdate
+
+
+def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UUID) -> User:
+    db_user = User(
+        email=user_create.email,
+        full_name=user_create.full_name,
+        hashed_password=get_password_hash(user_create.password),
+        is_active=True,
+        empresa_id=empresa_id,
+
+        # añade otros campos según tu modelo
+    )
+    session.add(db_user)
+    session.commit()
+    session.refresh(db_user)
+    return db_user
+
+
+def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> User:
+    data = user_in.dict(exclude_unset=True)
+    if "password" in data:
+        data["hashed_password"] = get_password_hash(data.pop("password"))
+    for field, value in data.items():
+        setattr(db_user, field, value)
+    session.commit()
+    session.refresh(db_user)
+    return db_user
+
+
+def get_user_by_email(*, session: Session, email: str, empresa_id: uuid.UUID) -> Optional[User]:
+    stmt = select(User).where(User.email == email,User.empresa_id == empresa_id)
+    result = session.execute(stmt).scalars().first()
+    return result
+
+
+def authenticate(*, session: Session, email: str, password: str, empresa_id : uuid.UUID) -> Optional[User]:
+    user = get_user_by_email(session=session, email=email,empresa_id=empresa_id)
+    if not user or not verify_password(password, user.hashed_password):
+        return None
+    return user
+

@@ -1,0 +1,40 @@
+from sqlalchemy.orm import Session
+from typing import List, Optional
+from uuid import UUID
+from app.models.servicio import Servicio
+from app.schemas.servicio import ServicioCreate, ServicioUpdate
+
+class CRUDServicio:
+    # Obtener servicio por ID
+    def get(self, db: Session, id: UUID) -> Optional[Servicio]:
+        return db.query(Servicio).filter(Servicio.id == id).first()
+
+    # Listar todos los servicios de una empresa
+    def get_multi_by_empresa(self, db: Session, empresa_id: UUID) -> List[Servicio]:
+        return db.query(Servicio).filter(Servicio.empresa_id == empresa_id).all()
+
+    # Crear nuevo servicio
+    def create(self, db: Session, obj_in: ServicioCreate, empresa_id: UUID) -> Servicio:
+        db_obj = Servicio(**obj_in.dict(), empresa_id=empresa_id)
+        db.add(db_obj)
+        db.commit()
+        db.refresh(db_obj)
+        return db_obj
+
+    # Actualizar un servicio existente
+    def update(self, db: Session, db_obj: Servicio, obj_in: ServicioUpdate) -> Servicio:
+        for field, value in obj_in.dict(exclude_unset=True).items():
+            setattr(db_obj, field, value)
+        db.commit()
+        db.refresh(db_obj)
+        return db_obj
+
+    # Borrar servicio por ID
+    def remove(self, db: Session, id: UUID) -> Optional[Servicio]:
+        obj = self.get(db, id)
+        if obj:
+            db.delete(obj)
+            db.commit()
+        return obj
+
+crud_servicio = CRUDServicio()

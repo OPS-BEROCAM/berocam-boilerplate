@@ -1,0 +1,262 @@
+import uuid
+from typing import Any
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+from app import crud
+from app.api.deps import (
+    CurrentUser,
+    SessionDep,
+    get_current_active_superuser,
+    get_empresa_actual,
+    get_db,
+)
+from app.core.config import settings
+from app.core.security import get_password_hash, verify_password, is_admin
+from app.models import Item, User
+from app.schemas import (
+    Message,
+    UpdatePassword,
+    UserCreate,
+    UserPublic,
+    UserRegister,
+    UsersPublic,
+    UserUpdate,
+    UserUpdateMe,
+    ClienteOut
+)
+from app.utils import generate_new_account_email, send_email
+from app.crud import get_default_role
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.get("/", dependencies=[Depends(get_current_active_superuser)], response_model=UsersPublic, operation_id="usersReadUsers")
+def read_users(
+    skip: int = 0,
+    limit: int = 100,
+    empresa=Depends(get_empresa_actual),
+    session: Session = Depends(get_db)
+) -> Any:
+    count = session.execute(
+        select(func.count()).select_from(User).where(User.empresa_id == empresa.id)
+    ).scalar_one()
+
+    stmt = (
+        select(User)
+        .where(User.empresa_id == empresa.id)
+        .order_by(User.id)
+        .offset(skip)
+        .limit(limit)
+    )
+
+    users = session.execute(stmt).scalars().all()
+
+    return UsersPublic(
+        data=[
+            UserPublic(
+                id=user.id,
+                email=user.email,
+                full_name=user.full_name,
+                role_name=user.role.name if user.role else None,
+                dominio=empresa.dominio if empresa else None,
+            )
+            for user in users
+        ],
+        count=count,
+    )
+
+
+@router.post("/", dependencies=[Depends(get_current_active_superuser)], response_model=UserPublic, operation_id="usersCreateUser")
+def create_user(
+    *,
+    session: SessionDep,
+    empresa=Depends(get_empresa_actual),
+    user_in: UserCreate
+) -> Any:
+    user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
+    if user:
+        raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
+    hashed_password = get_password_hash(user_in.password)
+    db_obj = User(
+        email=user_in.email,
+        nombre=user_in.full_name,  # Asignamos `nombre` como `full_name` simplificado
+        hashed_password=hashed_password,
+        role_id=user_in.role_id,
+        empresa_id=empresa.id,
+    )
+    session.add(db_obj)
+    session.commit()
+    session.refresh(db_obj)
+
+    if settings.emails_enabled and user_in.email:
+        email_data = generate_new_account_email(
+            email_to=user_in.email, username=user_in.email, password=user_in.password
+        )
+        send_email(
+            email_to=user_in.email,
+            subject=email_data.subject,
+            html_content=email_data.html_content,
+        )
+    return db_obj
+
+
+@router.patch("/me", response_model=UserPublic, operation_id="usersUpdateUserMe")
+def update_user_me(
+    *,
+    session: SessionDep,
+    user_in: UserUpdateMe,
+    current_user: CurrentUser,
+) -> Any:
+    if user_in.email:
+        existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=current_user.empresa_id)
+        if existing_user and existing_user.id != current_user.id:
+            raise HTTPException(status_code=409, detail="Ya existe un usuario con este correo")
+    user_data = user_in.dict(exclude_unset=True)
+    for key, value in user_data.items():
+        setattr(current_user, key, value)
+    session.add(current_user)
+    session.commit()
+    session.refresh(current_user)
+    return current_user
+
+
+@router.patch("/me/password", response_model=Message, operation_id="usersUpdatePasswordMe")
+def update_password_me(
+    *,
+    session: SessionDep,
+    body: UpdatePassword,
+    current_user: CurrentUser,
+) -> Any:
+    if not verify_password(body.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Incorrect password")
+    if body.current_password == body.new_password:
+        raise HTTPException(status_code=400, detail="New password cannot be the same as the current one")
+    current_user.hashed_password = get_password_hash(body.new_password)
+    session.add(current_user)
+    session.commit()
+    return Message(message="Password updated successfully")
+
+
+@router.get("/me", response_model=UserPublic, operation_id="usersReadUserMe")
+def read_user_me(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    session.refresh(current_user, attribute_names=["role"])
+    return UserPublic(
+        id=current_user.id,
+        email=current_user.email,
+        full_name=current_user.full_name,
+        nombre = current_user.nombre,
+        apellido_1 = current_user.apellido_1,
+        apellido_2 = current_user.apellido_2,
+        role_name=current_user.role.name if current_user.role else None,
+        dominio=current_user.empresa.dominio if current_user.empresa else None,
+    )
+
+
+@router.delete("/me", response_model=Message, operation_id="usersDeleteUserMe")
+def delete_user_me(
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Message:
+    if is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Super users are not allowed to delete themselves")
+    session.delete(current_user)
+    session.commit()
+    return Message(message="User deleted successfully")
+
+
+@router.post("/signup", response_model=UserPublic, operation_id="usersRegisterUser")
+def register_user(
+    user_in: UserRegister,
+    session: SessionDep,
+    empresa=Depends(get_empresa_actual),
+) -> Any:
+    user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
+    if user:
+        raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
+    hashed_password = get_password_hash(user_in.password)
+    db_obj = User(
+        email=user_in.email,
+        nombre=user_in.nombre,
+        apellido_1=user_in.apellido_1,
+        apellido_2=user_in.apellido_2,
+        hashed_password=hashed_password,
+        role_id=get_default_role(session),
+        empresa_id=empresa.id,
+    )
+
+    session.add(db_obj)
+    session.commit()
+    session.refresh(db_obj)
+    return db_obj
+
+
+@router.get("/{user_id}", response_model=UserPublic, operation_id="usersReadUserById")
+def read_user_by_id(
+    user_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+    empresa=Depends(get_empresa_actual),
+) -> Any:
+    user = session.get(User, user_id)
+    if not user or user.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user == current_user:
+        return user
+    if not is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Sin privilegios suficientes")
+    user.dominio = empresa.dominio if empresa else None
+    return user
+
+
+@router.patch("/{user_id}", dependencies=[Depends(get_current_active_superuser)], response_model=UserPublic, operation_id="usersUpdateUser")
+def update_user(
+    *,
+    session: SessionDep,
+    empresa=Depends(get_empresa_actual),
+    user_id: uuid.UUID,
+    user_in: UserUpdate,
+) -> Any:
+    db_user = session.get(User, user_id)
+    if not db_user or db_user.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="The user with this id does not exist in the system")
+    if user_in.email:
+        existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
+        if existing_user and existing_user.id != user_id:
+            raise HTTPException(status_code=409, detail="User with this email already exists")
+    user_data = user_in.dict(exclude_unset=True)
+    for key, value in user_data.items():
+        setattr(db_user, key, value)
+    session.add(db_user)
+    session.commit()
+    session.refresh(db_user)
+    return db_user
+
+
+@router.delete("/{user_id}", dependencies=[Depends(get_current_active_superuser)], response_model=Message, operation_id="usersDeleteUser")
+def delete_user(
+    session: SessionDep,
+    current_user: CurrentUser,
+    user_id: uuid.UUID,
+    empresa=Depends(get_empresa_actual),
+) -> Message:
+    user = session.get(User, user_id)
+    if not user or user.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user == current_user:
+        raise HTTPException(status_code=403, detail="Super users are not allowed to delete themselves")
+    session.execute(delete(Item).where(Item.owner_id == user_id))
+    session.delete(user)
+    session.commit()
+    return Message(message="User deleted successfully")
+
+@router.get("/{user_id}/clientes", response_model=list[ClienteOut])
+def get_clientes_por_usuario(user_id: uuid.UUID, db: Session = Depends(get_db)):
+    contactos = crud.get_contactos_by_user(db, user_id)
+    cliente_ids = list({c.cliente_id for c in contactos})
+    clientes = db.query(Cliente).filter(Cliente.id.in_(cliente_ids)).all()
+    return clientes
