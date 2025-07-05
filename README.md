@@ -20,4 +20,4 @@
 - 📫 Email based password recovery.
 - ✅ Tests with [Pytest](https://pytest.org).
 - 📞 [Traefik](https://traefik.io) as a reverse proxy / load balancer.
-- 🚢 Deployment instructions using Dockefile
+- 🚢 Deployment instructions using Dockerfile
