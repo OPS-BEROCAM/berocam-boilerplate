@@ -1,7 +1,8 @@
 import uuid
+from typing import Optional
+
 from datetime import datetime
 from pydantic import EmailStr, BaseModel, Field
-
 
 
 # Shared properties
@@ -18,9 +19,12 @@ class ItemCreate(ItemBase):
     pass
 
 
-# Properties to receive on item update
-class ItemUpdate(ItemBase):
-    title: str | None = Field(default=None, min_length=1, max_length=255)  # type: ignore
+class ItemUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    status: Optional[str] = None
+    comments: Optional[str] = None
+ 
 
 
  

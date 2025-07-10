@@ -4,6 +4,7 @@
 /* eslint-disable */
 import type { EmpresaCreate } from '../models/EmpresaCreate';
 import type { EmpresaOut } from '../models/EmpresaOut';
+import type { EmpresaUpdate } from '../models/EmpresaUpdate';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -20,6 +21,52 @@ export class EmpresasService {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/empresas/',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Obtener Empresa Por Dominio
+     * @param dominioBusqueda
+     * @returns EmpresaOut Successful Response
+     * @throws ApiError
+     */
+    public static empresasObtenerEmpresaPorDominio(
+        dominioBusqueda: string,
+    ): CancelablePromise<EmpresaOut> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/empresas/dominio/{dominio_busqueda}',
+            path: {
+                'dominio_busqueda': dominioBusqueda,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Actualizar Empresa
+     * @param empresaId
+     * @param requestBody
+     * @returns EmpresaOut Successful Response
+     * @throws ApiError
+     */
+    public static empresasActualizarEmpresa(
+        empresaId: string,
+        requestBody: EmpresaUpdate,
+    ): CancelablePromise<EmpresaOut> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/empresas/{empresa_id}',
+            path: {
+                'empresa_id': empresaId,
+            },
             body: requestBody,
             mediaType: 'application/json',
             errors: {

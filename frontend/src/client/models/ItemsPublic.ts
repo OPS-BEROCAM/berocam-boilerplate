@@ -6,6 +6,5 @@ import type { ItemPublic } from './ItemPublic';
 export type ItemsPublic = {
     data: Array<ItemPublic>;
     count: number;
-    created_at: string;
 };
 

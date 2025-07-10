@@ -29,6 +29,7 @@ from .role import(
  )
 from .cliente import (ClienteCreate,ClienteUpdate,ClienteOut)
 from .contacto import(ContactoCreate, ContactoRead, ContactoUpdate,)
+from .empresa import (EmpresaUpdate, EmpresaOut,EmpresaCreate)
 
 __all__ = [
     "UserCreate",
@@ -56,5 +57,7 @@ __all__ = [
     "ContactoUpdate",
     "ClienteOut",
     "ClienteUpdate",
-    "ClienteCreate"
-]
+    "ClienteCreate",
+    "EmpresaUpdate",
+    "EmpresaCreate",
+    "EmpresaOut", ]

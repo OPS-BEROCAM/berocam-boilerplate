@@ -46,7 +46,7 @@ const AddItem = () => {
 
   const mutation = useMutation({
     mutationFn: (data: ItemCreate) =>
-      ItemsService.itemsCreateItem({title: data.title, description: data.description}),
+      ItemsService.itemsCreateItem({title: data.title, description: data.description,created_at: new Date().toISOString() }),
     onSuccess: () => {
       showSuccessToast("Item created successfully.")
       reset()

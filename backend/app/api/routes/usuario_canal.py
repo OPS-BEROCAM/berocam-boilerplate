@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
+from fastapi import Header  
 
 from app.schemas.usuario_canal import (
     UsuarioCanalCreate,
@@ -39,8 +40,8 @@ def listar_canales_usuario(
 # Resolución desde canal + canal_id → usuario en una empresa (caso entrada tipo webhook)
 @router.get("/resolver", response_model=UsuarioCanalRead)
 def resolver_usuario_por_canal(
-    canal: CanalAcceso,
-    canal_id: str,
+    canal: CanalAcceso = Header(..., alias="X-Canal"),
+    canal_id: str = Header(..., alias="X-Canal-Id"),
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):

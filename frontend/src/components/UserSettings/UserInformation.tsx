@@ -76,7 +76,7 @@ const UserInformation = () => {
       handleError(err)
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["currentUser"] }) // ✅ corregido
+      queryClient.invalidateQueries({ queryKey: ["currentUser"] })
     },
   })
 
@@ -99,49 +99,70 @@ const UserInformation = () => {
         as="form"
         onSubmit={handleSubmit(onSubmit)}
       >
-        <Field label="Nombre">
-          {editMode ? (
-            <Input {...register("nombre")} type="text" size="md" />
-          ) : (
-            <Text py={2}>{currentUser?.nombre || "N/A"}</Text>
-          )}
-        </Field>
-
-        <Field mt={4} label="Primer apellido">
-          {editMode ? (
-            <Input {...register("apellido_1")} type="text" size="md" />
-          ) : (
-            <Text py={2}>{currentUser?.apellido_1 || "N/A"}</Text>
-          )}
-        </Field>
-
-        <Field mt={4} label="Segundo apellido">
-          {editMode ? (
-            <Input {...register("apellido_2")} type="text" size="md" />
-          ) : (
-            <Text py={2}>{currentUser?.apellido_2 || "N/A"}</Text>
-          )}
-        </Field>
-
-        <Field
+        <Flex
+          direction={{ base: "column", md: "row" }}
+          gap={4}
           mt={4}
-          label="Email"
-          invalid={!!errors.email}
-          errorText={errors.email?.message}
         >
-          {editMode ? (
-            <Input
-              {...register("email", {
-                required: "El correo es obligatorio",
-                pattern: emailPattern,
-              })}
-              type="email"
-              size="md"
-            />
-          ) : (
-            <Text py={2}>{currentUser?.email || "N/A"}</Text>
-          )}
-        </Field>
+          <Box flex={1}>
+            <Field label="Nombre">
+              {editMode ? (
+                <Input {...register("nombre")} type="text" size="md" />
+              ) : (
+                <Text py={2}>{currentUser?.nombre || "N/A"}</Text>
+              )}
+            </Field>
+          </Box>
+
+          <Box flex={1}>
+            <Field label="Primer apellido">
+              {editMode ? (
+                <Input {...register("apellido_1")} type="text" size="md" />
+              ) : (
+                <Text py={2}>{currentUser?.apellido_1 || "N/A"}</Text>
+              )}
+            </Field>
+          </Box>
+
+          <Box flex={1}>
+            <Field label="Segundo apellido">
+              {editMode ? (
+                <Input {...register("apellido_2")} type="text" size="md" />
+              ) : (
+                <Text py={2}>{currentUser?.apellido_2 || "N/A"}</Text>
+              )}
+            </Field>
+          </Box>
+        </Flex>
+
+        <Flex
+          direction={{ base: "column", md: "row" }}
+          gap={4}
+          mt={4}
+        >
+
+
+          <Box flex={1}>
+            <Field
+              label="Email"
+              invalid={!!errors.email}
+              errorText={errors.email?.message}
+            >
+              {editMode ? (
+                <Input
+                  {...register("email", {
+                    required: "El correo es obligatorio",
+                    pattern: emailPattern,
+                  })}
+                  type="email"
+                  size="md"
+                />
+              ) : (
+                <Text py={2}>{currentUser?.email || "N/A"}</Text>
+              )}
+            </Field>
+          </Box>
+        </Flex>
 
         <Flex mt={4} gap={3}>
           <Button

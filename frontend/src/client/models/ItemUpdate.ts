@@ -7,6 +7,5 @@ export type ItemUpdate = {
     description?: (string | null);
     status?: (string | null);
     comments?: (string | null);
-    created_at: string;
 };
 

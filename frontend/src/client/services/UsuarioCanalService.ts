@@ -68,21 +68,21 @@ export class UsuarioCanalService {
     }
     /**
      * Resolver Usuario Por Canal
-     * @param canal
-     * @param canalId
+     * @param xCanal
+     * @param xCanalId
      * @returns UsuarioCanalRead Successful Response
      * @throws ApiError
      */
     public static usuarioCanalResolverUsuarioPorCanal(
-        canal: CanalAcceso,
-        canalId: string,
+        xCanal: CanalAcceso,
+        xCanalId: string,
     ): CancelablePromise<UsuarioCanalRead> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/canales/resolver',
-            query: {
-                'canal': canal,
-                'canal_id': canalId,
+            headers: {
+                'X-Canal': xCanal,
+                'X-Canal-Id': xCanalId,
             },
             errors: {
                 404: `Not found`,

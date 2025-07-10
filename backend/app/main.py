@@ -6,11 +6,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from fastapi.openapi.docs import get_swagger_ui_html    
 
 from app.api.main import api_router
 from app.core.config import settings
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html
+from uuid import uuid4      
 
 def custom_generate_unique_id(route: APIRoute):
     tag = route.tags[0] if route.tags else "default"
@@ -35,12 +38,59 @@ else:
     if settings.ENVIRONMENT == "local":
         app = FastAPI(
             title=settings.PROJECT_NAME,
-            openapi_url="/openapi.json", 
-            generate_unique_id_function=custom_generate_unique_id
+            generate_unique_id_function=custom_generate_unique_id,
+            redoc_url=None,
+            docs_url=None,          
+            open_api_url=None,
         )
+
+        @app.get("/api/v1/{dominio}/openapi.json", include_in_schema=False)
+        async def openapi_por_dominio(dominio: str, request: Request):
+            schema = get_openapi(
+                title=app.title,
+                version="1.0.0",
+                routes=app.routes,
+            )
+           # 🔐 Añadir esquema de seguridad Bearer (para botón Authorize)
+            schema.setdefault("components", {}).setdefault("securitySchemes", {})["BearerAuth"] = {
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "JWT"
+            }
+            schema["security"] = [{"BearerAuth": []}]
+
+             # 🔁 Actualizar tokenUrl dinámicamente según el dominio
+            try:
+                flows = schema["components"]["securitySchemes"]["OAuth2PasswordBearer"]["flows"]
+                flows["password"]["tokenUrl"] = f"/api/v1/{dominio}/login/access-token"
+            except KeyError:
+                pass  # no hay esquema definido, o lo defines tú manualmente
+
+            # 🔄 Actualizar todos los paths para incluir el domini  o
+            print(f"✅ OpenAPI generado para dominio: {dominio}")
+            return JSONResponse(
+                content=schema,
+                headers={
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0"
+                }
+            )
+
+        @app.get("/api/v1/{dominio}/docs", include_in_schema=False)
+        async def swagger_ui_por_dominio(dominio: str):
+            return get_swagger_ui_html(
+                openapi_url=f"/api/v1/{dominio}/openapi.json?nocache={uuid4()}",
+                title=f"Documentación API - {dominio}"
+            )
+
+         
     else:
         app = FastAPI(
-            title=settings.PROJECT_NAME,
+            title=settings.PROJECT_NAME,    
+            redoc_url=None,
+            docs_url=None,          
+            open_api_url=None,
             generate_unique_id_function=custom_generate_unique_id
         )
 
@@ -96,8 +146,7 @@ else:
     else:
        print("🚀No se expone OpenAPI, se usará el prefijo /api/v1/{dominio} para las rutas y no se generará el esquema OpenAPI")
 
-print(f'🚀Servidor FastAPI iniciado con dominio dinámico: {settings.USE_REACT_BUILD}')
-# SERVIR FRONTEND RE CONDICIONALMENTE
+# SERVIR FRONTEND REACT SPA CONDICIONALMENTE
 if settings.USE_REACT_BUILD:
 
      
