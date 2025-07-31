@@ -8,8 +8,8 @@ import {
   Toast,
   createToaster,
 } from "@chakra-ui/react"
-
-export const toaster = createToaster({
+  
+export const toaster : ReturnType<typeof createToaster>  = createToaster({
   placement: "top-end",
   pauseOnPageIdle: true,
 })

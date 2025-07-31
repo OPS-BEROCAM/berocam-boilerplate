@@ -4,11 +4,12 @@ import { FaUserAstronaut } from "react-icons/fa"
 import { FiLogOut, FiUser } from "react-icons/fi"
 
 import useAuth from "@/hooks/useAuth"
+import { useDominio } from "@/hooks/useDominio"
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "../ui/menu"
 
 const UserMenu = () => {
   const { user, logout } = useAuth()
-
+  const dominio = useDominio()
   const handleLogout = async () => {
     logout()
   }
@@ -26,18 +27,20 @@ const UserMenu = () => {
           </MenuTrigger>
 
           <MenuContent>
-            <Link to="settings">
-              <MenuItem 
-                closeOnSelect
-                value="user-settings"
-                gap={2}
-                py={2}
-                style={{ cursor: "pointer" }}
-              >
-                <FiUser fontSize="18px" />
-                <Box flex="1">Mi perfil</Box>
-              </MenuItem>
-            </Link>
+            {dominio && (
+              <Link to="/$dominio/settings" params={{ dominio }}>
+                <MenuItem 
+                  closeOnSelect
+                  value="user-settings"
+                  gap={2}
+                  py={2}
+                  style={{ cursor: "pointer" }}
+                >
+                  <FiUser fontSize="18px" />
+                  <Box flex="1">Mi perfil</Box>
+                </MenuItem>
+              </Link>
+            )}
 
             <MenuItem
               value="logout"

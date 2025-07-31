@@ -80,7 +80,9 @@ def create_user(
     hashed_password = get_password_hash(user_in.password)
     db_obj = User(
         email=user_in.email,
-        nombre=user_in.full_name,  # Asignamos `nombre` como `full_name` simplificado
+        nombre=user_in.nombre,  
+        apellido_1=user_in.apellido_1,
+        apellido_2=user_in.apellido_2,
         hashed_password=hashed_password,
         role_id=user_in.role_id,
         empresa_id=empresa.id,
@@ -88,10 +90,12 @@ def create_user(
     session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
-
+    print(f"Usuario creado: {db_obj.email} con ID {db_obj.id}")
+    print(settings.emails_enabled, user_in.email
+    )
     if settings.emails_enabled and user_in.email:
         email_data = generate_new_account_email(
-            email_to=user_in.email, username=user_in.email, password=user_in.password
+            email_to=user_in.email, username=user_in.email, password=user_in.password,dominio=empresa.dominio if empresa else "berocam"
         )
         send_email(
             email_to=user_in.email,

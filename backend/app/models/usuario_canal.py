@@ -4,9 +4,9 @@ import uuid
 from uuid import UUID
 import enum
 
-from sqlalchemy import String, Enum, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Enum, ForeignKey, UniqueConstraint, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
+from datetime import datetime
 from app.models import Base
 
 
@@ -27,9 +27,15 @@ class UsuarioCanal(Base):
 
     user: Mapped["User"] = relationship(back_populates="canales")
 
+      # Nuevos campos de auditoría
+    fecha_alta: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    fecha_baja: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
     __table_args__ = (
         UniqueConstraint("canal", "canal_id", name="uq_user_canal_id"),
     )
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     empresa: Mapped["Empresa"] = relationship()
 
+    

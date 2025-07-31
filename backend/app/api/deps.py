@@ -18,6 +18,7 @@ from app.core.db import SessionLocal  # asumiendo que usas SessionLocal como fac
 from app.models import User
 from app.schemas import TokenPayload, ChatRequest
 from app.crud import crud_empresa
+from jwt.exceptions import InvalidTokenError
 
 # OAuth2 setup
 reusable_oauth2 = OAuth2PasswordBearer(
@@ -54,7 +55,7 @@ def get_current_user_optional(
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
         token_data = TokenPayload(**payload)
-    except (JWTError, ValidationError):
+    except (InvalidTokenError, ValidationError):
         return None
 
     user = session.get(User, token_data.sub)

@@ -13,7 +13,7 @@ const useCustomToast = () => {
 
   const showErrorToast = (description: string) => {
     toaster.create({
-      title: "Algo salió mal",
+      title: "Hubp un problema",
       description,
       type: "error",
     })

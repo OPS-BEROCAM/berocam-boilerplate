@@ -1,0 +1,9 @@
+// app_servicios/tsconfig.json
+{
+  "compilerOptions": {
+    "composite": true
+  },
+  "files": [],
+  "references": [{ "path": "./frontend" }],
+  "include": ["frontend/src"]
+}

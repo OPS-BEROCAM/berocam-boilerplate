@@ -10,6 +10,13 @@ class EmpresaBase(BaseModel):
     logo_url: Optional[str] = None
     color_primario: Optional[str] = None
     restricciones_generales_cobertura: Optional[str] = None
+    whatsapp_phone_number_id: Optional[str] = None
+    whatsapp_business_account_id: Optional[str] = None
+    whatsapp_access_token: Optional[str] = None
+    facebook_page_id: Optional[str] = None
+    facebook_access_token: Optional[str] = None
+    instagram_account_id: Optional[str] = None
+    instagram_access_token: Optional[str] = None
 
 class EmpresaCreate(EmpresaBase):
     pass
@@ -22,7 +29,14 @@ class EmpresaUpdate(BaseModel):
     logo_url: Optional[str] = None
     color_primario: Optional[str] = None
     restricciones_generales_cobertura: Optional[str] = None
-
+    whatsapp_phone_number_id: Optional[str] = None
+    whatsapp_business_account_id: Optional[str] = None
+    whatsapp_access_token: Optional[str] = None
+    facebook_page_id: Optional[str] = None
+    facebook_access_token: Optional[str] = None
+    instagram_account_id: Optional[str] = None
+    instagram_access_token: Optional[str] = None
+    
 class EmpresaOut(EmpresaBase):
     id: UUID
 

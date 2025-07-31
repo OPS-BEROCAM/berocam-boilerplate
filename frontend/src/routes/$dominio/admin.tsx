@@ -6,10 +6,10 @@ import {
   Table,
 } from "@chakra-ui/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { createRoute, useNavigate } from "@tanstack/react-router"
-import { z } from "zod"
-
+import { createRoute } from "@tanstack/react-router"
+import { searchSchema } from "@/hooks/usePaginatedNavigate" 
 import { UsersService, type UserPublic } from "@/client"
+ 
 import AddUser from "@/components/Admin/AddUser"
 import { UserActionsMenu } from "@/components/Common/UserActionsMenu"
 import PendingUsers from "@/components/Pending/PendingUsers"
@@ -21,14 +21,9 @@ import {
 } from "@/components/ui/pagination"
 
 import { DominioLayoutRoute } from "./_layout" // ✅ layout padre
+import { usePaginatedNavigate } from "@/hooks/usePaginatedNavigate"
 
-const usersSearchSchema = z.object({
-  page: z.number().catch(1),
-})
-
-export type UsersSearch = z.infer<typeof usersSearchSchema>  // ✅ Aquí está la clave
-
-const PER_PAGE = 5
+const PER_PAGE = 10
 
 function getUsersQueryOptions({ page }: { page: number }) {
   return {
@@ -41,7 +36,7 @@ function getUsersQueryOptions({ page }: { page: number }) {
 function UsersTable() {
   const queryClient = useQueryClient()
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
-  const navigate = useNavigate()
+   
    
   const { page } = DominioAdminRoute.useSearch()
 
@@ -51,11 +46,10 @@ function UsersTable() {
   })
   console.log("DATA:", data, "IS_LOADING:", isLoading)
  
-  
-  const setPage = (page: number) =>
-      navigate({
-        search: (prev: { [key: string]: string }) => ({ ...prev, page }),
-      })
+  const { dominio } = DominioAdminRoute.useParams()
+
+  const { setPage } = usePaginatedNavigate() 
+
 
   const users = data?.data.slice(0, PER_PAGE) ?? []
   const count = data?.count ?? 0
@@ -104,7 +98,7 @@ function UsersTable() {
         <PaginationRoot
           count={count}
           pageSize={PER_PAGE}
-          onPageChange={({ page }) => setPage(page)}
+          onPageChange={({ page }) => setPage('/$dominio/admin',page, dominio)}
         >
           <Flex>
             <PaginationPrevTrigger />
@@ -135,5 +129,5 @@ export const DominioAdminRoute = createRoute({
   path: "/admin", 
   component: Admin,
   getParentRoute: () => DominioLayoutRoute,
-  validateSearch: (search) => usersSearchSchema.parse(search),
+  validateSearch: (search) => searchSchema.parse(search),
 })

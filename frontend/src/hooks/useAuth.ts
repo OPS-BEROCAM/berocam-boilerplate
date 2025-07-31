@@ -15,15 +15,25 @@ import { useDominio } from "@/hooks/useDominio"
 
 
 
+
+
 const isLoggedIn = () => {
   return localStorage.getItem("access_token") !== null
 }
 
 const useAuth = () => {
-  const dominio = useDominio()
   
-  const [error, setError] = useState<string | null>(null)
+  const dominio = useDominio()
   const navigate = useNavigate()
+  const navigateTo = (to: string) => {
+    if (dominio) {
+      navigate({ to, params: { dominio } })
+    } else {
+      console.warn("Navegación cancelada: dominio no definido.")
+    }
+  }
+  const [error, setError] = useState<string | null>(null)
+  
   const queryClient = useQueryClient()
   const { data: user } = useQuery<UserPublic | null, Error>({
     queryKey: ["currentUser"],
@@ -37,9 +47,7 @@ const useAuth = () => {
 
     onSuccess: () => {
        
-      navigate({ to: "/${dominio}/login",
-        params: { dominio }
-       })
+      navigateTo("/$dominio/login") 
       
     },
     onError: (err: ApiError) => {
@@ -61,12 +69,9 @@ const useAuth = () => {
   const loginMutation = useMutation({
     mutationFn: login,
     onSuccess: () => {
-     
-      
-      navigate({ to: "/$dominio/",
-        params: { dominio }
-       })
-    
+      if (dominio) {
+        navigateTo("/$dominio/")
+      }
     },
     onError: (err: ApiError) => {
       console.log(`🚀 Usuario problemas, redirigiendo a /${dominio}, por ${err}`)
@@ -77,7 +82,11 @@ const useAuth = () => {
   const logout = () => {
     localStorage.removeItem("access_token")
  
-    navigate({ to: `/${dominio}/login` })
+    if (dominio) {
+      navigateTo("/$dominio/login")
+    } else {
+      navigateTo( "/") // fallback
+    }
      
   }
 

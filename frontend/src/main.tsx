@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query"
 
 import { RouterProvider, createRouter } from "@tanstack/react-router"
-import React, { StrictMode } from "react"
+import  { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
 
 import { routeTree } from "./customRouteTree"

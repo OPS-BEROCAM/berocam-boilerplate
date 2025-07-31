@@ -147,7 +147,7 @@ def generate_reset_password_email(email_to: str, email: str, token: str, dominio
 
 
 def generate_new_account_email(
-    email_to: str, username: str, password: str
+    email_to: str, username: str, password: str,dominio
 ) -> EmailData:
     project_name = settings.PROJECT_NAME
     subject = f"{project_name} - New account for user {username}"
@@ -158,7 +158,7 @@ def generate_new_account_email(
             "username": username,
             "password": password,
             "email": email_to,
-            "link": settings.FRONTEND_HOST,
+            "link":  f"{settings.FRONTEND_HOST}/{dominio}/"
         },
     )
     return EmailData(html_content=html_content, subject=subject)

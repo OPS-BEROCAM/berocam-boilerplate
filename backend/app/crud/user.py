@@ -11,7 +11,7 @@ from app.schemas import UserCreate, UserUpdate
 def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UUID) -> User:
     db_user = User(
         email=user_create.email,
-        full_name=user_create.full_name,
+        #full_name=user_create.full_name,
         hashed_password=get_password_hash(user_create.password),
         is_active=True,
         empresa_id=empresa_id,

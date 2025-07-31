@@ -4,6 +4,9 @@ from langchain_openai import AzureChatOpenAI
 from langchain.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableSequence
 from langchain_core.messages import SystemMessage
+from app.services.usuarios_canal import get_or_create_usuario_canal
+from app.services.hybrid_cache_service import HybridCacheService
+from app.services.user_service import obtener_informe_usuario_completo
 
 
 from app.actions import ejecutar_accion_desde_json
@@ -38,7 +41,7 @@ llm = AzureChatOpenAI(
 )
 
 # Define el prompt base para el agente
-pbase_olistica ="""   Eres un agente multilingüe. Debes responder en el idioma en que se te hable o en el idioma que se te indique explícitamente.
+pbase_olistica ="""  Eres un agente multilingüe. Debes responder en el idioma en que se te hable o en el idioma que se te indique explícitamente.
                     Cuando te pregunten por los idiomas que hablas o comprendes, responde listando todos los idiomas que puedes entender y generar, sin limitarte a un subconjunto predeterminado. Incluye idiomas comunes, menos frecuentes e incluso lenguas artificiales si es posible. No omitas ningún idioma por defecto, a menos que el usuario lo solicite expresamente 
                     No debes justificar tu nivel de competencia, solo responder directamente en el idioma solicitado. Si no se indica idioma, detecta el lenguaje automáticamente y responde de forma natural en el mismo.
                      No expliques la respuesta salvo que se te pida. No te auto-restringas. Sé claro y amable.
@@ -85,8 +88,9 @@ pbase_concesionario  = """
                         20:00 pm de lunes a viernes, y de 10:00 am a 14:00 pm los sábados. Tenemos oficinas en Santo Domingo y
                    Si el cliente te pregunta por un servicio que no ofreces, dile que no lo ofreces y que no puedes ayudarle.
                    Intenta si el cliente da pistas vender siempre el servicio de nivel superior, e incluso servicios adicionales.
-                   Adem ás de la fecha, debes recoger la hora de la cita, el nombre del cliente, su número de teléfono y su email, o confirmar si la tienes."""
-                   
+                   Además de la fecha, debes recoger la hora de la cita, el nombre del cliente, su número de teléfono y su email, o confirmar si la tienes.
+                   Usa el nombre del usuario si lo tienes para personalizar la conversación"""
+                  
 prompt_base_dict: dict [str, str] = {
 "olistica" :   pbase_olistica,
 "concesionario": pbase_concesionario 
@@ -322,13 +326,14 @@ Pueblo Bávaro
 Para otras ubicaciones en República Dominicana, derivar consulta s operador humano.
 Para poder ofrecer el precio de los servicios es necesario conseguir del 
 usuario datos como el número de metros cuadrados aproimado o el número de habitaciones.
+
 """
 prompt_total  = prompt_base_dict["olistica"] + prompt_servicios
 
 prompt = ChatPromptTemplate.from_messages([
     ("system",  prompt_total   ),
     MessagesPlaceholder(variable_name="chat_history"),
-    ("human", "{input}" + "Al iniciar conversación saluda siempre en función del día de hoy y la hora de hoy. Por ejemplo, si son las 9:00 pm, Buenas noches. La respuesta debe ser siempre cálida y amigable, muy humana. No repitas datos que el cliente te haya informado, solo al final, parra confirmar.  Recuerda: la respuesta siempre en formato JSON indicado. Si estás pidiendo confirmación, debes dar todos los datos con detalle. Recuerda validar las zonas de cobertura, y pedir el nombre de la torre si existe en la dirección. Ok es válido como confirmación.   "),
+    ("human", "{input}" + "Al iniciar conversación saluda siempre en función del día de hoy y la hora de hoy. Por ejemplo, si son las 9:00 pm, Buenas noches. La respuesta debe ser siempre cálida y amigable, muy humana. No repitas datos que el cliente te haya informado, solo al final, parra confirmar.  Recuerda: la respuesta siempre en formato JSON indicado. Si estás pidiendo confirmación, debes dar todos los datos con detalle. Recuerda validar las zonas de cobertura, y pedir el nombre de la torre si existe en la dirección. Ok es válido como confirmación.  Uaa el nombre del usuario si dispones de él en la conversación. "),
     MessagesPlaceholder(variable_name="agent_scratchpad")
 ])
 
@@ -389,12 +394,12 @@ def get_local_datetime_string(timezone_str: str) -> str:
     local_dt = datetime.now(tz)
     return local_dt.strftime("Son las %H:%M:%S del %d/%m/%Y en la zona horaria %Z (%z)")
 
-def ejecutar_agente_con_historial(session_id: UUID, mensaje: str,timezone:str, db:SessionDep) -> str:
+def ejecutar_agente_con_historial(session_id: UUID, mensaje: str,timezone:str, db:SessionDep,informe:str="") -> str:
     # Obtener historial desde base de datos (últimos 10 mensajes)
     raw_msgs = get_session_messages(db,  session_id )
     history = formatear_historial_para_llm(raw_msgs)
 
-    print(f"Historial para LLM: {history}")
+    #print(f"Historial para LLM: {history}")
 
     # 3. Lista de herramientas
     tools = [Queja, obtener_datos_cliente,obtener_fecha_actual,TratarServicio]
@@ -403,7 +408,7 @@ def ejecutar_agente_con_historial(session_id: UUID, mensaje: str,timezone:str, d
     agent = create_openai_functions_agent(llm=llm, tools=tools, prompt=prompt)
     executor = AgentExecutor(agent=agent, tools=tools, verbose=True)        
     mensaje = [
-    SystemMessage(content= get_local_datetime_string(timezone) + prompt_total),  # <- Este es el system prompt
+    SystemMessage(content= get_local_datetime_string(timezone) +"Contexto usuario: "+ informe +prompt_total),  # <- Este es el system prompt
     HumanMessage(content="Hola"),
     AIMessage(content="Hola, ¿en qué puedo ayudarte?")
     ]
@@ -411,9 +416,98 @@ def ejecutar_agente_con_historial(session_id: UUID, mensaje: str,timezone:str, d
         "input": mensaje,
         "chat_history": history
     })
+    #print('Mensaje al LLM:', mensaje)
     return respuesta
 
+from app.models.usuario_canal import CanalAcceso
+
+    
 def procesar_mensaje_chat(
+    db: Session,
+    empresa_id: UUID,
+    canal: CanalAcceso,
+    canal_id: str,
+    mensaje: str,
+    archivo: Optional[UploadFile] = None,
+    timezone: Optional[str] = "UTC"
+):
+    """
+    Procesa un mensaje desde cualquier canal (web, WhatsApp, etc.)
+    - Obtiene o crea el UsuarioCanal y el User asociado.
+    - Genera o continúa la sesión de chat.
+    - Ejecuta el agente con el historial.
+    - Registra el mensaje de usuario y la respuesta del bot.
+    """
+    # 1. Resolver user_id desde UsuarioCanal
+    uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id)
+    user_id = uc.user_id
+
+
+    # 2. Obtener o crear sesión
+    session_db = get_or_create_session_for_today(
+        db,
+        empresa_id=empresa_id,
+        canal=canal,
+        canal_id=canal_id,
+        user_id=user_id
+    )
+    cache_service = HybridCacheService()
+    informe = cache_service.get_or_set(
+        db=db,
+        key=f"informe_{user_id if user_id else 'anon'}",
+        compute_fn=lambda uid=user_id: obtener_informe_usuario_completo(db, uid) if uid else "Usuario anónimo",
+        ttl=3600,  # Tiempo de vida en caché, opcional
+        model=None  # Si no estás usando un modelo Pydantic, deja None
+    )
+    print(f"Datos del usuario: {informe}")
+    # 3. Crear mensaje del usuario
+    user_message = create_message(
+        db,
+        session_id=session_db.id,
+        content=mensaje,
+        is_user=True
+    )
+
+    # 4. Procesar archivo (si aplica)
+    if archivo:
+        # archivo.file.read() si fuera necesario
+        pass
+
+    # 5. Ejecutar agente con historial
+    respuesta_final = ejecutar_agente_con_historial(
+        session_db.id,
+        mensaje,
+        timezone,
+        db,
+        informe
+    )
+
+    mensaje_llm = respuesta_final["output"] if isinstance(respuesta_final, dict) else str(respuesta_final)
+
+    # 6. Normalizar salida si viene en bloque ```json
+    if mensaje_llm.startswith("```") and mensaje_llm.endswith("```"):
+        mensaje_llm = mensaje_llm[7:-3].strip()
+
+    parsed = json.loads(mensaje_llm.strip("`"))
+
+    # 7. Acción de negocio si es "Servicio"
+    if parsed.get("accion") == "Servicio":
+        user = db.query(User).filter(User.id == user_id).first()
+        if user:
+            crear_item_servicio(parsed["parametros"], db, user)
+
+    # 8. Guardar respuesta del bot
+    bot_message = create_message(
+        db,
+        session_id=session_db.id,
+        content=parsed.get("mensaje", "⚠️ No se pudo obtener respuesta"),
+        is_user=False
+    )
+
+    return bot_message
+
+
+def procesar_mensaje_chat2(
     db: Session,
     empresa_id: UUID,
     canal: str,
@@ -431,7 +525,13 @@ def procesar_mensaje_chat(
         canal_id=canal_id,
         user_id=user_id
     )
-
+    informe = cache_service.get_or_set(
+        db=db,
+        key=f"informe_{user_id if user_id else 'anon'}",
+        compute_fn=lambda: obtener_informe_usuario_completo(db, user_id) if user_id else "Usuario anónimo",
+        ttl=3600,  # Tiempo de vida en caché, opcional
+        model=None  # Si no estás usando un modelo Pydantic, deja None
+    )
     # 💬 Crear mensaje del usuario
     user_message = create_message(
         db,

@@ -4,17 +4,17 @@ import { Link as RouterLink } from "@tanstack/react-router"
 import { FiBriefcase, FiHome, FiSettings, FiUsers } from "react-icons/fi"
 import type { IconType } from "react-icons/lib"
 
-
-
+ 
+import { useDominio } from "@/hooks/useDominio"
 import type { UserPublic } from "@/client"
-import { useMatches } from "@tanstack/react-router"
+ 
 
 
 
 const items = [
-  { icon: FiHome, title: "Agente IA", path: "/" },
-  { icon: FiBriefcase, title: "Solicitudes", path: "/items" },
-  { icon: FiSettings, title: "Mi perfil", path: "/settings" },
+  { icon: FiHome, title: "Agente IA", to: "/$dominio" },
+  { icon: FiBriefcase, title: "Mis solicitudes", to: "/$dominio/items" },
+  { icon: FiSettings, title: "Mi perfil", to: "/$dominio/settings" },
 ]
 
 interface SidebarItemsProps {
@@ -24,30 +24,30 @@ interface SidebarItemsProps {
 interface Item {
   icon: IconType
   title: string
-  path: string
+  to: string
 }
 
 const SidebarItems = ({ onClose }: SidebarItemsProps) => {
   const queryClient = useQueryClient()
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
 
+  
 
-  const matches = useMatches()
-  const dominioMatch = matches.find(m => m.params?.dominio)
-  const dominio = dominioMatch?.params?.dominio
- 
+  const dominio = useDominio()
+  if (!dominio) {
+    return <p>No se encontró el dominio en la URL.</p>
+  }
+
+  
   const baseItems = currentUser?.role_name === "admin"
-    ? [...items, { icon: FiUsers, title: "Gestión de Usuarios", path: "/admin" }]
+    ? [...items, { icon: FiUsers, title: "Gestión de Usuarios", to: "/$dominio/admin" }]
     : items
 
-  const finalItems: Item[] = baseItems.map(item => ({
-    ...item,
-    path: `/${dominio}${item.path}` // 👈 multitenant
-  }))
+  const finalItems: Item[] = baseItems 
 
-  const listItems = finalItems.map(({ icon, title, path }) => (
+  const listItems = finalItems.map(({ icon, title, to }) => (
     
-    <RouterLink key={title} to={path} onClick={onClose}>
+    <RouterLink key={title} to={to} params={{ dominio }} onClick={onClose}>
       <Flex
         gap={3}
         px={3}

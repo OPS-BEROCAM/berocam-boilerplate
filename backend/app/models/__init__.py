@@ -11,6 +11,7 @@ from .direccion_cliente import DireccionCliente
 from .detalle_orden_servicio import DetalleOrdenServicio
 from .servicio import Servicio
 from .contacto import Contacto
+from .cache_store import CacheStore 
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
            "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","Contacto"]

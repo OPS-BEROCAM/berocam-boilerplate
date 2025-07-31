@@ -87,8 +87,8 @@ class Settings(BaseSettings):
     MICROSOFT_CLIENT_ID: str | None = None
     MICROSOFT_CLIENT_SECRET:str | None = None
     MICROSOFT_TENANT_ID:str | None = None
-     
-
+    META_API_BASE_URL:str  | None = "https://graph.facebook.com/v23.0"
+    
     @model_validator(mode="after")
     def _set_default_emails_from(self) -> Self:
         if not self.EMAILS_FROM_NAME:

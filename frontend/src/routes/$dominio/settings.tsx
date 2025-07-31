@@ -4,15 +4,16 @@ import { createRoute } from "@tanstack/react-router"
 import ChangePassword from "@/components/UserSettings/ChangePassword"
 import DeleteAccount from "@/components/UserSettings/DeleteAccount"
 import UserInformation from "@/components/UserSettings/UserInformation"
-import ClienteInformation from "@/components/UserSettings/ClienteInformation" 
+import { ClientesPage } from "@/components/UserSettings/ClientePage" 
 import useAuth from "@/hooks/useAuth"
 import { DominioLayoutRoute} from "../$dominio/_layout"
 
 const tabsConfig = [
-  { value: "my-profile", title: "Mi perfil", component: UserInformation },
-  { value: "password", title: "Contraseña", component: ChangePassword },
+  { value: "my-profile", title: "Mis datos personales", component: UserInformation },
+  { value: "client-zone", title: "Mis cuentas", component: ClientesPage},
+  { value: "password", title: "Cambio de Contraseña", component: ChangePassword },
   { value: "danger-zone", title: "Zona peligrosa", component: DeleteAccount },
-  { value: "client-zone", title: "Zona Cliente", component: ClienteInformation},
+  
 ]
 
 

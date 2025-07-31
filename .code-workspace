@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "name": "app_servicios (raíz)",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "typescript.tsdk": "frontend/node_modules/typescript/lib",
+    "typescript.preferences.importModuleSpecifier": "non-relative"
+  }
+}
+

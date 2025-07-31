@@ -10,6 +10,11 @@
     const display = useBreakpointValue({ base: "none", md: "flex" })
     const navigate = useNavigate()
     const dominio = useDominio()
+   const handleLogoClick = () => {
+    if (dominio) {
+      navigate({ to: "/$dominio/", params: { dominio } })
+    }
+  }
     return (
       <Flex
         display={display}
@@ -23,12 +28,13 @@
         p={4}
       > 
          <Image src={Logo} alt="Logo" maxW="3xs" maxH="85px" p={2}
-                cursor="pointer"
-              onClick={() => navigate({ to: `/${dominio}/` })}
+                cursor={dominio ? "pointer" : "not-allowed"}
+              onClick={handleLogoClick}
+               
            />
          
         <Flex gap={2} alignItems="center">
-          <UserMenu />
+          <UserMenu />  
         </Flex>
       </Flex>
     )

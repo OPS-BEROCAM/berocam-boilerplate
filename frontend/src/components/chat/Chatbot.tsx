@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { v4 as uuidv4 } from "uuid"
 import { ChatService } from "@/client/services/ChatService"
 
-import { ArrowUpIcon   } from "@chakra-ui/icons"
+import { ArrowUpIcon } from "@/components/ui/arrowupicon"
  
 import type { Body_chat_send_question } from "@/client/models/Body_chat_send_question"
 type Message = {
@@ -140,7 +140,7 @@ return (
         <Textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="¿Qué quieres saber?"
+          placeholder="¿En que te puedo ayudar hoy?"
           resize="none"
           overflowY="auto"
           minH="40px"

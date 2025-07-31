@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router"
 import { type SubmitHandler, useForm } from "react-hook-form"
 import { FiLock, FiMail } from "react-icons/fi"
+ 
 
 import type { Body_loginAccessToken as AccessToken } from "@/client"
 import { Button } from "@/components/ui/button"
@@ -17,23 +18,30 @@ import Logo from "/assets/images/logoChatbot.svg"
 import { emailPattern, passwordRules } from "@/utils"
 import { rootRoute } from "../__root" // Asegúrate de que el path es correcto
 
+ 
 export const DominioLoginRoute = createRoute({
+  
   path: "/$dominio/login",
   getParentRoute: () => rootRoute,
   component: Login,
-  beforeLoad: async () => {
+  beforeLoad: async ({params}) => {
+    const { dominio } = params
+    if (!dominio) throw new Error("Falta el parámetro dominio en la URL")
     if (isLoggedIn()) {
       console.log("🚀 Usuario ya está logueado, redirigiendo a /$dominio")
       throw redirect({
-        to: "/$dominio",
+        to: "/$dominio", params: { dominio },
       })
     } else {
       console.log("🚀 Entró en la ruta de login")
     }
   },
 })
+import {useDominio} from "@/hooks/useDominio"
 
 function Login() {
+  const  dominio  = useDominio()
+  if (!dominio) throw new Error("No se encontró el dominio en la URL")
   const { loginMutation, error, resetError } = useAuth()
   const {
     register,
@@ -60,7 +68,7 @@ function Login() {
     }
   }
 
-  const dominio = window.location.pathname.split("/")[1]
+ 
 
   return (
     <Container
@@ -107,7 +115,7 @@ function Login() {
         placeholder="Contraseña"
         errors={errors}
       />
-      <RouterLink to={`/${dominio}/recover-password`} className="main-link">
+      <RouterLink to="/$dominio/recover-password" params ={{dominio}} className="main-link">
         ¿Ha olvidado su contraseña?
       </RouterLink>
       <Button variant="solid" type="submit" loading={isSubmitting} size="md">
@@ -115,7 +123,8 @@ function Login() {
       </Button>
       <Text>
         ¿No tiene cuenta?{" "}
-        <RouterLink to={`/${dominio}/signup`} className="main-link">
+         
+        <RouterLink to ="/$dominio/signup" params ={{dominio}} className="main-link">
           Regístrese aquí
         </RouterLink>
       </Text>

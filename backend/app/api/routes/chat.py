@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path
-from typing import List
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path, Request
+from typing import List, Optional
 from sqlalchemy.orm import Session
 from uuid import uuid4
-
+from app.models.usuario_canal import CanalAcceso
 from app.services.agent_executor import procesar_mensaje_chat 
 from app.api.deps import get_db, get_current_user, get_empresa_actual
+from app.services.user_service import obtener_informe_usuario_completo 
 from app.crud import (
     get_or_create_session_for_today,
     create_message,
@@ -13,7 +14,8 @@ from app.crud import (
 )
 from app.schemas import ChatMessageRead, ChatSessionRead, ChatRequest
 from app.models import User, Item, Empresa
-import json
+from app.services.meta_service import send_meta_message
+from fastapi.responses import PlainTextResponse
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 # Requiere get_empresa_actual con dominio como parámetro de ruta
@@ -24,14 +26,25 @@ def send_question(
     *,
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
-    current_user: User = Depends(get_current_user),  # Siempre autenticado
+    # current_user: User = Depends(get_current_user),  # Siempre autenticado
+    current_user: Optional[User] = Depends(get_current_user),
     message: str = Form(...),
     file: UploadFile = File(None),
-    timezone: str = Form(None)
+    timezone: str = Form(None),
+    session_id: Optional[str] = Form(None)
 ):
     canal = "web"
-    canal_id = current_user.email
-
+    #canal_id = current_user.email
+    canal_id = current_user.email if current_user else session_id
+    if not canal_id:
+        raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos") 
+    """
+    Envía un mensaje desde el canal web.
+    - Si el usuario está logueado, usa su email como canal_id.
+    - Si es anónimo, requiere session_id (UUID generado en frontend).
+    """
+    """
+    
     return procesar_mensaje_chat(
         db=db,
         empresa_id=empresa.id,
@@ -42,18 +55,50 @@ def send_question(
         archivo=file,
         timezone=timezone
     )
+    """
+
+
+     
+    return procesar_mensaje_chat(
+        db=db,
+        empresa_id=empresa.id,
+        canal=canal,
+        canal_id=canal_id,
+        mensaje=message,
+        archivo=file,
+        timezone=timezone
+    )
+
 # 📜 Historial completo de sesiones del usuario
 @router.get("/history", response_model=List[ChatSessionRead])
 def get_history(
     db: Session = Depends(get_db),
     empresa = Depends(get_empresa_actual),
     current_user: User = Depends(get_current_user),
+    session_id: Optional[str] = None
 ):
+    """
     if not current_user:
         raise HTTPException(status_code=403, detail="Autenticación requerida para ver el historial")
     sessions = get_user_history(db, user_id=current_user.id)
     return [ChatSessionRead.model_validate(s) for s in sessions]
+    """
+    if not current_user and not session_id:
+        raise HTTPException(status_code=400, detail="Se requiere login o session_id")
 
+    if current_user:
+        user_id = current_user.id
+    else:
+        uc = get_or_create_usuario_canal(
+            db=db,
+            empresa_id=empresa.id,
+            canal=CanalAcceso.web,
+            canal_id=session_id
+        )
+        user_id = uc.user_id
+
+    sessions = get_user_history(db, user_id=user_id)
+    return [ChatSessionRead.model_validate(s) for s in sessions]
 
 # 📜 Mensajes de la sesión actual de canal
 @router.get("/current-session", response_model=List[ChatMessageRead])
@@ -62,7 +107,7 @@ def get_current_session_history(
     db: Session = Depends(get_db),
     empresa = Depends(get_empresa_actual),
     canal: str,
-    canal_id: str,
+    canal_id: str
 ):
     return get_current_session_messages(
         db=db,
@@ -70,3 +115,80 @@ def get_current_session_history(
         canal=canal,
         canal_id=canal_id
     )
+
+
+VERIFY_TOKEN = "CH BOT BER O CAM TOKEN 202508#@@#"  # Debe coincidir con el configurado en Meta
+
+@router.get("/meta/webhook")
+async def verify_meta_webhook(request: Request):
+    mode = request.query_params.get("hub.mode")
+    token = request.query_params.get("hub.verify_token")
+    challenge = request.query_params.get("hub.challenge")
+    print(f"Verifying Meta webhook: mode={mode}, token={token}, challenge={challenge}") 
+    if mode == "subscribe" and token == VERIFY_TOKEN:
+        return PlainTextResponse(content=challenge, status_code=200)
+    else:
+        return PlainTextResponse(content="Forbidden", status_code=403)
+
+
+@router.post("/meta/webhook")
+async def meta_webhook(
+    request: Request,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual)
+):
+    """
+    Webhook universal para mensajes entrantes desde WhatsApp, Messenger o Instagram.
+    - Detecta el canal según el campo 'messaging_product'.
+    - Procesa el mensaje con 'procesar_mensaje_chat'.
+    - Devuelve una respuesta automática con 'send_meta_message'.
+    """
+    try:
+        data = await request.json()
+        entries = data.get("entry", [])
+        if not entries:
+            return {"status": "no-entry"}
+
+        for entry in entries:
+            changes = entry.get("changes", [])
+            for change in changes:
+                value = change.get("value", {})
+                canal = value.get("messaging_product")  # whatsapp, messenger, instagram
+
+                if canal not in ["whatsapp", "messenger", "instagram"]:
+                    continue  # Ignorar otros productos Meta
+
+                messages = value.get("messages", [])
+                if not messages:
+                    continue
+
+                for msg in messages:
+                    canal_id = msg.get("from")  # ID del remitente
+                    text = msg.get("text", {}).get("body")
+
+                    if not canal_id or not text:
+                        continue
+
+                    # Procesar el mensaje con el motor de chat
+                    respuesta = procesar_mensaje_chat(
+                        db=db,
+                        empresa_id=empresa.id,
+                        canal=CanalAcceso(canal),
+                        canal_id=canal_id,
+                        mensaje=text
+                    )
+
+                    # Enviar respuesta al mismo canal de Meta
+                    send_meta_message(
+                        empresa=empresa,
+                        canal=canal,
+                        to=canal_id,
+                        message=respuesta.content
+                    )
+
+        return {"status": "ok"}
+
+    except Exception as e:
+        print(f"Error en webhook Meta: {e}")
+        raise HTTPException(status_code=500, detail=f"Error en webhook Meta: {e}")
+

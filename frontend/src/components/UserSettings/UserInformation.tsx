@@ -91,9 +91,7 @@ const UserInformation = () => {
 
   return (
     <Container maxW="full">
-      <Heading size="sm" py={4}>
-        Datos del usuario
-      </Heading>
+   
       <Box
         w={{ sm: "full", md: "sm" }}
         as="form"

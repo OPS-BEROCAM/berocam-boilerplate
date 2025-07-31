@@ -65,7 +65,7 @@ function SignUp() {
       apellido_2: data.segundo_apellido,
     },{
     onSuccess: () => {
-      navigate({ to: `/${dominio}/login` })
+      navigate({ to: "/$dominio/login", params: { dominio } } )
     },
   },)
   }
@@ -173,7 +173,7 @@ function SignUp() {
 
         <Text>
           ¿Ya tiene cuenta?{" "}
-          <RouterLink to={`/${dominio}/login`} className="main-link">
+          <RouterLink to="/$dominio/login" params ={{dominio}} className="main-link">
             Acceda
           </RouterLink>
         </Text>

@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, List
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Boolean, ForeignKey
+from sqlalchemy import String, Boolean, ForeignKey, UniqueConstraint
 from uuid import UUID, uuid4
 from pydantic import EmailStr
 from app.models.base import Base
@@ -18,7 +18,7 @@ class User(Base):
     __tablename__ = "user"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    email: Mapped[EmailStr] = mapped_column(String(255), index=True)
+    email: Mapped[EmailStr] = mapped_column(String(255), nullable=True)
   
     nombre: Mapped[Optional[str]] = mapped_column(String, default=None)
     apellido_1: Mapped[Optional[str]] = mapped_column(String, default=None)
@@ -57,6 +57,7 @@ class User(Base):
     def full_name(self) -> str:
         return " ".join(filter(None, [self.nombre, self.apellido_1, self.apellido_2]))
 
-
-
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "email", name="uq_empresa_email"),
+    )
 

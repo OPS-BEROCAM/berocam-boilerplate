@@ -6,6 +6,14 @@ import { defineConfig } from "vite"
 // https://vitejs.dev/config/
 export default defineConfig({
   base: "/", 
+   server: {
+    allowedHosts: [
+      '3a4173c82f53.ngrok-free.app','methodology-passed-capabilities-remarkable.trycloudflare.com' // tu dominio de ngrok
+    ],
+    headers: {
+      "ngrok-skip-browser-warning": "false", // Evita el mensaje de advertencia de ngrok
+    }
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

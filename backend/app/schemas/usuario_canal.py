@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 from uuid import UUID
 from enum import Enum
+from datetime import datetime   
 from typing import Optional
 
 
@@ -8,7 +9,7 @@ from typing import Optional
 class CanalAcceso(str, Enum):
     whatsapp = "whatsapp"
     facebook = "facebook"
-    telegram = "telegram"
+    instagram = "instagram"
     web = "web"
 
 
@@ -27,6 +28,8 @@ class UsuarioCanalCreate(UsuarioCanalBase):
 class UsuarioCanalUpdate(BaseModel):
     canal: Optional[CanalAcceso] = None
     canal_id: Optional[str] = Field(None, max_length=128)
+    fecha_baja: Optional[datetime] = None  # opcional, para desactivar canal
+
 
 
 # Para respuesta de lectura
@@ -34,6 +37,8 @@ class UsuarioCanalRead(UsuarioCanalBase):
     id: UUID
     user_id: UUID
     empresa_id: UUID
+    fecha_alta: datetime
+    fecha_baja: Optional[datetime] = None
 
     class Config:
         from_attributes = True

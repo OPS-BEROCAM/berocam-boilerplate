@@ -5,7 +5,7 @@ from typing import Optional, List
 
 # Base común para usuario
 class UserBase(BaseModel):
-    email: EmailStr = Field(..., max_length=255)
+    email: Optional[EmailStr] = Field(..., max_length=255)
     is_active: bool = True
     role_id: Optional[uuid.UUID] = None
     nombre: Optional[str] = None
@@ -20,7 +20,7 @@ class UserCreate(UserBase):
 
 # Esquema para registro (por usuarios públicos)
 class UserRegister(BaseModel):
-    email: EmailStr = Field(..., max_length=255)
+    email: Optional[EmailStr] = Field(..., max_length=255)
     password: str = Field(..., min_length=8, max_length=40)
     nombre: Optional[str] = None
     apellido_1: Optional[str] = None

@@ -1,6 +1,7 @@
-import { useMatches } from '@tanstack/react-router'
+// src/hooks/useDominio.ts
+import { useParams } from "@/hooks/useParams"
 
-export const useDominio = () => {
-  const matches = useMatches()
-  return matches.find(m => m.params?.dominio)?.params?.dominio
+export const useDominio = (): string | undefined => {
+  const { dominio } = useParams<{ dominio?: string }>()
+  return dominio
 }

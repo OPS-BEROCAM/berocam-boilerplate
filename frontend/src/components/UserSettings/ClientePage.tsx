@@ -1,51 +1,43 @@
 import {
+  Button,
   Container,
   Flex,
   Heading,
-  Button,
   useDisclosure,
-  
 } from "@chakra-ui/react"
 import { useState } from "react"
-import type { ClienteOut } from "@/client/ClienteOut"
-import { useClientesUsuario } from "@/hooks/useClientesUsuario"
+import type { ClienteOut } from "@/client"
+import { ClienteModal } from "@/components/Clientes/ClientesModal"
 import { ClientesTable } from "@/components/Clientes/ClientesTable"
-import { ClienteModal } from "@/components/Clientes/ClienteModal"
 
 export function ClientesPage() {
-  const { isOpen, onOpen, onClose } = useDisclosure()
+  const { open, onOpen, onClose } = useDisclosure()
   const [clienteSeleccionado, setClienteSeleccionado] = useState<ClienteOut | undefined>()
-  const toast = useToast()
 
   const abrirNuevoCliente = () => {
     setClienteSeleccionado(undefined)
     onOpen()
   }
 
-  const abrirEditarCliente = (cliente: ClienteOut) => {
+  const abrirEdicionCliente = (cliente: ClienteOut) => {
     setClienteSeleccionado(cliente)
     onOpen()
-  }
-
-  const cerrarModal = () => {
-    setClienteSeleccionado(undefined)
-    onClose()
   }
 
   return (
     <Container maxW="full">
       <Flex justifyContent="space-between" alignItems="center" pt={12}>
-        <Heading size="lg">Gestión de Clientes</Heading>
+       {/* <Heading size="lg">Datos de clientes gestionados</Heading> */}
         <Button colorScheme="teal" onClick={abrirNuevoCliente}>
-          Nuevo Cliente
+          Nueva Cuenta
         </Button>
       </Flex>
 
-      <ClientesTable onEditarCliente={abrirEditarCliente} />
+      <ClientesTable onEditarCliente={abrirEdicionCliente} />
 
       <ClienteModal
-        isOpen={isOpen}
-        onClose={cerrarModal}
+        isOpen={open}
+        onClose={onClose}
         initialData={clienteSeleccionado}
       />
     </Container>

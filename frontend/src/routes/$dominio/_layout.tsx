@@ -19,7 +19,7 @@ export const DominioLayoutRoute = createRoute({
     if (!isLoggedIn()) {
       
       throw redirect({
-        to: `/${params.dominio}/login`,
+        to: `/${params.dominio}/login`,params: { dominio: params.dominio },
       })
     } else {
       console.log("🚀 Entró en el layout de dominio")
@@ -51,7 +51,7 @@ function Layout() {
   if (!isLogin && (!locationContieneDominio || dominio !== dominioUsuario)) {
     const nuevaRuta = location.pathname.replace(`/${dominio}`, `/${dominioUsuario}`)
     console.warn(`Dominio inválido. Redirigiendo de ${dominio} a ${nuevaRuta}`)
-    navigate({ to: nuevaRuta, replace: true })  // ← redirección silenciosa
+    navigate({ to: nuevaRuta, params:{dominio}, replace: true })  // ← redirección silenciosa
   }
 }, [dominio, user, location.pathname])
 

@@ -12,6 +12,7 @@ import { isLoggedIn } from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
 import { confirmPasswordRules, handleError, passwordRules } from "@/utils"
 import { rootRoute } from "../__root"
+import { useDominio } from "@/hooks/useDominio"
 
 interface NewPasswordForm extends NewPassword {
   confirm_password: string
@@ -21,10 +22,12 @@ export const DominioResetPasswordRoute = createRoute({
   path: "/$dominio/reset-password",
   getParentRoute: () => rootRoute,
   component: ResetPassword,
-  beforeLoad: async () => {
+  beforeLoad: async ({ params }) => {
+    const { dominio } = params
+    if (!dominio) throw new Error("Falta el parámetro dominio en la URL")
     if (isLoggedIn()) {
       throw redirect({
-        to: "/",
+        to: "/$dominio", params : { dominio },
       })
     }
   },
@@ -46,7 +49,8 @@ function ResetPassword() {
   })
   const { showSuccessToast } = useCustomToast()
   const navigate = useNavigate()
-
+  const dominio = useDominio()    
+  if (!dominio) throw new Error("No se encontró el dominio en la URL")  
   const resetPassword = async (data: NewPassword) => {
     const token = new URLSearchParams(window.location.search).get("token")
     if (!token) return
@@ -61,7 +65,7 @@ function ResetPassword() {
     onSuccess: () => {
       showSuccessToast("Contraseña actualizada correctamente.")
       reset()
-      navigate({ to: "/login" })
+      navigate( {to: "/$dominio/login", params: { dominio }})
     },
     onError: (err: ApiError) => {
       handleError(err)
