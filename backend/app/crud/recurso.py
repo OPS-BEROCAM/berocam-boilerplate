@@ -1,0 +1,35 @@
+from sqlalchemy.orm import Session
+from app.models.recurso import Recurso
+from app.schemas.recurso import RecursoCreate, RecursoUpdate
+
+
+class CRUDRecurso:
+    def get(self, db: Session, id: str):
+        return db.query(Recurso).filter(Recurso.id == id).first()
+
+    def get_by_empresa(self, db: Session, empresa_id: str):
+        return db.query(Recurso).filter(Recurso.empresa_id == empresa_id).all()
+
+    def create(self, db: Session, obj_in: RecursoCreate):
+        db_obj = Recurso(**obj_in.model_dump())
+        db.add(db_obj)
+        db.commit()
+        db.refresh(db_obj)
+        return db_obj
+
+    def update(self, db: Session, db_obj: Recurso, obj_in: RecursoUpdate):
+        for field, value in obj_in.model_dump(exclude_unset=True).items():
+            setattr(db_obj, field, value)
+        db.commit()
+        db.refresh(db_obj)
+        return db_obj
+
+    def remove(self, db: Session, id: str):
+        obj = db.query(Recurso).get(id)
+        if obj:
+            db.delete(obj)
+            db.commit()
+        return obj
+
+
+crud_recurso = CRUDRecurso()
