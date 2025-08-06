@@ -15,7 +15,7 @@ class CRUDServicio:
 
     # Crear nuevo servicio
     def create(self, db: Session, obj_in: ServicioCreate, empresa_id: UUID) -> Servicio:
-        db_obj = Servicio(**obj_in.dict(), empresa_id=empresa_id)
+        db_obj = Servicio(**obj_in.model_dump(), empresa_id=empresa_id)
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
@@ -23,7 +23,7 @@ class CRUDServicio:
 
     # Actualizar un servicio existente
     def update(self, db: Session, db_obj: Servicio, obj_in: ServicioUpdate) -> Servicio:
-        for field, value in obj_in.dict(exclude_unset=True).items():
+        for field, value in obj_in.model_dump(exclude_unset=True).items():
             setattr(db_obj, field, value)
         db.commit()
         db.refresh(db_obj)

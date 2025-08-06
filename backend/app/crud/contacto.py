@@ -19,14 +19,14 @@ class CRUDContacto:
         return db.query(Contacto).filter(Contacto.user_id == user_id).all()
 
     def create_contacto(self, db: Session, contacto_in: ContactoCreate) -> Contacto:
-        contacto = Contacto(**contacto_in.dict())
+        contacto = Contacto(**contacto_in.model_dump())
         db.add(contacto)
         db.commit()
         db.refresh(contacto)
         return contacto
 
     def update_contacto(self, db: Session, contacto: Contacto, contacto_in: ContactoUpdate) -> Contacto:
-        for field, value in contacto_in.dict(exclude_unset=True).items():
+        for field, value in contacto_in.model_dump(exclude_unset=True).items():
             setattr(contacto, field, value)
         db.commit()
         db.refresh(contacto)

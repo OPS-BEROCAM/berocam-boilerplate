@@ -27,7 +27,7 @@ class CRUDDireccionCliente:
         )
 
     def create(self, db: Session,  obj_in: DireccionClienteCreate, empresa_id: UUID) -> DireccionCliente:
-        direccion = DireccionCliente(**obj_in.dict(), empresa_id=empresa_id  )
+        direccion = DireccionCliente(**obj_in.model_dump(), empresa_id=empresa_id  )
         db.add(direccion)
         db.commit()
         db.refresh(direccion)
@@ -36,7 +36,7 @@ class CRUDDireccionCliente:
     def update(
         self, db: Session, db_obj: DireccionCliente, obj_in: DireccionClienteUpdate
     ) -> DireccionCliente:
-        for field, value in obj_in.dict(exclude_unset=True).items():
+        for field, value in obj_in.model_dump(exclude_unset=True).items():
             setattr(db_obj, field, value)
         db.add(db_obj)
         db.commit()

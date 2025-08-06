@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, constr
+from pydantic import BaseModel, EmailStr, constr, ConfigDict
 from typing import Optional
 from uuid import UUID
 
@@ -40,5 +40,5 @@ class EmpresaUpdate(BaseModel):
 class EmpresaOut(EmpresaBase):
     id: UUID
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+

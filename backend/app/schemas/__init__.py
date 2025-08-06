@@ -50,7 +50,7 @@ __all__ = [
     "ChatSessionRead",
     "ChatMessageCreate",
     "ChatMessageRead",
-    "RolesRead,"
+    "RoleRead",
     "ChatRequest",
     "ContactoCreate",
     "ContactoRead",
