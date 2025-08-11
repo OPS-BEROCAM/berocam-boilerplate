@@ -1,9 +1,9 @@
 {
   "compilerOptions": {
-    "baseUrl": "frontend/src",
+    "baseUrl": "./src",
     "paths": {
       "@/*": ["*"]
     }
   },
-  "include": ["frontend/src"]
+  "include": ["src"]
 }

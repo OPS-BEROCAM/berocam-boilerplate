@@ -159,7 +159,7 @@ if settings.USE_REACT_BUILD:
         raise RuntimeError(f"❌ No se encontró el directorio frontend/dist en {frontend_path}")
     
     app.mount("/assets", StaticFiles(directory=assets_path, html=True), name="assets")
-
+    
     @app.get("/")
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(request: Request, full_path: str):

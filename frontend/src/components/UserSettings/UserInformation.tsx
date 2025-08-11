@@ -3,8 +3,7 @@ import {
   Button,
   Container,
   Flex,
-  Heading,
-  Input,
+    Input,
   Text,
 } from "@chakra-ui/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -23,7 +22,7 @@ import { Field } from "../ui/field"
 
 interface UserUpdateForm extends UserUpdateMe {}
 
-const UserInformation = () => {
+const UserInformation = () => {   
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
   const [editMode, setEditMode] = useState(false)

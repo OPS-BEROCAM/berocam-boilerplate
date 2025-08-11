@@ -61,7 +61,7 @@ def create_item(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Any:
-    item = Item(**item_in.dict(), owner_id=current_user.id)
+    item = Item(**item_in.model_dump(), owner_id=current_user.id)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -81,7 +81,7 @@ def update_item(
     if not is_admin(current_user, db) and item.owner_id != current_user.id:
         raise HTTPException(status_code=403, detail="No tienes permisos para modificar este recurso")
 
-    for field, value in item_in.dict(exclude_unset=True).items():
+    for field, value in item_in.model_dump(exclude_unset=True).items():
         setattr(item, field, value)
 
     db.add(item)

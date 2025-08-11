@@ -85,7 +85,8 @@ const EditUser = ({ user }: EditUserProps) => {
   }, [])
 
   useEffect(() => {
-    if (isOpen) {
+    console.log("EditUser useEffect - isOpen:", isOpen, "user:", user, "loadingRoles:", loadingRoles)
+    if (isOpen && !loadingRoles) {
       reset({
         email: user.email,
         role_id: user.role_id ?? "", // ✅ UUID string
@@ -95,8 +96,8 @@ const EditUser = ({ user }: EditUserProps) => {
         apellido_2: user.apellido_2 ?? "",
       })
     }
-  }, [isOpen, user, reset])
-
+  }, [isOpen, user, loadingRoles, reset])
+  
   const mutation = useMutation({
     mutationFn: (data: UserUpdateForm) =>
       UsersService.usersUpdateUser(user.id, {
@@ -226,10 +227,15 @@ const EditUser = ({ user }: EditUserProps) => {
                   </Flex>
                 ) : (
                   <ComboBox
-                    name="role_id"
+                    name="role_id"                 // 🔴 clave del form
                     label="Rol"
-                    options={optionsRoles}
+                    options={optionsRoles}         // { id, descripcion }[]
                     isRequired
+                    placeholder="Escribe para buscar..."
+                    description="Selecciona el rol principal del contacto"
+                    // defaultValue="2"            // opcional: si quieres fijarlo aquí
+                    // disabled                     // opcional
+                    // onChangeExtra={(v) => ...}   // opcional
                   />
                 )}
 

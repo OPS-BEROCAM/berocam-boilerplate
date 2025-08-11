@@ -15,6 +15,7 @@ const items = [
   { icon: FiHome, title: "Agente IA", to: "/$dominio" },
   { icon: FiBriefcase, title: "Mis solicitudes", to: "/$dominio/items" },
   { icon: FiSettings, title: "Mi perfil", to: "/$dominio/settings" },
+
 ]
 
 interface SidebarItemsProps {
@@ -40,7 +41,9 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
 
   
   const baseItems = currentUser?.role_name === "admin"
-    ? [...items, { icon: FiUsers, title: "Gestión de Usuarios", to: "/$dominio/admin" }]
+    ? [...items, { icon: FiUsers, title: "Gestión de Usuarios", to: "/$dominio/admin" }, { icon: FiSettings, title: "Configuración Empresa", to: "/$dominio//empresa/settings" }
+
+    ]
     : items
 
   const finalItems: Item[] = baseItems 
@@ -64,7 +67,7 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
 
   return (
     <>
-      <Text fontSize="xs" px={3} py={2} fontWeight="bold">
+      <Text fontSize="ls" px={3} py={2} fontWeight="bold">
         Opciones
       </Text>
       <Box>{listItems}</Box>

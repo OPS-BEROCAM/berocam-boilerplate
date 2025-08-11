@@ -25,7 +25,7 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
 
 
 def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> User:
-    data = user_in.dict(exclude_unset=True)
+    data = user_in.model_dump(exclude_unset=True)
     if "password" in data:
         data["hashed_password"] = get_password_hash(data.pop("password"))
     for field, value in data.items():

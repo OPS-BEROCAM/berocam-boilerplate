@@ -21,11 +21,12 @@ export function ClientesTable({ onEditarCliente }: ClientesTableProps) {
  
 
   if (isLoading) return <Spinner />
-  if (isError || !cliente) return <p>Error al cargar los datos.</p>
-  console.log("Componente IconButton:",IconButton)  
+  if (isError)  return <p>Error al cargar los datos.</p>
+  else if (!cliente || cliente.length == 0 ) return <p>No hay ninguna acuenta asociada todavía.</p>
+  else
   return (
     <Table.Root>
-      <Table.Header>
+      <Table.Header>  
         <Table.Row>
           <Table.ColumnHeader>Nombre completo</Table.ColumnHeader>
           <Table.ColumnHeader>Documento</Table.ColumnHeader>
@@ -35,36 +36,26 @@ export function ClientesTable({ onEditarCliente }: ClientesTableProps) {
         </Table.Row>
       </Table.Header>
       <Table.Body>
-        <Table.Row key={cliente?.id}>
-          <Table.Cell>
-            {[cliente?.nombre, cliente?.apellido_1, cliente?.apellido_2]
-              .filter(Boolean)
-              .join(" ")}
-          </Table.Cell>
-          <Table.Cell>{cliente?.numero_documento ?? "—"}</Table.Cell>
-          <Table.Cell>{cliente?.email ?? "—"}</Table.Cell>
-          <Table.Cell>{cliente?.telefono ?? "—"}</Table.Cell>
-          <Table.Cell>
-            <Flex gap={2}>
-              <IconButton
-                aria-label="Editar"
-                onClick={() => onEditarCliente(cliente)}
-                
-              >
-              <EditIcon  style={{ width: "1em", height: "1em" } } />
-              </IconButton>
-              <IconButton
-                aria-label="Eliminar"
-                colorScheme="red"
-                onClick={() => {
-                  // aquí podrías lanzar confirmación y eliminación
-                }}
-              >
-              <DeleteIcon style={{ width: "1em", height: "1em" } }/>
-              </IconButton>
-            </Flex>
-          </Table.Cell>
-        </Table.Row>
+        {cliente.map((c) => (
+          <Table.Row key={c.id}>
+            <Table.Cell>
+              {[c.nombre, c.apellido_1, c.apellido_2].filter(Boolean).join(" ")}
+            </Table.Cell>
+            <Table.Cell>{c.numero_documento ?? "—"}</Table.Cell>
+            <Table.Cell>{c.email ?? "—"}</Table.Cell>
+            <Table.Cell>{c.telefono ?? "—"}</Table.Cell>
+            <Table.Cell>
+              <Flex gap={2}>
+                <IconButton aria-label="Editar" onClick={() => onEditarCliente(c)}>
+                  <EditIcon style={{ width: "1em", height: "1em" }} />
+                </IconButton>
+                <IconButton aria-label="Eliminar" colorScheme="red" onClick={() => {/* confirm */}}>
+                  <DeleteIcon style={{ width: "1em", height: "1em" }} />
+                </IconButton>
+              </Flex>
+            </Table.Cell>
+          </Table.Row>
+        ))}
       </Table.Body>
     </Table.Root>
   )

@@ -17,14 +17,14 @@ class CRUDEmpresa:
         return db.query(Empresa).offset(skip).limit(limit).all()
 
     def create(self, db: Session, empresa_in: EmpresaCreate) -> Empresa:
-        empresa = Empresa(**empresa_in.dict())
+        empresa = Empresa(**empresa_in.model_dump())
         db.add(empresa)
         db.commit()
         db.refresh(empresa)
         return empresa
 
     def update(self, db: Session, empresa: Empresa, empresa_in: EmpresaUpdate) -> Empresa:
-        for field, value in empresa_in.dict(exclude_unset=True).items():
+        for field, value in empresa_in.model_dump(exclude_unset=True).items():
             setattr(empresa, field, value)
         db.commit()
         db.refresh(empresa)

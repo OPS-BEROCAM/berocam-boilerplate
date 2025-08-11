@@ -6,5 +6,6 @@ import type { CanalAcceso } from './CanalAcceso';
 export type UsuarioCanalUpdate = {
     canal?: (CanalAcceso | null);
     canal_id?: (string | null);
+    fecha_baja?: (string | null);
 };
 

@@ -88,7 +88,14 @@ class Settings(BaseSettings):
     MICROSOFT_CLIENT_SECRET:str | None = None
     MICROSOFT_TENANT_ID:str | None = None
     META_API_BASE_URL:str  | None = "https://graph.facebook.com/v23.0"
+    # Azure Blob Storage
+ 
+    AZURE_STORAGE_ACCOUNT: str | None = None
+    AZURE_STORAGE_KEY: str | None = None          # si se uasa Managed Identity, podrás omitirla
+    AZURE_STORAGE_CONTAINER: str = "data"  # contenedor único  
+    LOCAL_MEDIA_DIR: str = ".dev_media"           # carpeta local para ENVIRONMENT="local"
     
+
     @model_validator(mode="after")
     def _set_default_emails_from(self) -> Self:
         if not self.EMAILS_FROM_NAME:

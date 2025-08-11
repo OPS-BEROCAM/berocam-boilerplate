@@ -44,7 +44,7 @@ function UsersTable() {
     ...getUsersQueryOptions({ page }),
     placeholderData: (prevData) => prevData,
   })
-  console.log("DATA:", data, "IS_LOADING:", isLoading)
+   
  
   const { dominio } = DominioAdminRoute.useParams()
 
@@ -57,6 +57,7 @@ function UsersTable() {
   if (isLoading) return <PendingUsers />
 
   return (
+    
     <>
       <Table.Root size={{ base: "sm", md: "md" }}>
         <Table.Header>
@@ -85,8 +86,16 @@ function UsersTable() {
               <Table.Cell>{user.role_name}</Table.Cell>
               <Table.Cell>{user.is_active ? "Active" : "Inactive"}</Table.Cell>
               <Table.Cell>
+                {(() => {
+                  console.log("📥 Props que se envían a UserActionsMenu:", {
+                    user,
+                    disabled: currentUser?.id === user.id
+                  })
+                  return null
+                })()}
                 <UserActionsMenu
                   user={user}
+                  
                   disabled={currentUser?.id === user.id}
                 />
               </Table.Cell>
@@ -114,7 +123,7 @@ function UsersTable() {
 function Admin() {
   return (
     <Container maxW="full">
-      <Heading size="lg" pt={12}>
+      <Heading size="lg" pt={0}>
         Gestión de Usuarios
       </Heading>
       <AddUser />

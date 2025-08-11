@@ -13,6 +13,7 @@
 import { Route as rootRoute } from './routes/__root'
 import { Route as DominioIndexImport } from './routes/$dominio/index'
 import { Route as DominioSignupImport } from './routes/$dominio/signup'
+import { Route as DominioSettingsEmpresaImport } from './routes/$dominio/settingsEmpresa'
 import { Route as DominioSettingsImport } from './routes/$dominio/settings'
 import { Route as DominioResetPasswordImport } from './routes/$dominio/reset-password'
 import { Route as DominioRecoverPasswordImport } from './routes/$dominio/recover-password'
@@ -30,6 +31,11 @@ const DominioIndexRoute = DominioIndexImport.update({
 
 const DominioSignupRoute = DominioSignupImport.update({
   path: '/$dominio/signup',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioSettingsEmpresaRoute = DominioSettingsEmpresaImport.update({
+  path: '/$dominio/settingsEmpresa',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -100,6 +106,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioSettingsImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/settingsEmpresa': {
+      preLoaderRoute: typeof DominioSettingsEmpresaImport
+      parentRoute: typeof rootRoute
+    }
     '/$dominio/signup': {
       preLoaderRoute: typeof DominioSignupImport
       parentRoute: typeof rootRoute
@@ -121,6 +131,7 @@ export const routeTree = rootRoute.addChildren([
   DominioRecoverPasswordRoute,
   DominioResetPasswordRoute,
   DominioSettingsRoute,
+  DominioSettingsEmpresaRoute,
   DominioSignupRoute,
   DominioIndexRoute,
 ])

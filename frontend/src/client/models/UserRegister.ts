@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export type UserRegister = {
-    email: string;
+    email: (string | null);
     password: string;
     nombre?: (string | null);
     apellido_1?: (string | null);

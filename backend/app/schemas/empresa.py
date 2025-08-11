@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, constr
+from pydantic import BaseModel, ConfigDict, EmailStr, constr
 from typing import Optional
 from uuid import UUID
 
@@ -42,3 +42,10 @@ class EmpresaOut(EmpresaBase):
 
     class Config:
         from_attributes = True
+        
+class EmpresaPublicaRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    nombre: str
+    dominio: str
+    logo_url: Optional[str] = None
+    color_primario: Optional[str] = None

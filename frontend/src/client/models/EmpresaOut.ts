@@ -10,6 +10,13 @@ export type EmpresaOut = {
     logo_url?: (string | null);
     color_primario?: (string | null);
     restricciones_generales_cobertura?: (string | null);
+    whatsapp_phone_number_id?: (string | null);
+    whatsapp_business_account_id?: (string | null);
+    whatsapp_access_token?: (string | null);
+    facebook_page_id?: (string | null);
+    facebook_access_token?: (string | null);
+    instagram_account_id?: (string | null);
+    instagram_access_token?: (string | null);
     id: string;
 };
 

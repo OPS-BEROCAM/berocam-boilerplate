@@ -4,6 +4,7 @@ import { rootRoute } from './routes/__root'
 import { DominioIndexRoute } from './routes/$dominio/index'
 import { DominioSignupRoute } from './routes/$dominio/signup'
 import { DominioSettingsRoute } from './routes/$dominio/settings'
+import { DominioSettingsEmpresaRoute } from './routes/$dominio/settingsEmpresa'
 import { DominioResetPasswordRoute } from './routes/$dominio/reset-password'
 import { DominioRecoverPasswordRoute } from './routes/$dominio/recover-password'
 import { DominioLoginRoute } from './routes/$dominio/login'
@@ -25,7 +26,8 @@ export const routeTree = rootRoute.addChildren([
 	  DominioIndexRoute,             // /$dominio/
     DominioSettingsRoute,          // /$dominio/settings
     DominioAdminRoute,             // /$dominio/admin
-    DominioItemsRoute            // /$dominio/items
+    DominioItemsRoute,           // /$dominio/items
+    DominioSettingsEmpresaRoute            // /$dominio/empresa/settings
     ])
 ])
 

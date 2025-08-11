@@ -1,8 +1,8 @@
 from fastapi import APIRouter
 from app.core.config import settings
 
-from app.api.routes import (items, login, private, users, utils, chat, roles,empresa,
-                            cliente, direccion_cliente, usuario_canal, servicio, orden_servicio,detalle_orden_servicio,contacto)
+from app.api.routes import (items, login, private, users, utils, chat, roles,empresa,empresapublica,    
+                            cliente, direccion_cliente, usuario_canal, servicio, orden_servicio,detalle_orden_servicio,contacto,media)
 
  
 api_router = APIRouter()
@@ -20,5 +20,7 @@ api_router.include_router(servicio.router)
 api_router.include_router(orden_servicio.router)
 api_router.include_router(detalle_orden_servicio.router)
 api_router.include_router(contacto.router)
+api_router.include_router(empresapublica.router)
+api_router.include_router(media.router)   
 if settings.ENVIRONMENT == "local":
     api_router.include_router(private.router)

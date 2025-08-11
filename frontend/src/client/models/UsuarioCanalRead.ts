@@ -9,5 +9,7 @@ export type UsuarioCanalRead = {
     id: string;
     user_id: string;
     empresa_id: string;
+    fecha_alta: string;
+    fecha_baja?: (string | null);
 };
 

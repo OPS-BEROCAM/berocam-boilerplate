@@ -131,7 +131,7 @@ def generate_test_email(email_to: str) -> EmailData:
 
 def generate_reset_password_email(email_to: str, email: str, token: str, dominio: str) -> EmailData:
     project_name = settings.PROJECT_NAME
-    subject = f"{project_name} - Password recovery for user {email}"
+    subject = f"{project_name} -{dominio} - Recuperación de contraseña {email}"
     link = f"{settings.FRONTEND_HOST}/{dominio}/reset-password?token={token}"
     html_content = render_email_template(
         template_name="reset_password.html",
@@ -150,7 +150,7 @@ def generate_new_account_email(
     email_to: str, username: str, password: str,dominio
 ) -> EmailData:
     project_name = settings.PROJECT_NAME
-    subject = f"{project_name} - New account for user {username}"
+    subject = f"{project_name} -{dominio} - Nuevo usuario: {username}"
     html_content = render_email_template(
         template_name="new_account.html",
         context={

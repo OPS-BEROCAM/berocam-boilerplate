@@ -1,4 +1,4 @@
-import { Container, Flex, Image, Input, Text } from "@chakra-ui/react"
+import { Container, Flex, Image, Input, Text,Box } from "@chakra-ui/react"
 import { Link as RouterLink, redirect, createRoute } from "@tanstack/react-router"
 import { type SubmitHandler, useForm } from "react-hook-form"
 import { FiLock, FiUser } from "react-icons/fi"
@@ -10,7 +10,9 @@ import { InputGroup } from "@/components/ui/input-group"
 import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { confirmPasswordRules, emailPattern, passwordRules } from "@/utils"
-import Logo from "/assets/images/logoChatbot.svg"
+import { useEmpresaPublica } from "@/hooks/useEmpresaPublica" 
+import LogoSrc from "/assets/images/logoChatbot.svg"
+
 import { rootRoute } from "../__root"
 
 interface UserRegisterForm extends UserRegister {
@@ -70,6 +72,15 @@ function SignUp() {
   },)
   }
 
+   const { data: empresa ,isLoading,isFetching} = useEmpresaPublica();
+    const apiBase = import.meta.env.VITE_API_URL;
+      // ¿Sigue cargando?
+    const loading = !empresa && (isLoading || isFetching);
+  
+    const logoSrc = empresa?.logo_url
+    ? `${apiBase}/api/v1/${empresa.dominio}/media/file/${encodeURIComponent(empresa.logo_url)}`
+    : undefined;
+
   return (
     <Flex flexDir={{ base: "column", md: "row" }} justify="center" h="100vh">
       <Container
@@ -81,14 +92,18 @@ function SignUp() {
         gap={4}
         centerContent
       >
+       {loading ? (
+        <Box w="16rem" h="6rem" rounded="md" bg="gray.100" mb={4} />
+      ) : (
         <Image
-          src={Logo}
-          alt="Logo de Berocam Chatbot"
-          maxHeight="80px"
+          src={logoSrc ?? LogoSrc} // fallback SOLO si no hay logo en backend
+          alt={`Logo ${empresa?.nombre ?? ''}`}
+          height="auto"
           maxW="2xs"
           alignSelf="center"
           mb={4}
         />
+      )}
 
         <Field invalid={!!errors.nombre} errorText={errors.nombre?.message}>
           <InputGroup w="100%" startElement={<FiUser />}>

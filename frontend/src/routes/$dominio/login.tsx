@@ -1,4 +1,4 @@
-import { Container, Image, Input, Text } from "@chakra-ui/react"
+import { Container, Image, Input, Text,Box } from "@chakra-ui/react"
 import {
   Link as RouterLink,
   createRoute,
@@ -14,7 +14,10 @@ import { Field } from "@/components/ui/field"
 import { InputGroup } from "@/components/ui/input-group"
 import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
-import Logo from "/assets/images/logoChatbot.svg"
+import {useDominio} from "@/hooks/useDominio"
+import { useEmpresaPublica } from "@/hooks/useEmpresaPublica" 
+import LogoSrc from "/assets/images/logoChatbot.svg"
+
 import { emailPattern, passwordRules } from "@/utils"
 import { rootRoute } from "../__root" // Asegúrate de que el path es correcto
 
@@ -28,16 +31,17 @@ export const DominioLoginRoute = createRoute({
     const { dominio } = params
     if (!dominio) throw new Error("Falta el parámetro dominio en la URL")
     if (isLoggedIn()) {
-      console.log("🚀 Usuario ya está logueado, redirigiendo a /$dominio")
+       
       throw redirect({
         to: "/$dominio", params: { dominio },
       })
     } else {
-      console.log("🚀 Entró en la ruta de login")
+       
     }
   },
 })
-import {useDominio} from "@/hooks/useDominio"
+
+ 
 
 function Login() {
   const  dominio  = useDominio()
@@ -67,10 +71,18 @@ function Login() {
       // error ya manejado por useAuth
     }
   }
+  const { data: empresa ,isLoading,isFetching} = useEmpresaPublica();
+  const apiBase = import.meta.env.VITE_API_URL;
+    // ¿Sigue cargando?
+  const loading = !empresa && (isLoading || isFetching);
 
+  const logoSrc = empresa?.logo_url
+  ? `${apiBase}/api/v1/${empresa.dominio}/media/file/${encodeURIComponent(empresa.logo_url)}`
+  : undefined;
  
 
   return (
+
     <Container
       as="form"
       onSubmit={handleSubmit(onSubmit)}
@@ -81,14 +93,18 @@ function Login() {
       gap={4}
       centerContent
     >
-      <Image
-        src={Logo}
-        alt="Logo del chatbot de Berocam"
-        height="auto"
-        maxW="2xs"
-        alignSelf="center"
-        mb={4}
-      />
+     {loading ? (
+        <Box w="16rem" h="6rem" rounded="md" bg="gray.100" mb={4} />
+      ) : (
+        <Image
+          src={logoSrc ?? LogoSrc} // fallback SOLO si no hay logo en backend
+          alt={`Logo ${empresa?.nombre ?? ''}`}
+          height="auto"
+          maxW="2xs"
+          alignSelf="center"
+          mb={4}
+        />
+      )}
       <Field
         invalid={!!errors.username}
         errorText={errors.username?.message || !!error}

@@ -3,7 +3,7 @@ from typing import Optional
 from uuid import UUID
 from datetime import date
 from enum import Enum
-
+from app.schemas import ContactoCreate
 
 # 🧩 Enum igual que en el modelo
 class TipoCliente(str, Enum):
@@ -62,3 +62,7 @@ class ClienteOut(ClienteBase):
     empresa_id: UUID
 
  
+
+
+class ClienteConContactoCreate(ClienteBase):
+    user_id: Optional[UUID] = None

@@ -68,6 +68,7 @@ def recover_password(email: str, session: SessionDep,empresa = Depends(get_empre
     email_data = generate_reset_password_email(
         email_to=user.email, email=email, token=password_reset_token,dominio=empresa.dominio if empresa else None
     )
+    print("📧 Enviando correo electrónico de recuperación de contraseña:", email_data)
     send_email(
         email_to=user.email,
         subject=email_data.subject,

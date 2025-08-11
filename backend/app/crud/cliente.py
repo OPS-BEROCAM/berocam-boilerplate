@@ -26,14 +26,14 @@ class CRUDCliente:
         ).first()
 
     def create(self, db: Session, cliente_in: ClienteCreate, empresa_id: UUID) -> Cliente:
-        cliente = Cliente(**cliente_in.dict(), empresa_id=empresa_id)
+        cliente = Cliente(**cliente_in.model_dump(), empresa_id=empresa_id)
         db.add(cliente)
         db.commit()
         db.refresh(cliente)
         return cliente
 
     def update(self, db: Session, db_obj: Cliente, cliente_in: ClienteUpdate) -> Cliente:
-        for campo, valor in cliente_in.dict(exclude_unset=True).items():
+        for campo, valor in cliente_in.model_dump(exclude_unset=True).items():
             setattr(db_obj, campo, valor)
         db.commit()
         db.refresh(db_obj)
@@ -44,13 +44,18 @@ class CRUDCliente:
         db.commit()
         return db_obj
 
-    def get_by_user_id(self, db: Session, user_id: UUID, empresa_id: UUID) -> Optional[Cliente]:
+    def get_by_user_id(self, db: Session, user_id: UUID, empresa_id: UUID) ->List[Cliente]:
         return (
             db.query(Cliente)
             .join(Cliente.contactos)
             .filter(Contacto.user_id == user_id, Cliente.empresa_id == empresa_id)
-            .first()
+            .all()
     
         )
+    def dar_de_baja(db: Session, cliente: Cliente):
+        cliente.fecha_baja = datetime.utcnow()
+        db.commit()
+        db.refresh(cliente)
+        return cliente
 
 crud_cliente = CRUDCliente()

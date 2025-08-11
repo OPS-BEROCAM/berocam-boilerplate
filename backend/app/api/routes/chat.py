@@ -117,13 +117,13 @@ def get_current_session_history(
     )
 
 
-VERIFY_TOKEN = "CH BOT BER O CAM TOKEN 202508#@@#"  # Debe coincidir con el configurado en Meta
+VERIFY_TOKEN = "CHBOTBEROCAMTOKEN202508"  # Debe coincidir con el configurado en Meta
 
 @router.get("/meta/webhook")
 async def verify_meta_webhook(request: Request):
     mode = request.query_params.get("hub.mode")
     token = request.query_params.get("hub.verify_token")
-    challenge = request.query_params.get("hub.challenge")
+    challenge = request.query_params.get("hub.challenge")   
     print(f"Verifying Meta webhook: mode={mode}, token={token}, challenge={challenge}") 
     if mode == "subscribe" and token == VERIFY_TOKEN:
         return PlainTextResponse(content=challenge, status_code=200)

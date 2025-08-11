@@ -36,7 +36,7 @@ class CRUDUsuarioCanal:
         return query.all()
 
     def create(self, db: Session, obj_in: UsuarioCanalCreate, empresa_id: UUID) -> UsuarioCanal:
-        data = obj_in.dict()
+        data = obj_in.model_dump()
         data["empresa_id"] = empresa_id
         data["fecha_alta"] = datetime.utcnow()  # <-- asignar fecha de alta
         canal = UsuarioCanal(**data)
@@ -46,7 +46,7 @@ class CRUDUsuarioCanal:
         return canal
 
     def update(self, db: Session, db_obj: UsuarioCanal, obj_in: UsuarioCanalUpdate) -> UsuarioCanal:
-        for field, value in obj_in.dict(exclude_unset=True).items():
+        for field, value in obj_in.model_dump(exclude_unset=True).items():
             setattr(db_obj, field, value)
         db.commit()
         db.refresh(db_obj)

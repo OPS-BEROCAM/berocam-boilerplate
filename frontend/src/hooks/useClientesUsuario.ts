@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ClientesService, UserPublic, } from "@/client"
+ 
 
 function useClientesUsuario() {
   const queryClient = useQueryClient()
@@ -8,9 +9,9 @@ function useClientesUsuario() {
   return useQuery({
     queryKey: ["clientes", currentUser?.id],
     queryFn: async () => {
-      if (!currentUser) throw new Error("No hay usuario")
-      const cliente = await ClientesService.clientesObtenerClientePorUsuario(currentUser.id)
-      return cliente
+      if (!currentUser) throw new Error("No hay usuario") 
+      return await ClientesService.clientesObtenerClientesPorUsuario(currentUser.id)
+
     },
     enabled: !!currentUser,
   })

@@ -16,6 +16,7 @@ import { ClientesService, TipoCliente } from "@/client"
 import type { ClienteCreate, ClienteUpdate, ClienteOut } from "@/client"
 import { useQueryClient } from "@tanstack/react-query"
 import { toaster } from "@/components/ui/toaster"
+ 
 
 const schema = z.object({
   tipo_cliente: z.enum(["persona", "empresa"]),
@@ -28,7 +29,7 @@ const schema = z.object({
   sexo: z.string().optional(),
   fecha_nacimiento: z.string().optional(),
   telefono: z.string().min(5),
-  email: z.string().email(),
+  email: z.email(),
 })
 
 type FormData = z.infer<typeof schema>
@@ -63,7 +64,7 @@ function getDefaultDocument(tipo: "persona" | "empresa") {
 
 export function ClienteModal({ isOpen, onClose, initialData }: ClienteModalProps) {
   const queryClient = useQueryClient()
-
+   
   // Declaramos el form
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -164,15 +165,24 @@ export function ClienteModal({ isOpen, onClose, initialData }: ClienteModalProps
           apellido_2: data.apellido_2 ?? null,
           sexo: data.sexo ?? null,
           fecha_nacimiento: data.fecha_nacimiento ?? null,
+          
         }
-        await ClientesService.clientesCrearCliente(sanitizedData)
+        await ClientesService.clientesCrearClienteConContacto(sanitizedData)
         toaster.create({ type: "success", title: "Cliente creado" })
       }
       await queryClient.invalidateQueries({ queryKey: ["clientes"] })
       onClose()
-    } catch (error) {
-      toaster.create({ type: "error", title: "Error al guardar cliente" })
-    }
+    } 
+    catch (error: any) {
+      
+      const detail = error?.body?.detail || error?.message || "Error inesperado"
+
+      toaster.create({
+        type: "error",
+        title: "Error al guardar cliente",
+        description: typeof detail === "string" ? detail : JSON.stringify(detail),
+      })
+}
   }
 
   return (

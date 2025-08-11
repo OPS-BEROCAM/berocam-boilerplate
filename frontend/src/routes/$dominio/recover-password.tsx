@@ -1,4 +1,4 @@
-import { Container, Heading, Input, Text } from "@chakra-ui/react"
+import { Container, Heading, Input, Text,Box,Image } from "@chakra-ui/react"
 import { useMutation } from "@tanstack/react-query"
 import { createRoute, redirect } from "@tanstack/react-router"
 import { type SubmitHandler, useForm } from "react-hook-form"
@@ -16,6 +16,8 @@ import { rootRoute } from "../__root"
 interface FormData {
   email: string
 }
+import { useEmpresaPublica } from "@/hooks/useEmpresaPublica" 
+import LogoSrc from "/assets/images/logoChatbot.svg"
 
 export const DominioRecoverPasswordRoute = createRoute({
   path: "/$dominio/recover-password",
@@ -57,7 +59,15 @@ function RecoverPassword() {
   const onSubmit: SubmitHandler<FormData> = async (data) => {
     mutation.mutate(data)
   }
-
+  const { data: empresa ,isLoading,isFetching} = useEmpresaPublica();
+      const apiBase = import.meta.env.VITE_API_URL;
+        // ¿Sigue cargando?
+      const loading = !empresa && (isLoading || isFetching);
+    
+      const logoSrc = empresa?.logo_url
+      ? `${apiBase}/api/v1/${empresa.dominio}/media/file/${encodeURIComponent(empresa.logo_url)}`
+      : undefined;
+      
   return (
     <Container
       as="form"
@@ -69,6 +79,18 @@ function RecoverPassword() {
       gap={4}
       centerContent
     >
+      {loading ? (
+        <Box w="16rem" h="6rem" rounded="md" bg="gray.100" mb={4} />
+      ) : (
+        <Image
+          src={logoSrc ?? LogoSrc} // fallback SOLO si no hay logo en backend
+          alt={`Logo ${empresa?.nombre ?? ''}`}
+          height="auto"
+          maxW="2xs"
+          alignSelf="center"
+          mb={4}
+        />
+      )}
       <Heading size="xl" color="ui.main" textAlign="center" mb={2}>
         Recuperación de contraseña
       </Heading>

@@ -1,4 +1,4 @@
-import { Container, Heading, Text } from "@chakra-ui/react"
+import { Container, Heading, Text ,Image,Box} from "@chakra-ui/react"
 import { useMutation } from "@tanstack/react-query"
 import { createRoute, redirect, useNavigate } from "@tanstack/react-router"
 
@@ -17,7 +17,9 @@ import { useDominio } from "@/hooks/useDominio"
 interface NewPasswordForm extends NewPassword {
   confirm_password: string
 }
-
+import { useEmpresaPublica } from "@/hooks/useEmpresaPublica" 
+import LogoSrc from "/assets/images/logoChatbot.svg"
+  
 export const DominioResetPasswordRoute = createRoute({
   path: "/$dominio/reset-password",
   getParentRoute: () => rootRoute,
@@ -76,6 +78,15 @@ function ResetPassword() {
     mutation.mutate(data)
   }
 
+   const { data: empresa ,isLoading,isFetching} = useEmpresaPublica();
+    const apiBase = import.meta.env.VITE_API_URL;
+      // ¿Sigue cargando?
+    const loading = !empresa && (isLoading || isFetching);
+  
+    const logoSrc = empresa?.logo_url
+    ? `${apiBase}/api/v1/${empresa.dominio}/media/file/${encodeURIComponent(empresa.logo_url)}`
+    : undefined;
+    
   return (
     <Container
       as="form"
@@ -87,6 +98,19 @@ function ResetPassword() {
       gap={4}
       centerContent
     >
+      {loading ? (
+        <Box w="16rem" h="6rem" rounded="md" bg="gray.100" mb={4} />
+      ) : (
+        <Image
+          src={logoSrc ?? LogoSrc} // fallback SOLO si no hay logo en backend
+          alt={`Logo ${empresa?.nombre ?? ''}`}
+          height="auto"
+          maxW="2xs"
+          alignSelf="center"
+          mb={4}
+        />
+      )}
+
       <Heading size="xl" color="ui.main" textAlign="center" mb={2}>
         Restablecer contraseña
       </Heading>

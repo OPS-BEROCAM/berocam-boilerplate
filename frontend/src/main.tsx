@@ -13,7 +13,7 @@ import { routeTree } from "./customRouteTree"
 
 
 import { ApiError, OpenAPI } from "./client"
-import { CustomProvider } from "./components/ui/provider"
+import { EmpresaProvider } from "./components/ui/empresaprovider"
 import { obtenerDominio } from "./utils"
 
 
@@ -49,10 +49,10 @@ declare module "@tanstack/react-router" {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <CustomProvider>
+    <EmpresaProvider>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
-    </CustomProvider>
+    </EmpresaProvider>
   </StrictMode>,
 )

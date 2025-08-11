@@ -59,6 +59,10 @@ def read_users(
                 email=user.email,
                 full_name=user.full_name,
                 role_name=user.role.name if user.role else None,
+                role_id = user.role_id,
+                apellido_1=user.apellido_1,
+                apellido_2=user.apellido_2,
+                nombre=user.nombre,
                 dominio=empresa.dominio if empresa else None,
             )
             for user in users
@@ -116,7 +120,7 @@ def update_user_me(
         existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=current_user.empresa_id)
         if existing_user and existing_user.id != current_user.id:
             raise HTTPException(status_code=409, detail="Ya existe un usuario con este correo")
-    user_data = user_in.dict(exclude_unset=True)
+    user_data = user_in.model_dump(exclude_unset=True)
     for key, value in user_data.items():
         setattr(current_user, key, value)
     session.add(current_user)
@@ -227,12 +231,12 @@ def update_user(
 ) -> Any:
     db_user = session.get(User, user_id)
     if not db_user or db_user.empresa_id != empresa.id:
-        raise HTTPException(status_code=404, detail="The user with this id does not exist in the system")
+        raise HTTPException(status_code=404, detail="El usuario no existe o no pertenece a la empresa actual")
     if user_in.email:
         existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
         if existing_user and existing_user.id != user_id:
-            raise HTTPException(status_code=409, detail="User with this email already exists")
-    user_data = user_in.dict(exclude_unset=True)
+            raise HTTPException(status_code=409, detail="Ya existe un usuario con este email")
+    user_data = user_in.model_dump(exclude_unset=True)
     for key, value in user_data.items():
         setattr(db_user, key, value)
     session.add(db_user)
@@ -252,11 +256,11 @@ def delete_user(
     if not user or user.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="User not found")
     if user == current_user:
-        raise HTTPException(status_code=403, detail="Super users are not allowed to delete themselves")
+        raise HTTPException(status_code=403, detail="Los Super usuarios no pueden eliminarse a sí mismos")
     session.execute(delete(Item).where(Item.owner_id == user_id))
     session.delete(user)
     session.commit()
-    return Message(message="User deleted successfully")
+    return Message(message="EL usuario ha sido eliminado correctamente")
 
 @router.get("/{user_id}/clientes", response_model=list[ClienteOut])
 def get_clientes_por_usuario(user_id: uuid.UUID, db: Session = Depends(get_db)):

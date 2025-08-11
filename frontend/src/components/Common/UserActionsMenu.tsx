@@ -12,6 +12,7 @@ interface UserActionsMenuProps {
 }
 
 export const UserActionsMenu = ({ user, disabled }: UserActionsMenuProps) => {
+  console.log("📥 Props recibidas en UserActionsMenu:", { user, disabled })
   return (
     <MenuRoot>
       <MenuTrigger asChild>

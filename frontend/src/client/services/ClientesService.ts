@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ClienteConContactoCreate } from '../models/ClienteConContactoCreate';
 import type { ClienteCreate } from '../models/ClienteCreate';
 import type { ClienteOut } from '../models/ClienteOut';
 import type { ClienteUpdate } from '../models/ClienteUpdate';
@@ -133,19 +134,63 @@ export class ClientesService {
         });
     }
     /**
-     * Obtener Cliente Por Usuario
+     * Obtener Clientes Por Usuario
      * @param userId
      * @returns ClienteOut Successful Response
      * @throws ApiError
      */
-    public static clientesObtenerClientePorUsuario(
+    public static clientesObtenerClientesPorUsuario(
         userId: string,
-    ): CancelablePromise<ClienteOut> {
+    ): CancelablePromise<Array<ClienteOut>> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/clientes/usuario/{user_id}',
             path: {
                 'user_id': userId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Crear Cliente Con Contacto
+     * @param requestBody
+     * @returns ClienteOut Successful Response
+     * @throws ApiError
+     */
+    public static clientesCrearClienteConContacto(
+        requestBody: ClienteConContactoCreate,
+    ): CancelablePromise<ClienteOut> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/clientes/crear_con_contacto',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Quitar Contacto De Cliente
+     * @param clienteId
+     * @param contactoId
+     * @returns void
+     * @throws ApiError
+     */
+    public static clientesQuitarContactoDeCliente(
+        clienteId: string,
+        contactoId: string,
+    ): CancelablePromise<void> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/clientes/{cliente_id}/contacto/{contacto_id}',
+            path: {
+                'cliente_id': clienteId,
+                'contacto_id': contactoId,
             },
             errors: {
                 404: `Not found`,

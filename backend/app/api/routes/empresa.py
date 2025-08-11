@@ -37,7 +37,7 @@ def actualizar_empresa(
     empresa_in: EmpresaUpdate,
     db: Session = Depends(get_db),
 ):
-    empresa = crud_empresa.get(db, empresa_id)
+    empresa = crud_empresa.get_by_id(db, empresa_id)
     if not empresa:
         raise HTTPException(status_code=404, detail="Empresa no encontrada")
 
@@ -48,3 +48,4 @@ def actualizar_empresa(
             raise HTTPException(status_code=400, detail="El dominio ya está en uso por otra empresa")
 
     return crud_empresa.update(db, empresa, empresa_in)
+

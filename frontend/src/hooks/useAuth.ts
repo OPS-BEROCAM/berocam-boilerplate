@@ -13,13 +13,10 @@ import { handleError } from "@/utils"
 import { useDominio } from "@/hooks/useDominio"
 
 
-
-
-
-
 const isLoggedIn = () => {
   return localStorage.getItem("access_token") !== null
 }
+
 
 const useAuth = () => {
   
@@ -43,7 +40,7 @@ const useAuth = () => {
 
   const signUpMutation = useMutation({
     mutationFn: (data: UserRegister) =>
-      UsersService.usersRegisterUser({ email: data.email, password: data.password, nombre: data.nombre }),
+      UsersService.usersRegisterUser({ email: data.email, password: data.password, nombre: data.nombre, apellido_1: data.apellido_1, apellido_2: data.apellido_2 }),
 
     onSuccess: () => {
        
@@ -87,13 +84,18 @@ const useAuth = () => {
     } else {
       navigateTo( "/") // fallback
     }
-     
+       
   }
-
+  
+  const hasRole = (...roles: string[]) => {
+      if (!user?.role_name) return false
+      return roles.includes(user?.role_name)
+  }
   return {
     signUpMutation,
     loginMutation,
     logout,
+    hasRole,
     user,
     error,
     resetError: () => setError(null),
