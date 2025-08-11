@@ -27,7 +27,7 @@ class CRUDTipoServicioRecurso:
         return db_obj
 
     def remove(self, db: Session, id: str):
-        obj = db.query(TipoServicioRecurso).get(id)
+        obj = db.get(TipoServicioRecurso, id)
         if obj:
             db.delete(obj)
             db.commit()

@@ -17,7 +17,6 @@ class EstadoConfirmacion(str, Enum):
 
 
 class ServicioAsignadoBase(BaseModel):
-    empresa_id: UUID
     zona_id: UUID
     tipo_servicio_id: UUID
     fecha: date
@@ -37,6 +36,7 @@ class ServicioAsignadoUpdate(ServicioAsignadoBase):
 
 class ServicioAsignadoRead(ServicioAsignadoBase):
     id: UUID
+    empresa_id: UUID
 
     model_config = ConfigDict(from_attributes=True)
 

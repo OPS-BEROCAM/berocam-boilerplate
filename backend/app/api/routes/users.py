@@ -116,7 +116,7 @@ def update_user_me(
         existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=current_user.empresa_id)
         if existing_user and existing_user.id != current_user.id:
             raise HTTPException(status_code=409, detail="Ya existe un usuario con este correo")
-    user_data = user_in.dict(exclude_unset=True)
+    user_data = user_in.model_dump(exclude_unset=True)
     for key, value in user_data.items():
         setattr(current_user, key, value)
     session.add(current_user)
@@ -166,7 +166,7 @@ def delete_user_me(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> Message:
-    if is_admin(current_user):
+    if is_admin(current_user, session):
         raise HTTPException(status_code=403, detail="Super users are not allowed to delete themselves")
     session.delete(current_user)
     session.commit()

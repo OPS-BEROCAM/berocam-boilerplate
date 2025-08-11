@@ -10,7 +10,7 @@ class ZonaGeograficaBase(BaseModel):
 
 
 class ZonaGeograficaCreate(ZonaGeograficaBase):
-    empresa_id: UUID
+    pass
 
 
 class ZonaGeograficaUpdate(ZonaGeograficaBase):

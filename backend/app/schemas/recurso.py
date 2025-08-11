@@ -4,7 +4,6 @@ from datetime import date
 
 
 class RecursoBase(BaseModel):
-    empresa_id: UUID
     zona_id: UUID
     nombre: str
     tipo_recurso: str
@@ -22,6 +21,7 @@ class RecursoUpdate(RecursoBase):
 
 class RecursoRead(RecursoBase):
     id: UUID
+    empresa_id: UUID
 
     model_config = ConfigDict(from_attributes=True)
 

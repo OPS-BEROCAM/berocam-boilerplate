@@ -9,7 +9,6 @@ def test_create_recurso(db, create_empresa, create_zona):
     zona = create_zona(empresa_id=empresa.id)
 
     data = RecursoCreate(
-        empresa_id=empresa.id,
         zona_id=zona.id,
         nombre="Vehículo 1",
         tipo_recurso="vehiculo",
@@ -17,7 +16,7 @@ def test_create_recurso(db, create_empresa, create_zona):
         periodo_fin=date(2025, 12, 31)
     )
 
-    recurso = crud_recurso.create(db, obj_in=data)
+    recurso = crud_recurso.create(db, obj_in=data, empresa_id=empresa.id)
 
     assert recurso.empresa_id == empresa.id
     assert recurso.zona_id == zona.id

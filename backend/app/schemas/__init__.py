@@ -19,17 +19,23 @@ from .chatsession import (
     ChatMessageRead,
     ChatRequest
 ) 
+
 from .item import(
  ItemCreate,
  ItemPublic,
  ItemUpdate,
- ItemsPublic,)
-from .role import(
- RoleRead,
+ ItemsPublic,
  )
-from .cliente import (ClienteCreate,ClienteUpdate,ClienteOut)
-from .contacto import(ContactoCreate, ContactoRead, ContactoUpdate,)
-from .empresa import (EmpresaUpdate, EmpresaOut,EmpresaCreate)
+
+from .role import RoleRead
+
+from .cliente import ClienteCreate,ClienteUpdate,ClienteOut
+from .contacto import ContactoCreate, ContactoRead, ContactoUpdate
+from .empresa import EmpresaUpdate, EmpresaOut,EmpresaCreate
+from .zona_geografica import ZonaGeograficaCreate, ZonaGeograficaRead, ZonaGeograficaUpdate
+from .tipo_servicio_recurso import TipoServicioRecursoCreate, TipoServicioRecursoRead, TipoServicioRecursoUpdate
+from .recurso import RecursoCreate, RecursoRead, RecursoUpdate
+from .servicio_asignado import ServicioAsignadoCreate, EstadoValidacion, EstadoConfirmacion
 
 __all__ = [
     "UserCreate",
@@ -60,4 +66,19 @@ __all__ = [
     "ClienteCreate",
     "EmpresaUpdate",
     "EmpresaCreate",
-    "EmpresaOut", ]
+    "EmpresaOut",
+    "ZonaGeograficaCreate",
+    "ZonaGeograficaRead",
+    "ZonaGeograficaUpdate",
+    "TipoServicioRecursoCreate",
+    "TipoServicioRecursoRead",
+    "TipoServicioRecursoUpdate",
+    "RecursoCreate",
+    "RecursoRead",
+    "RecursoUpdate",
+    "ServicioAsignadoCreate",
+    "ServicioAsignadoRead",
+    "ServicioAsignadoUpdate",
+    "EstadoValidacion",
+    "EstadoConfirmacion",
+]

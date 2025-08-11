@@ -9,14 +9,17 @@ from app.tests.utils.utils import random_email, random_lower_string
 
 
 def user_authentication_headers(
-    *, client: TestClient, email: str, password: str
+    *, client: TestClient, email: str, password: str, dominio:str
 ) -> dict[str, str]:
     """
     Devuelve cabeceras de autenticación para un usuario con email y contraseña dados.
     """
     data = {"username": email, "password": password}
-    r = client.post(f"/login/access-token", data=data)
+    r = client.post(f"{settings.API_V1_STR}/{dominio}/login/access-token", data=data)
     response = r.json()
+    if "access_token" not in response:
+        raise ValueError(f"Login fallido: {response}")
+
     auth_token = response["access_token"]
     headers = {"Authorization": f"Bearer {auth_token}"}
     return headers
@@ -34,21 +37,16 @@ def create_random_user(db: Session) -> User:
 
 
 def authentication_token_from_email(
-    *, client: TestClient, email: str, db: Session
+    *, client: TestClient, email: str, password: str, dominio: str
 ) -> dict[str, str]:
     """
-    Devuelve un token JWT válido para el usuario con el email indicado.
-    Si el usuario no existe, se crea con una contraseña aleatoria.
+    Devuelve un token JWT válido para un usuario ya existente.
     """
-    password = random_lower_string()
-    user = crud.get_user_by_email(session=db, email=email)
-    if not user:
-        user_in_create = UserCreate(email=email, password=password)
-        user = crud.create_user(session=db, user_create=user_in_create)
-    else:
-        user_in_update = UserUpdate(password=password)
-        if not user.id:
-            raise Exception("El usuario no tiene un ID asignado.")
-        user = crud.update_user(session=db, db_user=user, user_in=user_in_update)
+    data = {"username": email, "password": password}
+    response = client.post(f"/api/v1/{dominio}/login/access-token", data=data)
 
-    return user_authentication_headers(client=client, email=email, password=password)
+    if response.status_code != 200:
+        raise ValueError(f"Login fallido: {response.json()}")
+
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}

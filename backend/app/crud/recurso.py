@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 from app.models.recurso import Recurso
 from app.schemas.recurso import RecursoCreate, RecursoUpdate
+from uuid import UUID
 
 
 class CRUDRecurso:
@@ -10,8 +11,8 @@ class CRUDRecurso:
     def get_by_empresa(self, db: Session, empresa_id: str):
         return db.query(Recurso).filter(Recurso.empresa_id == empresa_id).all()
 
-    def create(self, db: Session, obj_in: RecursoCreate):
-        db_obj = Recurso(**obj_in.model_dump())
+    def create(self, db: Session, obj_in: RecursoCreate, empresa_id: UUID):
+        db_obj = Recurso(**obj_in.model_dump(), empresa_id=empresa_id)
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
@@ -25,7 +26,7 @@ class CRUDRecurso:
         return db_obj
 
     def remove(self, db: Session, id: str):
-        obj = db.query(Recurso).get(id)
+        obj = db.get(Recurso, id)
         if obj:
             db.delete(obj)
             db.commit()

@@ -11,10 +11,13 @@ from app.schemas import UserCreate, UserUpdate
 def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UUID) -> User:
     db_user = User(
         email=user_create.email,
-        #full_name=user_create.full_name,
         hashed_password=get_password_hash(user_create.password),
         is_active=True,
         empresa_id=empresa_id,
+        nombre=user_create.nombre,          
+        apellido_1=user_create.apellido_1,
+        apellido_2=user_create.apellido_2,
+        role_id=user_create.role_id,
 
         # añade otros campos según tu modelo
     )
@@ -25,7 +28,7 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
 
 
 def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> User:
-    data = user_in.dict(exclude_unset=True)
+    data = user_in.model_dump(exclude_unset=True)
     if "password" in data:
         data["hashed_password"] = get_password_hash(data.pop("password"))
     for field, value in data.items():
