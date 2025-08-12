@@ -1,0 +1,16 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+import type { EstadoConfirmacion } from './EstadoConfirmacion';
+import type { EstadoValidacion } from './EstadoValidacion';
+export type ServicioAsignadoUpdate = {
+    zona_id: string;
+    tipo_servicio_id: string;
+    fecha: string;
+    hora_inicio: string;
+    duracion_total: number;
+    estado_validacion: EstadoValidacion;
+    estado_confirmacion: EstadoConfirmacion;
+};
+

@@ -6,5 +6,6 @@ export type Body_chat_send_question = {
     message: string;
     file?: Blob;
     timezone?: string;
+    session_id?: (string | null);
 };
 

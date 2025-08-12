@@ -20,6 +20,7 @@ import { Route as DominioLoginImport } from './routes/$dominio/login'
 import { Route as DominioItemsImport } from './routes/$dominio/items'
 import { Route as DominioAdminImport } from './routes/$dominio/admin'
 import { Route as DominioLayoutImport } from './routes/$dominio/_layout'
+import { Route as DominioPlanningNewImport } from './routes/$dominio/planning/new'
 
 // Create/Update Routes
 
@@ -68,6 +69,11 @@ const DominioLayoutRoute = DominioLayoutImport.update({
   getParentRoute: () => rootRoute,
 } as any)
 
+const DominioPlanningNewRoute = DominioPlanningNewImport.update({
+  path: '/$dominio/planning/new',
+  getParentRoute: () => rootRoute,
+} as any)
+
 // Populate the FileRoutesByPath interface
 
 declare module '@tanstack/react-router' {
@@ -108,6 +114,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioIndexImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/planning/new': {
+      preLoaderRoute: typeof DominioPlanningNewImport
+      parentRoute: typeof rootRoute
+    }
   }
 }
 
@@ -123,6 +133,7 @@ export const routeTree = rootRoute.addChildren([
   DominioSettingsRoute,
   DominioSignupRoute,
   DominioIndexRoute,
+  DominioPlanningNewRoute,
 ])
 
 /* prettier-ignore-end */

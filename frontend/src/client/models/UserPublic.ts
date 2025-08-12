@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export type UserPublic = {
-    email: string;
+    email: (string | null);
     is_active?: boolean;
     role_id?: (string | null);
     nombre?: (string | null);

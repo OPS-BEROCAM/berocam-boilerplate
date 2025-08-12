@@ -31,13 +31,23 @@ export class ChatService {
     }
     /**
      * Get History
+     * if not current_user:
+     * raise HTTPException(status_code=403, detail="Autenticación requerida para ver el historial")
+     * sessions = get_user_history(db, user_id=current_user.id)
+     * return [ChatSessionRead.model_validate(s) for s in sessions]
+     * @param sessionId
      * @returns ChatSessionRead Successful Response
      * @throws ApiError
      */
-    public static chatGetHistory(): CancelablePromise<Array<ChatSessionRead>> {
+    public static chatGetHistory(
+        sessionId?: (string | null),
+    ): CancelablePromise<Array<ChatSessionRead>> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/chat/history',
+            query: {
+                'session_id': sessionId,
+            },
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
@@ -62,6 +72,39 @@ export class ChatService {
                 'canal': canal,
                 'canal_id': canalId,
             },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Verify Meta Webhook
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static chatVerifyMetaWebhook(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/chat/meta/webhook',
+            errors: {
+                404: `Not found`,
+            },
+        });
+    }
+    /**
+     * Meta Webhook
+     * Webhook universal para mensajes entrantes desde WhatsApp, Messenger o Instagram.
+     * - Detecta el canal según el campo 'messaging_product'.
+     * - Procesa el mensaje con 'procesar_mensaje_chat'.
+     * - Devuelve una respuesta automática con 'send_meta_message'.
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static chatMetaWebhook(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/chat/meta/webhook',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,

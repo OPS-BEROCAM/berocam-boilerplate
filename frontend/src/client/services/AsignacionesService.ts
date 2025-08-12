@@ -1,0 +1,119 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+import type { ServicioAsignadoCreate } from '../models/ServicioAsignadoCreate';
+import type { ServicioAsignadoRead } from '../models/ServicioAsignadoRead';
+import type { ServicioAsignadoUpdate } from '../models/ServicioAsignadoUpdate';
+import type { CancelablePromise } from '../core/CancelablePromise';
+import { OpenAPI } from '../core/OpenAPI';
+import { request as __request } from '../core/request';
+export class AsignacionesService {
+    /**
+     * Listar Asignaciones
+     * @returns ServicioAsignadoRead Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesListarAsignaciones(): CancelablePromise<Array<ServicioAsignadoRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/asignaciones/',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Crear Asignacion
+     * @param requestBody
+     * @param forzar
+     * @returns ServicioAsignadoRead Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesCrearAsignacion(
+        requestBody: ServicioAsignadoCreate,
+        forzar: boolean = false,
+    ): CancelablePromise<ServicioAsignadoRead> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/asignaciones/',
+            query: {
+                'forzar': forzar,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Obtener Asignacion
+     * @param asignacionId
+     * @returns ServicioAsignadoRead Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesObtenerAsignacion(
+        asignacionId: string,
+    ): CancelablePromise<ServicioAsignadoRead> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/asignaciones/{asignacion_id}',
+            path: {
+                'asignacion_id': asignacionId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Actualizar Asignacion
+     * @param asignacionId
+     * @param requestBody
+     * @returns ServicioAsignadoRead Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesActualizarAsignacion(
+        asignacionId: string,
+        requestBody: ServicioAsignadoUpdate,
+    ): CancelablePromise<ServicioAsignadoRead> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/asignaciones/{asignacion_id}',
+            path: {
+                'asignacion_id': asignacionId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Eliminar Asignacion
+     * @param asignacionId
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesEliminarAsignacion(
+        asignacionId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/asignaciones/{asignacion_id}',
+            path: {
+                'asignacion_id': asignacionId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+}

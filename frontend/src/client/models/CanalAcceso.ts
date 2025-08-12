@@ -5,6 +5,6 @@
 export enum CanalAcceso {
     WHATSAPP = 'whatsapp',
     FACEBOOK = 'facebook',
-    TELEGRAM = 'telegram',
+    INSTAGRAM = 'instagram',
     WEB = 'web',
 }

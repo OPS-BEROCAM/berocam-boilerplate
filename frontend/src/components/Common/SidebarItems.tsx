@@ -1,13 +1,12 @@
 import { Box, Flex, Icon, Text } from "@chakra-ui/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link as RouterLink } from "@tanstack/react-router"
-import { FiBriefcase, FiHome, FiSettings, FiUsers } from "react-icons/fi"
+import { FiBriefcase, FiCalendar, FiHome, FiSettings, FiUsers } from "react-icons/fi"
 import type { IconType } from "react-icons/lib"
 
  
 import { useDominio } from "@/hooks/useDominio"
-import type { UserPublic } from "@/client"
- 
+import type { UserPublic } from "@/client" 
 
 
 
@@ -15,6 +14,7 @@ const items = [
   { icon: FiHome, title: "Agente IA", to: "/$dominio" },
   { icon: FiBriefcase, title: "Mis solicitudes", to: "/$dominio/items" },
   { icon: FiSettings, title: "Mi perfil", to: "/$dominio/settings" },
+  { icon: FiCalendar, title: "Nueva asignación", to: "/$dominio/planning/new" },
 ]
 
 interface SidebarItemsProps {
