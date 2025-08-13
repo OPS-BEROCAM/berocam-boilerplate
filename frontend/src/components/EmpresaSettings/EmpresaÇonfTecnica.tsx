@@ -3,17 +3,19 @@ import {
   Button,
   Container,
   Grid,
-  GridItem,
   Input,
-  Flex
+  Flex,
+  IconButton,
+  InputGroup
 } from "@chakra-ui/react"
 import { useEffect, useState } from "react"
 import { useForm, type SubmitHandler } from "react-hook-form"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { FiEye, FiEyeOff } from "react-icons/fi"
+
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 import { Field } from "../ui/field"
-// Ajusta tipos/servicio al SDK real
 import type { EmpresaOut, EmpresaUpdate } from "@/client"
 import { EmpresasService } from "@/client"
 
@@ -34,6 +36,7 @@ type FormValues = {
 
 export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
   const [editMode, setEditMode] = useState(false)
+  const [showSecrets, setShowSecrets] = useState(false) // 👈 control para mostrar/ocultar tokens
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
 
@@ -55,6 +58,7 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
     },
   })
 
+  // ✅ Cargar datos iniciales de la empresa en el formulario
   useEffect(() => {
     if (empresa) {
       reset({
@@ -71,11 +75,10 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
 
   const toggleEdit = () => setEditMode((v) => !v)
 
+  // ✅ Mutación para guardar cambios
   const mutation = useMutation({
     mutationFn: (data: EmpresaUpdate) =>
-      EmpresasService.empresasActualizarEmpresa(
-        empresa.id,
-         data),
+      EmpresasService.empresasActualizarEmpresa(empresa.id, data),
     onSuccess: (updated) => {
       showSuccessToast("Configuración Meta actualizada.")
       setEditMode(false)
@@ -88,6 +91,7 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
     },
   })
 
+  // ✅ Guardar cambios
   const onSubmit: SubmitHandler<FormValues> = (data) => {
     mutation.mutate({
       whatsapp_phone_number_id: data.whatsapp_phone_number_id || null,
@@ -105,47 +109,50 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
     toggleEdit()
   }
 
+  // 🔹 Función auxiliar para renderizar inputs de texto
+  const renderTextInput = (name: keyof FormValues, label: string) => (
+    <Field label={label}>
+      <Input {...register(name)} type="text" readOnly={!editMode} />
+    </Field>
+  )
+
+  // 🔹 Función auxiliar para renderizar inputs de token con botón de mostrar/ocultar
+  const renderTokenInput = (name: keyof FormValues, label: string) => (
+    <Field label={label}>
+      <InputGroup
+        endElement={
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={showSecrets ? "Ocultar" : "Mostrar"}
+          onClick={() => setShowSecrets((v) => !v)}
+        >
+          {showSecrets ? <FiEyeOff /> : <FiEye />}
+        </IconButton>
+        }
+      >
+        <Input
+          {...register(name)}
+          type={editMode && showSecrets ? "text" : "password"}
+          readOnly={!editMode}
+        />
+      </InputGroup>
+    </Field>
+  )
+
   return (
     <Container maxW="full" py={2}>
       <Box as="form" onSubmit={handleSubmit(onSubmit)}>
         <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={4} mt={2}>
-          <GridItem>
-            <Field label="WhatsApp Phone Number ID">
-              <Input {...register("whatsapp_phone_number_id")} type="text" readOnly={!editMode} />
-            </Field>
-          </GridItem>
-          <GridItem>
-            <Field label="WhatsApp Business Account ID">
-              <Input {...register("whatsapp_business_account_id")} type="text" readOnly={!editMode} />
-            </Field>
-          </GridItem>
-          <GridItem>
-            <Field label="WhatsApp Access Token">
-              <Input {...register("whatsapp_access_token")} type="password" readOnly={!editMode} />
-            </Field>
-          </GridItem>
+          {renderTextInput("whatsapp_phone_number_id", "WhatsApp Phone Number ID")}
+          {renderTextInput("whatsapp_business_account_id", "WhatsApp Business Account ID")}
+          {renderTokenInput("whatsapp_access_token", "WhatsApp Access Token")}
 
-          <GridItem>
-            <Field label="Facebook Page ID">
-              <Input {...register("facebook_page_id")} type="text" readOnly={!editMode} />
-            </Field>
-          </GridItem>
-          <GridItem>
-            <Field label="Facebook Access Token">
-              <Input {...register("facebook_access_token")} type="password" readOnly={!editMode} />
-            </Field>
-          </GridItem>
+          {renderTextInput("facebook_page_id", "Facebook Page ID")}
+          {renderTokenInput("facebook_access_token", "Facebook Access Token")}
 
-          <GridItem>
-            <Field label="Instagram Account ID">
-              <Input {...register("instagram_account_id")} type="text" readOnly={!editMode} />
-            </Field>
-          </GridItem>
-          <GridItem>
-            <Field label="Instagram Access Token">
-              <Input {...register("instagram_access_token")} type="password" readOnly={!editMode} />
-            </Field>
-          </GridItem>
+          {renderTextInput("instagram_account_id", "Instagram Account ID")}
+          {renderTokenInput("instagram_access_token", "Instagram Access Token")}
         </Grid>
 
         <Flex mt={4} gap={3}>
@@ -159,7 +166,12 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
             {editMode ? "Guardar" : "Editar"}
           </Button>
           {editMode && (
-            <Button variant="subtle" colorScheme="gray" onClick={onCancel} disabled={isSubmitting}>
+            <Button
+              variant="subtle"
+              colorScheme="gray"
+              onClick={onCancel}
+              disabled={isSubmitting}
+            >
               Cancelar
             </Button>
           )}

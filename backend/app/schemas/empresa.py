@@ -40,8 +40,9 @@ class EmpresaUpdate(BaseModel):
 class EmpresaOut(EmpresaBase):
     id: UUID
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(
+        from_attributes=True
+    )
         
 class EmpresaPublicaRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)

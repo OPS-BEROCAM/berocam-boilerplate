@@ -12,6 +12,7 @@ from .detalle_orden_servicio import DetalleOrdenServicio
 from .servicio import Servicio
 from .contacto import Contacto
 from .cache_store import CacheStore 
+from .session_state import SessionState 
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
-           "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","Contacto"]
+           "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","Contacto","CacheStore","SessionState"]

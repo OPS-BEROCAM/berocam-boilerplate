@@ -31,6 +31,7 @@ from .contacto import(ContactoCreate, ContactoRead, ContactoUpdate,)
 from .cliente import (ClienteCreate,ClienteUpdate,ClienteOut,ClienteConContactoCreate)
 
 from .empresa import (EmpresaUpdate, EmpresaOut,EmpresaCreate, EmpresaPublicaRead)
+from .session_state import (SessionStateCreate, SessionStateUpdate, SessionStateOut) 
 
 __all__ = [
     "UserCreate",
@@ -62,4 +63,9 @@ __all__ = [
     "EmpresaUpdate",
     "EmpresaCreate",
     "EmpresaOut", 
-    "ClienteConContactoCreate"]
+    "ClienteConContactoCreate",
+    "EmpresaPublicaRead",
+    "SessionStateCreate",
+    "SessionStateUpdate",
+    "SessionStateOut",
+]

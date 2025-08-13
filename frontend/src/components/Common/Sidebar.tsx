@@ -6,6 +6,8 @@ import { FiLogOut } from "react-icons/fi"
 
 import type { UserPublic } from "@/client"
 import useAuth from "@/hooks/useAuth"
+
+// ⚠️ Estos Drawer vienen de tu lib shadcn/ark adaptada a Chakra v3
 import {
   DrawerBackdrop,
   DrawerBody,
@@ -14,79 +16,119 @@ import {
   DrawerRoot,
   DrawerTrigger,
 } from "../ui/drawer"
+
 import SidebarItems from "./SidebarItems"
 
+/**
+ * Sidebar
+ * - Móvil: Drawer lateral con botón hamburguesa fijo (top-left).
+ * - Escritorio: panel fijo/pegajoso a la izquierda.
+ * - Accesible: `as="nav"` + `aria-label`.
+ * - Chakra v3: IconButton usa icono como children (no prop `icon`),
+ *   y para truncar texto usamos `truncate`.
+ */
 const Sidebar = () => {
   const queryClient = useQueryClient()
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
   const { logout } = useAuth()
+
   const [open, setOpen] = useState(false)
 
   return (
     <>
-      {/* Mobile */}
+      {/* ======== MÓVIL: Drawer ======== */}
       <DrawerRoot
         placement="start"
         open={open}
         onOpenChange={(e) => setOpen(e.open)}
       >
         <DrawerBackdrop />
+
+        {/* Botón hamburguesa (abre el Drawer). Fijo para que no “salte”. */}
         <DrawerTrigger asChild>
           <IconButton
+            aria-label="Abrir menú"
             variant="ghost"
-            color="inherit"
             display={{ base: "flex", md: "none" }}
-            aria-label="Open Menu"
-            position="absolute"
-            zIndex="100"
-            m={4}
+            position="fixed"
+            top="4"
+            left="4"
+            zIndex="docked"
           >
             <FaBars />
           </IconButton>
         </DrawerTrigger>
+
         <DrawerContent maxW="xs">
+          {/* Un único close trigger es suficiente */}
           <DrawerCloseTrigger />
-          <DrawerBody>
-            <Flex flexDir="column" justify="space-between">
-              <Box>
+
+          <DrawerBody p={0}>
+            <Flex
+              as="nav"
+              aria-label="Menú lateral"
+              direction="column"
+              h="full"
+            >
+              {/* Lista de items con scroll si crece */}
+              <Box flex="1 1 auto" overflowY="auto" p={4}>
+                {/* Pasamos onClose para cerrar el Drawer al navegar */}
                 <SidebarItems onClose={() => setOpen(false)} />
+              </Box>
+
+              {/* Zona inferior: logout + email */}
+              <Box borderTopWidth="1px" p={4}>
                 <Flex
                   as="button"
-                  onClick={() => {
-                    logout()
-                  }}
-                  alignItems="center"
-                  gap={4}
-                  px={4}
-                  py={2}
+                  onClick={logout}
+                  align="center"
+                  gap={3}
+                  w="full"
+                  textAlign="left"
                 >
                   <FiLogOut />
                   <Text>Log Out</Text>
                 </Flex>
+
+                {currentUser?.email && (
+                  <Text fontSize="sm" mt={2} truncate>
+                    Sesión: {currentUser.email}
+                  </Text>
+                )}
               </Box>
-              {currentUser?.email && (
-                <Text fontSize="sm" p={2} truncate maxW="sm">
-                  Logged in as: {currentUser.email}
-                </Text>
-              )}
             </Flex>
           </DrawerBody>
-          <DrawerCloseTrigger />
         </DrawerContent>
       </DrawerRoot>
 
-      {/* Desktop */}
-
+      {/* ======== ESCRITORIO: Panel izquierdo ======== */}
       <Box
+        as="nav"
+        aria-label="Menú lateral"
         display={{ base: "none", md: "flex" }}
         position="sticky"
-        bg="gray.50"
         top={0}
-        h="100vh"
-        p={4}
+        bg="gray.50"
+        minH="100dvh"         // mejor que 100vh en móviles modernos
+        w="xs"                // ancho fijo del sidebar
+        p={2}
       >
-        <Box w="100%">
+        <Box w="full" overflowY="auto">
           <SidebarItems />
+
+          {/* Mismo pie que en móvil */}
+          <Box mt={6} borderTopWidth="1px" pt={4}>
+            <Flex as="button" onClick={logout} align="center" gap={3}>
+              <FiLogOut />
+              <Text>Log Out</Text>
+            </Flex>
+
+            {currentUser?.email && (
+              <Text fontSize="sm" mt={2} truncate>
+                Sesión: {currentUser.email}
+              </Text>
+            )}
+          </Box>
         </Box>
       </Box>
     </>

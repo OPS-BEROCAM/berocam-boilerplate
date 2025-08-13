@@ -29,7 +29,7 @@ from .servicio import crud_servicio
 from .orden_servicio import crud_orden_servicio 
 from .detalle_orden_servicio import crud_detalle_orden_servicio 
 from .contacto import crud_contacto
-
+from .session_state import crud_session_state   
 
 __all__ = [
     "get_user_by_email",
@@ -50,4 +50,5 @@ __all__ = [
     "crud_servicio",
     "crud_orden_servicio",
     "crud_detalle_orden_servicio" 
-    "crud_contacto"]
+    "crud_contacto",
+    "crud_session_state",]

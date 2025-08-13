@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from uuid import UUID
 from enum import Enum
 from datetime import datetime   
@@ -39,6 +39,6 @@ class UsuarioCanalRead(UsuarioCanalBase):
     empresa_id: UUID
     fecha_alta: datetime
     fecha_baja: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(
+        from_attributes=True
+    )

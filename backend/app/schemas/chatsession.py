@@ -1,32 +1,90 @@
-from datetime import datetime
-from uuid import UUID
-from pydantic import BaseModel
-from typing import Optional, List
+from __future__ import annotations
 
+from datetime import datetime
+from typing import Optional, List, Any, Dict
+from uuid import UUID
+
+from pydantic import BaseModel, Field, ConfigDict
+
+
+# ========= Petición simple desde UI =========
 
 class ChatRequest(BaseModel):
     message: str
 
+
+# ========= Mensaje: creación (entrada a CRUD) =========
+
 class ChatMessageCreate(BaseModel):
+    """
+    Esquema para crear un mensaje.
+    - Mantiene `is_user` (compat) y permite `role` explícito.
+    - `turn_index` y `message_seq` son opcionales: si no los pasas, el CRUD los calcula.
+    - `provider_msg_id` permite idempotencia de webhooks (WhatsApp/Twilio).
+    - Métricas de LLM (tokens/modelo/latencia) son opcionales y se usan en respuestas del assistant.
+    - `meta_json` admite adjuntar info extra sin tocar el esquema.
+    """
     content: str
-    # Indica si el mensaje es del usuario (True) o de la IA/asistente (False). 
-    # En entradas del usuario, este valor será True por defecto.
     is_user: bool = True
+    role: Optional[str] = None                    # "user" | "assistant" | "system" (si None, se infiere desde is_user)
 
-    # Opcionalmente se podría incluir session_id si se requiere especificar la sesión 
-    # destino; en este caso, la lógica de la API puede ignorarlo si siempre se utiliza 
-    # la sesión del día actual.
-    session_id: Optional[UUID] = None
+    session_id: Optional[UUID] = None             # opcional (la API puede ignorarlo si ya conoce la sesión destino)
 
-# 📄 Lectura de mensaje
+    # Turnos
+    turn_index: Optional[int] = None              # 0..n (si None y es user => abre turno; si assistant => usa último)
+    message_seq: Optional[int] = None             # 0 para user; 1..n para assistant/system
+
+    # Canal / proveedor
+    channel: Optional[str] = None                 # "whatsapp" | "web" | ...
+    provider_msg_id: Optional[str] = None         # id del mensaje del proveedor para idempotencia (user)
+
+    # Métricas LLM (normalmente en assistant)
+    model_name: Optional[str] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    total_tokens: Optional[int] = None
+    latency_ms: Optional[int] = None
+
+    # Extras
+    meta_json: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Objeto libre; se serializa en DB"
+    )
+
+
+# ========= Mensaje: lectura (salida hacia UI / API) =========
+
 class ChatMessageRead(BaseModel):
+    """
+    Esquema de lectura de mensaje.
+    - Nuevos campos se marcan como opcionales para no romper clientes antiguos.
+    """
+    model_config = ConfigDict(from_attributes=True)  # Pydantic v2
+
     id: UUID
     session_id: UUID
     content: str
     is_user: bool
     created_at: datetime
-    
-# 🆕 Creación de sesión (ajustada)
+
+    # Nuevos campos (opcionales por compat)
+    role: Optional[str] = None
+    turn_index: Optional[int] = None
+    message_seq: Optional[int] = None
+    channel: Optional[str] = None
+    provider_msg_id: Optional[str] = None
+
+    model_name: Optional[str] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    total_tokens: Optional[int] = None
+    latency_ms: Optional[int] = None
+
+    meta_json: Optional[Dict[str, Any]] = None
+
+
+# ========= Sesión: creación =========
+
 class ChatSessionCreate(BaseModel):
     empresa_id: UUID
     canal: str
@@ -35,8 +93,11 @@ class ChatSessionCreate(BaseModel):
     user_id: Optional[UUID] = None
 
 
-# 📄 Lectura de sesión
+# ========= Sesión: lectura (incluye mensajes) =========
+
 class ChatSessionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)  # Pydantic v2
+
     id: UUID
     empresa_id: UUID
     canal: str
@@ -44,4 +105,7 @@ class ChatSessionRead(BaseModel):
     canal_confirmado: bool
     user_id: Optional[UUID]
     created_at: datetime
-    messages: List[ChatMessageRead] = []
+
+    # Evita lista mutable por defecto
+    messages: List[ChatMessageRead] = Field(default_factory=list)
+
