@@ -1,5 +1,5 @@
 // src/routes/$dominio/planning/calendar.tsx
-import { useMemo, useState } from "react"
+import { useMemo, useState, useRef } from "react"
 import {
   Box,
   Button,
@@ -221,6 +221,18 @@ function PlanningCalendar() {
       })
   }, [asignaciones, zonaFilter, servicioFilter, estadoFilter, zonaName, servicioName])
 
+  // --- NUEVO: índice de eventos por día (YYYY-MM-DD) para la vista Mes ---
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, any[]>()
+    for (const ev of events) {
+      const key = moment(ev.start).format("YYYY-MM-DD")
+      const arr = map.get(key)
+      if (arr) arr.push(ev)
+      else map.set(key, [ev])
+    }
+    return map
+  }, [events])
+
   // Navegación a crear/editar
   const openCreateAt = (date: Date) => {
     const fecha = moment(date).format("YYYY-MM-DD")
@@ -352,46 +364,129 @@ function PlanningCalendar() {
   }
 
   // Mes: pastilla con hora · servicio + iconos; click abre overlay
-  const MonthEvent = ({ event }: any) => {
-    const { bg, border } = colorsFor(event)
-    const hora = moment(event.start).format("HH:mm")
+  // Mes: pastilla con hora · servicio + iconos; debajo del primer bloque: "Ver todos (N)"
+// Mes: pastilla con hora · servicio + iconos; "Ver todos (N)" EN LA MISMA LÍNEA
+const MonthEvent = ({ event }: any) => {
+  const { bg, border } = colorsFor(event)
+  const hora = moment(event.start).format("HH:mm")
+
+  // clave del día y lista de eventos de ese día
+  const key = moment(event.start).format("YYYY-MM-DD")
+  const items = (eventsByDay.get(key) ?? []) as any[]
+
+  // ¿es el primer bloque cronológico del día?
+  const first =
+    items.length > 0
+      ? items.reduce((min, it) => (moment(it.start).isBefore(min.start) ? it : min), items[0])
+      : null
+  const isFirstOfDay = first && String(first.id) === String(event.id)
+  const total = items.length
+
+  const openAllFromLink = (e: React.MouseEvent<HTMLButtonElement | HTMLSpanElement>) => {
+    // No abrir "nueva asignación"
+    e.preventDefault()
+    e.stopPropagation()
+    // Anclamos el overlay al propio enlace
+    openOverlayFromTarget(e as any, items, event.start)
+  }
+
+  return (
+    <Flex
+      px="6px"
+      py="2px"
+      borderRadius="4px"
+      border={`1px solid ${border}`}
+      bg={bg}
+      gap={1}
+      align="center"
+      minW={0}
+      cursor="pointer"
+      onClick={(e) => openOverlayFromTarget(e, [event], event.start)}
+      title={buildTooltip(event)}
+    >
+      {/* Texto del bloque (truncado) */}
+      <Text fontSize="xs" flex="1" lineClamp={1} minW={0}>
+        {hora} · {event.title}
+      </Text>
+
+      {/* Enlace "Ver todos (N)" SOLO si es el primero del día y hay más de uno.
+          Va en la MISMA LÍNEA para no aumentar la altura y evitar cortes por zoom. */}
+      {isFirstOfDay && total > 1 && (
+  <Button
+    onClick={openAllFromLink}
+    onMouseDown={(e) => e.stopPropagation()} // evita "Nueva asignación"
+    size="2xs"
+    variant="plain"        // en Chakra v3
+    p={0}
+    h="auto"
+    minW="unset"
+    lineHeight="1"
+    ml="1"
+    colorPalette="blue"
+    _hover={{ textDecoration: "underline" }}
+    flexShrink={0}         // que no se esconda al reducir ancho
+  >
+    Ver todos ({total})
+  </Button>
+)}
+
+      {/* Iconos */}
+      <HStack pl={1} gap={1} flexShrink={0}>
+        <IconButton
+          aria-label="Editar"
+          size="2xs"
+          variant="ghost"
+          onClick={(e) => { e.stopPropagation(); openEdit(event) }}
+        >
+          <FiEdit2 />
+        </IconButton>
+        <IconButton
+          aria-label="Eliminar"
+          size="2xs"
+          variant="ghost"
+          onClick={(e) => { e.stopPropagation(); deleteEvent(event) }}
+        >
+          <FiTrash2 />
+        </IconButton>
+      </HStack>
+    </Flex>
+  )
+}
+
+  // --- NUEVO: encabezado de día para la vista Mes con enlace "Ver todos" ---
+  const DateHeaderWithLink = ({ label, date }: any) => {
+    const key = moment(date).format("YYYY-MM-DD")
+    const items = eventsByDay.get(key) ?? []
+    const count = items.length
+
+    const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.preventDefault()
+      e.stopPropagation()
+      // intenta anclar al contenedor de la celda del mes
+      const cell =
+        (e.currentTarget.closest(".rbc-date-cell") as HTMLElement) ||
+        (e.currentTarget as HTMLElement)
+      const rect = cell.getBoundingClientRect()
+      openOverlayFromRect(rect, items, date)
+    }
 
     return (
-      <Flex
-        px="6px"
-        py="2px"
-        borderRadius="4px"
-        border={`1px solid ${border}`}
-        bg={bg}
-        gap={1}
-        align="center"
-        minW={0}
-        cursor="pointer"
-        onClick={(e) => openOverlayFromTarget(e, [event], event.start)}
-        title={buildTooltip(event)}
-      >
-        <Text fontSize="xs" flex="1" lineClamp={2} wordBreak="break-word">
-          {hora} · {event.title}
-        </Text>
-        <HStack pl={1} gap={1} flexShrink={0}>
-          <IconButton
-            aria-label="Editar"
+      <Box display="flex" flexDirection="column" alignItems="flex-start" gap={0}>
+        <Text as="span">{label}</Text>
+        {count > 1 && (
+          <Button
+            onClick={handleClick}
             size="2xs"
-            variant="ghost"
-            onClick={(e) => { e.stopPropagation(); openEdit(event) }}
+            variant="plain"
+            p={0}
+            mt={0}
+            aria-label={`Ver todos los bloques (${count})`}
+            title={`Ver todos los bloques (${count})`}
           >
-            <FiEdit2 />
-          </IconButton>
-          <IconButton
-            aria-label="Eliminar"
-            size="2xs"
-            variant="ghost"
-            onClick={(e) => { e.stopPropagation(); deleteEvent(event) }}
-          >
-            <FiTrash2 />
-          </IconButton>
-        </HStack>
-      </Flex>
+            Ver todos ({count})
+          </Button>
+        )}
+      </Box>
     )
   }
 
@@ -489,7 +584,9 @@ function PlanningCalendar() {
         timeslots={2}
         components={{
           event: EventComponent,          // Semana / Día
-          month: { event: MonthEvent },   // Mes
+          month: {
+            event: MonthEvent,            // Mes: evento
+          },
         }}
         eventPropGetter={eventPropGetter}
         onSelectSlot={({ start }) => openCreateAt(start)}
@@ -514,7 +611,7 @@ function PlanningCalendar() {
             const single = overlay.items.length === 1 ? overlay.items[0] : null
             const singleColors = single ? colorsFor(single) : { bg: "white", border: "var(--chakra-colors-border, #e5e7eb)" }
 
-            const height = 56 + overlay.items.length * 64
+            const height = Math.min(56 + overlay.items.length * 64, 480)
             const { left, top } = clampToViewport(overlay.rect, 340, height)
             return (
               <Box
@@ -540,7 +637,7 @@ function PlanningCalendar() {
                 >
                   {moment(overlay.date).format("dddd D MMMM").replace(/^\w/, c => c.toUpperCase())}
                 </Box>
-                <Box p={2}>
+                <Box p={2} maxH={"60vh"} overflowY={"auto"} overscrollBehavior={"contain"}>
                   {overlay.items.map((ev: any) => {
                     const hora = moment(ev.start).format("HH:mm")
                     const { bg, border } = colorsFor(ev)

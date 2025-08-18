@@ -47,10 +47,10 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
       ? [
         // Puedes ir activando rutas a medida que las tengas listas
         { icon: FiHome, title: "Dashboard", to: "/$dominio/planning/dashboard" },
+        { icon: FiCalendar, title: "Calendario", to: "/$dominio/planning/calendar" }, // 4.5
         { icon: FiSettings, title: "Configuración", to: "/$dominio/planning/settings" }, // 4.2
         { icon: FiUsers, title: "Recursos", to: "/$dominio/planning/resources" }, // 4.3
         { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" }, // 4.4
-        { icon: FiCalendar, title: "Calendario", to: "/$dominio/planning/calendar" }, // 4.5
         { icon: FiPlus, title: "Nueva asignación", to: "/$dominio/planning/new" }, // 4.6
       ]
       : []

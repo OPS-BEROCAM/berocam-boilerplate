@@ -8,6 +8,7 @@ import { DominioLayoutRoute } from "../_layout"
 import {
   Box,
   Button,
+  Container,
   Flex,
   Heading,
   HStack,
@@ -18,6 +19,7 @@ import {
   Text,
   VStack,
   Separator,
+  Tabs,
 } from "@chakra-ui/react"
 import { FiEdit2, FiPlus, FiTrash2, FiInfo } from "react-icons/fi"
 
@@ -479,223 +481,236 @@ export default function PlanningSettingsServicesPage() {
   }, [requerimientos])
 
   return (
-    <VStack align="stretch" gap={6}>
-      <Heading size="lg">Configuración · Jornada por zona, Tipos de servicio & Requerimientos</Heading>
+    <Container maxW="full">
+      <Heading size="lg" textAlign={{ base: "center", md: "left" }} py={12}>
+        Configuración · Jornada por zona, Tipos de servicio & Requerimientos
+      </Heading>
 
-      {/* Zonas + Servicios + Reqs (misma fila en desktop) */}
-      <Flex gap={6} direction={{ base: "column", lg: "row" }}>
-        {/* === Panel ZONAS === */}
-        <Panel
-          title="Zonas geográficas & jornada"
-          right={
-            <Button onClick={() => { setZonaSel(null); setOpenZonaModal(true) }}>
-              <HStack gap={2}><FiPlus /><span>Nueva zona</span></HStack>
-            </Button>
-          }
-        >
-          {loadingZonas ? (
-            <Flex justify="center" py={8}><Spinner /></Flex>
-          ) : (
-            <>
-              <Table.Root>
-                <Table.Header>
-                  <Table.Row>
-                    <Table.ColumnHeader>Nombre</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Jornada</Table.ColumnHeader>
-                    <Table.ColumnHeader />
-                  </Table.Row>
-                </Table.Header>
-                <Table.Body>
-                  {(zonas ?? []).map((z) => (
-                    <Table.Row
-                      key={z.id}
-                      _hover={{ bg: "gray.50", cursor: "pointer" }}
-                      onClick={() => setZonaSel(z)}
-                    >
-                      <Table.Cell>
-                        <Text fontWeight="semibold">{z.nombre}</Text>
-                      </Table.Cell>
-                      <Table.Cell textAlign="right">
-                        {apiToHHMM(z.jornada_inicio)} — {apiToHHMM(z.jornada_fin)}
-                      </Table.Cell>
-                      <Table.Cell>
-                        <HStack justify="end" gap={2}>
-                          <IconButton
-                            aria-label="Editar"
-                            size="xs"
-                            variant="ghost"
-                            onClick={(e) => { e.stopPropagation(); setZonaSel(z); setOpenZonaModal(true) }}
-                          >
-                            <FiEdit2 />
-                          </IconButton>
-                          <IconButton
-                            aria-label="Eliminar"
-                            size="xs"
-                            variant="ghost"
-                            onClick={(e) => { e.stopPropagation(); deleteZona.mutate(z.id) }}
-                          >
-                            <FiTrash2 />
-                          </IconButton>
-                        </HStack>
-                      </Table.Cell>
+      <Tabs.Root defaultValue="zonas" variant="subtle">
+        <Tabs.List>
+          <Tabs.Trigger value="zonas">Jornada por zona</Tabs.Trigger>
+          <Tabs.Trigger value="servicios">Tipos de servicios y requerimientos</Tabs.Trigger>
+        </Tabs.List>
+
+        {/* --- TAB 1: ZONAS --- */}
+        <Tabs.Content value="zonas">
+          <Panel
+            title="Zonas geográficas & jornada"
+            right={
+              <Button onClick={() => { setZonaSel(null); setOpenZonaModal(true) }}>
+                <HStack gap={2}><FiPlus /><span>Nueva zona</span></HStack>
+              </Button>
+            }
+          >
+            {loadingZonas ? (
+              <Flex justify="center" py={8}><Spinner /></Flex>
+            ) : (
+              <>
+                <Table.Root>
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.ColumnHeader>Nombre</Table.ColumnHeader>
+                      <Table.ColumnHeader textAlign="right">Jornada</Table.ColumnHeader>
+                      <Table.ColumnHeader />
                     </Table.Row>
-                  ))}
-                </Table.Body>
-              </Table.Root>
+                  </Table.Header>
+                  <Table.Body>
+                    {(zonas ?? []).map((z) => (
+                      <Table.Row
+                        key={z.id}
+                        _hover={{ bg: "gray.50", cursor: "pointer" }}
+                        onClick={() => setZonaSel(z)}
+                      >
+                        <Table.Cell>
+                          <Text fontWeight="semibold">{z.nombre}</Text>
+                        </Table.Cell>
+                        <Table.Cell textAlign="right">
+                          {apiToHHMM(z.jornada_inicio)} — {apiToHHMM(z.jornada_fin)}
+                        </Table.Cell>
+                        <Table.Cell>
+                          <HStack justify="end" gap={2}>
+                            <IconButton
+                              aria-label="Editar"
+                              size="xs"
+                              variant="ghost"
+                              onClick={(e) => { e.stopPropagation(); setZonaSel(z); setOpenZonaModal(true) }}
+                            >
+                              <FiEdit2 />
+                            </IconButton>
+                            <IconButton
+                              aria-label="Eliminar"
+                              size="xs"
+                              variant="ghost"
+                              onClick={(e) => { e.stopPropagation(); deleteZona.mutate(z.id) }}
+                            >
+                              <FiTrash2 />
+                            </IconButton>
+                          </HStack>
+                        </Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Root>
 
-              {(zonas ?? []).length === 0 && (
-                <Text color="gray.600" mt={3}>
-                  No hay zonas aún. Crea la primera para definir su jornada.
-                </Text>
-              )}
-            </>
-          )}
-        </Panel>
+                {(zonas ?? []).length === 0 && (
+                  <Text color="gray.600" mt={3}>
+                    No hay zonas aún. Crea la primera para definir su jornada.
+                  </Text>
+                )}
+              </>
+            )}
+          </Panel>
+        </Tabs.Content>
 
-        {/* === Panel TIPOS DE SERVICIO === */}
-        <Panel
-          title="Tipos de servicio"
-          right={
-            <Button onClick={() => { setServicioSel(null); setOpenServicioModal(true) }}>
-              <HStack gap={2}><FiPlus /><span>Nuevo</span></HStack>
-            </Button>
-          }
-        >
-          {loadingServicios ? (
-            <Flex justify="center" py={8}><Spinner /></Flex>
-          ) : (
-            <VStack align="stretch" gap={2}>
-              {(servicios ?? []).map((s) => (
-                <Box
-                  key={s.id}
-                  px={3}
-                  py={2}
-                  borderRadius="lg"
-                  bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
-                  _hover={{ bg: "gray.50", cursor: "pointer" }}
-                  onClick={() => setServicioSel(s)}
-                >
-                  <HStack justify="space-between">
-                    <VStack align="start" gap={0}>
-                      <Text fontWeight="semibold">{s.nombre}</Text>
-                      {(s as any)?.descripcion && (
-                        <Text fontSize="sm" color="gray.600">
-                          {(s as any).descripcion}
-                        </Text>
-                      )}
-                    </VStack>
-                    <HStack>
-                      <span title="Tu OpenAPI no incluye PUT/DELETE para servicios">
-                        <IconButton
-                          aria-label="Editar"
-                          size="xs"
-                          onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
-                          disabled
-                          variant="ghost"
-                        >
-                          <FiEdit2 />
-                        </IconButton>
-                      </span>
-                      <span title="Tu OpenAPI no incluye DELETE /servicios/{id}">
-                        <IconButton
-                          aria-label="Eliminar"
-                          size="xs"
-                          disabled
-                          variant="ghost"
-                        >
-                          <FiTrash2 />
-                        </IconButton>
-                      </span>
-                    </HStack>
-                  </HStack>
-                </Box>
-              ))}
-              {(servicios ?? []).length === 0 && (
-                <Text color="gray.600">No hay servicios aún. Crea el primero.</Text>
-              )}
-            </VStack>
-          )}
-        </Panel>
-
-        {/* === Panel REQUERIMIENTOS === */}
-        <Panel
-          title={
-            <HStack>
-              <Heading size="md">
-                Requerimientos {servicioSel ? `· ${servicioSel.nombre}` : ""}
-              </Heading>
-              {!servicioSel && (
-                <span title="Selecciona un servicio para ver/editar sus requerimientos">
-                  <FiInfo />
-                </span>
-              )}
-            </HStack>
-          }
-          right={
-            <Button
-              onClick={() => servicioSel && (setReqSel(null), setOpenReqModal(true))}
-              disabled={!servicioSel}
+        {/* --- TAB 2: SERVICIOS & REQS --- */}
+        <Tabs.Content value="servicios">
+          <Flex gap={6} direction={{ base: "column", lg: "row" }}>
+            {/* === Panel TIPOS DE SERVICIO === */}
+            <Panel
+              title="Tipos de servicio"
+              right={
+                <Button onClick={() => { setServicioSel(null); setOpenServicioModal(true) }}>
+                  <HStack gap={2}><FiPlus /><span>Nuevo</span></HStack>
+                </Button>
+              }
             >
-              <HStack gap={2}><FiPlus /><span>Añadir requerimiento</span></HStack>
-            </Button>
-          }
-        >
-          {!servicioSel ? (
-            <Text color="gray.600">Selecciona un servicio.</Text>
-          ) : loadingReqs ? (
-            <Flex justify="center" py={8}><Spinner /></Flex>
-          ) : (
-            <>
-              <Table.Root>
-                <Table.Header>
-                  <Table.Row>
-                    <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
-                    <Table.ColumnHeader />
-                  </Table.Row>
-                </Table.Header>
-                <Table.Body>
-                  {(requerimientos ?? []).map((r) => (
-                    <Table.Row key={r.id}>
-                      <Table.Cell>{r.tipo_recurso}</Table.Cell>
-                      <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
-                      <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
-                      <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
-                      <Table.Cell>
-                        <HStack justify="end" gap={2}>
-                          <IconButton
-                            aria-label="Editar"
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => { setReqSel(r); setOpenReqModal(true) }}
-                          >
-                            <FiEdit2 />
-                          </IconButton>
-                          <IconButton
-                            aria-label="Eliminar"
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => deleteReq.mutate(r.id)}
-                          >
-                            <FiTrash2 />
-                          </IconButton>
+              {loadingServicios ? (
+                <Flex justify="center" py={8}><Spinner /></Flex>
+              ) : (
+                <VStack align="stretch" gap={2}>
+                  {(servicios ?? []).map((s) => (
+                    <Box
+                      key={s.id}
+                      px={3}
+                      py={2}
+                      borderRadius="lg"
+                      bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
+                      _hover={{ bg: "gray.50", cursor: "pointer" }}
+                      onClick={() => setServicioSel(s)}
+                    >
+                      <HStack justify="space-between">
+                        <VStack align="start" gap={0}>
+                          <Text fontWeight="semibold">{s.nombre}</Text>
+                          {(s as any)?.descripcion && (
+                            <Text fontSize="sm" color="gray.600">
+                              {(s as any).descripcion}
+                            </Text>
+                          )}
+                        </VStack>
+                        <HStack>
+                          <span title="Tu OpenAPI no incluye PUT/DELETE para servicios">
+                            <IconButton
+                              aria-label="Editar"
+                              size="xs"
+                              onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
+                              disabled
+                              variant="ghost"
+                            >
+                              <FiEdit2 />
+                            </IconButton>
+                          </span>
+                          <span title="Tu OpenAPI no incluye DELETE /servicios/{id}">
+                            <IconButton
+                              aria-label="Eliminar"
+                              size="xs"
+                              disabled
+                              variant="ghost"
+                            >
+                              <FiTrash2 />
+                            </IconButton>
+                          </span>
                         </HStack>
-                      </Table.Cell>
-                    </Table.Row>
+                      </HStack>
+                    </Box>
                   ))}
-                </Table.Body>
-              </Table.Root>
+                  {(servicios ?? []).length === 0 && (
+                    <Text color="gray.600">No hay servicios aún. Crea el primero.</Text>
+                  )}
+                </VStack>
+              )}
+            </Panel>
 
-              <Separator my={4} />
-              <Text fontSize="sm" color="gray.600">
-                <b>Duración total estimada:</b> {totalMin} min (máximo entre todos los requerimientos).
-              </Text>
-            </>
-          )}
-        </Panel>
-      </Flex>
+            {/* === Panel REQUERIMIENTOS === */}
+            <Panel
+              title={
+                <HStack>
+                  <Heading size="md">
+                    Requerimientos {servicioSel ? `· ${servicioSel.nombre}` : ""}
+                  </Heading>
+                  {!servicioSel && (
+                    <span title="Selecciona un servicio para ver/editar sus requerimientos">
+                      <FiInfo />
+                    </span>
+                  )}
+                </HStack>
+              }
+              right={
+                <Button
+                  onClick={() => servicioSel && (setReqSel(null), setOpenReqModal(true))}
+                  disabled={!servicioSel}
+                >
+                  <HStack gap={2}><FiPlus /><span>Añadir requerimiento</span></HStack>
+                </Button>
+              }
+            >
+              {!servicioSel ? (
+                <Text color="gray.600">Selecciona un servicio.</Text>
+              ) : loadingReqs ? (
+                <Flex justify="center" py={8}><Spinner /></Flex>
+              ) : (
+                <>
+                  <Table.Root>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
+                        <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                        <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
+                        <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
+                        <Table.ColumnHeader />
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {(requerimientos ?? []).map((r) => (
+                        <Table.Row key={r.id}>
+                          <Table.Cell>{r.tipo_recurso}</Table.Cell>
+                          <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
+                          <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
+                          <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
+                          <Table.Cell>
+                            <HStack justify="end" gap={2}>
+                              <IconButton
+                                aria-label="Editar"
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => { setReqSel(r); setOpenReqModal(true) }}
+                              >
+                                <FiEdit2 />
+                              </IconButton>
+                              <IconButton
+                                aria-label="Eliminar"
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => deleteReq.mutate(r.id)}
+                              >
+                                <FiTrash2 />
+                              </IconButton>
+                            </HStack>
+                          </Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table.Root>
+
+                  <Separator my={4} />
+                  <Text fontSize="sm" color="gray.600">
+                    <b>Duración total estimada:</b> {totalMin} min (máximo entre todos los requerimientos).
+                  </Text>
+                </>
+              )}
+            </Panel>
+          </Flex>
+        </Tabs.Content>
+      </Tabs.Root>
 
       {/* Modales */}
       <ServicioModal
@@ -721,6 +736,6 @@ export default function PlanningSettingsServicesPage() {
           onSaved={() => {}}
         />
       )}
-    </VStack>
+    </Container>
   )
 }

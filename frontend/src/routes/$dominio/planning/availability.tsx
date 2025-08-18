@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react"
+// src/routes/$dominio/planning/availability.tsx
+import { useMemo } from "react"
 import {
   Box,
   Button,
@@ -8,15 +9,15 @@ import {
   GridItem,
   Heading,
   HStack,
+  NativeSelect,
   Spinner,
   Stat,
   Text,
   useBreakpointValue,
 } from "@chakra-ui/react"
 import { createRoute, useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
-import { useQueryClient } from "@tanstack/react-query"
 import type { UserPublic } from "@/client"
 import {
   DisponibilidadService,
@@ -24,15 +25,18 @@ import {
   ZonasGeograficasService,
 } from "@/client"
 import { Field } from "@/components/ui/field"
-import { ComboBox } from "@/components/ui/combobox"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
+import moment from "moment"
+import "moment/locale/es"
 
 type FiltroValues = {
   zona_id: string
   tipo_servicio_id: string
   fecha: string // YYYY-MM-DD
 }
+
+moment.locale("es")
 
 export const DominioPlanningAvailabilityRoute = createRoute({
   path: "/planning/availability",
@@ -44,10 +48,7 @@ function PantallaDisponibilidad() {
   const dominio = useDominio()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-
-  // Opcional: restringir por rol si lo necesitas (operador/admin)
-  // if (currentUser?.role_name?.toLowerCase() !== "operador") { ... }
+  const _currentUser = qc.getQueryData<UserPublic>(["currentUser"])
 
   const methods = useForm<FiltroValues>({
     mode: "onBlur",
@@ -83,6 +84,23 @@ function PantallaDisponibilidad() {
     [servicios]
   )
 
+  // Opciones de fecha (–15 a +45 días alrededor de la seleccionada)
+  const fechaOptions = useMemo(() => {
+    const center = moment(fecha || new Date().toISOString().slice(0, 10))
+    const start = center.clone().subtract(15, "days")
+    const end = center.clone().add(45, "days")
+    const arr: { id: string; descripcion: string }[] = []
+    const d = start.clone()
+    while (d.isSameOrBefore(end)) {
+      arr.push({
+        id: d.format("YYYY-MM-DD"),
+        descripcion: d.format("ddd D MMM YYYY"), // ej. "lun 18 ago 2025"
+      })
+      d.add(1, "day")
+    }
+    return arr
+  }, [fecha])
+
   // Disponibilidad (consulta solo si hay filtros completos)
   const enabled = Boolean(zonaId && tipoServicioId && fecha)
   const { data, isLoading, isFetching, error, refetch } = useQuery({
@@ -92,8 +110,7 @@ function PantallaDisponibilidad() {
       const method =
         (DisponibilidadService as any).disponibilidadConsultarDisponibilidad ??
         (DisponibilidadService as any).consultarDisponibilidad
-      // ⚠️ Tres argumentos separados
-      return method(zonaId, tipoServicioId, fecha)
+      return method(zonaId, tipoServicioId, fecha) // ⚠️ Tres argumentos separados
     },
   })
 
@@ -112,7 +129,6 @@ function PantallaDisponibilidad() {
   }
 
   const openCreateAt = (horaHHmm: string) => {
-    // Navega al flujo de creación usando el modal de asignación
     navigate({
       to: "/$dominio/planning/new",
       params: { dominio: dominio! },
@@ -122,42 +138,86 @@ function PantallaDisponibilidad() {
     })
   }
 
+  const clearFilters = () => {
+    methods.setValue("zona_id", "")
+    methods.setValue("tipo_servicio_id", "")
+    methods.setValue("fecha", new Date().toISOString().slice(0, 10))
+  }
+
   return (
     <Container maxW="full" py={6}>
       <Heading size="lg" mb={2}>Disponibilidad</Heading>
       <Text mb={4}>Consulta de horas disponibles por fecha, zona y servicio.</Text>
 
       <FormProvider {...methods}>
-        <Flex gap={3} wrap="wrap" align="end" mb={4}>
-          <Field required label="Zona">
-            {loadingZonas ? (
-              <Flex justify="center" minW="260px"><Spinner /></Flex>
-            ) : (
-              <ComboBox name="zona_id" label="" options={zonaOptions} isRequired />
-            )}
-          </Field>
+        {/* Filtros en una sola línea con scroll horizontal si no caben */}
+        <Box overflowX="auto" mb={4}>
+          <HStack gap={3} align="end" wrap="nowrap" minW="max-content" pr={2}>
+            {/* ZONA */}
+            <Field required label="Zona">
+              {loadingZonas ? (
+                <Flex justify="center" minW="260px"><Spinner /></Flex>
+              ) : (
+                <Box minW="260px">
+                  <NativeSelect.Root size="md">
+                    <NativeSelect.Field
+                      value={zonaId ?? ""}
+                      onChange={(e) => setValue("zona_id", e.target.value)}
+                      aria-required
+                    >
+                      {zonaOptions.map(o => (
+                        <option key={o.id} value={o.id}>{o.descripcion}</option>
+                      ))}
+                    </NativeSelect.Field>
+                    <NativeSelect.Indicator />
+                  </NativeSelect.Root>
+                </Box>
+              )}
+            </Field>
 
-          <Field required label="Tipo de servicio">
-            {loadingServicios ? (
-              <Flex justify="center" minW="260px"><Spinner /></Flex>
-            ) : (
-              <ComboBox name="tipo_servicio_id" label="" options={servicioOptions} isRequired />
-            )}
-          </Field>
+            {/* TIPO DE SERVICIO */}
+            <Field required label="Tipo de servicio">
+              {loadingServicios ? (
+                <Flex justify="center" minW="260px"><Spinner /></Flex>
+              ) : (
+                <Box minW="260px">
+                  <NativeSelect.Root size="md">
+                    <NativeSelect.Field
+                      value={tipoServicioId ?? ""}
+                      onChange={(e) => setValue("tipo_servicio_id", e.target.value)}
+                      aria-required
+                    >
+                      {servicioOptions.map(o => (
+                        <option key={o.id} value={o.id}>{o.descripcion}</option>
+                      ))}
+                    </NativeSelect.Field>
+                    <NativeSelect.Indicator />
+                  </NativeSelect.Root>
+                </Box>
+              )}
+            </Field>
 
-          <Field required label="Fecha">
-            <input
-              type="date"
-              value={fecha}
-              onChange={(e) => setValue("fecha", e.target.value)}
-              style={{ padding: 8, borderRadius: 6, border: "1px solid var(--chakra-colors-border)" }}
-            />
-          </Field>
+            {/* FECHA */}
+            <Field required label="Fecha">
+              <Box minW="180px">
+                <input
+                  type="date"
+                  value={fecha}
+                  onChange={(e) => setValue("fecha", e.target.value)}
+                  style={{ padding: 8, borderRadius: 6, border: "1px solid var(--chakra-colors-border)", width: "100%" }}
+                />
+              </Box>
+            </Field>
 
-          <Button onClick={() => refetch()} disabled={!enabled} loading={isFetching}>
-            Refrescar
-          </Button>
-        </Flex>
+            <Button onClick={() => refetch()} disabled={!enabled} loading={isFetching}>
+              Refrescar
+            </Button>
+
+            <Button variant="subtle" onClick={clearFilters}>
+              Limpiar filtros
+            </Button>
+          </HStack>
+        </Box>
       </FormProvider>
 
       {/* Leyenda */}
