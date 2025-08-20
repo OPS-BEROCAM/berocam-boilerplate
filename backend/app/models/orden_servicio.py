@@ -1,7 +1,8 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, List, Optional
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import ForeignKey, String, DateTime, Text
+import enum
+from sqlalchemy import ForeignKey, String, DateTime, Text, Enum
 from uuid import UUID   # para evitar confusión
 
 from datetime import datetime
@@ -14,7 +15,14 @@ if TYPE_CHECKING:
     from .empresa import Empresa
     from .direccion_cliente import DireccionCliente
     from .detalle_orden_servicio import DetalleOrdenServicio
-
+    
+class EstadoOrden(str, enum.Enum):
+    pendiente = "pendiente"
+    confirmada = "confirmada"
+    reagendada = "reagendada"
+    cancelada = "cancelada"
+    finalizada = "finalizada"
+    
 class OrdenServicio(Base):
     __tablename__ = "orden_servicio"
 
@@ -38,10 +46,16 @@ class OrdenServicio(Base):
 
     # Datos de la orden
     fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    estado: Mapped[str] = mapped_column(String(50), default="pendiente")  # pendiente, aceptada, completada, cancelada
+    estado: Mapped[str] = mapped_column(Enum(EstadoOrden), default=EstadoOrden.pendiente)  # pendiente, confirmada, reagendada, cancelada, finalizada
     observaciones: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relación con los servicios solicitados
     detalles: Mapped[List["DetalleOrdenServicio"]] = relationship(
         back_populates="orden", cascade="all, delete-orphan"
+    )
+
+    asignacion: Mapped[Optional["ServicioAsignado"]] = relationship(
+        back_populates="orden",
+        uselist=False,
+        cascade="all, delete-orphan"
     )

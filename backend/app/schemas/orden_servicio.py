@@ -1,28 +1,67 @@
+# app/schemas/orden_servicio.py
+
 from pydantic import BaseModel, ConfigDict
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, date, time
 from typing import Optional, List
+from enum import Enum
 
+from app.schemas.detalle_orden_servicio import (
+    DetalleOrdenServicioCreate,
+    DetalleOrdenServicioRead,
+)
+
+
+class EstadoOrden(str, Enum):
+    pendiente = "pendiente"
+    confirmada = "confirmada"
+    reagendada = "reagendada"
+    cancelada = "cancelada"
+    finalizada = "finalizada"
+
+
+# ---------- Base ----------
 class OrdenServicioBase(BaseModel):
     cliente_id: UUID
     direccion_id: UUID
     observaciones: Optional[str] = None
 
-class OrdenServicioCreate(OrdenServicioBase):
-    pass  # empresa y user se inyectan desde contexto
 
+# ---------- Crear ----------
+class OrdenServicioCreate(OrdenServicioBase):
+    fecha: date
+    hora_inicio: time
+    zona_id: UUID
+    detalles: List[DetalleOrdenServicioCreate]
+
+
+# ---------- Lectura ----------
 class OrdenServicioRead(OrdenServicioBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    estado: EstadoOrden
     user_id: UUID
     empresa_id: UUID
     fecha_creacion: datetime
-    estado: str
 
+    # Relaciones
+    detalles: List[DetalleOrdenServicioRead] = []
+
+
+# ---------- Update ----------
 class OrdenServicioUpdate(BaseModel):
-    # Solo los campos que pueden modificarse
     cliente_id: Optional[UUID] = None
     direccion_id: Optional[UUID] = None
     observaciones: Optional[str] = None
-    estado: Optional[str] = None  # Por ejemplo: "aceptada", "cancelada", etc.
+    estado: Optional[EstadoOrden] = None
+    # Permitir reemplazar detalles (entero)
+    detalles: Optional[List[DetalleOrdenServicioCreate]] = None
+
+
+# ---------- Cambio de estado ----------
+class OrdenCambioEstado(BaseModel):
+    nuevo_estado: EstadoOrden
+    zona_id: Optional[UUID] = None
+    fecha: Optional[date] = None
+    hora_inicio: Optional[time] = None
