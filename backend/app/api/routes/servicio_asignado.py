@@ -1,0 +1,96 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, Path
+from sqlalchemy.orm import Session
+from uuid import UUID
+from typing import List
+
+from app.schemas.servicio_asignado import (
+    ServicioAsignadoCreate,
+    ServicioAsignadoUpdate,
+    ServicioAsignadoRead,
+    EstadoValidacion,
+)
+from app.api.deps import get_db, get_empresa_actual
+from app import crud
+
+# Incluye {dominio} como parte de la ruta base
+router = APIRouter(prefix="/asignaciones", tags=["asignaciones"])
+
+# GET /{dominio}/asignaciones
+@router.get("/", response_model=List[ServicioAsignadoRead])
+def listar_asignaciones(
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    return crud.crud_servicio_asignado.get_multi_by_empresa(db, empresa.id)
+
+# POST /{dominio}/asignaciones
+@router.post("/", response_model=ServicioAsignadoRead)
+def crear_asignacion(
+    asignacion_in: ServicioAsignadoCreate,
+    forzar: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    zona = crud.crud_zona_geografica.get(db, asignacion_in.zona_id)
+    if zona is None or zona.empresa_id != empresa.id:
+        raise HTTPException(status_code=400, detail="Zona inválida")
+
+    tipo_servicio = crud.crud_servicio.get(db, asignacion_in.tipo_servicio_id)
+    if tipo_servicio is None or tipo_servicio.empresa_id != empresa.id:
+        raise HTTPException(status_code=400, detail="Tipo de servicio inválido")
+
+    estado_validacion = crud.crud_servicio_asignado.validar_asignacion(
+        db=db,
+        empresa_id=empresa.id,
+        asignacion=asignacion_in
+    )
+
+    if estado_validacion == EstadoValidacion.conflicto and not forzar:
+        raise HTTPException(
+            status_code=409,
+            detail="Asignación en conflicto. No se puede registrar sin forzar."
+        )
+
+    asignacion_final = asignacion_in.model_copy(update={"estado_validacion": estado_validacion})
+
+    return crud.crud_servicio_asignado.create(db, obj_in=asignacion_final, empresa_id=empresa.id)
+
+# GET /{dominio}/asignaciones/{asignacion_id}
+@router.get("/{asignacion_id}", response_model=ServicioAsignadoRead)
+def obtener_asignacion(
+    asignacion_id: UUID,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    asignacion = crud.crud_servicio_asignado.get(db, asignacion_id)
+    if asignacion is None or asignacion.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="Asignación no encontrada")
+    return asignacion
+
+# PUT /{dominio}/asignaciones/{asignacion_id}
+@router.put("/{asignacion_id}", response_model=ServicioAsignadoRead)
+def actualizar_asignacion(
+    asignacion_id: UUID,
+    asignacion_in: ServicioAsignadoUpdate,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    asignacion = crud.crud_servicio_asignado.get(db, asignacion_id)
+    if asignacion is None or asignacion.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="Asignación no encontrada")
+
+    return crud.crud_servicio_asignado.update(db, db_obj=asignacion, obj_in=asignacion_in)
+
+# DELETE /{dominio}/asignaciones/{asignacion_id}
+@router.delete("/{asignacion_id}")
+def eliminar_asignacion(
+    asignacion_id: UUID,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    asignacion = crud.crud_servicio_asignado.get(db, asignacion_id)
+    if asignacion is None or asignacion.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="Asignación no encontrada")
+
+    crud.crud_servicio_asignado.remove(db, id=asignacion_id)
+    return {"detail": "Asignación eliminada"}

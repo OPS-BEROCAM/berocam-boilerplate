@@ -1,15 +1,14 @@
 # app/models/session_state.py
 from __future__ import annotations
-
+import sqlalchemy as sa
 import uuid
 import datetime as dt
 from typing import Optional
-
 from sqlalchemy import String, Text, DateTime, Index
-from sqlalchemy.dialects.mssql import UNIQUEIDENTIFIER, ROWVERSION
+from sqlalchemy.dialects.mssql import UNIQUEIDENTIFIER, ROWVERSION,DATETIME2
+from sqlalchemy import FetchedValue
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from app.models.base import Base
-
  
 class SessionState(Base):
     """
@@ -42,7 +41,17 @@ class SessionState(Base):
     )
 
     # Concurrencia optimista (SQL Server: TIMESTAMP/ROWVERSION). Opcional pero recomendado.
-    row_ver: Mapped[bytes] = mapped_column(ROWVERSION, nullable=False)
+    row_ver: Mapped[bytes] = mapped_column(
+        ROWVERSION,
+        nullable=False,
+        server_default=FetchedValue(),      # generado por el servidor en INSERT
+        server_onupdate=FetchedValue(),     # regenerado en UPDATE
+        info={
+            "ignore_type_compare": True,
+            "ignore_server_default_compare": True,
+        }
+
+    )
 
     __table_args__ = (
         Index("ix_sesiones_empresa", "empresa_id"),

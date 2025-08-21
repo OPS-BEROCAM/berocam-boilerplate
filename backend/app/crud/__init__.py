@@ -29,8 +29,13 @@ from .servicio import crud_servicio
 from .orden_servicio import crud_orden_servicio 
 from .detalle_orden_servicio import crud_detalle_orden_servicio 
 from .contacto import crud_contacto
-from .session_state import crud_session_state   
-
+from .servicio_asignado import crud_servicio_asignado
+from .tipo_servicio_recurso import crud_tipo_servicio_recurso
+from .zona_geografica import crud_zona_geografica  
+from .recurso import crud_recurso
+from .direccion_cliente import crud_direccion_cliente
+from .session_state import crud_session_state
+from .tool_execution import crud_tool_execution
 __all__ = [
     "get_user_by_email",
     "create_user",
@@ -49,6 +54,15 @@ __all__ = [
    "crud_usuario_canal", 
     "crud_servicio",
     "crud_orden_servicio",
-    "crud_detalle_orden_servicio" 
+    "crud_detalle_orden_servicio", 
     "crud_contacto",
-    "crud_session_state",]
+    "crud_servicio_asignado",
+    "crud_tipo_servicio_recurso",
+    "crud_zona_geografica",
+    "crud_recurso",
+    "crud_session_state",
+    "crud_tool_execution"]
+     
+    
+     
+

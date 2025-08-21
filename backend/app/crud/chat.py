@@ -234,6 +234,7 @@ def get_current_session_messages(
     """
     Devuelve los mensajes de la sesión ACTUAL (del día en curso), ordenados por turno/seq.
     """
+    print(f"Obteniendo mensajes de sesión actual para empresa {empresa_id}, canal {canal}, canal_id {canal_id}")    
     session = get_or_create_session_for_today(
         db,
         empresa_id=empresa_id,

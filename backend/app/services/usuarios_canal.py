@@ -20,6 +20,7 @@ def get_or_create_usuario_canal(
     Obtiene un UsuarioCanal existente o lo crea si no existe.
     Si no hay user_id, crea un User 'anónimo' asociado a la empresa.
     """
+    print(f"Buscando UsuarioCanal para canal {canal} y canal_id {canal_id} y  con user_id {user_id}")    
     uc = crud_usuario_canal.get_by_empresa_and_canal(db, empresa_id, canal, canal_id)
     if uc:
         print(f"UsuarioCanal encontrado: {uc.id} para canal {canal} y canal_id {canal_id}"  )

@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { Body_media_media_upload } from '../models/Body_media_media_upload';
+import type { Body_media_media_upload_echo } from '../models/Body_media_media_upload_echo';
 import type { UploadResponse } from '../models/UploadResponse';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
@@ -22,11 +23,29 @@ export class MediaService {
     public static mediaMediaUpload(
         formData: Body_media_media_upload,
     ): CancelablePromise<UploadResponse> {
-   
         return __request(OpenAPI, {
-            
             method: 'POST',
             url: '/media/upload',
+            formData: formData,
+            mediaType: 'multipart/form-data',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Media Upload Echo
+     * @param formData
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static mediaMediaUploadEcho(
+        formData: Body_media_media_upload_echo,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/media/upload-echo',
             formData: formData,
             mediaType: 'multipart/form-data',
             errors: {

@@ -11,6 +11,7 @@ import { DominioLoginRoute } from './routes/$dominio/login'
 import { DominioItemsRoute } from './routes/$dominio/items'
 import { DominioAdminRoute  } from './routes/$dominio/admin'
 import { DominioLayoutRoute } from './routes/$dominio/_layout'
+import { DominioPlanningNewRoute} from './routes/$dominio/planning/new'
 
 
 
@@ -26,7 +27,8 @@ export const routeTree = rootRoute.addChildren([
 	  DominioIndexRoute,             // /$dominio/
     DominioSettingsRoute,          // /$dominio/settings
     DominioAdminRoute,             // /$dominio/admin
-    DominioItemsRoute,           // /$dominio/items
+    DominioItemsRoute,            // /$dominio/items
+    DominioPlanningNewRoute,       // /$dominio/planning/new
     DominioSettingsEmpresaRoute            // /$dominio/empresa/settings
     ])
 ])

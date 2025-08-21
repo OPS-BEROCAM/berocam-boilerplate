@@ -113,7 +113,6 @@ def get_empresa_actual(
     Valida que el dominio existe y pertenece a la empresa del usuario autenticado.
     Requiere login previo.
     """
-    print(f"Obteniendo empresa por dominio: {dominio}"  )
     empresa = crud_empresa.get_by_dominio(db, dominio)
     
     if not empresa:

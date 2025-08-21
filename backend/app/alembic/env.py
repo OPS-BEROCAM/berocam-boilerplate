@@ -3,8 +3,40 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
+from sqlalchemy.dialects import mssql
+
 from sqlalchemy import engine_from_config, pool
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+
+def _is_rowversionish(t):
+    # Trata ROWVERSION/TIMESTAMP/VARBINARY(8) como equivalentes
+    if isinstance(t, mssql.ROWVERSION):
+        return True
+    if hasattr(mssql, "TIMESTAMP") and isinstance(t, mssql.TIMESTAMP):
+        return True
+    if isinstance(t, mssql.VARBINARY) and getattr(t, "length", None) == 8:
+        return True
+    if hasattr(mssql, "VARBINARY") and isinstance(t, mssql.VARBINARY) and getattr(t, "length", None) == 8:
+        return True
+    # fallback por nombre de clase
+    if type(t).__name__.lower() in {"rowversion", "timestamp"}:
+        return True
+    return False
+
+def _compare_type(context, insp_col, meta_col, insp_type, meta_type):
+    if getattr(meta_col, "info", {}).get("ignore_type_compare"):
+        return False
+    if _is_rowversionish(insp_type) and _is_rowversionish(meta_type):
+        return False
+    return None  # usa comparación por defecto para el resto
+
+def _compare_server_default(context, insp_col, meta_col, insp_default, meta_default, rendered_meta_default):
+    if getattr(meta_col, "info", {}).get("ignore_server_default_compare"):
+        return False
+    # Nunca comparar defaults de rowversion
+    if _is_rowversionish(getattr(insp_col, "type", None)) or _is_rowversionish(getattr(meta_col, "type", None)):
+        return False
+    return None
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -51,7 +83,10 @@ def run_migrations_offline():
     """
     url = get_url()
     context.configure(
-        url=url, target_metadata=target_metadata, literal_binds=True, compare_type=True
+        url=url, target_metadata=target_metadata, literal_binds=True, 
+        compare_type=_compare_type,
+        compare_server_default=_compare_server_default,
+
     )
 
     with context.begin_transaction():
@@ -75,8 +110,9 @@ def run_migrations_online():
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata, compare_type=True
-        )
+            connection=connection, target_metadata=target_metadata, compare_type=_compare_type,
+            compare_server_default=_compare_server_default,
+        )       
 
         with context.begin_transaction():
             context.run_migrations()

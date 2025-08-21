@@ -132,7 +132,7 @@ class HybridCacheService:
         """
         value = self.get(db, key)
         if value is not None:
-            print(f"Cache hit for key: {key}")
+            #print(f"Cache hit for key: {key}")
             return (
                 [model.model_validate(v) for v in value]
                 if model and isinstance(value, list)
@@ -143,7 +143,7 @@ class HybridCacheService:
 
         # Cache miss: calculamos el valor
         result = compute_fn()
-        print(f"Cache miss for key: {key}, setting value to {result}")   
+        #print(f"Cache miss for key: {key}, setting value to {result}")   
 
         # Convertimos el resultado para almacenar
         cache_value = (

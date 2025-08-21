@@ -12,7 +12,14 @@ from .detalle_orden_servicio import DetalleOrdenServicio
 from .servicio import Servicio
 from .contacto import Contacto
 from .cache_store import CacheStore 
+from .zona_geografica import ZonaGeografica
+from .tipo_servicio_recurso import TipoServicioRecurso
+from .recurso import Recurso
+from .servicio_asignado import ServicioAsignado
 from .session_state import SessionState 
+from .tool_execution import ToolExecution
+
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
-           "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","Contacto","CacheStore","SessionState"]
+           "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","Contacto",
+           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution"]

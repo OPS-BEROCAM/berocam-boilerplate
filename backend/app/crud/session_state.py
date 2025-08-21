@@ -86,6 +86,7 @@ class SessionStateCRUD:
             select(self.model).where(self.model.session_id == data.session_id)
         ).scalar_one_or_none()
 
+        
         if row:
             row.state_json = self._to_state_json(state)
             # Metadatos útiles para filtrar/depurar
@@ -196,7 +197,7 @@ class SessionStateCRUD:
                 session_id=session_id,
                 state_json=self._to_state_json(new_state),
                 created_at=datetime.now(UTC),
-                updated_at=ddatetime.now(UTC),
+                updated_at=datetime.now(UTC),
             )
             db.add(row)
             db.commit()

@@ -1,0 +1,31 @@
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import ForeignKey, Integer, Date, Time, Enum
+from datetime import date, time 
+from uuid import UUID, uuid4
+from app.models.base import Base
+import enum
+
+class EstadoValidacion(enum.Enum):
+    valido = "valido"
+    advertencia = "advertencia"
+    conflicto = "conflicto"
+
+class EstadoConfirmacion(enum.Enum):
+    pendiente = "pendiente"
+    confirmado = "confirmado"
+    realizado = "realizado"
+
+class ServicioAsignado(Base):
+    __tablename__ = "servicio_asignado"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
+    zona_id: Mapped[UUID] = mapped_column(ForeignKey("zona_geografica.id"), nullable=False)
+    tipo_servicio_id: Mapped[UUID] = mapped_column(ForeignKey("servicio.id"), nullable=False)
+    fecha: Mapped[Date] = mapped_column(Date)
+    hora_inicio: Mapped[Time] = mapped_column(Time)
+    duracion_total: Mapped[int] = mapped_column(Integer)
+    estado_validacion: Mapped[EstadoValidacion] = mapped_column(Enum(EstadoValidacion))
+    estado_confirmacion: Mapped[EstadoConfirmacion] = mapped_column(Enum(EstadoConfirmacion))
+
+    zona: Mapped["ZonaGeografica"] = relationship(back_populates="servicios_asignados")

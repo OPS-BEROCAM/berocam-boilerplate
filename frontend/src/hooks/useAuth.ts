@@ -36,6 +36,7 @@ const useAuth = () => {
     queryKey: ["currentUser"],
     queryFn: UsersService.usersReadUserMe,
     enabled: isLoggedIn(),
+     
   })
 
   const signUpMutation = useMutation({
@@ -78,7 +79,8 @@ const useAuth = () => {
 
   const logout = () => {
     localStorage.removeItem("access_token")
- 
+    queryClient.removeQueries({ queryKey: ["currentUser"] })
+    queryClient.setQueryData(["currentUser"], null)
     if (dominio) {
       navigateTo("/$dominio/login")
     } else {

@@ -2,6 +2,7 @@ from typing import Optional
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
+
 class ServicioBase(BaseModel):
     nombre: str
     descripcion: Optional[str] = None

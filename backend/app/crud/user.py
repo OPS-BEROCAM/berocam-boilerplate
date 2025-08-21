@@ -11,10 +11,13 @@ from app.schemas import UserCreate, UserUpdate
 def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UUID) -> User:
     db_user = User(
         email=user_create.email,
-        #full_name=user_create.full_name,
         hashed_password=get_password_hash(user_create.password),
         is_active=True,
         empresa_id=empresa_id,
+        nombre=user_create.nombre,          
+        apellido_1=user_create.apellido_1,
+        apellido_2=user_create.apellido_2,
+        role_id=user_create.role_id,
 
         # añade otros campos según tu modelo
     )
@@ -33,6 +36,16 @@ def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> User
     session.commit()
     session.refresh(db_user)
     return db_user
+
+def has_valid_contact(session: Session, user_id: uuid.UUID) -> bool:    
+    """
+    Comprueba si el usuario tiene datos de contacto válidos.
+    Implementa tu lógica real aquí
+    """    
+    user = session.get(User, user_id)
+    if not user:
+        return False
+    return bool(user.nombre and user.apellido_1 and user.email)
 
 
 def get_user_by_email(*, session: Session, email: str, empresa_id: uuid.UUID) -> Optional[User]:

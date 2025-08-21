@@ -1,10 +1,11 @@
-from pydantic import BaseModel, EmailStr
-from typing import Optional
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from typing import Optional, TYPE_CHECKING
 from uuid import UUID
 from datetime import date
 from enum import Enum
-from app.schemas import ContactoCreate
-
+if TYPE_CHECKING:
+    from app.schemas.contacto import ContactoCreate  # Importar ContactoCreate solo si es necesario
+ 
 # 🧩 Enum igual que en el modelo
 class TipoCliente(str, Enum):
     persona = "persona"

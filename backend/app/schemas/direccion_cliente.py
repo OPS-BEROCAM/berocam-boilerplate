@@ -3,6 +3,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field,ConfigDict
 
 
+
 class DireccionClienteBase(BaseModel):
     etiqueta: Optional[str] = Field(None, max_length=120)
     calle: Optional[str] = Field(None, max_length=128)
@@ -38,3 +39,5 @@ class DireccionClienteRead(DireccionClienteBase):
     model_config = ConfigDict(
         from_attributes=True
     )
+    model_config = ConfigDict(from_attributes=True)
+

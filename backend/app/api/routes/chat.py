@@ -34,30 +34,20 @@ def send_question(
     session_id: Optional[str] = Form(None)
 ):
     canal = "web"
+    
     #canal_id = current_user.email
     canal_id = current_user.email if current_user else session_id
+    if current_user:
+        print(f"Enviando mensaje desde usuario logueado: {current_user.email}")
+
     if not canal_id:
         raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos") 
+    
     """
     Envía un mensaje desde el canal web.
     - Si el usuario está logueado, usa su email como canal_id.
     - Si es anónimo, requiere session_id (UUID generado en frontend).
     """
-    """
-    
-    return procesar_mensaje_chat(
-        db=db,
-        empresa_id=empresa.id,
-        canal=canal,
-        canal_id=canal_id,
-        mensaje=message,
-        user_id=current_user.id,
-        archivo=file,
-        timezone=timezone
-    )
-    """
-
-
      
     return procesar_mensaje_chat(
         db=db,
@@ -66,7 +56,8 @@ def send_question(
         canal_id=canal_id,
         mensaje=message,
         archivo=file,
-        timezone=timezone
+        timezone=timezone,
+        current_user=current_user if current_user else None  # No hay user_id para anónimos
     )
 
 # 📜 Historial completo de sesiones del usuario
@@ -93,7 +84,8 @@ def get_history(
             db=db,
             empresa_id=empresa.id,
             canal=CanalAcceso.web,
-            canal_id=session_id
+            canal_id=session_id,
+            user_id=current_user.id if current_user else None  # No hay user_id para anónimos
         )
         user_id = uc.user_id
 
