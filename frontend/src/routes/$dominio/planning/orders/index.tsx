@@ -150,7 +150,7 @@ function OrdersListPage() {
                 const idShort = String(o.id).slice(-6)
                 const asg = o.asignacion
                 const fecha = asg?.fecha ?? o.fecha_creacion?.slice(0, 10)
-                const hora = asg?.hora_inicio ? String(asg.hora_inicio).slice(0, 5) : ""
+                const hora = asg?.fecha ?? o.fecha_creacion?.slice(11, 23)
                 const serviciosIds = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
                 return (
                   <Table.Row key={o.id} _hover={{ bg: "gray.50" }}>
