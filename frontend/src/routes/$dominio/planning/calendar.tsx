@@ -472,42 +472,46 @@ function PlanningCalendar() {
       <Heading size="lg" mb={4}>Calendario de asignaciones</Heading>
 
       {/* Filtros + CTA */}
-      <HStack gap={3} wrap="wrap" mb={4}>
-        <Select maxW="xs" value={zonaFilter} onChange={(e) => setZonaFilter(e.target.value)}>
-          <option value="__all__">Todas las zonas</option>
-          {zonas?.map((z: any) => (
-            <option key={z.id} value={z.id}>{z.nombre}</option>
-          ))}
-        </Select>
+      <Box mb={3} borderWidth="1px" borderRadius="lg" bg="white">
+        <Flex p={3} gap={3} wrap="wrap" align="end" justify="space-between">
+          <HStack gap={3} wrap="wrap" >
+            <Select maxW="xs" value={zonaFilter} onChange={(e) => setZonaFilter(e.target.value)}>
+              <option value="__all__">Todas las zonas</option>
+              {zonas?.map((z: any) => (
+                <option key={z.id} value={z.id}>{z.nombre}</option>
+              ))}
+            </Select>
 
-        <Select maxW="xs" value={servicioFilter} onChange={(e) => setServicioFilter(e.target.value)}>
-          <option value="__all__">Todos los servicios</option>
-          {servicios?.map((s: any) => (
-            <option key={s.id} value={s.id}>{s.nombre}</option>
-          ))}
-        </Select>
+            <Select maxW="xs" value={servicioFilter} onChange={(e) => setServicioFilter(e.target.value)}>
+              <option value="__all__">Todos los servicios</option>
+              {servicios?.map((s: any) => (
+                <option key={s.id} value={s.id}>{s.nombre}</option>
+              ))}
+            </Select>
 
-        <Select maxW="xs" value={estadoFilter} onChange={(e) => setEstadoFilter(e.target.value)}>
-          <option value="__all__">Todos los estados</option>
-          <option value="pendiente">Pendiente</option>
-          <option value="confirmado">Confirmado</option>
-          <option value="realizado">Realizado</option>
-        </Select>
+            <Select maxW="xs" value={estadoFilter} onChange={(e) => setEstadoFilter(e.target.value)}>
+              <option value="__all__">Todos los estados</option>
+              <option value="pendiente">Pendiente</option>
+              <option value="confirmado">Confirmado</option>
+              <option value="realizado">Realizado</option>
+            </Select>
 
-        <Button
-          onClick={() => {
-            setZonaFilter("__all__")
-            setServicioFilter("__all__")
-            setEstadoFilter("__all__")
-          }}
-          variant="subtle"
-        >
-          Limpiar filtros
-        </Button>
+            <Button
+              onClick={() => {
+                setZonaFilter("__all__")
+                setServicioFilter("__all__")
+                setEstadoFilter("__all__")
+              }}
+              variant="subtle"
+            >
+              Limpiar filtros
+            </Button>
 
-        {/* CTA correcto: crear orden (no asignación “suelta”) */}
-        <Button onClick={openOrderWizard}>Crear orden</Button>
-      </HStack>
+            {/* CTA correcto: crear orden (no asignación “suelta”) */}
+            <Button onClick={openOrderWizard}>Crear orden</Button>
+          </HStack>
+        </Flex>
+      </Box>
 
       <DnDCalendar
         culture="es"
