@@ -27,5 +27,11 @@ class ServicioAsignado(Base):
     duracion_total: Mapped[int] = mapped_column(Integer)
     estado_validacion: Mapped[EstadoValidacion] = mapped_column(Enum(EstadoValidacion))
     estado_confirmacion: Mapped[EstadoConfirmacion] = mapped_column(Enum(EstadoConfirmacion))
-
+    orden_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("orden_servicio.id"),
+        nullable=True,
+        unique=True,
+    )
+    
     zona: Mapped["ZonaGeografica"] = relationship(back_populates="servicios_asignados")
+    orden: Mapped["OrdenServicio"] = relationship(back_populates="asignacion")  

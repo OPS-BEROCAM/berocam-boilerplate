@@ -1,0 +1,463 @@
+import { useEffect, useMemo, useState } from "react"
+import { Controller, FormProvider, useForm } from "react-hook-form"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  Button,
+  DialogTitle,
+  Flex,
+  Input,
+  Spinner,
+  Text,
+  VStack,
+  Tag,
+} from "@chakra-ui/react"
+
+import {
+  AsignacionesService,
+  ServiciosService,
+  ZonasGeograficasService,
+  // DisponibilidadService,  // ⬅️ ya no lo usamos para la llamada (usamos fetch)
+  EstadoConfirmacion,
+  EstadoValidacion,
+  OpenAPI, // ⬅️ para construir la URL del backend
+} from "@/client"
+import useCustomToast from "@/hooks/useCustomToast"
+
+// UI helpers (como en AddUser)
+import {
+  DialogBody,
+  DialogCloseTrigger,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogRoot,
+} from "@/components/ui/dialog"
+import { Field } from "@/components/ui/field"
+import { Checkbox } from "@/components/ui/checkbox"
+import { ComboBox } from "@/components/ui/combobox"
+
+type FormValues = {
+  zona_id: string
+  tipo_servicio_id: string
+  fecha: string        // YYYY-MM-DD
+  hora_inicio: string  // HH:mm
+  duracion_total: number
+  estado_confirmacion: EstadoConfirmacion | string
+  estado_validacion: EstadoValidacion | string
+  forzar?: boolean
+}
+
+type Props = {
+  isOpen: boolean
+  onClose: () => void
+  asignacionId?: string
+  initialDate?: string
+  initialTime?: string
+  initialZonaId?: string
+  initialTipoServicioId?: string
+  onSuccess?: () => void
+  orderId?: string
+}
+
+export default function AssignmentModal({
+  isOpen,
+  onClose,
+  asignacionId,
+  initialDate,
+  initialTime,
+  initialZonaId,
+  initialTipoServicioId,
+  onSuccess,
+  orderId,
+}: Props) {
+  const qc = useQueryClient()
+  const { showSuccessToast, showErrorToast } = useCustomToast()
+  const isEdit = Boolean(asignacionId)
+  const creatingWithoutOrder = !isEdit && !orderId
+
+  // Catálogos
+  const { data: zonas, isLoading: loadingZonas } = useQuery({
+    queryKey: ["zonas"],
+    queryFn: () => ZonasGeograficasService.zonasGeograficasListarZonas(),
+    staleTime: 5 * 60_000,
+  })
+  const { data: servicios, isLoading: loadingServicios } = useQuery({
+    queryKey: ["servicios"],
+    queryFn: () => ServiciosService.serviciosListarServicios(),
+    staleTime: 5 * 60_000,
+  })
+
+  // Asignación en edición
+  const { data: asignacion, isLoading: loadingAsignacion } = useQuery({
+    queryKey: ["asignacion", asignacionId],
+    queryFn: () => AsignacionesService.asignacionesObtenerAsignacion(asignacionId!),
+    enabled: isEdit,
+  })
+
+  const effectiveOrderId = useMemo(
+    () => orderId ?? (asignacion ? String(asignacion.orden_id) : undefined),
+    [orderId, asignacion]
+  )
+
+  const methods = useForm<FormValues>({
+    mode: "onBlur",
+    criteriaMode: "all",
+    defaultValues: {
+      zona_id: initialZonaId ?? "",
+      tipo_servicio_id: initialTipoServicioId ?? "",
+      fecha: initialDate ?? "",
+      hora_inicio: initialTime ?? "",
+      duracion_total: 60,
+      estado_confirmacion: "pendiente",
+      estado_validacion: "valido",
+      forzar: false,
+    },
+  })
+
+  const {
+    control,
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    formState: { errors, isValid, isSubmitting },
+  } = methods
+
+  // Precarga en edición
+  useEffect(() => {
+    if (!asignacion) return
+    reset({
+      zona_id: String(asignacion.zona_id),
+      tipo_servicio_id: String(asignacion.tipo_servicio_id),
+      fecha: String(asignacion.fecha),
+      hora_inicio: String(asignacion.hora_inicio).slice(0, 5),
+      duracion_total: asignacion.duracion_total,
+      estado_confirmacion: String(asignacion.estado_confirmacion).toLowerCase(),
+      estado_validacion: String(asignacion.estado_validacion).toLowerCase(),
+      forzar: false,
+    })
+  }, [asignacion, reset])
+
+  // ====== HORAS DISPONIBLES (endpoint /disponibilidad) ======
+  const [loadingHoras, setLoadingHoras] = useState(false)
+  const [horaOptions, setHoraOptions] = useState<{ id: string; descripcion: string }[]>([
+    { id: "", descripcion: "Selecciona una hora" },
+  ])
+
+  const zonaId = watch("zona_id")
+  const tipoServicioId = watch("tipo_servicio_id")
+  const fechaSel = watch("fecha")
+
+  useEffect(() => {
+    // Condición mínima: zona + fecha + (tipo_servicio o orderId)
+    if (!zonaId || !fechaSel || (!tipoServicioId && !orderId)) {
+      setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+      return
+    }
+
+    let cancel = false
+      ; (async () => {
+        setLoadingHoras(true)
+        try {
+          // Llamada manual para evitar problemas de serialización del SDK
+          const base: string = (OpenAPI as any)?.BASE || ""
+          const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
+
+          const params = new URLSearchParams()
+          params.set("zona_id", zonaId)
+          params.set("fecha", fechaSel)
+          if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
+          if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
+
+          const res = await fetch(`${endpoint}?${params.toString()}`, {
+            credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+          })
+
+          const ct = res.headers.get("content-type") || ""
+          const bodyText = await res.text().catch(() => "")
+          if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
+          if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
+
+          const data = JSON.parse(bodyText)
+
+          // Normaliza respuesta (nuevo: slots; compat: disponibilidad)
+          const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
+          const slots =
+            Array.isArray(data?.slots)
+              ? data.slots
+                .filter((s: any) => s.capacidad_cumplida)
+                .map((s: any) => ({
+                  hora_inicio: toHHmm(s.hora_inicio),
+                  hora_fin: toHHmm(s.hora_fin),
+                  estado: s.motivos && s.motivos.length ? "advertencia" : "valido",
+                }))
+              : Array.isArray(data?.disponibilidad)
+                ? data.disponibilidad
+                : []
+
+          const optionsFromApi = (slots as any[]).map((b: any) => ({
+            id: String(b.hora_inicio),
+            descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
+          })) as { id: string; descripcion: string }[]
+
+          // Mantén la hora actual si existe pero ya no está en la lista
+          const current = methods.getValues("hora_inicio")
+          if (current && current !== "" && !optionsFromApi.some(o => o.id === current)) {
+            optionsFromApi.unshift({ id: current, descripcion: `${current} (actual)` })
+          }
+
+          const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
+          if (!cancel) setHoraOptions(finalOptions)
+        } catch {
+          if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+        } finally {
+          if (!cancel) setLoadingHoras(false)
+        }
+      })()
+
+    return () => { cancel = true }
+  }, [zonaId, tipoServicioId, fechaSel, orderId])
+  // ====== FIN HORAS DISPONIBLES ======
+
+  // Opciones catálogos (con placeholder)
+  const zonaOptions = useMemo(
+    () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
+    [zonas]
+  )
+  const servicioOptions = useMemo(
+    () => [{ id: "", descripcion: "Selecciona un servicio" }, ...(servicios ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))],
+    [servicios]
+  )
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["asignaciones"] })
+  const onDone = () => {
+    invalidate()
+    onSuccess?.()
+    onClose()
+  }
+
+  const createMutation = useMutation({
+    mutationFn: (data: FormValues) =>
+      AsignacionesService.asignacionesCrearAsignacion(
+        {
+          orden_id: effectiveOrderId as any, // si viene, asignación ligada a orden
+          zona_id: data.zona_id as any,
+          tipo_servicio_id: data.tipo_servicio_id as any,
+          fecha: data.fecha as any,
+          hora_inicio: (data.hora_inicio + ":00") as any, // "HH:mm"
+          duracion_total: data.duracion_total,
+          estado_validacion: data.estado_validacion as any,
+          estado_confirmacion: data.estado_confirmacion as any,
+        },
+        !!data.forzar
+      ),
+    onSuccess: () => {
+      showSuccessToast("Asignación creada")
+      reset()
+      onDone()
+    },
+    onError: () => showErrorToast("Error creando la asignación"),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: (data: FormValues) =>
+      AsignacionesService.asignacionesActualizarAsignacion(asignacionId!, {
+        zona_id: data.zona_id as any,
+        tipo_servicio_id: data.tipo_servicio_id as any,
+        fecha: data.fecha as any,
+        hora_inicio: (data.hora_inicio + ":00") as any,
+        duracion_total: data.duracion_total,
+        estado_validacion: data.estado_validacion as any,
+        estado_confirmacion: data.estado_confirmacion as any,
+        orden_id: effectiveOrderId as any, // si viene, mantenla ligada a esa orden
+      }),
+    onSuccess: () => {
+      showSuccessToast("Asignación actualizada")
+      onDone()
+    },
+    onError: () => showErrorToast("Error actualizando la asignación"),
+  })
+
+  const onSubmit = (values: FormValues) => {
+    if (isEdit) return updateMutation.mutate(values)
+    if (!orderId) {
+      showErrorToast("Esta asignación debe estar ligada a una orden. Abre desde el detalle de la orden.")
+      return
+    }
+    return createMutation.mutate(values)
+  }
+
+  // Validación extra para impedir guardar el placeholder vacío en hora
+  register("hora_inicio", {
+    validate: (v) => (v && v !== "") || "Selecciona una hora",
+  })
+
+  return (
+    <DialogRoot
+      size={{ base: "xs", md: "md" }}
+      placement="center"
+      open={isOpen}
+      onOpenChange={({ open }) => !open && onClose()}
+    >
+      <DialogContent>
+        <FormProvider {...methods}>
+          <form onSubmit={handleSubmit(onSubmit)}>
+            <DialogHeader>
+              <Flex direction="column" gap={2}>
+                <DialogTitle>{isEdit ? "Editar asignación" : "Nueva asignación"}</DialogTitle>
+                {effectiveOrderId && (
+                  <Tag.Root variant="subtle" size="sm" colorPalette="blue">
+                    <Tag.Label>Orden #{String(effectiveOrderId).slice(-6)}</Tag.Label>
+                  </Tag.Root>
+                )}
+              </Flex>
+            </DialogHeader>
+
+            <DialogBody>
+              <Text mb={4}>
+                {isEdit
+                  ? "Modifica los datos de la asignación."
+                  : "Completa la información para crear una nueva asignación."}
+              </Text>
+              {!isEdit && !orderId && (
+                <Text mb={3} fontSize="sm" color="red.600">
+                  Esta instalación debe estar ligada a una orden. Abre esta modal desde el detalle de la orden.
+                </Text>
+              )}
+
+              {loadingAsignacion && isEdit ? (
+                <Flex justify="center" py={4}><Spinner /></Flex>
+              ) : (
+                <VStack gap={4} align="stretch">
+                  <Field required label="Zona" invalid={!!errors.zona_id} errorText={errors.zona_id?.message as any}>
+                    {loadingZonas ? (
+                      <Flex justify="center"><Spinner /></Flex>
+                    ) : (
+                      <ComboBox name="zona_id" label="" options={zonaOptions} isRequired />
+                    )}
+                  </Field>
+
+                  <Field
+                    // Requerido solo si NO hay orderId
+                    label={`Tipo de servicio${orderId ? " (opcional si re-agendas)" : ""}`}
+                    invalid={!!errors.tipo_servicio_id}
+                    errorText={errors.tipo_servicio_id?.message as any}
+                  >
+                    {loadingServicios ? (
+                      <Flex justify="center"><Spinner /></Flex>
+                    ) : (
+                      <ComboBox
+                        name="tipo_servicio_id"
+                        label=""
+                        options={servicioOptions}
+                        isRequired={!orderId}
+                      />
+                    )}
+                  </Field>
+
+                  <Flex gap={3} wrap="wrap">
+                    <Field required label="Fecha" invalid={!!errors.fecha} errorText={errors.fecha?.message}>
+                      <Input
+                        type="date"
+                        {...register("fecha", { required: "La fecha es obligatoria" })}
+                      />
+                    </Field>
+
+                    <Field required label="Hora" invalid={!!errors.hora_inicio} errorText={errors.hora_inicio?.message}>
+                      {loadingHoras ? (
+                        <Flex justify="center"><Spinner /></Flex>
+                      ) : (
+                        <ComboBox
+                          name="hora_inicio"
+                          label=""
+                          options={horaOptions} // con placeholder y "(actual)" si aplica
+                          isRequired
+                        />
+                      )}
+                    </Field>
+
+                    <Field required label="Duración (min)" invalid={!!errors.duracion_total} errorText={errors.duracion_total?.message}>
+                      <Input
+                        type="number"
+                        min={15}
+                        step={15}
+                        {...register("duracion_total", {
+                          required: "La duración es obligatoria",
+                          valueAsNumber: true,
+                          min: { value: 15, message: "Mínimo 15 minutos" },
+                        })}
+                      />
+                    </Field>
+                  </Flex>
+
+                  <Flex gap={3} wrap="wrap">
+                    <Field label="Estado de confirmación">
+                      <select
+                        {...register("estado_confirmacion")}
+                        style={{ width: "100%", padding: 8, borderRadius: 6 }}
+                      >
+                        <option value="pendiente">pendiente</option>
+                        <option value="confirmado">confirmado</option>
+                        <option value="realizado">realizado</option>
+                      </select>
+                    </Field>
+
+                    <Field label="Validación">
+                      <select
+                        {...register("estado_validacion")}
+                        style={{ width: "100%", padding: 8, borderRadius: 6 }}
+                      >
+                        <option value="valido">valido</option>
+                        <option value="advertencia">advertencia</option>
+                        <option value="conflicto">conflicto</option>
+                      </select>
+                    </Field>
+                  </Flex>
+
+                  {!isEdit && (
+                    <Controller
+                      control={control}
+                      name="forzar"
+                      render={({ field }) => (
+                        <Field>
+                          <Checkbox
+                            checked={!!field.value}
+                            onCheckedChange={({ checked }) => field.onChange(checked)}
+                          >
+                            Forzar asignación (permitir advertencia/conflicto)
+                          </Checkbox>
+                        </Field>
+                      )}
+                    />
+                  )}
+                </VStack>
+              )}
+            </DialogBody>
+
+            <DialogFooter gap={2}>
+              <Button
+                variant="subtle"
+                colorPalette="gray"
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="solid"
+                type="submit"
+                disabled={!isValid || creatingWithoutOrder}
+                loading={isSubmitting}
+              >
+                {isEdit ? "Guardar cambios" : "Crear"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </FormProvider>
+
+        <DialogCloseTrigger />
+      </DialogContent>
+    </DialogRoot>
+  )
+}

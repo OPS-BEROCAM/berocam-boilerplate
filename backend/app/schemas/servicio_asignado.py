@@ -24,11 +24,11 @@ class ServicioAsignadoBase(BaseModel):
     duracion_total: int
     estado_validacion: EstadoValidacion
     estado_confirmacion: EstadoConfirmacion
+    orden_id: UUID 
 
 
 class ServicioAsignadoCreate(ServicioAsignadoBase):
     pass
-
 
 class ServicioAsignadoUpdate(ServicioAsignadoBase):
     pass

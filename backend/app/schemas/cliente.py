@@ -61,6 +61,8 @@ class ClienteOut(ClienteBase):
     id: UUID
     fecha_alta: date
     empresa_id: UUID
+    # Para parsear desde ORM (relación)
+    model_config = ConfigDict(from_attributes=True)
 
  
 

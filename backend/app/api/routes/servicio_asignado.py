@@ -72,14 +72,37 @@ def obtener_asignacion(
 def actualizar_asignacion(
     asignacion_id: UUID,
     asignacion_in: ServicioAsignadoUpdate,
+    forzar: bool = Query(default=False),
     db: Session = Depends(get_db),
     empresa = Depends(get_empresa_actual)
 ):
-    asignacion = crud.crud_servicio_asignado.get(db, asignacion_id)
-    if asignacion is None or asignacion.empresa_id != empresa.id:
-        raise HTTPException(status_code=404, detail="Asignación no encontrada")
+    asignacion = crud.crud_servicio_asignado.get_by_empresa(db, asignacion_id, empresa.id)
+    if not asignacion:
+      raise HTTPException(status_code=404, detail="Asignación no encontrada")
 
-    return crud.crud_servicio_asignado.update(db, db_obj=asignacion, obj_in=asignacion_in)
+
+    asignacion_simulada = asignacion_in
+    
+    estado_validacion = crud.crud_servicio_asignado.validar_asignacion(
+        db=db,
+        empresa_id=empresa.id,
+        asignacion=asignacion_simulada,
+        ignore_asignacion_id=asignacion.id
+    )
+
+    if estado_validacion == EstadoValidacion.conflicto and not forzar:
+        raise HTTPException(
+            status_code=409,
+            detail="Asignación en conflicto. No se puede actualizar sin forzar."
+        )
+
+    asignacion_actualizada = asignacion_in.model_copy(
+    update={"estado_validacion": estado_validacion}
+)
+    return crud.crud_servicio_asignado.update(
+        db, db_obj=asignacion, obj_in=asignacion_actualizada
+    )
+
 
 # DELETE /{dominio}/asignaciones/{asignacion_id}
 @router.delete("/{asignacion_id}")

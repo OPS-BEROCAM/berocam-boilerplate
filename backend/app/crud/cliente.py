@@ -57,5 +57,16 @@ class CRUDCliente:
         db.commit()
         db.refresh(cliente)
         return cliente
+        
+    def get_multi_by_user_id(
+    self, db: Session, user_id: UUID, empresa_id: UUID) -> List[Cliente]:
+    # join a contacto y limita por empresa; distinct para evitar duplicados
+        return (
+            db.query(Cliente)
+            .join(Contacto, Contacto.cliente_id == Cliente.id)
+            .filter(Contacto.user_id == user_id, Cliente.empresa_id == empresa_id)
+            .distinct()
+            .all()
+    )
 
 crud_cliente = CRUDCliente()

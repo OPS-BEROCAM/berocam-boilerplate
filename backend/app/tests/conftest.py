@@ -11,6 +11,9 @@ from app.core.db import engine, init_db
 from app.main import app
 from app.models import Item, Contacto, User, UsuarioCanal, ChatSession, ChatMessage, OrdenServicio, DetalleOrdenServicio
 from app.models.empresa import Empresa
+from app.models.servicio import Servicio
+from app.models.zona_geografica import ZonaGeografica
+from app.models.servicio_asignado import ServicioAsignado
 from app.tests.utils.user import authentication_token_from_email
 from app.schemas.empresa import EmpresaCreate
 from app.schemas.servicio import ServicioCreate
@@ -191,28 +194,45 @@ def create_recurso(db, create_empresa, create_zona):
     return _create
 
 @pytest.fixture
-def create_servicio_asignado(db, create_servicio, create_recurso, create_zona, create_empresa):
-    def _create(empresa_id=None):
-        empresa = create_empresa() if empresa_id is None else db.get(Empresa, empresa_id)
-        zona = create_zona(empresa_id=empresa.id)
-        servicio = create_servicio(empresa_id=empresa.id)
-        recurso = create_recurso(empresa_id=empresa.id, zona_id=zona.id)
+def create_servicio_asignado(db: Session, create_empresa, create_zona, create_servicio):
+    def _create(
+        empresa_id=None,
+        zona_id=None,
+        tipo_servicio_id=None,
+        fecha=date(2025, 9, 1),
+        hora_inicio=time(9, 0),
+        duracion_total=120,
+    ):
+        # 1) Empresa
+        empresa = db.get(Empresa, empresa_id) if empresa_id else create_empresa()
 
-        asignado_in = ServicioAsignadoCreate(
-            empresa_id=empresa.id,
-            tipo_servicio_id=servicio.id,
-            recurso_id=recurso.id,
+        # 2) Zona (si no la pasan, crear una para esa empresa)
+        zona = db.get(ZonaGeografica, zona_id) if zona_id else create_zona(empresa_id=empresa.id)
+
+        # 3) Tipo de servicio (si no lo pasan, crear uno para esa empresa)
+        servicio = db.get(Servicio, tipo_servicio_id) if tipo_servicio_id else create_servicio(empresa_id=empresa.id)
+
+        # 4) Build del schema (sin empresa_id)
+        asignacion_in = ServicioAsignadoCreate(
             zona_id=zona.id,
-            fecha=date.today(),
-            hora_inicio=time(9, 0),
-            duracion_total=120,
+            tipo_servicio_id=servicio.id,
+            fecha=fecha,
+            hora_inicio=hora_inicio,
+            duracion_total=duracion_total,
             estado_validacion=EstadoValidacion.valido,
             estado_confirmacion=EstadoConfirmacion.pendiente,
         )
 
-        return crud_servicio_asignado.create(db=db, obj_in=asignado_in, empresa_id=empresa.id)
+        # 5) Crear vía CRUD inyectando empresa_id
+        asignacion = crud.crud_servicio_asignado.create(
+            db=db,
+            obj_in=asignacion_in,
+            empresa_id=empresa.id
+        )
+        return asignacion
 
     return _create
+
 
 @pytest.fixture
 def create_tipo_servicio_recurso(db, create_empresa, create_servicio):

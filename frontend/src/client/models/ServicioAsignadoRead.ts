@@ -12,6 +12,7 @@ export type ServicioAsignadoRead = {
     duracion_total: number;
     estado_validacion: EstadoValidacion;
     estado_confirmacion: EstadoConfirmacion;
+    orden_id: string;
     id: string;
     empresa_id: string;
 };

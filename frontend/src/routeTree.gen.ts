@@ -21,7 +21,16 @@ import { Route as DominioLoginImport } from './routes/$dominio/login'
 import { Route as DominioItemsImport } from './routes/$dominio/items'
 import { Route as DominioAdminImport } from './routes/$dominio/admin'
 import { Route as DominioLayoutImport } from './routes/$dominio/_layout'
+import { Route as DominioPlanningSettingsImport } from './routes/$dominio/planning/settings'
+import { Route as DominioPlanningResourcesImport } from './routes/$dominio/planning/resources'
 import { Route as DominioPlanningNewImport } from './routes/$dominio/planning/new'
+import { Route as DominioPlanningDashboardImport } from './routes/$dominio/planning/dashboard'
+import { Route as DominioPlanningCalendarImport } from './routes/$dominio/planning/calendar'
+import { Route as DominioPlanningAvailabilityImport } from './routes/$dominio/planning/availability'
+import { Route as DominioPlanningAssignmentModalImport } from './routes/$dominio/planning/AssignmentModal'
+import { Route as DominioPlanningOrdersIndexImport } from './routes/$dominio/planning/orders/index'
+import { Route as DominioPlanningOrdersNewImport } from './routes/$dominio/planning/orders/new'
+import { Route as DominioPlanningOrdersIdImport } from './routes/$dominio/planning/orders/$id'
 
 // Create/Update Routes
 
@@ -75,8 +84,57 @@ const DominioLayoutRoute = DominioLayoutImport.update({
   getParentRoute: () => rootRoute,
 } as any)
 
+const DominioPlanningSettingsRoute = DominioPlanningSettingsImport.update({
+  path: '/$dominio/planning/settings',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPlanningResourcesRoute = DominioPlanningResourcesImport.update({
+  path: '/$dominio/planning/resources',
+  getParentRoute: () => rootRoute,
+} as any)
+
 const DominioPlanningNewRoute = DominioPlanningNewImport.update({
   path: '/$dominio/planning/new',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPlanningDashboardRoute = DominioPlanningDashboardImport.update({
+  path: '/$dominio/planning/dashboard',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPlanningCalendarRoute = DominioPlanningCalendarImport.update({
+  path: '/$dominio/planning/calendar',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPlanningAvailabilityRoute =
+  DominioPlanningAvailabilityImport.update({
+    path: '/$dominio/planning/availability',
+    getParentRoute: () => rootRoute,
+  } as any)
+
+const DominioPlanningAssignmentModalRoute =
+  DominioPlanningAssignmentModalImport.update({
+    path: '/$dominio/planning/AssignmentModal',
+    getParentRoute: () => rootRoute,
+  } as any)
+
+const DominioPlanningOrdersIndexRoute = DominioPlanningOrdersIndexImport.update(
+  {
+    path: '/$dominio/planning/orders/',
+    getParentRoute: () => rootRoute,
+  } as any,
+)
+
+const DominioPlanningOrdersNewRoute = DominioPlanningOrdersNewImport.update({
+  path: '/$dominio/planning/orders/new',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPlanningOrdersIdRoute = DominioPlanningOrdersIdImport.update({
+  path: '/$dominio/planning/orders/$id',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -124,8 +182,44 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioIndexImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/planning/AssignmentModal': {
+      preLoaderRoute: typeof DominioPlanningAssignmentModalImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/availability': {
+      preLoaderRoute: typeof DominioPlanningAvailabilityImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/calendar': {
+      preLoaderRoute: typeof DominioPlanningCalendarImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/dashboard': {
+      preLoaderRoute: typeof DominioPlanningDashboardImport
+      parentRoute: typeof rootRoute
+    }
     '/$dominio/planning/new': {
       preLoaderRoute: typeof DominioPlanningNewImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/resources': {
+      preLoaderRoute: typeof DominioPlanningResourcesImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/settings': {
+      preLoaderRoute: typeof DominioPlanningSettingsImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/orders/$id': {
+      preLoaderRoute: typeof DominioPlanningOrdersIdImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/orders/new': {
+      preLoaderRoute: typeof DominioPlanningOrdersNewImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/orders/': {
+      preLoaderRoute: typeof DominioPlanningOrdersIndexImport
       parentRoute: typeof rootRoute
     }
   }
@@ -144,7 +238,16 @@ export const routeTree = rootRoute.addChildren([
   DominioSettingsEmpresaRoute,
   DominioSignupRoute,
   DominioIndexRoute,
+  DominioPlanningAssignmentModalRoute,
+  DominioPlanningAvailabilityRoute,
+  DominioPlanningCalendarRoute,
+  DominioPlanningDashboardRoute,
   DominioPlanningNewRoute,
+  DominioPlanningResourcesRoute,
+  DominioPlanningSettingsRoute,
+  DominioPlanningOrdersIdRoute,
+  DominioPlanningOrdersNewRoute,
+  DominioPlanningOrdersIndexRoute,
 ])
 
 /* prettier-ignore-end */

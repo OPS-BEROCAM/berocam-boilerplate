@@ -2,22 +2,19 @@ from pydantic import BaseModel, ConfigDict
 from typing import Optional
 from uuid import UUID
 
-# Base común para creación y lectura
+# Base común
 class DetalleOrdenServicioBase(BaseModel):
-    orden_id: UUID
     servicio_id: UUID
     descripcion: Optional[str] = None
     cantidad: int = 1
-    precio_unitario: float = 0.0
-    total: float = 0.0
 
-# Para creación de registros
+# Para creación (no recibe orden_id ni empresa_id)
 class DetalleOrdenServicioCreate(DetalleOrdenServicioBase):
-    pass
+    precio_unitario: Optional[float] = 0.0
+    total: Optional[float] = 0.0
 
 # Para actualizaciones parciales
 class DetalleOrdenServicioUpdate(BaseModel):
-    servicio_id: Optional[UUID] = None
     descripcion: Optional[str] = None
     cantidad: Optional[int] = None
     precio_unitario: Optional[float] = None
@@ -27,4 +24,7 @@ class DetalleOrdenServicioUpdate(BaseModel):
 class DetalleOrdenServicioRead(DetalleOrdenServicioBase):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
+    orden_id: UUID
     empresa_id: UUID
+    precio_unitario: float
+    total: float

@@ -12,10 +12,14 @@ import { DominioItemsRoute } from './routes/$dominio/items'
 import { DominioAdminRoute  } from './routes/$dominio/admin'
 import { DominioLayoutRoute } from './routes/$dominio/_layout'
 import { DominioPlanningNewRoute} from './routes/$dominio/planning/new'
-
-
-
- 
+import { DominioPlanningCalendarRoute } from './routes/$dominio/planning/calendar'
+import { DominioPlanningAvailabilityRoute } from './routes/$dominio/planning/availability'
+import { DominioPlanningSettingsRoute } from './routes/$dominio/planning/settings'
+import { DominioPlanningResourcesRoute } from './routes/$dominio/planning/resources'
+import { DominioPlanningDashboardRoute } from './routes/$dominio/planning/dashboard'
+import { DominioPlanningOrdersListRoute } from './routes/$dominio/planning/orders'
+import { DominioPlanningOrderDetailRoute } from './routes/$dominio/planning/orders/$id'
+import { DominioPlanningOrdersNewRoute } from './routes/$dominio/planning/orders/new' 
 
 
 export const routeTree = rootRoute.addChildren([
@@ -29,7 +33,15 @@ export const routeTree = rootRoute.addChildren([
     DominioAdminRoute,             // /$dominio/admin
     DominioItemsRoute,            // /$dominio/items
     DominioPlanningNewRoute,       // /$dominio/planning/new
-    DominioSettingsEmpresaRoute            // /$dominio/empresa/settings
+    DominioSettingsEmpresaRoute,            // /$dominio/empresa/settings
+    DominioPlanningCalendarRoute,  // /$dominio/planning/calendar
+    DominioPlanningAvailabilityRoute, // /$dominio/planning/disponibilidad
+    DominioPlanningSettingsRoute,  // /$dominio/planning/settings
+    DominioPlanningResourcesRoute, // /$dominio/planning/resources
+    DominioPlanningDashboardRoute, // /$dominio/planning/dashboard
+    DominioPlanningOrdersListRoute, // /$dominio/planning/orders
+    DominioPlanningOrderDetailRoute, // /$dominio/planning/orders/$id
+    DominioPlanningOrdersNewRoute,  // /$dominio/planning/orders/new
     ])
 ])
 

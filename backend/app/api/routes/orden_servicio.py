@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 from typing import List
 from uuid import UUID
@@ -7,80 +7,259 @@ from app.schemas.orden_servicio import (
     OrdenServicioCreate,
     OrdenServicioRead,
     OrdenServicioUpdate,
+    OrdenCambioEstado,
+    EstadoOrden,
+)
+from app.schemas.servicio_asignado import (
+    ServicioAsignadoCreate,
+    EstadoValidacion,
+    EstadoConfirmacion,
 )
 from app.api.deps import get_db, get_current_user, get_empresa_actual
 from app.models.user import User
 from app.models.empresa import Empresa
 from app.crud.orden_servicio import crud_orden_servicio
+from app.crud.servicio_asignado import crud_servicio_asignado
+from app.crud.cliente import crud_cliente
+from app.crud.direccion_cliente import crud_direccion_cliente
+from app.crud.servicio import crud_servicio
+from app.crud.tipo_servicio_recurso import crud_tipo_servicio_recurso
 
 router = APIRouter(
     prefix="/ordenes-servicio",
-    tags=["orden_servicio"]
+    tags=["orden_servicio"],
 )
 
-# Crear una nueva orden
+# ---------------------------
+# Helpers internos
+# ---------------------------
+def _validar_contexto_orden(
+    db: Session,
+    empresa_id: UUID,
+    cliente_id: UUID,
+    direccion_id: UUID,
+    servicio_ids: List[UUID],
+) -> None:
+    cliente = crud_cliente.get(db, cliente_id, empresa_id)
+    if not cliente:
+        raise HTTPException(status_code=400, detail="Cliente inválido para esta empresa")
+
+    direccion = crud_direccion_cliente.get(db, direccion_id)
+    if not direccion or direccion.empresa_id != empresa_id:
+        raise HTTPException(status_code=400, detail="Dirección inválida para esta empresa")
+
+    for sid in servicio_ids:
+        s = crud_servicio.get(db, sid)
+        if not s or s.empresa_id != empresa_id:
+            raise HTTPException(status_code=400, detail=f"Servicio {sid} inválido para esta empresa")
+
+
+def _calcular_duracion_orden(db: Session, servicio_ids: List[UUID]) -> int:
+    dur_max = 0
+    for sid in servicio_ids:
+        reqs = crud_tipo_servicio_recurso.get_by_servicio(db, sid)
+        if not reqs:
+            continue
+        local_max = max(r.duracion + r.buffer for r in reqs)
+        dur_max = max(dur_max, local_max)
+    return max(dur_max, 0)
+
+# ---------------------------
+# Endpoints
+# ---------------------------
+
 @router.post("/", response_model=OrdenServicioRead)
 def crear_orden_servicio(
     *,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
     empresa: Empresa = Depends(get_empresa_actual),
-    orden_in: OrdenServicioCreate
+    orden_in: OrdenServicioCreate,
+    forzar: bool = Query(default=False),
 ):
-    return crud_orden_servicio.create(db, orden_in, user_id=user.id, empresa_id=empresa.id)
+    servicio_ids = [d.servicio_id for d in getattr(orden_in, "detalles", [])]
+    _validar_contexto_orden(
+        db=db,
+        empresa_id=empresa.id,
+        cliente_id=orden_in.cliente_id,
+        direccion_id=orden_in.direccion_id,
+        servicio_ids=servicio_ids,
+    )
 
-# Listar todas las órdenes de la empresa actual
+    orden = crud_orden_servicio.create(
+        db, obj_in=orden_in, user_id=user.id, empresa_id=empresa.id
+    )
+
+    if not servicio_ids:
+        return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
+
+    duracion_total = _calcular_duracion_orden(db, servicio_ids)
+
+    if getattr(orden_in, "zona_id", None) and getattr(orden_in, "fecha", None) and getattr(orden_in, "hora_inicio", None):
+        asignacion_simulada = ServicioAsignadoCreate(
+            zona_id=orden_in.zona_id,
+            tipo_servicio_id=servicio_ids[0],
+            fecha=orden_in.fecha,
+            hora_inicio=orden_in.hora_inicio,
+            duracion_total=duracion_total,
+            estado_validacion=EstadoValidacion.valido,
+            estado_confirmacion=EstadoConfirmacion.pendiente,
+            orden_id=orden.id,
+        )
+
+        estado = crud_servicio_asignado.validar_asignacion(
+            db=db,
+            empresa_id=empresa.id,
+            asignacion=asignacion_simulada,
+        )
+
+        if estado == EstadoValidacion.conflicto and not forzar:
+            crud_orden_servicio.remove(db, orden_id=orden.id)
+            raise HTTPException(
+                status_code=409,
+                detail="Asignación en conflicto. No se puede registrar la orden sin forzar.",
+            )
+
+        asignacion_final = asignacion_simulada.model_copy(update={"estado_validacion": estado})
+        crud_servicio_asignado.create(
+            db, obj_in=asignacion_final, empresa_id=empresa.id
+        )
+
+    return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
+
+
+@router.get("/cliente/{cliente_id}", response_model=List[OrdenServicioRead])
+def listar_ordenes_por_cliente(
+    cliente_id: UUID = Path(...),
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+):
+    return crud_orden_servicio.get_all_by_cliente(db, cliente_id=cliente_id, empresa_id=empresa.id)
+
+
 @router.get("/", response_model=List[OrdenServicioRead])
 def listar_ordenes_servicio(
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
     return crud_orden_servicio.get_all_by_empresa(db, empresa_id=empresa.id)
 
-# Obtener una orden por su ID
+
 @router.get("/{orden_id}", response_model=OrdenServicioRead)
 def obtener_orden_servicio(
     orden_id: UUID = Path(...),
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
     orden = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
     if not orden:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
     return orden
 
-# Actualizar una orden parcialmente
+
 @router.patch("/{orden_id}", response_model=OrdenServicioRead)
 def actualizar_orden_servicio(
-    orden_in: OrdenServicioUpdate,  
+    orden_in: OrdenServicioUpdate,
     orden_id: UUID = Path(...),
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
     orden_existente = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
     if not orden_existente:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
 
-    return crud_orden_servicio.update(db,  obj_in=orden_in, orden_id=orden_id, empresa_id=empresa.id)
+    if orden_in.cliente_id or orden_in.direccion_id:
+        _validar_contexto_orden(
+            db=db,
+            empresa_id=empresa.id,
+            cliente_id=orden_in.cliente_id or orden_existente.cliente_id,
+            direccion_id=orden_in.direccion_id or orden_existente.direccion_id,
+            servicio_ids=[d.servicio_id for d in orden_existente.detalles],
+        )
 
-# Eliminar una orden
+    return crud_orden_servicio.update(db, obj_in=orden_in, orden_id=orden_id, empresa_id=empresa.id)
+
+
 @router.delete("/{orden_id}", status_code=204)
 def eliminar_orden_servicio(
     orden_id: UUID = Path(...),
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
     orden = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
     if not orden:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
 
+    if getattr(orden, "asignacion", None):
+        crud_servicio_asignado.remove(db, id=orden.asignacion.id)
+
     crud_orden_servicio.remove(db, orden_id=orden_id)
 
-# Listar todas las órdenes de un cliente de esta empresa
-@router.get("/cliente/{cliente_id}", response_model=List[OrdenServicioRead])
-def listar_ordenes_por_cliente(
-    cliente_id: UUID = Path(...),
+
+@router.put("/{orden_id}/estado", response_model=OrdenServicioRead)
+def cambiar_estado_orden(
+    orden_id: UUID = Path(...),
+    cambio: OrdenCambioEstado = ...,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
+    forzar: bool = Query(default=False),
 ):
-    return crud_orden_servicio.get_all_by_cliente(db, cliente_id=cliente_id, empresa_id=empresa.id)
+    orden = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
+    if not orden:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+
+    if cambio.nuevo_estado == EstadoOrden.cancelada:
+        if getattr(orden, "asignacion", None):
+            crud_servicio_asignado.remove(db, id=orden.asignacion.id)
+        return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
+
+    if cambio.nuevo_estado == EstadoOrden.reagendada:
+        if not (cambio.zona_id and cambio.fecha and cambio.hora_inicio):
+            raise HTTPException(status_code=400, detail="Para reagendar debes enviar zona_id, fecha y hora_inicio")
+
+        servicio_ids = [d.servicio_id for d in orden.detalles]
+        duracion_total = _calcular_duracion_orden(db, servicio_ids)
+
+        if not getattr(orden, "asignacion", None):
+            asignacion_simulada = ServicioAsignadoCreate(
+                zona_id=cambio.zona_id,
+                tipo_servicio_id=servicio_ids[0] if servicio_ids else None,
+                fecha=cambio.fecha,
+                hora_inicio=cambio.hora_inicio,
+                duracion_total=duracion_total,
+                estado_validacion=EstadoValidacion.valido,
+                estado_confirmacion=EstadoConfirmacion.pendiente,
+                orden_id=orden.id,
+            )
+            estado = crud_servicio_asignado.validar_asignacion(
+                db=db, empresa_id=empresa.id, asignacion=asignacion_simulada
+            )
+            if estado == EstadoValidacion.conflicto and not forzar:
+                raise HTTPException(status_code=409, detail="Asignación en conflicto. No se puede reagendar sin forzar.")
+            asignacion_final = asignacion_simulada.model_copy(update={"estado_validacion": estado})
+            crud_servicio_asignado.create(db, obj_in=asignacion_final, empresa_id=empresa.id)
+        else:
+            actualizar = ServicioAsignadoCreate(
+                zona_id=cambio.zona_id,
+                tipo_servicio_id=orden.asignacion.tipo_servicio_id,
+                fecha=cambio.fecha,
+                hora_inicio=cambio.hora_inicio,
+                duracion_total=duracion_total,
+                estado_validacion=orden.asignacion.estado_validacion,
+                estado_confirmacion=orden.asignacion.estado_confirmacion,
+                orden_id=orden.id,
+            )
+            estado = crud_servicio_asignado.validar_asignacion(
+                db=db,
+                empresa_id=empresa.id,
+                asignacion=actualizar,
+                ignore_asignacion_id=orden.asignacion.id,
+            )
+            if estado == EstadoValidacion.conflicto and not forzar:
+                raise HTTPException(status_code=409, detail="Asignación en conflicto. No se puede reagendar sin forzar.")
+            asignacion_final = actualizar.model_copy(update={"estado_validacion": estado})
+            crud_servicio_asignado.update(db, db_obj=orden.asignacion, obj_in=asignacion_final)
+
+        return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
+
+    return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
