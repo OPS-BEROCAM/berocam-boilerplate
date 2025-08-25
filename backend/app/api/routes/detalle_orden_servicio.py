@@ -27,7 +27,11 @@ def crear_detalle_orden_servicio(
     empresa: Empresa = Depends(get_empresa_actual),
     user: User = Depends(get_current_user)
 ):
-    return crud_detalle_orden_servicio.create(db, obj_in=detalle_in, empresa_id=empresa.id)
+    creados = crud_detalle_orden_servicio.create_many_for_orden(
+        db, orden_id=detalle_in.orden_id, empresa_id=empresa.id,
+        detalles=[detalle_in],
+    )
+    return creados[0]
 
 # Obtener todos los detalles de una orden concreta
 @router.get("/orden/{orden_id}", response_model=List[DetalleOrdenServicioRead])

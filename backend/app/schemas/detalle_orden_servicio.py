@@ -10,6 +10,7 @@ class DetalleOrdenServicioBase(BaseModel):
 
 # Para creación (no recibe orden_id ni empresa_id)
 class DetalleOrdenServicioCreate(DetalleOrdenServicioBase):
+    orden_id: UUID
     precio_unitario: Optional[float] = 0.0
     total: Optional[float] = 0.0
 
