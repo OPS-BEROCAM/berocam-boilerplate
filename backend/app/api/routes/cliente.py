@@ -78,13 +78,11 @@ def eliminar_cliente(
         raise HTTPException(status_code=404, detail="Cliente no encontrado")
     crud_cliente.remove(db, cliente)
     
-@router.get("/usuario/{user_id}", response_model=ClienteOut)
-def obtener_cliente_por_usuario(
+@router.get("/usuario/{user_id}", response_model=List[ClienteOut])
+def obtener_clientes_por_usuario(
     user_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    cliente = crud_cliente.get_by_user_id(db, user_id, empresa.id)
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente no encontrado para ese usuario")
-    return cliente
+    return crud_cliente.get_multi_by_user_id(db, user_id, empresa.id)
+    

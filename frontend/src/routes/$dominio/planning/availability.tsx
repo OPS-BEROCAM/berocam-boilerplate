@@ -1,5 +1,5 @@
 // src/routes/$dominio/planning/availability.tsx
-import { useMemo } from "react"
+import { useMemo, useEffect } from "react"
 import {
   Box,
   Button,
@@ -14,21 +14,23 @@ import {
   Stat,
   Text,
   useBreakpointValue,
+  Tag,
 } from "@chakra-ui/react"
 import { createRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import type { UserPublic } from "@/client"
-import {
-  DisponibilidadService,
-  ServiciosService,
-  ZonasGeograficasService,
-} from "@/client"
+import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService } from "@/client"
+import useCustomToast from "@/hooks/useCustomToast"
 import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
 import moment from "moment"
 import "moment/locale/es"
+
+// -----------------------------------------------------------------------------
+// Tipos de formulario (UI)
+// -----------------------------------------------------------------------------
 
 type FiltroValues = {
   zona_id: string
@@ -42,13 +44,32 @@ export const DominioPlanningAvailabilityRoute = createRoute({
   path: "/planning/availability",
   getParentRoute: () => DominioLayoutRoute,
   component: PantallaDisponibilidad,
+  // ⬇️ Precarga desde la URL
+  validateSearch: (search: Record<string, unknown>) => ({
+    zonaId: (search.zonaId as string) ?? "",
+    servicioId: (search.servicioId as string) ?? "",
+    fecha: (search.fecha as string) ?? "",
+    orderId: (search.orderId as string) ?? "",
+    // soportamos parámetros nuevos opcionales
+    preferHora: (search.preferHora as string) ?? "",
+    ignoreAsignacionId: (search.ignoreAsignacionId as string) ?? "",
+  }),
 })
 
 function PantallaDisponibilidad() {
   const dominio = useDominio()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const _currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+  const _currentUser = qc.getQueryData<UserPublic>(["currentUser"]) // por si se necesita empresa
+  const { showErrorToast } = useCustomToast()
+  const search = DominioPlanningAvailabilityRoute.useSearch() as {
+    zonaId?: string
+    servicioId?: string
+    fecha?: string
+    orderId?: string
+    preferHora?: string
+    ignoreAsignacionId?: string
+  }
 
   const methods = useForm<FiltroValues>({
     mode: "onBlur",
@@ -62,6 +83,13 @@ function PantallaDisponibilidad() {
   const zonaId = watch("zona_id")
   const tipoServicioId = watch("tipo_servicio_id")
   const fecha = watch("fecha")
+
+  // Sincroniza filtros con los search params al entrar / si cambian
+  useEffect(() => {
+    if (search.zonaId) setValue("zona_id", search.zonaId)
+    if (search.servicioId) setValue("tipo_servicio_id", search.servicioId)
+    if (search.fecha) setValue("fecha", search.fecha)
+  }, [search.zonaId, search.servicioId, search.fecha, setValue])
 
   // Catálogos
   const { data: zonas, isLoading: loadingZonas } = useQuery({
@@ -94,46 +122,135 @@ function PantallaDisponibilidad() {
     while (d.isSameOrBefore(end)) {
       arr.push({
         id: d.format("YYYY-MM-DD"),
-        descripcion: d.format("ddd D MMM YYYY"), // ej. "lun 18 ago 2025"
+        descripcion: d.format("ddd D MMM YYYY"),
       })
       d.add(1, "day")
     }
     return arr
   }, [fecha])
 
-  // Disponibilidad (consulta solo si hay filtros completos)
-  const enabled = Boolean(zonaId && tipoServicioId && fecha)
+  // Orden asociada (si viene orderId en la URL)
+  const { data: orden, isLoading: loadingOrden } = useQuery({
+    queryKey: ["orden", search.orderId],
+    enabled: Boolean(search.orderId),
+    queryFn: () => OrdenServicioService.ordenServicioObtenerOrdenServicio(String(search.orderId)),
+    staleTime: 60_000,
+  })
+
+  // Leyenda acerca de cómo se calcula la duración
+  const calculoHint = useMemo(() => {
+    if (search.orderId && !tipoServicioId) return "Usando duración de la orden (servicio más largo + buffer)"
+    if (search.orderId && tipoServicioId) return "Usando orden + tipo de servicio; se prioriza la orden al calcular"
+    if (!search.orderId && tipoServicioId) return "Usando duración del tipo de servicio"
+    return ""
+  }, [search.orderId, tipoServicioId])
+
+  // Normaliza la respuesta nueva (slots) a un formato común para UI
+  const normalizeResponse = (data: any) => {
+    if (!data) return []
+    const toHHmm = (t: any) => {
+      if (typeof t === "string") return t.slice(0, 5)
+      try { return String(t).slice(0, 5) } catch { return "--:--" }
+    }
+    if (Array.isArray(data.slots)) {
+      return data.slots
+        .filter((s: any) => s.capacidad_cumplida)
+        .map((s: any) => ({
+          hora_inicio: toHHmm(s.hora_inicio),
+          hora_fin: toHHmm(s.hora_fin),
+          estado: s.motivos && s.motivos.length ? "advertencia" : "valido",
+        }))
+    }
+    // compat (por si quedase algún servicio antiguo)
+    if (Array.isArray(data.disponibilidad)) {
+      return data.disponibilidad.map((b: any) => ({
+        hora_inicio: b.hora_inicio,
+        hora_fin: b.hora_fin,
+        estado: b.estado ?? "valido",
+      }))
+    }
+    return []
+  }
+
+  // Disponibilidad: ahora basta zona + fecha + (tipo_servicio_id o orderId)
+  const enabled = Boolean(zonaId && fecha && (tipoServicioId || search.orderId))
+
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["disponibilidad", zonaId, tipoServicioId, fecha],
+    queryKey: [
+      "disponibilidad",
+      zonaId,
+      tipoServicioId || undefined,
+      fecha,
+      search.orderId || undefined,
+      search.preferHora || undefined,
+      search.ignoreAsignacionId || undefined,
+    ],
     enabled,
     queryFn: async () => {
-      const method =
-        (DisponibilidadService as any).disponibilidadConsultarDisponibilidad ??
-        (DisponibilidadService as any).consultarDisponibilidad
-      return method(zonaId, tipoServicioId, fecha) // ⚠️ Tres argumentos separados
+      // ✅ Forzamos fetch manual para evitar serialización errónea tipo zona_id[fecha]
+      const base: string = (OpenAPI as any)?.BASE || ""
+      const endpoint = `${base?.replace(/\/$/, "")}/disponibilidad/`
+
+      const params = new URLSearchParams()
+      params.set("zona_id", zonaId)
+      params.set("fecha", fecha)
+      if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
+      if (search.orderId) params.set("orden_id", search.orderId)
+      if (search.preferHora) params.set("prefer_hora", search.preferHora)
+      if (search.ignoreAsignacionId) params.set("ignore_asignacion_id", search.ignoreAsignacionId)
+
+      const res = await fetch(`${endpoint}?${params.toString()}`, {
+        credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+      })
+
+      const ct = res.headers.get("content-type") || ""
+      const bodyText = await res.text().catch(() => "")
+      if (!res.ok) {
+        throw new Error(bodyText || `Error ${res.status}`)
+      }
+      if (!ct.includes("application/json")) {
+        throw new Error(bodyText || `Respuesta no JSON (Content-Type: ${ct})`)
+      }
+      try {
+        return JSON.parse(bodyText)
+      } catch {
+        throw new Error("No se pudo parsear la respuesta JSON de disponibilidad")
+      }
     },
   })
 
   const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
-    data?.disponibilidad ?? []
+    normalizeResponse(data)
 
   const total = slots.length
-  const totalValido = slots.filter(s => s.estado === "valido").length
-  const totalAdvertencia = slots.filter(s => s.estado === "advertencia").length
+  const totalValido = slots.filter((s) => s.estado === "valido").length
+  const totalAdvertencia = slots.filter((s) => s.estado === "advertencia").length
 
   const cols = useBreakpointValue({ base: 2, sm: 3, md: 4, lg: 6, xl: 8 }) ?? 4
 
   const estadoColors: Record<string, string> = {
-    valido: "#10b981",       // verde
-    advertencia: "#f59e0b",  // ámbar
+    valido: "#10b981",
+    advertencia: "#f59e0b",
+    otro: "#d1d5db",
   }
 
   const openCreateAt = (horaHHmm: string) => {
+    if (!search?.orderId) {
+      showErrorToast(
+        "Para crear una asignación desde disponibilidad, selecciona primero una orden."
+      )
+      return
+    }
     navigate({
       to: "/$dominio/planning/new",
       params: { dominio: dominio! },
       search: {
-        fecha, hora: horaHHmm, zonaId: zonaId, tipoServicioId: tipoServicioId,
+        fecha,
+        hora: horaHHmm,
+        zonaId: zonaId,
+        // tipoServicioId puede omitirse si viene de la orden
+        tipoServicioId: tipoServicioId || undefined,
+        orderId: search.orderId,
       },
     })
   }
@@ -146,8 +263,49 @@ function PantallaDisponibilidad() {
 
   return (
     <Container maxW="full" py={6}>
-      <Heading size="lg" mb={2}>Disponibilidad</Heading>
-      <Text mb={4}>Consulta de horas disponibles por fecha, zona y servicio.</Text>
+      <Flex align="center" justify="space-between" mb={2}>
+        <Heading size="lg">Disponibilidad</Heading>
+        {calculoHint && (
+          <Tag.Root variant="subtle" size="sm" colorPalette="blue">
+            <Tag.Label>{calculoHint}</Tag.Label>
+          </Tag.Root>
+        )}
+      </Flex>
+      <Text mb={4}>Consulta de horas disponibles por fecha y zona (añade tipo de servicio u orden según el caso).</Text>
+
+      {/* Orden asociada (contexto) */}
+      {search.orderId && (
+        <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" p={3}>
+          {loadingOrden ? (
+            <Flex justify="center"><Spinner size="sm" /></Flex>
+          ) : !orden ? (
+            <Text>Orden no encontrada</Text>
+          ) : (
+            <Flex align="center" justify="space-between" gap={3}>
+              <Box>
+                <Heading size="sm" mb={1}>Orden asociada #{String(orden.id).slice(-6)}</Heading>
+                <Text color="fg.muted">
+                  Cliente: {(orden as any)?.cliente?.nombre ?? "—"} · Dirección: {(orden as any)?.direccion?.etiqueta ?? "—"}
+                </Text>
+              </Box>
+              <HStack gap={2}>
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  onClick={() =>
+                    navigate({
+                      to: "/$dominio/planning/orders/$id",
+                      params: { dominio: dominio!, id: String(orden.id) },
+                    })
+                  }
+                >
+                  Ver orden
+                </Button>
+              </HStack>
+            </Flex>
+          )}
+        </Box>
+      )}
 
       <FormProvider {...methods}>
         {/* Filtros en una sola línea con scroll horizontal si no caben */}
@@ -165,7 +323,7 @@ function PantallaDisponibilidad() {
                       onChange={(e) => setValue("zona_id", e.target.value)}
                       aria-required
                     >
-                      {zonaOptions.map(o => (
+                      {zonaOptions.map((o) => (
                         <option key={o.id} value={o.id}>{o.descripcion}</option>
                       ))}
                     </NativeSelect.Field>
@@ -175,8 +333,8 @@ function PantallaDisponibilidad() {
               )}
             </Field>
 
-            {/* TIPO DE SERVICIO */}
-            <Field required label="Tipo de servicio">
+            {/* TIPO DE SERVICIO (opcional si vienes desde una orden) */}
+            <Field label="Tipo de servicio (opcional si re‑agendas)">
               {loadingServicios ? (
                 <Flex justify="center" minW="260px"><Spinner /></Flex>
               ) : (
@@ -185,9 +343,8 @@ function PantallaDisponibilidad() {
                     <NativeSelect.Field
                       value={tipoServicioId ?? ""}
                       onChange={(e) => setValue("tipo_servicio_id", e.target.value)}
-                      aria-required
                     >
-                      {servicioOptions.map(o => (
+                      {servicioOptions.map((o) => (
                         <option key={o.id} value={o.id}>{o.descripcion}</option>
                       ))}
                     </NativeSelect.Field>
@@ -251,10 +408,10 @@ function PantallaDisponibilidad() {
         </Stat.Root>
       </Grid>
 
-      {/* Estado de carga/errores */}
+      {/* Estado de carga/errores / resultados */}
       {!enabled ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
-          Selecciona zona, tipo de servicio y fecha para ver la disponibilidad.
+          Selecciona zona y fecha, y añade tipo de servicio u orden para ver la disponibilidad.
         </Box>
       ) : isLoading ? (
         <Flex justify="center" py={10}><Spinner size="lg" /></Flex>
@@ -269,10 +426,11 @@ function PantallaDisponibilidad() {
         </Box>
       ) : (
         <>
-          {/* Grilla de horas */}
           <Grid templateColumns={`repeat(${cols}, minmax(0, 1fr))`} gap={3}>
             {slots.map((b, idx) => {
-              const color = estadoColors[b.estado] ?? "#d1d5db"
+              const color = (b.estado === "valido" && estadoColors.valido) ||
+                            (b.estado === "advertencia" && estadoColors.advertencia) ||
+                            estadoColors.otro
               return (
                 <GridItem key={`${b.hora_inicio}-${idx}`}>
                   <Box
@@ -296,7 +454,6 @@ function PantallaDisponibilidad() {
             })}
           </Grid>
 
-          {/* CTA rápida */}
           <Flex justify="flex-end" mt={4}>
             <Button
               variant="subtle"

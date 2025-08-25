@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { OrdenCambioEstado } from '../models/OrdenCambioEstado';
 import type { OrdenServicioCreate } from '../models/OrdenServicioCreate';
 import type { OrdenServicioRead } from '../models/OrdenServicioRead';
 import type { OrdenServicioUpdate } from '../models/OrdenServicioUpdate';
@@ -12,15 +13,20 @@ export class OrdenServicioService {
     /**
      * Crear Orden Servicio
      * @param requestBody
+     * @param forzar
      * @returns OrdenServicioRead Successful Response
      * @throws ApiError
      */
     public static ordenServicioCrearOrdenServicio(
         requestBody: OrdenServicioCreate,
+        forzar: boolean = false,
     ): CancelablePromise<OrdenServicioRead> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/ordenes-servicio/',
+            query: {
+                'forzar': forzar,
+            },
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -38,6 +44,27 @@ export class OrdenServicioService {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/ordenes-servicio/',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Listar Ordenes Por Cliente
+     * @param clienteId
+     * @returns OrdenServicioRead Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioListarOrdenesPorCliente(
+        clienteId: string,
+    ): CancelablePromise<Array<OrdenServicioRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/ordenes-servicio/cliente/{cliente_id}',
+            path: {
+                'cliente_id': clienteId,
+            },
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
@@ -112,20 +139,29 @@ export class OrdenServicioService {
         });
     }
     /**
-     * Listar Ordenes Por Cliente
-     * @param clienteId
+     * Cambiar Estado Orden
+     * @param ordenId
+     * @param requestBody
+     * @param forzar
      * @returns OrdenServicioRead Successful Response
      * @throws ApiError
      */
-    public static ordenServicioListarOrdenesPorCliente(
-        clienteId: string,
-    ): CancelablePromise<Array<OrdenServicioRead>> {
+    public static ordenServicioCambiarEstadoOrden(
+        ordenId: string,
+        requestBody: OrdenCambioEstado,
+        forzar: boolean = false,
+    ): CancelablePromise<OrdenServicioRead> {
         return __request(OpenAPI, {
-            method: 'GET',
-            url: '/ordenes-servicio/cliente/{cliente_id}',
+            method: 'PUT',
+            url: '/ordenes-servicio/{orden_id}/estado',
             path: {
-                'cliente_id': clienteId,
+                'orden_id': ordenId,
             },
+            query: {
+                'forzar': forzar,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,

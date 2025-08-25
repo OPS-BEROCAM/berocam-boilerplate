@@ -27,6 +27,9 @@ import { Route as DominioPlanningDashboardImport } from './routes/$dominio/plann
 import { Route as DominioPlanningCalendarImport } from './routes/$dominio/planning/calendar'
 import { Route as DominioPlanningAvailabilityImport } from './routes/$dominio/planning/availability'
 import { Route as DominioPlanningAssignmentModalImport } from './routes/$dominio/planning/AssignmentModal'
+import { Route as DominioPlanningOrdersIndexImport } from './routes/$dominio/planning/orders/index'
+import { Route as DominioPlanningOrdersNewImport } from './routes/$dominio/planning/orders/new'
+import { Route as DominioPlanningOrdersIdImport } from './routes/$dominio/planning/orders/$id'
 
 // Create/Update Routes
 
@@ -112,6 +115,23 @@ const DominioPlanningAssignmentModalRoute =
     getParentRoute: () => rootRoute,
   } as any)
 
+const DominioPlanningOrdersIndexRoute = DominioPlanningOrdersIndexImport.update(
+  {
+    path: '/$dominio/planning/orders/',
+    getParentRoute: () => rootRoute,
+  } as any,
+)
+
+const DominioPlanningOrdersNewRoute = DominioPlanningOrdersNewImport.update({
+  path: '/$dominio/planning/orders/new',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPlanningOrdersIdRoute = DominioPlanningOrdersIdImport.update({
+  path: '/$dominio/planning/orders/$id',
+  getParentRoute: () => rootRoute,
+} as any)
+
 // Populate the FileRoutesByPath interface
 
 declare module '@tanstack/react-router' {
@@ -180,6 +200,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioPlanningSettingsImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/planning/orders/$id': {
+      preLoaderRoute: typeof DominioPlanningOrdersIdImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/orders/new': {
+      preLoaderRoute: typeof DominioPlanningOrdersNewImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/planning/orders/': {
+      preLoaderRoute: typeof DominioPlanningOrdersIndexImport
+      parentRoute: typeof rootRoute
+    }
   }
 }
 
@@ -202,6 +234,9 @@ export const routeTree = rootRoute.addChildren([
   DominioPlanningNewRoute,
   DominioPlanningResourcesRoute,
   DominioPlanningSettingsRoute,
+  DominioPlanningOrdersIdRoute,
+  DominioPlanningOrdersNewRoute,
+  DominioPlanningOrdersIndexRoute,
 ])
 
 /* prettier-ignore-end */

@@ -6,6 +6,7 @@ import { DominioLayoutRoute } from "../_layout"
 import { isOperator } from "@/utils/authz"
 import { useQueryClient } from "@tanstack/react-query"
 import type { UserPublic } from "@/client"
+import useCustomToast from "@/hooks/useCustomToast"
 
 export const DominioPlanningNewRoute = createRoute({
   path: "planning/new",
@@ -22,6 +23,7 @@ function NewAssignmentEntry() {
     asignacionId?: string
     zonaId?: string
     tipoServicioId?: string
+    orderId?: string
   }
 
   // Soft-guard de rol
@@ -51,8 +53,19 @@ function NewAssignmentEntry() {
 
   const modal = useDisclosure()
   const wasOpen = useRef(false)
+  const { showErrorToast } = useCustomToast()
 
   useEffect(() => {
+    // Si intento CREAR (sin asignacionId) y no hay orderId, bloqueo
+    if (!search.asignacionId && !search.orderId) {
+      showErrorToast("Crea/selecciona una orden primero para poder asignar.")
+      navigate({
+        to: "/$dominio/planning/calendar",
+        params: { dominio },
+        replace: true,
+      })
+      return
+    }
     modal.onOpen()
   }, [])
 
@@ -85,6 +98,7 @@ function NewAssignmentEntry() {
       initialZonaId={search.zonaId}     // precarga en creación
       initialTipoServicioId={search.tipoServicioId} // precarga en creación
       onSuccess={goBack}                 // volver al calendario al terminar
+      orderId={search.orderId}           // si viene, es modo edición
     />
   )
 }

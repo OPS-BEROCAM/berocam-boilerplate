@@ -87,7 +87,7 @@ def crear_orden_servicio(
     )
 
     orden = crud_orden_servicio.create(
-        db, orden_in=orden_in, user_id=user.id, empresa_id=empresa.id
+        db, obj_in=orden_in, user_id=user.id, empresa_id=empresa.id
     )
 
     if not servicio_ids:

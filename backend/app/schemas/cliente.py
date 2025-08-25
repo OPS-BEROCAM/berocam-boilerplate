@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, ConfigDict
 from typing import Optional
 from uuid import UUID
 from datetime import date
@@ -60,5 +60,7 @@ class ClienteOut(ClienteBase):
     id: UUID
     fecha_alta: date
     empresa_id: UUID
+    # Para parsear desde ORM (relación)
+    model_config = ConfigDict(from_attributes=True)
 
  

@@ -16,6 +16,10 @@ import { DominioPlanningAvailabilityRoute } from './routes/$dominio/planning/ava
 import { DominioPlanningSettingsRoute } from './routes/$dominio/planning/settings'
 import { DominioPlanningResourcesRoute } from './routes/$dominio/planning/resources'
 import { DominioPlanningDashboardRoute } from './routes/$dominio/planning/dashboard'
+import { DominioPlanningOrdersListRoute } from './routes/$dominio/planning/orders'
+import { DominioPlanningOrderDetailRoute } from './routes/$dominio/planning/orders/$id'
+import { DominioPlanningOrdersNewRoute } from './routes/$dominio/planning/orders/new' 
+
 
 export const routeTree = rootRoute.addChildren([
   DominioLayoutRoute.addChildren([
@@ -33,6 +37,9 @@ export const routeTree = rootRoute.addChildren([
     DominioPlanningSettingsRoute,  // /$dominio/planning/settings
     DominioPlanningResourcesRoute, // /$dominio/planning/resources
     DominioPlanningDashboardRoute, // /$dominio/planning/dashboard
+    DominioPlanningOrdersListRoute, // /$dominio/planning/orders
+    DominioPlanningOrderDetailRoute, // /$dominio/planning/orders/$id
+    DominioPlanningOrdersNewRoute,  // /$dominio/planning/orders/new
     ])
 ])
 

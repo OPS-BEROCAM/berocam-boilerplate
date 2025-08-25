@@ -3,13 +3,13 @@
 /* tslint:disable */
 /* eslint-disable */
 export type DetalleOrdenServicioRead = {
-    orden_id: string;
     servicio_id: string;
     descripcion?: (string | null);
     cantidad?: number;
-    precio_unitario?: number;
-    total?: number;
     id: string;
+    orden_id: string;
     empresa_id: string;
+    precio_unitario: number;
+    total: number;
 };
 

@@ -74,18 +74,23 @@ export class AsignacionesService {
      * Actualizar Asignacion
      * @param asignacionId
      * @param requestBody
+     * @param forzar
      * @returns ServicioAsignadoRead Successful Response
      * @throws ApiError
      */
     public static asignacionesActualizarAsignacion(
         asignacionId: string,
         requestBody: ServicioAsignadoUpdate,
+        forzar: boolean = false,
     ): CancelablePromise<ServicioAsignadoRead> {
         return __request(OpenAPI, {
             method: 'PUT',
             url: '/asignaciones/{asignacion_id}',
             path: {
                 'asignacion_id': asignacionId,
+            },
+            query: {
+                'forzar': forzar,
             },
             body: requestBody,
             mediaType: 'application/json',

@@ -41,17 +41,19 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
     { icon: FiSettings, title: "Mi perfil", to: "/$dominio/settings" },
   ]
 
-  // Solo OPERADOR (4.1–4.6)
+  // Solo OPERADOR 
   const planningItems: Item[] =
     role === "operador"
       ? [
         // Puedes ir activando rutas a medida que las tengas listas
         { icon: FiHome, title: "Dashboard", to: "/$dominio/planning/dashboard" },
-        { icon: FiCalendar, title: "Calendario", to: "/$dominio/planning/calendar" }, // 4.5
-        { icon: FiSettings, title: "Configuración", to: "/$dominio/planning/settings" }, // 4.2
-        { icon: FiUsers, title: "Recursos", to: "/$dominio/planning/resources" }, // 4.3
-        { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" }, // 4.4
-        { icon: FiPlus, title: "Nueva asignación", to: "/$dominio/planning/new" }, // 4.6
+        { icon: FiCalendar, title: "Calendario", to: "/$dominio/planning/calendar" },
+        { icon: FiBriefcase, title: "Órdenes", to: "/$dominio/planning/orders" },
+        { icon: FiPlus, title: "Nueva orden", to: "/$dominio/planning/orders/new" },
+        { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" },
+        { icon: FiUsers, title: "Recursos", to: "/$dominio/planning/resources" },
+        { icon: FiSettings, title: "Configuración", to: "/$dominio/planning/settings" },
+        // { icon: FiPlus, title: "Nueva asignación", to: "/$dominio/planning/new" }, // 4.6
       ]
       : []
 

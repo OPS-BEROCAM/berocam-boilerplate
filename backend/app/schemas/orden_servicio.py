@@ -10,7 +10,8 @@ from app.schemas.detalle_orden_servicio import (
     DetalleOrdenServicioCreate,
     DetalleOrdenServicioRead,
 )
-
+from app.schemas.cliente import ClienteOut
+from app.schemas.direccion_cliente import DireccionClienteRead
 
 class EstadoOrden(str, Enum):
     pendiente = "pendiente"
@@ -46,6 +47,8 @@ class OrdenServicioRead(OrdenServicioBase):
     fecha_creacion: datetime
 
     # Relaciones
+    cliente: Optional[ClienteOut] = None
+    direccion: Optional[DireccionClienteRead] = None
     detalles: List[DetalleOrdenServicioRead] = []
 
 

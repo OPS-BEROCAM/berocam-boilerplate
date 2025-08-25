@@ -1,8 +1,9 @@
 import uuid
-from typing import Any
+from typing import Any, List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+
 from app import crud
 from app.api.deps import (
     CurrentUser,
@@ -14,6 +15,8 @@ from app.api.deps import (
 from app.core.config import settings
 from app.core.security import get_password_hash, verify_password, is_admin
 from app.models import Item, User
+from app.models.cliente import Cliente
+from app.models.contacto import Contacto
 from app.schemas import (
     Message,
     UpdatePassword,
@@ -23,7 +26,7 @@ from app.schemas import (
     UsersPublic,
     UserUpdate,
     UserUpdateMe,
-    ClienteOut
+    ClienteOut,
 )
 from app.utils import generate_new_account_email, send_email
 from app.crud import get_default_role
@@ -31,39 +34,73 @@ from app.crud import get_default_role
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.get("/", dependencies=[Depends(get_current_active_superuser)], response_model=UsersPublic, operation_id="usersReadUsers")
+# ---------------------------------------------------------------------
+# LISTAR USUARIOS (permite operador; filtra según rol)
+# ---------------------------------------------------------------------
+@router.get("/", response_model=UsersPublic, operation_id="usersReadUsers")
 def read_users(
+    current_user: CurrentUser,           # <- sin default; es un alias Annotated
+    session: SessionDep,                 # <- sin default
+        empresa=Depends(get_empresa_actual), # <- los Depends al final
     skip: int = 0,
     limit: int = 100,
-    empresa=Depends(get_empresa_actual),
-    session: Session = Depends(get_db)
 ) -> Any:
-    count = session.execute(
-        select(func.count()).select_from(User).where(User.empresa_id == empresa.id)
-    ).scalar_one()
+    # SUPERUSER: todos los usuarios del sistema
+    if getattr(current_user, "is_superuser", False):
+        total = session.execute(select(func.count()).select_from(User)).scalar_one()
+        users = session.execute(
+            select(User).order_by(User.id).offset(skip).limit(limit)
+        ).scalars().all()
 
-    stmt = (
-        select(User)
-        .where(User.empresa_id == empresa.id)
-        .order_by(User.id)
-        .offset(skip)
-        .limit(limit)
-    )
+    # OPERADOR: usuarios ligados a clientes de su empresa (contacto -> cliente)
+    elif (current_user.role and (current_user.role.name or "").lower() == "operador"):
+        subq = (
+            select(Contacto.user_id)
+            .join(Cliente, Cliente.id == Contacto.cliente_id)
+            .where(Cliente.empresa_id == empresa.id)
+            .distinct()
+            .subquery()
+        )
 
-    users = session.execute(stmt).scalars().all()
+        total = session.execute(
+            select(func.count()).select_from(
+                select(User.id).where(User.id.in_(select(subq.c.user_id))).subquery()
+            )
+        ).scalar_one()
+
+        users = session.execute(
+            select(User)
+            .where(User.id.in_(select(subq.c.user_id)))
+            .order_by(User.id)
+            .offset(skip)
+            .limit(limit)
+        ).scalars().all()
+
+    # RESTO DE ROLES: todos los usuarios de su empresa
+    else:
+        total = session.execute(
+            select(func.count()).select_from(User).where(User.empresa_id == empresa.id)
+        ).scalar_one()
+        users = session.execute(
+            select(User)
+            .where(User.empresa_id == empresa.id)
+            .order_by(User.id)
+            .offset(skip)
+            .limit(limit)
+        ).scalars().all()
 
     return UsersPublic(
         data=[
             UserPublic(
-                id=user.id,
-                email=user.email,
-                full_name=user.full_name,
-                role_name=user.role.name if user.role else None,
+                id=u.id,
+                email=u.email,
+                full_name=u.full_name,
+                role_name=u.role.name if u.role else None,
                 dominio=empresa.dominio if empresa else None,
             )
-            for user in users
+            for u in users
         ],
-        count=count,
+        count=total,
     )
 
 
@@ -90,18 +127,12 @@ def create_user(
     session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
-    print(f"Usuario creado: {db_obj.email} con ID {db_obj.id}")
-    print(settings.emails_enabled, user_in.email
-    )
     if settings.emails_enabled and user_in.email:
         email_data = generate_new_account_email(
-            email_to=user_in.email, username=user_in.email, password=user_in.password,dominio=empresa.dominio if empresa else "berocam"
+            email_to=user_in.email, username=user_in.email, password=user_in.password,
+            dominio=empresa.dominio if empresa else "berocam",
         )
-        send_email(
-            email_to=user_in.email,
-            subject=email_data.subject,
-            html_content=email_data.html_content,
-        )
+        send_email(email_to=user_in.email, subject=email_data.subject, html_content=email_data.html_content)
     return db_obj
 
 
@@ -153,9 +184,9 @@ def read_user_me(
         id=current_user.id,
         email=current_user.email,
         full_name=current_user.full_name,
-        nombre = current_user.nombre,
-        apellido_1 = current_user.apellido_1,
-        apellido_2 = current_user.apellido_2,
+        nombre=current_user.nombre,
+        apellido_1=current_user.apellido_1,
+        apellido_2=current_user.apellido_2,
         role_name=current_user.role.name if current_user.role else None,
         dominio=current_user.empresa.dominio if current_user.empresa else None,
     )
@@ -192,7 +223,6 @@ def register_user(
         role_id=get_default_role(session),
         empresa_id=empresa.id,
     )
-
     session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
@@ -258,9 +288,22 @@ def delete_user(
     session.commit()
     return Message(message="User deleted successfully")
 
-@router.get("/{user_id}/clientes", response_model=list[ClienteOut])
-def get_clientes_por_usuario(user_id: uuid.UUID, db: Session = Depends(get_db)):
-    contactos = crud.get_contactos_by_user(db, user_id)
+
+@router.get("/{user_id}/clientes", response_model=List[ClienteOut])
+def get_clientes_por_usuario(
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    empresa=Depends(get_empresa_actual),
+):
+    # Clientes del usuario, restringidos a la empresa actual
+    contactos = (
+        db.query(Contacto)
+        .join(Cliente, Cliente.id == Contacto.cliente_id)
+        .filter(Contacto.user_id == user_id, Cliente.empresa_id == empresa.id)
+        .all()
+    )
     cliente_ids = list({c.cliente_id for c in contactos})
+    if not cliente_ids:
+        return []
     clientes = db.query(Cliente).filter(Cliente.id.in_(cliente_ids)).all()
     return clientes
