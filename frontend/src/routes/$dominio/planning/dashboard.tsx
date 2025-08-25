@@ -40,12 +40,12 @@ const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) :
 const confirmacionColors: Record<string, string> = {
   pendiente: "#fef3c7",
   confirmado: "#d1fae5",
-  realizado:  "#e0e7ff",
+  realizado: "#e0e7ff",
 }
 const validacionColors: Record<string, string> = {
   advertencia: "#facc15",
-  conflicto:   "#ef4444",
-  valido:      "#10b981",
+  conflicto: "#ef4444",
+  valido: "#10b981",
 }
 
 type KPI = {
@@ -88,13 +88,13 @@ function PlanningDashboardPage() {
   // Helpers de nombre
   const zonaName = useMemo(() => {
     const m = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [zonas])
 
   const servicioName = useMemo(() => {
     const m = new Map<string, string>()
-    ;(servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
+      ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
 
@@ -113,12 +113,12 @@ function PlanningDashboardPage() {
     const k: KPI = { total: 0, pendiente: 0, confirmado: 0, realizado: 0, valido: 0, advertencia: 0, conflicto: 0 }
     asignacionesFiltradas.forEach((a) => {
       k.total += 1
-      if (a.estado_confirmacion === "pendiente")  k.pendiente   += 1
-      if (a.estado_confirmacion === "confirmado") k.confirmado  += 1
-      if (a.estado_confirmacion === "realizado")  k.realizado   += 1
-      if (a.estado_validacion   === "valido")      k.valido      += 1
-      if (a.estado_validacion   === "advertencia") k.advertencia += 1
-      if (a.estado_validacion   === "conflicto")   k.conflicto   += 1
+      if (a.estado_confirmacion === "pendiente") k.pendiente += 1
+      if (a.estado_confirmacion === "confirmado") k.confirmado += 1
+      if (a.estado_confirmacion === "realizado") k.realizado += 1
+      if (a.estado_validacion === "valido") k.valido += 1
+      if (a.estado_validacion === "advertencia") k.advertencia += 1
+      if (a.estado_validacion === "conflicto") k.conflicto += 1
     })
     return k
   }, [asignacionesFiltradas])
@@ -132,12 +132,12 @@ function PlanningDashboardPage() {
       }
       const z = map.get(key)!
       z.total += 1
-      if (a.estado_confirmacion === "pendiente")  z.pendiente   += 1
-      if (a.estado_confirmacion === "confirmado") z.confirmado  += 1
-      if (a.estado_confirmacion === "realizado")  z.realizado   += 1
-      if (a.estado_validacion   === "valido")      z.valido      += 1
-      if (a.estado_validacion   === "advertencia") z.advertencia += 1
-      if (a.estado_validacion   === "conflicto")   z.conflicto   += 1
+      if (a.estado_confirmacion === "pendiente") z.pendiente += 1
+      if (a.estado_confirmacion === "confirmado") z.confirmado += 1
+      if (a.estado_confirmacion === "realizado") z.realizado += 1
+      if (a.estado_validacion === "valido") z.valido += 1
+      if (a.estado_validacion === "advertencia") z.advertencia += 1
+      if (a.estado_validacion === "conflicto") z.conflicto += 1
     })
     return Array.from(map.values()).sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
   }, [asignacionesFiltradas, zonaName])
@@ -312,6 +312,7 @@ function PlanningDashboardPage() {
           </Box>
 
           {/* Asignaciones del día */}
+          {/* Asignaciones del día */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
             <Box px={4} py={3} borderBottomWidth="1px">
               <Heading size="md">Asignaciones del día</Heading>
@@ -325,6 +326,7 @@ function PlanningDashboardPage() {
                     <Table.ColumnHeader>Hora</Table.ColumnHeader>
                     <Table.ColumnHeader>Validación</Table.ColumnHeader>
                     <Table.ColumnHeader>Confirmación</Table.ColumnHeader>
+                    <Table.ColumnHeader>Orden ID</Table.ColumnHeader> {/* nueva columna */}
                     <Table.ColumnHeader textAlign="right">Acciones</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
@@ -370,6 +372,9 @@ function PlanningDashboardPage() {
                           {capitalize(a.estado_confirmacion ?? "")}
                         </Box>
                       </Table.Cell>
+                      <Table.Cell>
+                        {!!(a as any).orden_id ? `#${String((a as any).orden_id).slice(-6)}` : "-"}
+                      </Table.Cell>
                       <Table.Cell textAlign="right">
                         <HStack gap={2} justify="end">
                           <Button
@@ -413,10 +418,13 @@ function PlanningDashboardPage() {
               </Table.Root>
 
               {(asignacionesFiltradas ?? []).length === 0 && (
-                <Box p={4}><Text color="gray.600">No hay asignaciones para el día seleccionado.</Text></Box>
+                <Box p={4}>
+                  <Text color="gray.600">No hay asignaciones para el día seleccionado.</Text>
+                </Box>
               )}
             </Box>
           </Box>
+
 
           <Separator my={6} visibility="hidden" />
         </>
