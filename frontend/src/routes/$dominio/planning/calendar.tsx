@@ -441,11 +441,11 @@ function PlanningCalendar() {
     return (
       <Box display="flex" flexDirection="column" alignItems="flex-start" gap={0}>
         <Text as="span">{label}</Text>
-        {count > 1 && (
+        {/* {count > 1 && (
           <Button onClick={handleClick} size="2xs" variant="plain" p={0} mt={0}>
             Ver todos ({count})
           </Button>
-        )}
+        )} */}
       </Box>
     )
   }
