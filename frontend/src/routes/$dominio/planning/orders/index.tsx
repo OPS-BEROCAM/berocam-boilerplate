@@ -139,7 +139,7 @@ function OrdersListPage() {
                 <Table.ColumnHeader>#Orden</Table.ColumnHeader>
                 <Table.ColumnHeader>Cliente</Table.ColumnHeader>
                 <Table.ColumnHeader>Dirección</Table.ColumnHeader>
-                <Table.ColumnHeader>Fecha/Hora</Table.ColumnHeader>
+                <Table.ColumnHeader>Fecha/Hora creación</Table.ColumnHeader>
                 <Table.ColumnHeader>Servicios</Table.ColumnHeader>
                 <Table.ColumnHeader>Estado</Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="left">Acciones</Table.ColumnHeader>
