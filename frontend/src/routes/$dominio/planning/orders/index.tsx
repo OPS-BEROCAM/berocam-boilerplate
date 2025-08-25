@@ -142,8 +142,7 @@ function OrdersListPage() {
                 <Table.ColumnHeader>Fecha/Hora</Table.ColumnHeader>
                 <Table.ColumnHeader>Servicios</Table.ColumnHeader>
                 <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                <Table.ColumnHeader>Asignación</Table.ColumnHeader>
-                <Table.ColumnHeader textAlign="right">Acciones</Table.ColumnHeader>
+                <Table.ColumnHeader textAlign="left">Acciones</Table.ColumnHeader>
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -169,8 +168,7 @@ function OrdersListPage() {
                       </HStack>
                     </Table.Cell>
                     <Table.Cell>{o.estado}</Table.Cell>
-                    <Table.Cell>{asg ? "Sí" : "No"}</Table.Cell>
-                    <Table.Cell textAlign="right">
+                    <Table.Cell textAlign="left">
                       <HStack justify="end" gap={2}>
                         <Button
                           size="sm"
