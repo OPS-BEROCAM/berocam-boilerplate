@@ -18,6 +18,7 @@ import {
     type OrdenServicioCreate,
     ZonasGeograficasService,
     DisponibilidadService,
+    OpenAPI
 } from "@/client"
 import { ClienteModal } from "@/components/Clientes/ClientesModal"
 import AssignmentModal from "@/routes/$dominio/planning/AssignmentModal"
@@ -229,16 +230,45 @@ function OrderWizardPage() {
             ; (async () => {
                 setLoadingHoras(true)
                 try {
-                    // Llamada DIRECTA al método del SDK
-                    const res = await DisponibilidadService.disponibilidadConsultarDisponibilidad(
-                        zonaId,
-                        servicioBaseId,
-                        fecha
-                    )
-                    const options = (res?.disponibilidad ?? []).map((b: any) => ({
+                    // Construye URL base como en el modal
+                    const base: string = (OpenAPI as any)?.BASE || ""
+                    const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
+
+                    const params = new URLSearchParams()
+                    params.set("zona_id", zonaId)
+                    params.set("fecha", fecha)
+                    params.set("tipo_servicio_id", servicioBaseId)
+                    // si tuvieras una orden ya creada, podrías enviar también: params.set("orden_id", createdOrderId)
+
+                    const res = await fetch(`${endpoint}?${params.toString()}`, {
+                        credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+                    })
+
+                    const ct = res.headers.get("content-type") || ""
+                    const bodyText = await res.text().catch(() => "")
+                    if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
+                    if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
+                    const data = JSON.parse(bodyText)
+
+                    // Normaliza (como en AssignmentModal)
+                    const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
+                    const slots = Array.isArray(data?.slots)
+                        ? data.slots
+                            .filter((s: any) => s.capacidad_cumplida) // muestra solo horas válidas
+                            .map((s: any) => ({
+                                hora_inicio: toHHmm(s.hora_inicio),
+                                hora_fin: toHHmm(s.hora_fin),
+                                estado: s.motivos && s.motivos.length ? "advertencia" : "valido",
+                            }))
+                        : Array.isArray(data?.disponibilidad)
+                            ? data.disponibilidad
+                            : []
+
+                    const options = (slots as any[]).map((b: any) => ({
                         id: String(b.hora_inicio), // "HH:mm"
                         descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
                     }))
+
                     const finalOpts = [{ id: "", descripcion: "Selecciona una hora" }, ...options]
                     if (!cancel) setHoraOptions(finalOpts)
                 } catch (e) {
@@ -404,8 +434,8 @@ function OrderWizardPage() {
                                     onClose={() => {
                                         setClienteModalOpen(false)
                                         if (userId) {
-                                        qc.invalidateQueries({ queryKey: ["clientesByUser", userId] })
-                                    }
+                                            qc.invalidateQueries({ queryKey: ["clientesByUser", userId] })
+                                        }
                                     }}
                                 />
                             </>
