@@ -96,11 +96,13 @@ function OrderWizardPage() {
     const {
         data: clientesDeUsuario = [],
         isFetching: fetchingClientes,
-        refetch: refetchClientes,
     } = useQuery({
         queryKey: ["clientesByUser", userId],
         enabled: !!userId,
-        queryFn: () => UsersService.usersGetClientesPorUsuario(userId),
+        queryFn: ({ queryKey }) => {
+            const _userId = queryKey[1] as string
+            return UsersService.usersGetClientesPorUsuario(_userId)
+        },
     })
 
     const [clienteId, setClienteId] = useState<string>("")
@@ -343,7 +345,6 @@ function OrderWizardPage() {
                                             setUserId(e.target.value)
                                             setClienteId("")
                                             setDireccionId("")
-                                            if (e.target.value) refetchClientes()
                                         }}
                                         maxW="xs"
                                     >
@@ -402,7 +403,9 @@ function OrderWizardPage() {
                                     isOpen={clienteModalOpen}
                                     onClose={() => {
                                         setClienteModalOpen(false)
+                                        if (userId) {
                                         qc.invalidateQueries({ queryKey: ["clientesByUser", userId] })
+                                    }
                                     }}
                                 />
                             </>

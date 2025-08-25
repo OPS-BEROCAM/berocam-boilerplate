@@ -20,8 +20,23 @@ from app.schemas.disponibilidad import (
 router = APIRouter(prefix="/disponibilidad", tags=["disponibilidad"])
 
 
-# Modelo ligero solo para la validación (duck typing):
-# tiene los mismos campos que suele leer el validador, pero con orden_id opcional
+# ---------------------------
+# Helpers
+# ---------------------------
+
+def pick_best_slot(slots: List[Slot], prefer: Optional[time]) -> Optional[Slot]:
+    """
+    Devuelve el primer slot >= prefer (si viene), o el primero de la lista.
+    """
+    if not slots:
+        return None
+    if prefer:
+        after = [s for s in slots if s.hora_inicio >= prefer]
+        return after[0] if after else slots[0]
+    return slots[0]
+
+
+# Modelo ligero para validación (duck typing)
 class AsignacionParaValidar(BaseModel):
     zona_id: UUID
     tipo_servicio_id: UUID
@@ -40,10 +55,9 @@ def consultar_disponibilidad(
     empresa=Depends(get_empresa_actual),
 ):
     """
-    Consulta de disponibilidad:
     - Requiere: zona_id y fecha.
     - Y al menos uno de: tipo_servicio_id, duracion_minutos, orden_id.
-    - Si viene orden_id, se deriva duración efectiva de la orden (servicio de mayor duración + buffer).
+    - Si viene orden_id, la duración es la del servicio más largo de la orden (duración + buffer).
     """
     # 0) Reglas mínimas
     if not q.zona_id:
@@ -61,9 +75,9 @@ def consultar_disponibilidad(
     if zona is None or zona.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Zona no válida")
 
-    # Variables que iremos resolviendo
+    # Variables resueltas
     zona_id: UUID = q.zona_id
-    tipo_servicio_id_repr: Optional[UUID] = q.tipo_servicio_id  # para la validación
+    tipo_servicio_id_repr: Optional[UUID] = q.tipo_servicio_id  # para validar reglas
     duracion_total: Optional[int] = None
 
     # 2) Si hay orden, derivar duración efectiva (servicio de mayor duración + buffer)
@@ -72,46 +86,33 @@ def consultar_disponibilidad(
         if not orden:
             raise HTTPException(status_code=404, detail="Orden no encontrada")
 
-        # Si tu orden tiene zona asignada, úsala como preferente
+        # Si la orden ya tiene zona, usarla como preferente
         if getattr(orden, "zona_id", None):
             zona_id = orden.zona_id
 
-        # Obtener servicios de la orden: asume relación `detalles` con campo `servicio_id`
         detalles = getattr(orden, "detalles", None)
-        if not detalles:
-            # Sin detalles, caemos a tipo_servicio_id o duracion_minutos
-            pass
-        else:
+        if detalles:
             duraciones: List[tuple[UUID, int]] = []
             for det in detalles:
                 servicio_id = getattr(det, "servicio_id", None)
                 if not servicio_id:
                     continue
-                # 3) Requerimientos por servicio
                 reqs = crud.crud_tipo_servicio_recurso.get_by_servicio(db, servicio_id)
                 if not reqs:
                     continue
                 dur = max(req.duracion + req.buffer for req in reqs)
                 duraciones.append((servicio_id, dur))
-
             if duraciones:
-                # Elegimos el servicio con mayor duración para representar la validación
-                tipo_servicio_id_repr, duracion_total = max(
-                    duraciones, key=lambda t: t[1]
-                )
+                tipo_servicio_id_repr, duracion_total = max(duraciones, key=lambda t: t[1])
 
     # 4) Si no se pudo derivar de la orden:
     if duracion_total is None:
         if q.tipo_servicio_id:
-            # Validar tipo de servicio
             tipo_servicio = crud.crud_servicio.get(db, q.tipo_servicio_id)
             if tipo_servicio is None or tipo_servicio.empresa_id != empresa.id:
                 raise HTTPException(status_code=404, detail="Tipo de servicio no válido")
 
-            # Requerimientos del tipo de servicio
-            reqs = crud.crud_tipo_servicio_recurso.get_by_servicio(
-                db, q.tipo_servicio_id
-            )
+            reqs = crud.crud_tipo_servicio_recurso.get_by_servicio(db, q.tipo_servicio_id)
             if not reqs and q.duracion_minutos is None:
                 raise HTTPException(
                     status_code=400,
@@ -121,33 +122,22 @@ def consultar_disponibilidad(
             if reqs:
                 duracion_total = max(req.duracion + req.buffer for req in reqs)
             else:
-                # sin requerimientos, usar duracion_minutos
                 duracion_total = q.duracion_minutos
 
             tipo_servicio_id_repr = q.tipo_servicio_id
 
         elif q.duracion_minutos is not None:
-            # Sólo con duración explícita (no hay tipo de servicio)
             duracion_total = q.duracion_minutos
             if duracion_total < 1:
-                raise HTTPException(
-                    status_code=400, detail="duracion_minutos debe ser >= 1"
-                )
-            # Si tu validador necesita un tipo_servicio_id para reglas,
-            # puedes mapear a un tipo genérico o negar validación de reglas específicas.
-            if not tipo_servicio_id_repr:
-                # En escenarios sin tipo de servicio, podrías:
-                # - usar un tipo "genérico" de tu catálogo, o
-                # - saltarte reglas específicas (según tu diseño).
-                pass
+                raise HTTPException(status_code=400, detail="duracion_minutos debe ser >= 1")
+            # sin tipo de servicio: puedes aplicar reglas genéricas si procede
         else:
-            # Nada con lo que derivar
             raise HTTPException(
                 status_code=400,
                 detail="No se pudo determinar la duración para la disponibilidad",
             )
 
-    # 5) Generar bloques posibles dentro de la jornada laboral
+    # 5) Generar bloques posibles dentro de la jornada
     jornada_inicio_dt = datetime.combine(q.fecha, zona.jornada_inicio)
     jornada_fin_dt = datetime.combine(q.fecha, zona.jornada_fin)
     step = timedelta(minutes=15)
@@ -160,9 +150,7 @@ def consultar_disponibilidad(
         hora_inicio = current_time.time()
         hora_fin = (current_time + bloque_duracion).time()
 
-        # Construimos un objeto ligero para validar (no usamos ServicioAsignadoCreate aquí)
         if not tipo_servicio_id_repr:
-            # Si llegamos sin tipo_servicio_id, validamos sólo capacidad temporal (o marcamos advertencia)
             estado = "valido"
         else:
             asignacion_simulada = AsignacionParaValidar(
@@ -171,22 +159,18 @@ def consultar_disponibilidad(
                 fecha=q.fecha,
                 hora_inicio=hora_inicio,
                 duracion_total=duracion_total,
-                estado_validacion="valido",       # temporal, el validador lo sobrescribe si aplica
+                estado_validacion="valido",
                 estado_confirmacion="pendiente",
                 orden_id=q.orden_id,
             )
-
             estado = crud.crud_servicio_asignado.validar_asignacion(
                 db=db,
                 empresa_id=empresa.id,
                 asignacion=asignacion_simulada,
-                # Si tu validador admite ignorar una asignación existente (reagendar), pásalo:
                 ignore_asignacion_id=getattr(q, "ignore_asignacion_id", None),
             )
 
-        # Llenamos el slot; si tu validador devuelve motivos, puedes añadirlos aquí
-        capacidad_ok = estado in ("valido", "advertencia")
-        if capacidad_ok:
+        if estado in ("valido", "advertencia"):
             slots.append(
                 Slot(
                     hora_inicio=hora_inicio,
@@ -198,16 +182,67 @@ def consultar_disponibilidad(
 
         current_time += step
 
-    # 6) Elegir “mejor alternativa” (simple): la primera después de prefer_hora, si viene
-    mejor: Optional[Slot] = None
+    # 6) Elegir “mejor alternativa” en el mismo día
     prefer = getattr(q, "prefer_hora", None)
-    if slots:
-        if prefer:
-            after = [s for s in slots if s.hora_inicio >= prefer]
-            mejor = after[0] if after else slots[0]
-        else:
-            mejor = slots[0]
+    mejor = pick_best_slot(slots, prefer)
 
+    # 7) Si no hay huecos, intentar días siguientes (p. ej. +14)
+    if mejor is None:
+        max_days = 14
+        for offset in range(1, max_days + 1):
+            cand_date = q.fecha + timedelta(days=offset)
+            jornada_inicio_dt = datetime.combine(cand_date, zona.jornada_inicio)
+            jornada_fin_dt = datetime.combine(cand_date, zona.jornada_fin)
+
+            current_time = jornada_inicio_dt
+            slots_cand: List[Slot] = []
+
+            while current_time + bloque_duracion <= jornada_fin_dt:
+                hora_inicio = current_time.time()
+                hora_fin = (current_time + bloque_duracion).time()
+
+                if not tipo_servicio_id_repr:
+                    estado = "valido"
+                else:
+                    asignacion_simulada = AsignacionParaValidar(
+                        zona_id=zona_id,
+                        tipo_servicio_id=tipo_servicio_id_repr,
+                        fecha=cand_date,
+                        hora_inicio=hora_inicio,
+                        duracion_total=duracion_total,
+                        estado_validacion="valido",
+                        estado_confirmacion="pendiente",
+                        orden_id=q.orden_id,
+                    )
+                    estado = crud.crud_servicio_asignado.validar_asignacion(
+                        db=db,
+                        empresa_id=empresa.id,
+                        asignacion=asignacion_simulada,
+                        ignore_asignacion_id=getattr(q, "ignore_asignacion_id", None),
+                    )
+
+                if estado in ("valido", "advertencia"):
+                    slots_cand.append(
+                        Slot(
+                            hora_inicio=hora_inicio,
+                            hora_fin=hora_fin,
+                            capacidad_cumplida=True,
+                            motivos=[] if estado == "valido" else [estado],
+                        )
+                    )
+                current_time += step
+
+            mejor_cand = pick_best_slot(slots_cand, prefer)
+            if mejor_cand is not None:
+                # devolvemos mejor alternativa de un día distinto
+                return DisponibilidadResponse(
+                    fecha=q.fecha,           # día solicitado originalmente
+                    zona_id=zona_id,
+                    slots=slots,             # slots del día solicitado (vacío)
+                    mejor_alternativa=mejor_cand,
+                )
+
+    # 8) Respuesta normal (con o sin mejor_alternativa)
     return DisponibilidadResponse(
         fecha=q.fecha,
         zona_id=zona_id,

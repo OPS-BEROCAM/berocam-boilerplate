@@ -179,7 +179,7 @@ function PantallaDisponibilidad() {
     queryKey: [
       "disponibilidad",
       zonaId,
-      tipoServicioId || undefined,
+      tipoServicioId,
       fecha,
       search.orderId || undefined,
       search.preferHora || undefined,
@@ -222,6 +222,18 @@ function PantallaDisponibilidad() {
   const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
     normalizeResponse(data)
 
+  // Mejor alternativa (si el back la aporta como mejor_alternativa o alternativa)
+  const alternativa = useMemo(() => {
+    const altRaw = data?.mejor_alternativa ?? data?.alternativa
+    if (!altRaw) return null
+    const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t ?? "").slice(0, 5))
+    return {
+      fecha: altRaw.fecha ?? data?.fecha_sugerida ?? null, // si el back no envía fecha, quedará null
+      hora_inicio: toHHmm(altRaw.hora_inicio ?? altRaw.hora),
+      zona_id: String(altRaw.zona_id ?? data?.zona_id ?? zonaId ?? ""),
+    }
+  }, [data, zonaId])
+
   const total = slots.length
   const totalValido = slots.filter((s) => s.estado === "valido").length
   const totalAdvertencia = slots.filter((s) => s.estado === "advertencia").length
@@ -234,7 +246,7 @@ function PantallaDisponibilidad() {
     otro: "#d1d5db",
   }
 
-  const openCreateAt = (horaHHmm: string) => {
+  const openCreateAt = (horaHHmm: string, fechaOverride?: string) => {
     if (!search?.orderId) {
       showErrorToast(
         "Para crear una asignación desde disponibilidad, selecciona primero una orden."
@@ -245,7 +257,7 @@ function PantallaDisponibilidad() {
       to: "/$dominio/planning/new",
       params: { dominio: dominio! },
       search: {
-        fecha,
+        fecha: fechaOverride || fecha,
         hora: horaHHmm,
         zonaId: zonaId,
         // tipoServicioId puede omitirse si viene de la orden
@@ -334,7 +346,7 @@ function PantallaDisponibilidad() {
             </Field>
 
             {/* TIPO DE SERVICIO (opcional si vienes desde una orden) */}
-            <Field label="Tipo de servicio (opcional si re‑agendas)">
+            <Field label="Tipo de servicio (opcional si re-agendas)">
               {loadingServicios ? (
                 <Flex justify="center" minW="260px"><Spinner /></Flex>
               ) : (
@@ -408,6 +420,37 @@ function PantallaDisponibilidad() {
         </Stat.Root>
       </Grid>
 
+      {/* Mejor alternativa (si la hay) */}
+      {!isLoading && alternativa && (
+        <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" p={3}>
+          <HStack gap={3}>
+            <Heading size="sm">Mejor alternativa:</Heading>
+            <Text color="fg.muted">
+              Te sugerimos {alternativa.hora_inicio}
+              {alternativa.fecha ? ` el ${moment(alternativa.fecha).format("ddd D MMM YYYY")}` : ""}.
+            </Text>
+            {alternativa.fecha && (
+              <Button
+                size="sm"
+                variant="subtle"
+                onClick={() => setValue("fecha", alternativa.fecha!)}
+              >
+                Ver ese día
+              </Button>
+            )}
+            <Button
+              size="sm"
+              onClick={() =>
+                openCreateAt(alternativa.hora_inicio, alternativa.fecha || undefined)
+              }
+            >
+              Usar esta hora
+            </Button>
+          </HStack>
+        </Box>
+      )}
+
+
       {/* Estado de carga/errores / resultados */}
       {!enabled ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
@@ -428,9 +471,10 @@ function PantallaDisponibilidad() {
         <>
           <Grid templateColumns={`repeat(${cols}, minmax(0, 1fr))`} gap={3}>
             {slots.map((b, idx) => {
-              const color = (b.estado === "valido" && estadoColors.valido) ||
-                            (b.estado === "advertencia" && estadoColors.advertencia) ||
-                            estadoColors.otro
+              const color =
+                (b.estado === "valido" && estadoColors.valido) ||
+                (b.estado === "advertencia" && estadoColors.advertencia) ||
+                estadoColors.otro
               return (
                 <GridItem key={`${b.hora_inicio}-${idx}`}>
                   <Box
