@@ -8,7 +8,7 @@ import { DominioLayoutRoute } from "../../_layout"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   Box, Button, Container, Heading, HStack, Spinner, Text,
-  Table, Tag, Input, VStack, Flex, chakra, Dialog,
+  Table, Tag, Input, VStack, Flex, chakra, Dialog, Tabs
 } from "@chakra-ui/react"
 import {
   OrdenServicioService,
@@ -28,6 +28,28 @@ export const DominioPlanningOrderDetailRoute = createRoute({
   getParentRoute: () => DominioLayoutRoute,
   component: OrderDetailPage,
 })
+
+function Panel({
+  title,
+  right,
+  children,
+}: {
+  title: string | React.ReactNode
+  right?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" flex="1 1 0">
+      <Box px={4} py={3} borderBottomWidth="1px">
+        <HStack justify="space-between">
+          {typeof title === "string" ? <Heading size="md">{title}</Heading> : title}
+          {right}
+        </HStack>
+      </Box>
+      <Box p={4}>{children}</Box>
+    </Box>
+  )
+}
 
 function OrderDetailPage() {
   const { id } = DominioPlanningOrderDetailRoute.useParams()
@@ -81,10 +103,13 @@ function OrderDetailPage() {
     return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null
   }, [asignaciones])
 
-  const servicioName = useMemo(() => {
-    const m = new Map<string, string>()
-    ;(servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
-    return (sid?: string) => (sid ? m.get(String(sid)) ?? String(sid).slice(0, 6) : "")
+  const servicioInfo = useMemo(() => {
+    const m = new Map<string, { nombre: string; descripcion?: string }>()
+      ; (servicios ?? []).forEach((s: any) =>
+        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+      )
+    return (sid?: string) =>
+      sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
 
   // Prefill disponibilidad (MOVIDO ANTES DE CUALQUIER RETURN)
@@ -186,35 +211,59 @@ function OrderDetailPage() {
 
   return (
     <Container maxW="full" py={6}>
-      <Heading size="lg" mb={1}>Orden #{idShort}</Heading>
-      <Text mb={4} color="fg.muted">
-        Cliente: {(orden as any)?.cliente?.nombre ?? "—"} · Dirección: {(orden as any)?.direccion?.etiqueta ?? "—"}
-      </Text>
+      {/* Cabecera: título/cliente a la izquierda + estado/botones a la derecha */}
+      <Box mb={4}>
+        <Flex
+          direction={{ base: "column", md: "row" }}
+          justify="space-between"
+          align={{ base: "stretch", md: "flex-start" }}
+          gap={1}
+        >
+          {/* Izquierda: título + cliente/dirección */}
+          <Box flex="1 1 auto">
+            <Heading size="lg" mb={1}>Orden #{idShort}</Heading>
+            <Text color="fg.muted">
+              Cliente: {(orden as any)?.cliente?.nombre ?? "—"} · Dirección: {(orden as any)?.direccion?.etiqueta ?? "—"}
+            </Text>
+          </Box>
 
-      {/* Cabecera estado */}
-      <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" p={3}>
-        <HStack gap={3} wrap="wrap">
-          <Tag.Root><Tag.Label>Estado: {orden.estado}</Tag.Label></Tag.Root>
-          <HStack gap={2}>
-            <Button size="sm" onClick={() => cambiarEstado.mutate("confirmada")}>Confirmar</Button>
-            <Button size="sm" onClick={() => cambiarEstado.mutate("finalizada")}>Finalizar</Button>
-            <Button size="sm" colorPalette="red" variant="subtle" onClick={() => cambiarEstado.mutate("cancelada")}>
-              Cancelar
-            </Button>
-          </HStack>
-        </HStack>
+          {/* Derecha: estado + acciones */}
+          <Box
+            borderWidth="1px"
+            borderRadius="lg"
+            bg="white"
+            p={3}
+            flexShrink={0}
+            //minW={{ md: "520px" }}        // ancho razonable en desktop; ajusta si quieres
+            alignSelf={{ base: "stretch", md: "flex-start" }}
+          >
+            <HStack gap={6}>
+              <Tag.Root><Tag.Label>Estado: {orden.estado}</Tag.Label></Tag.Root>
+              <HStack gap={2}>
+                <Button size="sm" onClick={() => cambiarEstado.mutate("confirmada")}>Confirmar</Button>
+                <Button size="sm" onClick={() => cambiarEstado.mutate("finalizada")}>Finalizar</Button>
+                <Button size="sm" colorPalette="red" variant="subtle" onClick={() => cambiarEstado.mutate("cancelada")}>
+                  Cancelar
+                </Button>
+              </HStack>
+            </HStack>
+          </Box>
+        </Flex>
       </Box>
 
-      <Flex direction={{ base: "column", lg: "row" }} gap={6}>
-        {/* Servicios de la orden */}
-        <Box flex="1 1 0" borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
-          <Box px={4} py={3} borderBottomWidth="1px">
-            <Flex align="center" justify="space-between" gap={3}>
-              <Heading size="md">Servicios de la orden</Heading>
-              <Button size="sm" onClick={openAdd}>Añadir servicio</Button>
-            </Flex>
-          </Box>
-          <Box p={4}>
+
+      <Tabs.Root defaultValue="servicios" variant="subtle">
+        <Tabs.List>
+          <Tabs.Trigger value="servicios">Servicios de la orden</Tabs.Trigger>
+          <Tabs.Trigger value="asignacion">Asignación</Tabs.Trigger>
+        </Tabs.List>
+
+        {/* --- TAB: SERVICIOS --- */}
+        <Tabs.Content value="servicios">
+          <Panel
+            title="Servicios de la orden"
+            right={<Button size="sm" onClick={openAdd}>Añadir servicio</Button>}
+          >
             <Table.Root>
               <Table.Header>
                 <Table.Row>
@@ -225,31 +274,47 @@ function OrderDetailPage() {
                 </Table.Row>
               </Table.Header>
               <Table.Body>
-                {(orden.detalles ?? []).map((d: any) => (
-                  <Table.Row key={d.id}>
-                    <Table.Cell>
-                      <Tag.Root size="sm" variant="subtle">
-                        <Tag.Label>{servicioName(String(d.servicio_id))}</Tag.Label>
-                      </Tag.Root>
-                    </Table.Cell>
-                    <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
-                    <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
-                    <Table.Cell textAlign="right">
-                      <Button size="xs" variant="subtle" colorPalette="red" onClick={() => removeLinea.mutate(String(d.id))}>
-                        Eliminar
-                      </Button>
-                    </Table.Cell>
-                  </Table.Row>
-                ))}
+                {(orden.detalles ?? []).map((d: any) => {
+                  const info = servicioInfo(String(d.servicio_id))
+                  return (
+                    <Table.Row key={d.id}>
+                      <Table.Cell>
+                        <VStack align="start" gap={0}>
+                          <Text fontWeight="semibold" fontSize="sm">
+                            {info?.nombre}
+                          </Text>
+
+                          {/* Descripción en pequeño, color atenuado */}
+                          {info?.descripcion && (
+                            <Text fontSize="xs" color="gray.600">
+                              {info.descripcion}
+                            </Text>
+                          )}
+                        </VStack>
+                      </Table.Cell>
+                      <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
+                      <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
+                      <Table.Cell textAlign="right">
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          colorPalette="red"
+                          onClick={() => removeLinea.mutate(String(d.id))}
+                        >
+                          Eliminar
+                        </Button>
+                      </Table.Cell>
+                    </Table.Row>
+                  )
+                })}
               </Table.Body>
             </Table.Root>
-          </Box>
-        </Box>
+          </Panel>
+        </Tabs.Content>
 
-        {/* Asignación (lista por orden_id) */}
-        <Box flex="1 1 0" borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
-          <Box px={4} py={3} borderBottomWidth="1px"><Heading size="md">Asignación</Heading></Box>
-          <Box p={4}>
+        {/* --- TAB: ASIGNACIÓN --- */}
+        <Tabs.Content value="asignacion">
+          <Panel title="Asignación">
             {fetchingAsignaciones ? (
               <Spinner />
             ) : (asignaciones ?? []).length === 0 ? (
@@ -270,15 +335,22 @@ function OrderDetailPage() {
             ) : (
               <VStack align="start" gap={3}>
                 {asignacionActual && (
-                  <>
+                  <Flex
+                    direction={{ base: "column", md: "row" }}
+                    align={{ base: "flex-start", md: "center" }}
+                    justify="space-between"
+                    gap={3}
+                    w="full"
+                  >
+                    {/* Izquierda: chips informativos */}
                     <HStack gap={2} wrap="wrap">
+
                       <Tag.Root><Tag.Label>Fecha: {asignacionActual.fecha}</Tag.Label></Tag.Root>
                       <Tag.Root><Tag.Label>Hora: {String(asignacionActual.hora_inicio ?? "").slice(0, 5)}</Tag.Label></Tag.Root>
                       {"duracion_total" in asignacionActual && (
                         <Tag.Root><Tag.Label>Duración: {asignacionActual.duracion_total} min</Tag.Label></Tag.Root>
                       )}
-                    </HStack>
-                    <HStack gap={2} wrap="wrap">
+
                       {"estado_validacion" in asignacionActual && (
                         <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
                       )}
@@ -286,7 +358,9 @@ function OrderDetailPage() {
                         <Tag.Root><Tag.Label>Confirmación: {asignacionActual.estado_confirmacion}</Tag.Label></Tag.Root>
                       )}
                     </HStack>
-                    <HStack gap={2}>
+
+                    {/* Derecha: acciones */}
+                    <HStack gap={2} wrap="wrap" justify="flex-end">
                       <Button
                         variant="subtle"
                         onClick={() =>
@@ -325,8 +399,9 @@ function OrderDetailPage() {
                         Buscar otra hora
                       </Button>
                     </HStack>
-                  </>
+                  </Flex>
                 )}
+
 
                 {/* Historial */}
                 <Box w="full" pt={2}>
@@ -381,9 +456,10 @@ function OrderDetailPage() {
                 </Box>
               </VStack>
             )}
-          </Box>
-        </Box>
-      </Flex>
+          </Panel>
+        </Tabs.Content>
+      </Tabs.Root>
+
 
       {/* Modal Añadir servicio */}
       <Dialog.Root open={isAddOpen} onOpenChange={(details: any) => setIsAddOpen(!!details.open)}>
