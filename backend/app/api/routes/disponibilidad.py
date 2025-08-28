@@ -22,20 +22,19 @@ router = APIRouter(prefix="/disponibilidad", tags=["disponibilidad"])
 
 STEP_MINUTES = 15  # tamaño de slot
 
-def _no_solapan(a_ini: time, a_fin: time, b_ini: time, b_fin: time) -> bool:
-    # NO solapan si uno termina antes o exactamente cuando el otro empieza
-    return a_fin <= b_ini or a_ini >= b_fin
-
-def _sumar_req_por_tipo(reqs):
-    tot = defaultdict(int)
-    for r in reqs:
-        tot[r.tipo_recurso] += int(r.cantidad or 0)
-    return dict(tot)
-
-
 # ---------------------------
 # Helpers
 # ---------------------------
+
+
+def _ceil_to_step(dt: datetime, step_minutes: int) -> datetime:
+    """Redondea dt hacia arriba al siguiente múltiplo de 'step_minutes'."""
+    minute = (dt.minute // step_minutes) * step_minutes
+    base = dt.replace(minute=minute, second=0, microsecond=0)
+    if base < dt:
+        base += timedelta(minutes=step_minutes)
+    return base
+
 
 def pick_best_slot(slots: List[Slot], prefer: Optional[time]) -> Optional[Slot]:
     """
@@ -48,18 +47,15 @@ def pick_best_slot(slots: List[Slot], prefer: Optional[time]) -> Optional[Slot]:
         return after[0] if after else slots[0]
     return slots[0]
 
-
-# Modelo ligero para validación (duck typing)
-class AsignacionParaValidar(BaseModel):
-    zona_id: UUID
-    tipo_servicio_id: UUID
-    fecha: date
-    hora_inicio: time
-    duracion_total: int
-    estado_validacion: str
-    estado_confirmacion: str
+class AsignacionParaValidar(BaseModel): 
+    zona_id: UUID 
+    tipo_servicio_id: UUID 
+    fecha: date 
+    hora_inicio: time 
+    duracion_total: int 
+    estado_validacion: str 
+    estado_confirmacion: str 
     orden_id: Optional[UUID] = None
-
 
 @router.get("/", response_model=DisponibilidadResponse)
 def consultar_disponibilidad(
@@ -84,15 +80,15 @@ def consultar_disponibilidad(
         )
 
     # 1) Validar zona
-    zona = crud.crud_zona_geografica.get(db, q.zona_id)
+    zona_id: UUID = q.zona_id
+    zona = crud.crud_zona_geografica.get(db, zona_id)
     if zona is None or zona.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Zona no válida")
     # extra: jornada coherente
     if zona.jornada_inicio >= zona.jornada_fin:
         raise HTTPException(status_code=400, detail="Jornada inválida para la zona")
 
-    # Variables resueltas
-    zona_id: UUID = q.zona_id
+    # --- Duración y tipo-servicio "representativo" ---
     tipo_servicio_id_repr: Optional[UUID] = q.tipo_servicio_id  # para validar reglas
     duracion_total: Optional[int] = None
 
@@ -105,6 +101,11 @@ def consultar_disponibilidad(
         # Si la orden ya tiene zona, usarla como preferente
         if getattr(orden, "zona_id", None):
             zona_id = orden.zona_id
+            zona = crud.crud_zona_geografica.get(db, zona_id)
+            if zona is None or zona.empresa_id != empresa.id:
+                raise HTTPException(status_code=404, detail="Zona de la orden no válida")
+            if zona.jornada_inicio >= zona.jornada_fin:
+                raise HTTPException(status_code=400, detail="Jornada inválida para la zona de la orden")
 
         detalles = getattr(orden, "detalles", None)
         if detalles:
@@ -154,14 +155,26 @@ def consultar_disponibilidad(
             )
 
     # 5) Generar bloques posibles dentro de la jornada
-    jornada_inicio_dt = datetime.combine(q.fecha, zona.jornada_inicio)
-    jornada_fin_dt = datetime.combine(q.fecha, zona.jornada_fin)
+    # --- Generación de slots: respeta jornada de la zona VIGENTE y evita horas pasadas en 'hoy' ---
     step = timedelta(minutes=STEP_MINUTES)
     bloque_duracion = timedelta(minutes=duracion_total)
 
-    current_time = jornada_inicio_dt
-    slots: List[Slot] = []
+    jornada_inicio_dt = datetime.combine(q.fecha, zona.jornada_inicio)
+    jornada_fin_dt = datetime.combine(q.fecha, zona.jornada_fin)
+    
 
+    current_time = jornada_inicio_dt
+    hoy = date.today()
+    if q.fecha == hoy:
+        now = datetime.now()
+        if now >= jornada_fin_dt:
+            # No hay horas hoy → seguiremos buscando alternativa más abajo
+            pass
+        else:
+            current_time = max(current_time, _ceil_to_step(now, STEP_MINUTES))
+       
+            
+    slots: List[Slot] = []
     while current_time + bloque_duracion <= jornada_fin_dt:
         hora_inicio = current_time.time()
         hora_fin = (current_time + bloque_duracion).time()
@@ -183,7 +196,7 @@ def consultar_disponibilidad(
                 db=db,
                 empresa_id=empresa.id,
                 asignacion=asignacion_simulada,
-                ignore_asignacion_id=getattr(q, "ignore_asignacion_id", None),
+                ignore_asignacion_id=q.ignore_asignacion_id,
             )
 
         if estado in ("valido", "advertencia"):
@@ -199,23 +212,22 @@ def consultar_disponibilidad(
         current_time += step
 
     # 6) Elegir “mejor alternativa” en el mismo día
-    prefer = getattr(q, "prefer_hora", None)
-    mejor = pick_best_slot(slots, prefer)
+    mejor = pick_best_slot(slots, q.prefer_hora)
 
     # 7) Si no hay huecos, intentar días siguientes (p. ej. +14)
     if mejor is None:
         max_days = 14
         for offset in range(1, max_days + 1):
             cand_date = q.fecha + timedelta(days=offset)
-            jornada_inicio_dt = datetime.combine(cand_date, zona.jornada_inicio)
-            jornada_fin_dt = datetime.combine(cand_date, zona.jornada_fin)
+            j_ini = datetime.combine(cand_date, zona.jornada_inicio)
+            j_fin = datetime.combine(cand_date, zona.jornada_fin)
 
-            current_time = jornada_inicio_dt
+            current_time = j_ini
             slots_cand: List[Slot] = []
 
-            while current_time + bloque_duracion <= jornada_fin_dt:
-                hora_inicio = current_time.time()
-                hora_fin = (current_time + bloque_duracion).time()
+            while current_time + bloque_duracion <= j_fin:
+                h_ini = current_time.time()
+                h_fin = (current_time + bloque_duracion).time()
 
                 if not tipo_servicio_id_repr:
                     estado = "valido"
@@ -224,7 +236,7 @@ def consultar_disponibilidad(
                         zona_id=zona_id,
                         tipo_servicio_id=tipo_servicio_id_repr,
                         fecha=cand_date,
-                        hora_inicio=hora_inicio,
+                        hora_inicio=h_ini,
                         duracion_total=duracion_total,
                         estado_validacion="valido",
                         estado_confirmacion="pendiente",
@@ -234,21 +246,21 @@ def consultar_disponibilidad(
                         db=db,
                         empresa_id=empresa.id,
                         asignacion=asignacion_simulada,
-                        ignore_asignacion_id=getattr(q, "ignore_asignacion_id", None),
+                        ignore_asignacion_id=q.ignore_asignacion_id,
                     )
 
                 if estado in ("valido", "advertencia"):
                     slots_cand.append(
                         Slot(
-                            hora_inicio=hora_inicio,
-                            hora_fin=hora_fin,
+                            hora_inicio=h_ini,
+                            hora_fin=h_fin,
                             capacidad_cumplida=True,
                             motivos=[] if estado == "valido" else [estado],
                         )
                     )
                 current_time += step
 
-            mejor_cand = pick_best_slot(slots_cand, prefer)
+            mejor_cand = pick_best_slot(slots_cand, q.prefer_hora)
             if mejor_cand is not None:
                 # devolvemos mejor alternativa de un día distinto
                 return DisponibilidadResponse(
