@@ -15,6 +15,7 @@ import {
   DetalleOrdenServicioService,
   ServiciosService,
   AsignacionesService,
+  ZonasGeograficasService,
 } from "@/client"
 import { useState, useMemo } from "react"
 import { useDominio } from "@/hooks/useDominio"
@@ -28,6 +29,14 @@ export const DominioPlanningOrderDetailRoute = createRoute({
   getParentRoute: () => DominioLayoutRoute,
   component: OrderDetailPage,
 })
+
+const money = (n?: number) =>
+  typeof n === "number" && isFinite(n)
+    ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : "0.00"
+
+const calcTotal = (cantidad: number, unit: number) =>
+  Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
 
 function Panel({
   title,
@@ -58,6 +67,22 @@ function OrderDetailPage() {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
+  // === Catálogo de zonas -> helper para mostrar nombre en vez de UUID
+  const { data: zonas = [] } = useQuery({
+    queryKey: ["zonas"],
+    queryFn: () => ZonasGeograficasService.zonasGeograficasListarZonas(),
+    staleTime: 5 * 60_000,
+  })
+
+  const zonaNombre = useMemo(() => {
+    const m = new Map<string, string>()
+      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+    return (id?: any) => {
+      const key = String(id ?? "")
+      if (!key) return "—"
+      return m.get(key) ?? key.slice(0, 6) // fallback corto si no está en el map
+    }
+  }, [zonas])
   // Catálogo de servicios
   const { data: servicios } = useQuery({
     queryKey: ["servicios"],
@@ -112,7 +137,7 @@ function OrderDetailPage() {
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
 
-  // Prefill disponibilidad (MOVIDO ANTES DE CUALQUIER RETURN)
+  // Prefill disponibilidad
   const prefillAvailability = useMemo(() => {
     const detalles = ((orden as any)?.detalles ?? []) as Array<{ servicio_id: string }>
     const servicioId =
@@ -128,6 +153,8 @@ function OrderDetailPage() {
   const [nuevoServicioId, setNuevoServicioId] = useState<string>("")
   const [cantidad, setCantidad] = useState<number>(1)
   const [descripcion, setDescripcion] = useState<string>("")
+  const [precioUnitario, setPrecioUnitario] = useState<number>(0)
+  const totalLinea = calcTotal(cantidad, precioUnitario)
 
   // Modal Añadir servicio
   const [isAddOpen, setIsAddOpen] = useState(false)
@@ -135,6 +162,7 @@ function OrderDetailPage() {
     setNuevoServicioId("")
     setCantidad(1)
     setDescripcion("")
+    setPrecioUnitario(0)
     setIsAddOpen(true)
   }
   const closeAdd = () => setIsAddOpen(false)
@@ -145,16 +173,13 @@ function OrderDetailPage() {
         orden_id: id as any,                 // importa para vincular a la orden
         servicio_id: nuevoServicioId as any,
         cantidad,
-        descripcion,
-        precio_unitario: 0,
-        total: 0,
+        descripcion,                          // detalles libres
+        precio_unitario: precioUnitario,
+        total: totalLinea,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio añadido")
       qc.invalidateQueries({ queryKey: ["orden", id] })
-      setNuevoServicioId("")
-      setCantidad(1)
-      setDescripcion("")
       closeAdd()
     },
     onError: () => showErrorToast("No se pudo añadir"),
@@ -189,6 +214,23 @@ function OrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["orden", id] })
     },
     onError: () => showErrorToast("No se pudo eliminar la asignación"),
+  })
+
+  // ------ Editar línea (detalle) ------
+  const [editLinea, setEditLinea] = useState<any | null>(null)
+  const openEdit = (d: any) => setEditLinea({ ...d })
+  const closeEdit = () => setEditLinea(null)
+
+  const updateLinea = useMutation({
+    mutationFn: async (payload: any) =>
+      DetalleOrdenServicioService
+        .detalleOrdenServicioActualizarDetalleOrdenServicio(String(editLinea.id), payload),
+    onSuccess: () => {
+      showSuccessToast("Línea actualizada")
+      qc.invalidateQueries({ queryKey: ["orden", id] })
+      closeEdit()
+    },
+    onError: () => showErrorToast("No se pudo actualizar la línea"),
   })
 
   // ---- Renders condicionales (después de TODOS los hooks) ----
@@ -234,7 +276,6 @@ function OrderDetailPage() {
             bg="white"
             p={3}
             flexShrink={0}
-            //minW={{ md: "520px" }}        // ancho razonable en desktop; ajusta si quieres
             alignSelf={{ base: "stretch", md: "flex-start" }}
           >
             <HStack gap={6}>
@@ -250,7 +291,6 @@ function OrderDetailPage() {
           </Box>
         </Flex>
       </Box>
-
 
       <Tabs.Root defaultValue="servicios" variant="subtle">
         <Tabs.List>
@@ -268,8 +308,10 @@ function OrderDetailPage() {
               <Table.Header>
                 <Table.Row>
                   <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                  <Table.ColumnHeader>Descripción</Table.ColumnHeader>
+                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
                   <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
                   <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
                 </Table.Row>
               </Table.Header>
@@ -278,13 +320,12 @@ function OrderDetailPage() {
                   const info = servicioInfo(String(d.servicio_id))
                   return (
                     <Table.Row key={d.id}>
+                      {/* Servicio (nombre + descripción de catálogo) */}
                       <Table.Cell>
                         <VStack align="start" gap={0}>
                           <Text fontWeight="semibold" fontSize="sm">
                             {info?.nombre}
                           </Text>
-
-                          {/* Descripción en pequeño, color atenuado */}
                           {info?.descripcion && (
                             <Text fontSize="xs" color="gray.600">
                               {info.descripcion}
@@ -292,17 +333,28 @@ function OrderDetailPage() {
                           )}
                         </VStack>
                       </Table.Cell>
+
+                      {/* Detalles libres de la línea */}
                       <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
+
                       <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
+                      <Table.Cell textAlign="right">{money(d.precio_unitario)}</Table.Cell>
+                      <Table.Cell textAlign="right">{money(d.total)}</Table.Cell>
+
                       <Table.Cell textAlign="right">
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          colorPalette="red"
-                          onClick={() => removeLinea.mutate(String(d.id))}
-                        >
-                          Eliminar
-                        </Button>
+                        <HStack justify="end" gap={2}>
+                          <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
+                            Editar
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            colorPalette="red"
+                            onClick={() => removeLinea.mutate(String(d.id))}
+                          >
+                            Eliminar
+                          </Button>
+                        </HStack>
                       </Table.Cell>
                     </Table.Row>
                   )
@@ -402,7 +454,6 @@ function OrderDetailPage() {
                   </Flex>
                 )}
 
-
                 {/* Historial */}
                 <Box w="full" pt={2}>
                   <Table.Root>
@@ -421,7 +472,7 @@ function OrderDetailPage() {
                         <Table.Row key={a.id}>
                           <Table.Cell>{a.fecha}</Table.Cell>
                           <Table.Cell>{String(a.hora_inicio ?? "").slice(0, 5)}</Table.Cell>
-                          <Table.Cell>{String(a.zona_id ?? "").slice(0, 6)}</Table.Cell>
+                          <Table.Cell>{zonaNombre(a.zona_id)}</Table.Cell>
                           <Table.Cell>{a.estado_validacion ?? "—"}</Table.Cell>
                           <Table.Cell>{a.estado_confirmacion ?? "—"}</Table.Cell>
                           <Table.Cell textAlign="right">
@@ -460,7 +511,6 @@ function OrderDetailPage() {
         </Tabs.Content>
       </Tabs.Root>
 
-
       {/* Modal Añadir servicio */}
       <Dialog.Root open={isAddOpen} onOpenChange={(details: any) => setIsAddOpen(!!details.open)}>
         <Dialog.Backdrop />
@@ -477,6 +527,14 @@ function OrderDetailPage() {
                     <option key={s.id} value={s.id}>{s.nombre}</option>
                   ))}
                 </CSelect>
+
+                {/* Detalles libres: m², habitaciones, BTU, etc. */}
+                <Input
+                  placeholder="Detalles (m², habitaciones, BTU, etc.)"
+                  value={descripcion}
+                  onChange={(e) => setDescripcion(e.target.value)}
+                />
+
                 <HStack>
                   <Input
                     type="number"
@@ -485,12 +543,21 @@ function OrderDetailPage() {
                     value={cantidad}
                     onChange={(e) => setCantidad(Number(e.target.value))}
                     maxW="140px"
+                    aria-label="Cantidad"
                   />
                   <Input
-                    placeholder="Descripción (opcional)"
-                    value={descripcion}
-                    onChange={(e) => setDescripcion(e.target.value)}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={Number.isFinite(precioUnitario) ? precioUnitario : 0}
+                    onChange={(e) => setPrecioUnitario(parseFloat(e.target.value))}
+                    maxW="180px"
+                    aria-label="Precio unitario"
+                    placeholder="Precio unitario"
                   />
+                  <Text flex="1" textAlign="right">
+                    <b>Total:</b> {money(totalLinea)}
+                  </Text>
                 </HStack>
               </VStack>
             </Dialog.Body>
@@ -504,6 +571,91 @@ function OrderDetailPage() {
           </Dialog.Content>
         </Dialog.Positioner>
       </Dialog.Root>
+
+      {/* Modal Editar servicio (línea) */}
+      {editLinea && (
+        <Dialog.Root open={!!editLinea} onOpenChange={(d: any) => !d.open && closeEdit()}>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Editar servicio</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <VStack align="stretch" gap={3}>
+                  {/* Servicio (solo lectura) */}
+                  <Text fontSize="sm" color="gray.600">
+                    {servicioInfo(String(editLinea.servicio_id))?.nombre}
+                  </Text>
+
+                  {/* Detalles libres */}
+                  <Input
+                    value={editLinea.descripcion ?? ""}
+                    onChange={(e) =>
+                      setEditLinea((p: any) => ({ ...p, descripcion: e.target.value }))
+                    }
+                    placeholder="Detalles (m², habitaciones, BTU, etc.)"
+                  />
+
+                  <HStack>
+                    <Input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={editLinea.cantidad ?? 1}
+                      onChange={(e) =>
+                        setEditLinea((p: any) => ({ ...p, cantidad: Number(e.target.value) }))
+                      }
+                      maxW="140px"
+                    />
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={editLinea.precio_unitario ?? 0}
+                      onChange={(e) =>
+                        setEditLinea((p: any) => ({ ...p, precio_unitario: parseFloat(e.target.value) }))
+                      }
+                      maxW="180px"
+                      placeholder="Precio unitario"
+                    />
+                    <Text flex="1" textAlign="right">
+                      <b>Total:</b>{" "}
+                      {money(
+                        calcTotal(
+                          Number(editLinea.cantidad ?? 1),
+                          Number(editLinea.precio_unitario ?? 0)
+                        )
+                      )}
+                    </Text>
+                  </HStack>
+                </VStack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack justify="end" w="full" gap={2}>
+                  <Button variant="subtle" onClick={closeEdit}>Cancelar</Button>
+                  <Button
+                    onClick={() =>
+                      updateLinea.mutate({
+                        descripcion: editLinea.descripcion ?? "",
+                        cantidad: Number(editLinea.cantidad ?? 1),
+                        precio_unitario: Number(editLinea.precio_unitario ?? 0),
+                        total: calcTotal(
+                          Number(editLinea.cantidad ?? 1),
+                          Number(editLinea.precio_unitario ?? 0)
+                        ),
+                      })
+                    }
+                  >
+                    Guardar
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
+              <Dialog.CloseTrigger />
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
     </Container>
   )
 }

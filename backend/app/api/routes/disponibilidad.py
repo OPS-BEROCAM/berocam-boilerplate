@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
+from collections import defaultdict
 from typing import List, Optional
 
 from pydantic import BaseModel
@@ -18,6 +19,18 @@ from app.schemas.disponibilidad import (
 )
 
 router = APIRouter(prefix="/disponibilidad", tags=["disponibilidad"])
+
+STEP_MINUTES = 15  # tamaño de slot
+
+def _no_solapan(a_ini: time, a_fin: time, b_ini: time, b_fin: time) -> bool:
+    # NO solapan si uno termina antes o exactamente cuando el otro empieza
+    return a_fin <= b_ini or a_ini >= b_fin
+
+def _sumar_req_por_tipo(reqs):
+    tot = defaultdict(int)
+    for r in reqs:
+        tot[r.tipo_recurso] += int(r.cantidad or 0)
+    return dict(tot)
 
 
 # ---------------------------
@@ -74,6 +87,9 @@ def consultar_disponibilidad(
     zona = crud.crud_zona_geografica.get(db, q.zona_id)
     if zona is None or zona.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Zona no válida")
+    # extra: jornada coherente
+    if zona.jornada_inicio >= zona.jornada_fin:
+        raise HTTPException(status_code=400, detail="Jornada inválida para la zona")
 
     # Variables resueltas
     zona_id: UUID = q.zona_id
@@ -140,7 +156,7 @@ def consultar_disponibilidad(
     # 5) Generar bloques posibles dentro de la jornada
     jornada_inicio_dt = datetime.combine(q.fecha, zona.jornada_inicio)
     jornada_fin_dt = datetime.combine(q.fecha, zona.jornada_fin)
-    step = timedelta(minutes=15)
+    step = timedelta(minutes=STEP_MINUTES)
     bloque_duracion = timedelta(minutes=duracion_total)
 
     current_time = jornada_inicio_dt

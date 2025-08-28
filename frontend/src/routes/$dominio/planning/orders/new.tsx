@@ -8,7 +8,7 @@ import { DominioLayoutRoute } from "../../_layout"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
     chakra, Box, Button, Container, Heading, HStack, VStack, Input, Spinner, Text,
-    Tabs, Table, Tag, Alert
+    Tabs, Table, Tag, Alert, Flex
 } from "@chakra-ui/react"
 import {
     UsersService,
@@ -17,19 +17,34 @@ import {
     OrdenServicioService,
     type OrdenServicioCreate,
     ZonasGeograficasService,
-    DisponibilidadService,
     OpenAPI
 } from "@/client"
 import { ClienteModal } from "@/components/Clientes/ClientesModal"
-import AssignmentModal from "@/routes/$dominio/planning/AssignmentModal"
 import { Field } from "@/components/ui/field"
-import { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useDominio } from "@/hooks/useDominio"
 
 const CSelect = chakra("select")
 type UUID = string
-type Linea = { servicio_id: string; cantidad: number; descripcion?: string }
+
+// === helpers dinero/total ===
+const money = (n?: number) =>
+    typeof n === "number" && isFinite(n)
+        ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : "0.00"
+
+const calcTotal = (cantidad: number, unit: number) =>
+    Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
+
+// Tipo local de línea del wizard (incluye precio_unitario y total)
+type Linea = {
+    servicio_id: string
+    cantidad: number
+    descripcion?: string
+    precio_unitario: number
+    total: number
+}
 
 // --- helper: escoger servicio base de mayor duración ---
 function pickServicioBase(lineas: Linea[], catalogoServicios: any[]): string {
@@ -119,7 +134,6 @@ function OrderWizardPage() {
     } = useQuery({
         queryKey: ["direcciones", clienteId],
         enabled: !!clienteId,
-        // Llamamos DIRECTAMENTE al método generado (evita "method is not a function")
         queryFn: () => DireccionClienteService.direccionClienteListarDireccionesPorCliente(clienteId),
     })
 
@@ -172,6 +186,7 @@ function OrderWizardPage() {
     const addLinea = (l: Linea) => setLineas((prev) => [...prev, l])
     const removeLinea = (idx: number) => setLineas((prev) => prev.filter((_, i) => i !== idx))
 
+
     // -------------------
     // PASO 5: Preselección de Agenda (usada para el modal)
     // -------------------
@@ -214,7 +229,7 @@ function OrderWizardPage() {
         return [{ id: "", descripcion: "Selecciona servicio base" }, ...Array.from(map.values())]
     }, [lineas, servicios])
 
-    // Horas disponibles según zona + servicio base + fecha
+    // Horas disponibles (zona + servicio base + fecha)
     const [loadingHoras, setLoadingHoras] = useState(false)
     const [horaOptions, setHoraOptions] = useState<{ id: string; descripcion: string }[]>([
         { id: "", descripcion: "Selecciona una hora" },
@@ -230,7 +245,6 @@ function OrderWizardPage() {
             ; (async () => {
                 setLoadingHoras(true)
                 try {
-                    // Construye URL base como en el modal
                     const base: string = (OpenAPI as any)?.BASE || ""
                     const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
 
@@ -238,7 +252,6 @@ function OrderWizardPage() {
                     params.set("zona_id", zonaId)
                     params.set("fecha", fecha)
                     params.set("tipo_servicio_id", servicioBaseId)
-                    // si tuvieras una orden ya creada, podrías enviar también: params.set("orden_id", createdOrderId)
 
                     const res = await fetch(`${endpoint}?${params.toString()}`, {
                         credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
@@ -250,11 +263,10 @@ function OrderWizardPage() {
                     if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
                     const data = JSON.parse(bodyText)
 
-                    // Normaliza (como en AssignmentModal)
                     const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
                     const slots = Array.isArray(data?.slots)
                         ? data.slots
-                            .filter((s: any) => s.capacidad_cumplida) // muestra solo horas válidas
+                            .filter((s: any) => s.capacidad_cumplida)
                             .map((s: any) => ({
                                 hora_inicio: toHHmm(s.hora_inicio),
                                 hora_fin: toHHmm(s.hora_fin),
@@ -265,7 +277,7 @@ function OrderWizardPage() {
                             : []
 
                     const options = (slots as any[]).map((b: any) => ({
-                        id: String(b.hora_inicio), // "HH:mm"
+                        id: String(b.hora_inicio),
                         descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
                     }))
 
@@ -282,10 +294,8 @@ function OrderWizardPage() {
     }, [zonaId, servicioBaseId, fecha])
 
     // -------------------
-    // Crear orden + abrir modal de asignación
+    // Crear orden
     // -------------------
-    const [assignmentOpen, setAssignmentOpen] = useState(false)
-    const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
 
     const crearOrden = useMutation({
         mutationFn: async () => {
@@ -294,29 +304,41 @@ function OrderWizardPage() {
                 cliente_id: clienteId as UUID,
                 direccion_id: direccionId as UUID,
                 observaciones: null,
-                fecha,                               // se utiliza en el router para simular/validar asignación
-                hora_inicio: horaISO as any,         // HH:mm:ss
+                fecha,
+                hora_inicio: horaISO as any, // HH:mm:ss
                 zona_id: zonaId as UUID,
                 detalles: lineas.map((l) => ({
                     servicio_id: l.servicio_id as UUID,
                     cantidad: l.cantidad,
                     descripcion: l.descripcion ?? null,
+                    precio_unitario: l.precio_unitario ?? 0,
+                    total: +((l.cantidad || 0) * (l.precio_unitario || 0)).toFixed(2),
                 })) as any,
             }
             return OrdenServicioService.ordenServicioCrearOrdenServicio(payload, false)
         },
         onSuccess: (o: any) => {
             showSuccessToast("Orden creada")
-            setCreatedOrderId(String(o.id))
-            // abrir modal de asignación con preselección actual
-            setAssignmentOpen(true)
+            navigate({
+                to: "/$dominio/planning/orders/$id",
+                params: { dominio: dominio!, id: String(o.id) },
+            })
         },
         onError: (e: any) => {
-            const msg =
-                e?.body?.detail?.[0]?.msg ||
-                e?.message ||
+            const serverDetail =
+                e?.body?.detail ??
+                e?.body?.detail?.[0]?.msg ??
+                e?.message ??
                 "No se pudo crear la orden"
-            showErrorToast(msg)
+
+            // Mensaje específico si es conflicto
+            if (e?.status === 409) {
+                showErrorToast(
+                    "Conflicto de asignación. Cambia zona/fecha/hora."
+                )
+            } else {
+                showErrorToast(serverDetail)
+            }
             console.error("Error creando orden:", e)
         },
     })
@@ -492,31 +514,46 @@ function OrderWizardPage() {
                             <Table.Header>
                                 <Table.Row>
                                     <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                                    <Table.ColumnHeader>Descripción</Table.ColumnHeader>
+                                    <Table.ColumnHeader>Detalles</Table.ColumnHeader>
                                     <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                                    <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
+                                    <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
                                     <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
                                 </Table.Row>
                             </Table.Header>
                             <Table.Body>
-                                {lineas.map((l, idx) => (
-                                    <Table.Row key={idx}>
-                                        <Table.Cell>
-                                            <Tag.Root size="sm" variant="subtle" colorPalette="gray">
-                                                <Tag.Label>
-                                                    {(servicios as any[]).find((s) => String(s.id) === l.servicio_id)?.nombre ?? l.servicio_id}
-                                                </Tag.Label>
-                                            </Tag.Root>
-                                        </Table.Cell>
-                                        <Table.Cell>{l.descripcion ?? "—"}</Table.Cell>
-                                        <Table.Cell textAlign="right">{l.cantidad}</Table.Cell>
-                                        <Table.Cell textAlign="right">
-                                            <Button size="xs" variant="subtle" colorPalette="red" onClick={() => removeLinea(idx)}>
-                                                Eliminar
-                                            </Button>
-                                        </Table.Cell>
-                                    </Table.Row>
-                                ))}
+                                {lineas.map((l, idx) => {
+                                    const s = (servicios as any[]).find((x) => String(x.id) === l.servicio_id)
+                                    return (
+                                        <Table.Row key={idx}>
+                                            {/* Servicio: nombre + descripción de catálogo */}
+                                            <Table.Cell>
+                                                <VStack align="start" gap={0}>
+                                                    <Text fontWeight="semibold" fontSize="sm">
+                                                        {s?.nombre ?? l.servicio_id}
+                                                    </Text>
+                                                    {(s as any)?.descripcion && (
+                                                        <Text fontSize="xs" color="gray.600">
+                                                            {(s as any).descripcion}
+                                                        </Text>
+                                                    )}
+                                                </VStack>
+                                            </Table.Cell>
+
+                                            <Table.Cell>{l.descripcion ?? "—"}</Table.Cell>
+                                            <Table.Cell textAlign="right">{l.cantidad}</Table.Cell>
+                                            <Table.Cell textAlign="right">{money(l.precio_unitario)}</Table.Cell>
+                                            <Table.Cell textAlign="right">{money(l.total)}</Table.Cell>
+                                            <Table.Cell textAlign="right">
+                                                <Button size="xs" variant="subtle" colorPalette="red" onClick={() => removeLinea(idx)}>
+                                                    Eliminar
+                                                </Button>
+                                            </Table.Cell>
+                                        </Table.Row>
+                                    )
+                                })}
                             </Table.Body>
+
                         </Table.Root>
                     </Box>
                 </Tabs.Content>
@@ -591,37 +628,17 @@ function OrderWizardPage() {
                 </Tabs.Content>
             </Tabs.Root>
 
-            <HStack mt={4} gap={3}>
-                <Button
-                    variant="subtle"
-                    onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}
-                >
-                    Cancelar
-                </Button>
-                <Button onClick={() => crearOrden.mutate()} disabled={!canCreate}>
-                    Crear orden
-                </Button>
-            </HStack>
-
-            {/* Modal de asignación tras crear la orden */}
-            {assignmentOpen && createdOrderId && (
-                <AssignmentModal
-                    isOpen={assignmentOpen}
-                    onClose={() => setAssignmentOpen(false)}
-                    orderId={createdOrderId}
-                    initialZonaId={zonaId || undefined}
-                    initialDate={fecha || undefined}
-                    initialTime={(hora || "").slice(0, 5) || undefined}
-                    initialTipoServicioId={servicioBaseId || undefined}
-                    onSuccess={() => {
-                        setAssignmentOpen(false)
-                        navigate({
-                            to: "/$dominio/planning/orders/$id",
-                            params: { dominio: dominio!, id: createdOrderId },
-                        })
-                    }}
-                />
-            )}
+            <HStack mt={4} gap={3} justify="space-between" w="full">
+                    <Button
+                        variant="subtle"
+                        onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}
+                    >
+                        Cancelar
+                    </Button>
+                    <Button onClick={() => crearOrden.mutate()} disabled={!canCreate}>
+                        Crear orden
+                    </Button>
+                </HStack>
         </Container>
     )
 }
@@ -636,39 +653,94 @@ function LineaPicker({
     const [servicioId, setServicioId] = useState<string>("")
     const [cantidad, setCantidad] = useState<number>(1)
     const [descripcion, setDescripcion] = useState<string>("")
+    const [precioUnitario, setPrecioUnitario] = useState<number>(0)
+
+    const total = calcTotal(cantidad, precioUnitario)
+
+    const reset = () => {
+        setServicioId("")
+        setCantidad(1)
+        setDescripcion("")
+        setPrecioUnitario(0)
+    }
 
     return (
-        <HStack gap={2} wrap="wrap">
-            <CSelect value={servicioId} onChange={(e) => setServicioId(e.target.value)} maxW="xs">
-                <option value="">— Seleccionar servicio —</option>
-                {(servicios ?? []).map((s: any) => (
-                    <option key={s.id} value={s.id}>{s.nombre}</option>
-                ))}
-            </CSelect>
-            <Input
-                type="number"
-                min={1}
-                step={1}
-                value={cantidad}
-                onChange={(e) => setCantidad(Number(e.target.value))}
-                maxW="120px"
-            />
-            <Input
-                placeholder="Descripción (opcional)"
-                value={descripcion}
-                onChange={(e) => setDescripcion(e.target.value)}
-                maxW="sm"
-            />
+        <Flex w="full" gap={3} align="end" wrap="nowrap">
+            {/* IZQUIERDA: Servicio + Detalles (bloque rojo) */}
+            <HStack gap={2} flex="1" minW={0}>
+                <CSelect
+                    value={servicioId}
+                    onChange={(e) => setServicioId(e.target.value)}
+                    w="260px"             // ancho fijo para que no colapse
+                    flexShrink={0}
+                >
+                    <option value="">— Seleccionar servicio —</option>
+                    {(servicios ?? []).map((s: any) => (
+                        <option key={s.id} value={s.id}>{s.nombre}</option>
+                    ))}
+                </CSelect>
+
+                <Input
+                    placeholder="Detalles (m², habitaciones, BTU, etc.)"
+                    value={descripcion}
+                    onChange={(e) => setDescripcion(e.target.value)}
+                    flex="1"              // ocupa el resto del espacio del bloque rojo
+                    minW={0}
+                />
+            </HStack>
+
+            {/* DERECHA: Cantidad + Unitario (bloque azul) */}
+            <HStack gap={2} flexShrink={0}>
+                <Input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={cantidad}
+                    onChange={(e) => setCantidad(Number(e.target.value))}
+                    w="110px"
+                    aria-label="Cantidad"
+                />
+                <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={Number.isFinite(precioUnitario) ? precioUnitario : 0}
+                    onChange={(e) => setPrecioUnitario(parseFloat(e.target.value))}
+                    w="140px"
+                    aria-label="Precio unitario"
+                    placeholder="Unitario"
+                />
+            </HStack>
+
+            {/* Total + botón al extremo derecho */}
+            <Text ml="auto" whiteSpace="nowrap">
+                <b>Total:</b> {money(total)}
+            </Text>
             <Button
                 onClick={() => {
-                    if (servicioId) onAdd({ servicio_id: servicioId, cantidad, descripcion })
+                    if (servicioId) {
+                        onAdd({
+                            servicio_id: servicioId,
+                            cantidad,
+                            descripcion,
+                            precio_unitario: precioUnitario,
+                            total,
+                        })
+                        // reset rápidos
+                        setServicioId("")
+                        setDescripcion("")
+                        setCantidad(1)
+                        setPrecioUnitario(0)
+                    }
                 }}
                 disabled={!servicioId}
+                flexShrink={0}
             >
                 Añadir
             </Button>
-        </HStack>
+        </Flex>
     )
+
 }
 
 export default OrderWizardPage

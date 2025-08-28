@@ -168,11 +168,11 @@ class CRUDDetalleOrdenServicio:
             raise HTTPException(status_code=404, detail="Detalle no encontrado")
 
         # Si cambia el servicio, validar pertenencia
-        if obj_in.servicio_id is not None:
-            self._validate_servicios_pertenecen_a_empresa(
-                db, [obj_in.servicio_id], empresa_id
-            )
-            db_obj.servicio_id = obj_in.servicio_id
+        # if obj_in.servicio_id is not None:
+        #     self._validate_servicios_pertenecen_a_empresa(
+        #         db, [obj_in.servicio_id], empresa_id
+        #     )
+        #     db_obj.servicio_id = obj_in.servicio_id
 
         # Campos simples
         if obj_in.descripcion is not None:
