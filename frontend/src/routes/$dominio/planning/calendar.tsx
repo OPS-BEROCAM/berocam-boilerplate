@@ -228,9 +228,8 @@ function PlanningCalendar() {
     const map = new Map<string, any[]>()
     for (const ev of events) {
       const key = moment(ev.start).format("YYYY-MM-DD")
-      const arr = map.get(key)
-      if (arr) arr.push(ev)
-      else map.set(key, [ev])
+      const prev = map.get(key)
+      map.set(key, prev ? [...prev, ev] : [ev])
     }
     return map
   }, [events])

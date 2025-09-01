@@ -195,7 +195,7 @@ export default function AssignmentModal({
                 ? data.disponibilidad
                 : []
 
-          const optionsFromApi = (slots as any[]).map((b: any) => ({
+          let optionsFromApi = (slots as any[]).map((b: any) => ({
             id: String(b.hora_inicio),
             descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
           })) as { id: string; descripcion: string }[]
@@ -203,7 +203,7 @@ export default function AssignmentModal({
           // Mantén la hora actual si existe pero ya no está en la lista
           const current = methods.getValues("hora_inicio")
           if (current && current !== "" && !optionsFromApi.some(o => o.id === current)) {
-            optionsFromApi.unshift({ id: current, descripcion: `${current} (actual)` })
+            optionsFromApi = [{ id: current, descripcion: `${current} (actual)` }, ...optionsFromApi]
           }
 
           const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
