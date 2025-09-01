@@ -17,9 +17,8 @@ import {
   Tag,
 } from "@chakra-ui/react"
 import { createRoute, useNavigate } from "@tanstack/react-router"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
-import type { UserPublic } from "@/client"
 import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 import { Field } from "@/components/ui/field"
@@ -59,8 +58,6 @@ export const DominioPlanningAvailabilityRoute = createRoute({
 function PantallaDisponibilidad() {
   const dominio = useDominio()
   const navigate = useNavigate()
-  const qc = useQueryClient()
-  const _currentUser = qc.getQueryData<UserPublic>(["currentUser"]) // por si se necesita empresa
   const { showErrorToast } = useCustomToast()
   const search = DominioPlanningAvailabilityRoute.useSearch() as {
     zonaId?: string
@@ -111,23 +108,6 @@ function PantallaDisponibilidad() {
     () => [{ id: "", descripcion: "Selecciona un servicio" }, ...(servicios ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))],
     [servicios]
   )
-
-  // Opciones de fecha (–15 a +45 días alrededor de la seleccionada)
-  const fechaOptions = useMemo(() => {
-    const center = moment(fecha || new Date().toISOString().slice(0, 10))
-    const start = center.clone().subtract(15, "days")
-    const end = center.clone().add(45, "days")
-    const arr: { id: string; descripcion: string }[] = []
-    const d = start.clone()
-    while (d.isSameOrBefore(end)) {
-      arr.push({
-        id: d.format("YYYY-MM-DD"),
-        descripcion: d.format("ddd D MMM YYYY"),
-      })
-      d.add(1, "day")
-    }
-    return arr
-  }, [fecha])
 
   // Orden asociada (si viene orderId en la URL)
   const { data: orden, isLoading: loadingOrden } = useQuery({
