@@ -1,47 +1,67 @@
+# app/graph/nodes/post_tools_update_node.py
 from __future__ import annotations
-from typing import Dict, Any, List
-from langchain_core.messages import BaseMessage, ToolMessage
-from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _payload_dict
+from typing import Dict, Any, List, Optional
+from langchain_core.messages import AIMessage, ToolMessage, BaseMessage
+from app.graph.state_types import LGState
+from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _as_payload_dict
 
-def post_tools_update_node(state: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Procesa TODAS las ToolMessage consecutivas al final de 'messages'
-    (la racha que ha generado el último ToolNode) y actualiza flags/refs.
-    """
-    messages: List[BaseMessage] = state["messages"]
-    if not messages:
-        return {}
+def post_tools_update_node(state: LGState) -> Dict[str, Any]:
+    flags: List[str] = list(state.get("flags") or [])
+    refs: Dict[str, Any] = dict(state.get("refs") or {})
 
-    # 1) Encuentra el tramo final de ToolMessages consecutivos
-    i = len(messages) - 1
-    tail: List[ToolMessage] = []
-    while i >= 0 and isinstance(messages[i], ToolMessage):
-        tail.append(messages[i])  # se acumulan en orden inverso
-        i -= 1
-    if not tail:
-        return {}
-
-    tail.reverse()  # ahora en orden cronológico
-
-    # 2) Carga estado actual
-    flags = list(state.get("flags") or [])
-    refs  = dict(state.get("refs")  or {})
-
-    # 3) Despacha cada ToolMessage a su handler (si existe)
-    for tm in tail:
-        name = getattr(tm, "name", "") or ""
+    # ---------- FAST PATH: usar señales del tools_node en este mismo turno ----------
+    if state.get("had_tool_messages"):
+        name = (state.get("last_tool_name") or "")
+        payload = _as_payload_dict(state.get("last_tool_payload"))
+        print(f"[post_tools_update][fast] name={name} status={(payload or {}).get('status')} BEFORE flags={flags} refs={list(refs.keys())}")
         handler = POST_TOOL_HANDLERS.get(name)
-        if not handler:
-            continue
-        payload = _payload_dict(tm.content)
-        result = handler(payload, flags, refs) or {}
-        # fusiona devoluciones (evita reemplazar diccionarios enteros)
-        nf = result.get("flags")
-        nr = result.get("refs")
-        if isinstance(nf, dict):
-            flags.update(nf)
-        if isinstance(nr, dict):
-            refs.update(nr)
+        if handler:
+            try:
+                res = handler(payload, flags, refs) or {}
+                flags = list(res.get("flags", flags) or flags)
+                refs = dict(res.get("refs", refs) or refs)
+            except Exception as e:
+                print(f"[post_tools_update][fast] handler error for {name}: {e}")
+        print(f"[post_tools_update][fast] AFTER flags={flags} refs={list(refs.keys())}")
+        return {"flags": flags, "refs": refs}
 
-    # 4) Devuelve solo parches
+    # ---------- FALLBACK: escanear mensajes desde el último AI ----------
+    msgs: List[BaseMessage] = state.get("messages", [])
+    if not msgs:
+        return {}
+
+    last_ai_idx: Optional[int] = None
+    for i in range(len(msgs) - 1, -1, -1):
+        if isinstance(msgs[i], AIMessage):
+            last_ai_idx = i
+            break
+    if last_ai_idx is None:
+        return {}
+
+    tool_msgs: List[ToolMessage] = [m for m in msgs[last_ai_idx + 1:] if isinstance(m, ToolMessage)]
+    if not tool_msgs:
+        return {}
+
+    print(f"[post_tools_update][scan] BEFORE flags={flags} refs={list(refs.keys())} tools={len(tool_msgs)}")
+    for tm in tool_msgs:
+        name = getattr(tm, "name", None) or ""
+        payload = _as_payload_dict(tm.content)
+        handler = POST_TOOL_HANDLERS.get(name)
+        if handler:
+            try:
+                res = handler(payload, flags, refs) or {}
+                flags = list(res.get("flags", flags) or flags)
+                refs = dict(res.get("refs", refs) or refs)
+            except Exception as e:
+                print(f"[post_tools_update][scan] handler error for {name}: {e}")
+    print(f"[post_tools_update][scan] AFTER  flags={flags} refs={list(refs.keys())}")
+    
+    has_all = (
+    "client_available" in flags
+    and "address_available" in flags
+    and "order_available" in flags
+)
+    if has_all and "orden_creada" not in flags:
+        if "pending_confirmation" not in flags:
+            flags.append("pending_confirmation")
     return {"flags": flags, "refs": refs}

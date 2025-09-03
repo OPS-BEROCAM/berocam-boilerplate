@@ -1,36 +1,35 @@
-
 from __future__ import annotations
 from typing import TypedDict, Annotated, Optional, Dict, Any, List
 from uuid import UUID
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 
-class LGState(TypedDict, total=False):
+# --- reducers ---
+def replace_flags(_old: Optional[List[str]], new: Optional[List[str]]) -> List[str]:
+    # Sobrescribe por completo las flags si el nodo devuelve nuevas
+    return list(new or [])
 
-    # Diccionario que contempla el estado de cada turno
-     
-    # Identidad / metadatos
+def merge_refs(old: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    res = dict(old or {})
+    res.update(new or {})
+    return res
+
+class LGState(TypedDict, total=False):
     session_id: UUID
     empresa_id: UUID
     user_id: Optional[UUID]
-    canal: str                  # "web" | "whatsapp" | ...
-    lang: str                   # "es", "en", ...
+    canal: str
+    lang: str
 
-    # Contexto no persistido (runnable)
-    runnable: Dict [str, Any] 
-    # Contexto para el LLM (lo que necesita saber del usuario)
-    context: Dict[str, Any]     # p.ej. {"contact_info": {...}, "timezone": "Europe/Madrid"}
+    runnable: Dict[str, Any]
+    context: Dict[str, Any]
+    policy: List[str]
 
-    # Políticas dinámicas (controlan el gating de tools)
-    policy: list[str]      # p.ej. {"require_contact_for_servicio","require_contact_for_anulacion"]}
+    flags: Annotated[List[str], replace_flags]
+    refs: Annotated[Dict[str, Any], merge_refs]
 
-    # Banderas simples (estado operativo)
-    flags: list [str]       # p.ej. {"contact_ok","confirmado"}
-
-    # Historial conversacional (LangChain messages)
     messages: Annotated[List[BaseMessage], add_messages]
 
-    # Métricas (para observabilidad/persistencia)
-    usage: Optional[Dict[str, int]]     # {"prompt_tokens":..., "completion_tokens":..., "total_tokens":...}
+    usage: Optional[Dict[str, int]]
     model_name: Optional[str]
     latency_ms: Optional[int]

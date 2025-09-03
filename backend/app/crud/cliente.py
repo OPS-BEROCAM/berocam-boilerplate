@@ -26,7 +26,9 @@ class CRUDCliente:
         ).first()
 
     def create(self, db: Session, cliente_in: ClienteCreate, empresa_id: UUID) -> Cliente:
-        cliente = Cliente(**cliente_in.model_dump(), empresa_id=empresa_id)
+        data = cliente_in.model_dump(exclude_none=True, exclude_unset=True)
+        data.pop("user_id", None)
+        cliente = Cliente(**data, empresa_id=empresa_id)
         db.add(cliente)
         db.commit()
         db.refresh(cliente)

@@ -118,9 +118,9 @@ class UserTools:
                     "cooldown_seconds": 300,       # evita repeticiones idénticas 5 min
                     "success_statuses": ["ok", "already_current"],
                     },
-                    "allow": [["required_by_user"],["withouth_user_contact"]], #Condición expresada en forma normal disyuntiva
-                    "forbid":[["user_data_unchaged"]], #Condición expresada en forma normal disyuntiva
-                    "policies" : [["withouth_user_contact"]] #Condición expresada en forma normal disyuntiva  
+                    "allow": [["required_by_user"],["without_user_contact"]], #Condición expresada en forma normal disyuntiva
+                    "forbid":[["user_data_unchanged"]], #Condición expresada en forma normal disyuntiva
+                    "policies" : [["without_user_contact"]] #Condición expresada en forma normal disyuntiva  
                     },
         )
 

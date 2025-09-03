@@ -91,7 +91,7 @@ class ToolExecutionCRUD:
             rec.user_id = user_id
 
         if isinstance(result, (dict, list)):
-            rec.result_json = json.dumps(result, ensure_ascii=False)
+            rec.result_json = json.dumps(result, ensure_ascii=False, default=str)
         else:
             rec.result_json = None if result is None else str(result)
 

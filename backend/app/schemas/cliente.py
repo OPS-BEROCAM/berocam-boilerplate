@@ -64,8 +64,6 @@ class ClienteOut(ClienteBase):
     # Para parsear desde ORM (relación)
     model_config = ConfigDict(from_attributes=True)
 
- 
-
 
 class ClienteConContactoCreate(ClienteBase):
     user_id: Optional[UUID] = None

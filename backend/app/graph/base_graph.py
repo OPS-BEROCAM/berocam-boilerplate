@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Dict, List
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from app.graph.state_types import LGState
 from app.services.llm import llm, llm_summarizer
 from app.services.llm_usage_collector import UsageTokenCollector  # <-- nuestro collector
@@ -17,17 +17,47 @@ from app.graph.nodes.strip_toolcalls_node import strip_toolcalls_node_factory
 from app.graph.nodes.safe_tools_node import safe_tools_node_factory
 from app.graph.nodes.summary_node import summary_node_factory
 from app.graph.make_tools import make_tools
+
+import re
+
 # tools_provider.py
+
 def get_tools_from_state(state: LGState):
     db  = state["runnable"]["db"]
+    # --- política efectiva (coerción defensiva) ---
+    raw_policy = state.get("policy") or []
+    if isinstance(raw_policy, dict):     # por si te llega {}
+        effective_policy = []
+    elif isinstance(raw_policy, (list, tuple, set)):
+        effective_policy = list(raw_policy)
+    else:
+        effective_policy = []
+
+    flags = list(state.get("flags") or [])
+    refs  = dict(state.get("refs") or {})
+    msgs  = list(state.get("messages") or [])
+    last  = msgs[-1] if msgs else None
+    last_text = (getattr(last, "content", "") or "") if isinstance(last, HumanMessage) else ""
+
+    def is_yes(text: str) -> bool:
+        t = (text or "").strip().lower()
+        return bool(re.search(
+            r"\b(s[ií]|si|sí|confirm(o|a)|vale|ok(ay)?|de acuerdo|correct(o|a)|adelante|proced(e|er)|acepto)\b",
+            t
+        ))
+
+    # Si la tool previa pidió confirmación y el humano dijo "sí", habilitamos la policy
+    if ("pending_confirmation" in flags or refs.get("last_tool_status") == "require_confirmation") and is_yes(last_text):
+        if "todo_reunido_y_confirmado" not in effective_policy:
+            effective_policy.append("todo_reunido_y_confirmado")
     ctx = {
         "db": db,           # Session por request
         "user_id": state["user_id"],
         "session_id": state["session_id"],
         "logger": state["runnable"]["logger"],
         "empresa_id": state["empresa_id"],
-        "policy":state["policy"],
-        "flags":state["flags"],
+        "policy":effective_policy,
+        "flags":flags,
         "timezone":state["context"]["timezone"],
     }
 
