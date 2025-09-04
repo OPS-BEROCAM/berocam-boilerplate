@@ -1,0 +1,13 @@
+<mjml>
+  <mj-body background-color="#fafbfc">
+    <mj-section background-color="#fff" padding="40px 20px">
+      <mj-column vertical-align="middle" width="100%">
+        <mj-text align="center" padding="35px" font-size="20px" font-family="Arial, Helvetica, sans-serif" color="#333">NOTIFICACIÓN DE REGISTRO DE SERVICIO </mj-text>
+        <mj-text  font-size="16px" padding-left="25px" padding-right="25px" font-family=", sans-serif" color="#555"><span> Se ha registrado una nueva solicitud de servicio: </span></mj-text>
+        <mj-text   font-size="16px" padding-left="25px" padding-right="25px" font-family=", sans-serif" color="#555"><span>  {{ texto_servicio }}</span></mj-text>
+        
+        <mj-divider border-color="#ccc" border-width="2px"></mj-divider>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>
