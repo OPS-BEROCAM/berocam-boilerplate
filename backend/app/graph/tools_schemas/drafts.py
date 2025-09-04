@@ -55,7 +55,7 @@ class OrdenDraft(BaseModel):
     @field_validator("fecha", mode="before")
     @classmethod
     def _coerce_fecha(cls, v):
-        if v is None or isinstance(v, ddate):
+        if v is None or isinstance(v, date):
             return v
         s = str(v).strip()
         for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
@@ -68,7 +68,7 @@ class OrdenDraft(BaseModel):
     @field_validator("hora_inicio", mode="before")
     @classmethod
     def _coerce_hora(cls, v):
-        if v is None or isinstance(v, dtime):
+        if v is None or isinstance(v, time):
             return v
         s = str(v).strip()
         for fmt in ("%H:%M", "%H:%M:%S"):
