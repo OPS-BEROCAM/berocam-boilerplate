@@ -9,7 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from langchain_core.tools import StructuredTool
 from zoneinfo import ZoneInfo  # timezone
 from datetime import time as dtime, date as ddate
-import re  # <-- NUEVO
+import re 
+from app.utils import send_email, generate_new_service_email
 
 from app.graph.tools_schemas.orders import CreateOrdenArgs
 
@@ -790,6 +791,14 @@ class CreateOrdenTools:
                                 "create_orden_tool: servicio_asignado creado id=%s (validación=%s, duración=%s)",
                                 asignacion_id, estado_val, duracion_total
                             )
+                            
+                        email_data = generate_new_service_email(detalles)
+                        print("📧 Enviando correo electrónico de alta de servicio:", email_data)
+                        send_email(
+                        email_to="jnc@berocam.es",
+                        subject="Registro de solicitud de Servicio",
+                        html_content= email_data.html_content,
+                    )
             except Exception as e:
                 try:
                     db.rollback()
