@@ -20,7 +20,7 @@ def derive_flags_from_db(db: Session, *, user_id: UUID, session_id: UUID) -> dic
     Calculo de flags “duros” desde la Base de Datos. Se llama SIEMPRE al inicio del turno.
     """
     return {
-        "with_user_contact" if has_valid_contact(db, user_id) else "withouth_user_contact",
+        "with_user_contact" if has_valid_contact(db, user_id) else "without_user_contact",
         "has_address" if _has_active_address(db, user_id) else "without_address",
         # Añadir aquí más flags derivados
     }
