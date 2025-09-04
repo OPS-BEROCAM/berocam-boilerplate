@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import List, Optional, Union
 from pydantic import BaseModel, Field, field_validator
 from uuid import UUID
+from datetime import date, time, datetime
 
 # Usamos los esquemas *reales* del dominio donde aporta valor (detalle orden),
 # pero definimos un contenedor de entrada específico para la tool.
@@ -17,7 +18,6 @@ class ClienteIn(BaseModel):
     tipo: Optional[str] = Field("persona", description="persona|empresa")
     user_id: Optional[UUID] = None  # si existe un usuario autenticado vinculado
 
-    # NUEVOS (opcionales en la entrada de la tool)
     tipo_documento: Optional[str] = None     # "DNI", "PASAPORTE", ...
     numero_documento: Optional[str] = None
     nacionalidad: Optional[str] = None       # "Española", "RD", etc.
@@ -49,6 +49,34 @@ class DetalleServicioIn(BaseModel):
 
 class OrdenIn(BaseModel):
     observaciones: Optional[str] = None
+    fecha: Optional[Union[date, str]] = None
+    hora_inicio: Optional[Union[time, str]] = None
+    @field_validator("fecha", mode="before")
+    @classmethod
+    def _coerce_fecha(cls, v):
+        if v is None or isinstance(v, date):
+            return v
+        s = str(v).strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(s, fmt).date()
+            except Exception:
+                pass
+        return v  # deja que pydantic falle si es inválido en validación final
+
+    @field_validator("hora_inicio", mode="before")
+    @classmethod
+    def _coerce_hora(cls, v):
+        if v is None or isinstance(v, time):
+            return v
+        s = str(v).strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(s, fmt).time().replace(microsecond=0)
+            except Exception:
+                pass
+        return v
+
 
 class CreateOrdenArgs(BaseModel):
     """

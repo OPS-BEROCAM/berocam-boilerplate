@@ -8,6 +8,8 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from langchain_core.tools import StructuredTool
 from zoneinfo import ZoneInfo  # timezone
+from datetime import time as dtime, date as ddate
+import re  # <-- NUEVO
 
 from app.graph.tools_schemas.orders import CreateOrdenArgs
 
@@ -17,11 +19,13 @@ from app.schemas.direccion_cliente import DireccionClienteCreate
 from app.schemas.detalle_orden_servicio import DetalleOrdenServicioCreate
 from app.schemas.orden_servicio import OrdenServicioCreate
 from app.schemas.contacto import ContactoCreate
+from app.schemas.servicio_asignado import ServicioAsignadoCreate, EstadoValidacion  # EstadoConfirmacion si lo necesitas
 
 from app.crud.contacto import crud_contacto
 from app.crud.cliente import crud_cliente
 from app.crud.direccion_cliente import crud_direccion_cliente
 from app.crud.orden_servicio import crud_orden_servicio
+from app.crud.servicio_asignado import crud_servicio_asignado
 
 # Modelos
 from app.models.servicio import Servicio
@@ -179,6 +183,135 @@ def _resolve_zona_id(
         "options": suggestions,
     }
 
+def _as_dict(x):
+    try:
+        # Pydantic v2
+        if hasattr(x, "model_dump"):
+            return x.model_dump(mode="json")
+        # Pydantic v1
+        if hasattr(x, "dict"):
+            return x.dict()
+    except Exception:
+        pass
+    return x if isinstance(x, dict) else {}
+
+def _coerce_date(v):
+    if isinstance(v, ddate):
+        return v
+    if isinstance(v, str) and v.strip():
+        s = v.strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(s, fmt).date()
+            except Exception:
+                pass
+    return None
+
+
+def _coerce_time(v):
+    if isinstance(v, dtime):
+        return v
+    if isinstance(v, str) and v.strip():
+        s = v.strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(s, fmt).time().replace(microsecond=0)
+            except Exception:
+                pass
+    return None
+
+
+# ----------------- NUEVO: cálculo automático de duración -----------------
+
+def _safe_int(v) -> Optional[int]:
+    try:
+        return int(v)
+    except Exception:
+        return None
+
+def _lookup_servicio_duracion_min(db: Session, empresa_id: UUID, servicio_id: UUID) -> Optional[int]:
+    """
+    Intenta leer del catálogo algún campo de duración común.
+    Si no existe ninguno, devuelve None (no rompe).
+    """
+    serv = db.query(Servicio).filter(
+        Servicio.empresa_id == empresa_id,
+        Servicio.id == servicio_id
+    ).first()
+    if not serv:
+        return None
+
+    # Atributos comunes que puede tener el modelo Servicio
+    for attr in (
+        "duracion_minutos", "duracion", "tiempo_estimado_min",
+        "tiempo_estimado", "duracion_estimada_min", "duracion_estimada"
+    ):
+        if hasattr(serv, attr):
+            val = getattr(serv, attr)
+            n = _safe_int(val)
+            if n and n > 0:
+                return n
+
+    # Alternativa: base + por unidad si existiera
+    base = None
+    per_unit = None
+    for attr in ("duracion_base_min", "duracion_base_minutos", "duracion_base"):
+        if hasattr(serv, attr):
+            base = _safe_int(getattr(serv, attr)) or base
+    for attr in ("minutos_por_unidad", "duracion_por_unidad_min", "minutos_por_habitacion"):
+        if hasattr(serv, attr):
+            per_unit = _safe_int(getattr(serv, attr)) or per_unit
+
+    if (base is not None) or (per_unit is not None):
+        return (base or 0) + (per_unit or 0)
+
+    return None
+
+def _parse_unidades_desde_desc(texto: Optional[str]) -> Optional[int]:
+    """
+    Heurística: extrae número de habitaciones/baños/etc. de la descripción.
+    """
+    if not texto:
+        return None
+    m = re.search(r"(\d+)\s*(hab(itaci(o|ó)n(es)?)?|cuartos?|ba(ñ|n)os?|rooms?)", texto, re.I)
+    if m:
+        return _safe_int(m.group(1))
+    m = re.search(r"\b(\d+)\b", texto)
+    if m:
+        return _safe_int(m.group(1))
+    return None
+
+def _compute_duracion_total(
+    db: Session,
+    empresa_id: UUID,
+    detalles: List[DetalleOrdenServicioCreate],
+    *,
+    default_min: int = 120
+) -> int:
+    """
+    Suma las duraciones estimadas por cada detalle. Si el catálogo no informa,
+    aplica heurística simple: 90 min base + 30 por unidad extra.
+    """
+    total = 0
+    for d in detalles:
+        per_service_min = _lookup_servicio_duracion_min(db, empresa_id, d.servicio_id)
+
+        if not per_service_min:
+            base_min = 90
+            extra_por_unidad = 30
+            unidades = d.cantidad or _parse_unidades_desde_desc(d.descripcion) or 1
+            per_service_min = base_min + max(0, unidades - 1) * extra_por_unidad
+
+        # Si cantidad > 1 y la descripción no indica unidades, multiplicar
+        unidades_desc = _parse_unidades_desde_desc(d.descripcion)
+        if d.cantidad and d.cantidad > 1 and not unidades_desc:
+            per_service_min = per_service_min * d.cantidad
+
+        total += per_service_min
+
+    return int(total) if total > 0 else default_min
+# -------------------------------------------------------------------------
+
 
 class CreateOrdenTools:
     def __init__(self, ctx: Dict[str, Any]):
@@ -231,8 +364,14 @@ class CreateOrdenTools:
         if not kw.get("servicios") and refs.get("draft_servicios"):
             kw["servicios"] = refs["draft_servicios"]
         if "orden" not in kw:
-            obs = (refs.get("draft_orden") or {}).get("observaciones")
-            kw["orden"] = {"observaciones": obs}
+            # respetar observaciones y FECHA/HORA de draft_orden si están
+            d_orden = refs.get("draft_orden") or {}
+            kw["orden"] = {
+                "observaciones": d_orden.get("observaciones"),
+                "fecha": d_orden.get("fecha"),
+                "hora_inicio": d_orden.get("hora_inicio"),
+                "zona": d_orden.get("zona") or d_orden.get("zona_nombre"),
+            }
 
         args = CreateOrdenArgs(**kw)
 
@@ -429,7 +568,7 @@ class CreateOrdenTools:
             self.log.exception("create_orden_tool: error creando/vinculando contacto")
             return {"status": "error", "message": f"{e.__class__.__name__}: {e}"}
 
-        # ------ Fecha/hora actuales y zona_id ------
+        # ------ Fecha/hora de ALTA de la ORDEN (now) ------
         tzname = self.ctx.get("timezone") or "UTC"
         try:
             tz = ZoneInfo(tzname)
@@ -439,16 +578,46 @@ class CreateOrdenTools:
         fecha_orden = now.date()
         hora_inicio_orden = now.time().replace(second=0, microsecond=0)
 
+        # ------ Fecha/hora PROGRAMADAS (de draft o args) para ASIGNACIÓN ------
+        d_orden_any = refs.get("draft_orden") or {}
+        d_orden = _as_dict(d_orden_any)
+
+        raw_orden_any = kw.get("orden") or {}
+        raw_orden = _as_dict(raw_orden_any)
+
+        _fecha_in = getattr(args.orden, "fecha", None) or raw_orden.get("fecha") or d_orden.get("fecha")
+        _hora_in  = getattr(args.orden, "hora_inicio", None) or raw_orden.get("hora_inicio") or d_orden.get("hora_inicio")
+
+        if self.log:
+            self.log.info(
+                "create_orden_tool schedule inputs → fecha: args=%r raw=%r draft=%r | hora: args=%r raw=%r draft=%r",
+                getattr(args.orden, "fecha", None), raw_orden.get("fecha"), d_orden.get("fecha"),
+                getattr(args.orden, "hora_inicio", None), raw_orden.get("hora_inicio"), d_orden.get("hora_inicio"),
+            )
+
+        fecha_prog = _coerce_date(_fecha_in)
+        hora_prog = _coerce_time(_hora_in)
+       
+        if not (fecha_prog and hora_prog):
+            return {
+                "status": "need_more_data",
+                "missing": (["orden.fecha"] if not fecha_prog else []) + (["orden.hora_inicio"] if not hora_prog else []),
+                "message": "Necesito la fecha y la hora de inicio programadas para crear la asignación.",
+            }
+
         # Prioridad para zona: zona_id explícita -> nombre -> ctx
         zona_raw = (
             getattr(args.orden, "zona_id", None)
-            or zona_name_raw
+            or getattr(args.orden, "zona", None)
+            or getattr(args.orden, "zona_nombre", None)
+            or getattr(args.direccion, "sector", None)
+            or getattr(args.direccion, "poblacion", None)
+            or getattr(args.direccion, "provincia", None)
             or self.ctx.get("zona_id")
             or self.ctx.get("zona_nombre")
         )
         zona_res = _resolve_zona_id(db, empresa_id, zona_raw)
         if not zona_res.get("ok"):
-            # Fallback: si ya confirmó, usar la primera zona por nombre
             if args.confirmado:
                 first = (
                     db.query(ZonaGeografica.id)
@@ -467,14 +636,14 @@ class CreateOrdenTools:
                     return {
                         "status": "need_more_data",
                         "missing": [{"field": "orden.zona", "provided": str(zona_raw), "options": zona_res.get("options", [])}],
-                        "message": zona_res.get("message", "Falta zona para la orden."),
+                        "message": zona_res.get("message", "Falta zona para la orden/asignación."),
                         "options": zona_res.get("options", []),
                     }
             else:
                 return {
                     "status": "need_more_data",
                     "missing": [{"field": "orden.zona", "provided": str(zona_raw), "options": zona_res.get("options", [])}],
-                    "message": zona_res.get("message", "Falta zona para la orden."),
+                    "message": zona_res.get("message", "Falta zona para la orden/asignación."),
                     "options": zona_res.get("options", []),
                 }
         else:
@@ -506,6 +675,7 @@ class CreateOrdenTools:
                 )
 
             # ------ Orden + detalles ------
+            # (fecha/hora de alta = now)
             ord_in = OrdenServicioCreate(
                 cliente_id=cliente.id,
                 direccion_id=direccion.id,
@@ -559,6 +729,75 @@ class CreateOrdenTools:
                         "create_orden_tool: post-commit check falló: %s", e
                     )
 
+            # ------ ServicioAsignado (único por orden) ------
+            asignacion_id = None
+            asignacion_echo = None
+            try:
+                existing = crud_servicio_asignado.get_by_orden(db, orden_id=orden.id)
+                if existing:
+                    asignacion_id = str(existing.id)
+                    if self.log:
+                        self.log.info(
+                            "create_orden_tool: ya existía servicio_asignado id=%s para orden=%s",
+                            asignacion_id, getattr(orden, "id", None)
+                        )
+                else:
+                    if not detalles:
+                        if self.log:
+                            self.log.warning("create_orden_tool: sin detalles → no se crea servicio_asignado")
+                    else:
+                        tipo_servicio_id = detalles[0].servicio_id  # por restricción UNIQUE en orden_id
+                        # NUEVO: duración calculada automáticamente
+                        duracion_total = _compute_duracion_total(
+                            db, empresa_id, detalles,
+                            default_min=int(self.ctx.get("duracion_total_default", 120))
+                        )
+                        asignacion_in = ServicioAsignadoCreate(
+                            zona_id=zona_id_orden,
+                            tipo_servicio_id=tipo_servicio_id,
+                            fecha=fecha_prog,
+                            hora_inicio=hora_prog,
+                            duracion_total=int(duracion_total),
+                            estado_validacion=EstadoValidacion.valido,  # se recalcula abajo
+                            estado_confirmacion="pendiente",
+                            orden_id=orden.id,
+                        )
+                        # Validar disponibilidad antes de crear
+                        estado_val = crud_servicio_asignado.validar_asignacion(
+                            db=db,
+                            empresa_id=empresa_id,
+                            asignacion=asignacion_in
+                        )
+                        # Crear con el estado de validación resultante
+                        asignacion_final = asignacion_in.model_copy(
+                            update={"estado_validacion": estado_val}
+                        )
+                        asignacion = crud_servicio_asignado.create(
+                            db=db, obj_in=asignacion_final, empresa_id=empresa_id
+                        )
+                        asignacion_id = str(asignacion.id)
+                        asignacion_echo = {
+                            "id": asignacion_id,
+                            "zona_id": str(zona_id_orden),
+                            "tipo_servicio_id": str(tipo_servicio_id),
+                            "fecha": str(fecha_prog),
+                            "hora_inicio": str(hora_prog),
+                            "duracion_total": int(duracion_total),
+                            "estado_validacion": estado_val.value if isinstance(estado_val, EstadoValidacion) else str(estado_val),
+                        }
+                        if self.log:
+                            self.log.info(
+                                "create_orden_tool: servicio_asignado creado id=%s (validación=%s, duración=%s)",
+                                asignacion_id, estado_val, duracion_total
+                            )
+            except Exception as e:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+                if self.log:
+                    self.log.exception("create_orden_tool: ERROR creando servicio_asignado")
+
             echo = {
                 "cliente": {
                     "id": str(getattr(cliente, "id", "")),
@@ -574,11 +813,18 @@ class CreateOrdenTools:
                     "numero_calle": args.direccion.numero_calle,
                     "etiqueta": args.direccion.etiqueta,
                 },
+                # Orden = alta (now)
                 "orden": {
                     "id": str(getattr(orden, "id", "")),
                     "observaciones": args.orden.observaciones,
                     "fecha": str(fecha_orden),
                     "hora_inicio": str(hora_inicio_orden),
+                    "zona_id": str(zona_id_orden),
+                },
+                "asignacion": asignacion_echo or {
+                    "id": asignacion_id,
+                    "fecha": str(fecha_prog),
+                    "hora_inicio": str(hora_prog),
                     "zona_id": str(zona_id_orden),
                 },
                 "servicios": [
@@ -594,10 +840,11 @@ class CreateOrdenTools:
 
             if self.log:
                 self.log.info(
-                    "create_orden_tool OK cliente=%s dir=%s orden=%s",
+                    "create_orden_tool OK cliente=%s dir=%s orden=%s asignacion=%s",
                     echo["cliente"]["id"],
                     echo["direccion"]["id"],
                     echo["orden"]["id"],
+                    (echo.get("asignacion") or {}).get("id"),
                 )
 
             return {
@@ -606,6 +853,7 @@ class CreateOrdenTools:
                 "contacto_id": str(getattr(contacto, "id", "")),
                 "direccion_id": str(direccion.id),
                 "orden_id": str(orden.id),
+                "asignacion_id": asignacion_id,
                 "echo": echo,
             }
 
@@ -629,6 +877,7 @@ class CreateOrdenTools:
                 name="create_orden_tool",
                 description=(
                     "Crea una orden completa (cliente → dirección → orden con servicios). "
+                    "Además crea la asignación programada (servicio_asignado) con la fecha/hora del usuario. "
                     "Requiere confirmación. Acepta servicio_id como UUID o como nombre del catálogo."
                 ),
                 func=self._create_orden,
@@ -646,6 +895,7 @@ class CreateOrdenTools:
                         "contacto_id": "UUID",
                         "direccion_id": "UUID",
                         "orden_id": "UUID",
+                        "asignacion_id": "UUID",
                     },
                 },
             )

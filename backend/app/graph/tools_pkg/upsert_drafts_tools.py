@@ -7,8 +7,34 @@ from pydantic import ValidationError
 from uuid import UUID
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
-import re  # <-- añadido
+import re 
+from datetime import datetime, date, time
 
+def _parse_date_like(v) -> Optional[date]:
+        if isinstance(v, date):
+            return v
+        if isinstance(v, str) and v.strip():
+            s = v.strip()
+            for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+                try:
+                    return datetime.strptime(s, fmt).date()
+                except Exception:
+                    pass
+        return None
+
+def _parse_time_like(v) -> Optional[time]:
+    if isinstance(v, time):
+        return v
+    if isinstance(v, str) and v.strip():
+        s = v.strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                t = datetime.strptime(s, fmt).time()
+                return t.replace(microsecond=0)
+            except Exception:
+                pass
+    return None
+    
 class UpsertDraftsTools:
     def __init__(self, ctx: Dict[str, Any]):
         self.ctx = ctx
@@ -107,6 +133,7 @@ class UpsertDraftsTools:
 
         return {"status": "ok", "draft_direccion": model.model_dump()}
 
+    
     def _upsert_orden(self, **kwargs) -> Dict[str, Any]:
         """
         Normaliza servicios: si llega nombre en `servicio_id` o si la descripción
@@ -122,7 +149,7 @@ class UpsertDraftsTools:
             return {
                 "status": "need_more_data",
                 "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
-                "message": "La orden debe incluir al menos un servicio.",
+                "message": "La orden debe incluir al menos un servicio, además de fecha y hora de inicio.",
                 "raw": e.errors(),
             }
 
@@ -186,9 +213,14 @@ class UpsertDraftsTools:
                 "options": {"servicios_disponibles": all_names},
             }
 
+        fecha_norm = _parse_date_like(getattr(args, "fecha", None))
+        hora_norm  = _parse_time_like(getattr(args, "hora_inicio", None))
+
         payload = {
             "observaciones": args.observaciones,
             "servicios": normalized,
+            "fecha": fecha_norm,
+            "hora_inicio": hora_norm,
         }
         return {"status": "ok", "draft_orden": payload, "servicios": normalized}
 

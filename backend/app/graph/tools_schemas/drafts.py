@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import List, Optional, Union
 from pydantic import BaseModel, Field, field_validator
 from uuid import UUID
+from datetime import date, time, datetime
 
 class ClienteDraft(BaseModel):
     nombre: str
@@ -40,6 +41,10 @@ class OrdenDraft(BaseModel):
     observaciones: Optional[str] = None
     servicios: List[DetalleServicioDraft] = Field(default_factory=list)
 
+    # NUEVO: fecha/hora/duración programadas por el usuario
+    fecha: Optional[Union[date, str]] = None
+    hora_inicio: Optional[Union[time, str]] = None    
+    
     @field_validator("servicios")
     @classmethod
     def requiere_servicios(cls, v: List[DetalleServicioDraft]):
@@ -47,3 +52,28 @@ class OrdenDraft(BaseModel):
             raise ValueError("Debes indicar al menos un servicio")
         return v
 
+    @field_validator("fecha", mode="before")
+    @classmethod
+    def _coerce_fecha(cls, v):
+        if v is None or isinstance(v, ddate):
+            return v
+        s = str(v).strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(s, fmt).date()
+            except Exception:
+                pass
+        return v  # deja que pydantic falle si es inválido
+
+    @field_validator("hora_inicio", mode="before")
+    @classmethod
+    def _coerce_hora(cls, v):
+        if v is None or isinstance(v, dtime):
+            return v
+        s = str(v).strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(s, fmt).time().replace(microsecond=0)
+            except Exception:
+                pass
+        return v
