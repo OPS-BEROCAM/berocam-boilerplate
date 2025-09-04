@@ -137,13 +137,19 @@ function Login() {
       <Button variant="solid" type="submit" loading={isSubmitting} size="md">
         Iniciar sesión
       </Button>
-      <Text>
-        ¿No tiene cuenta?{" "}
-         
-        <RouterLink to ="/$dominio/signup" params ={{dominio}} className="main-link">
-          Regístrese aquí
-        </RouterLink>
-      </Text>
+      <Box w="100%">
+  <Text>
+    ¿No tiene cuenta?{" "}
+    <RouterLink to="/$dominio/signup" params={{ dominio }} className="main-link">
+      Regístrese aquí
+    </RouterLink>
+  </Text>
+
+  {/* Versión, alineada a la izquierda */}
+  <Text fontSize="xs" color="gray.500" mt={1}>
+    v1.0.1
+  </Text>
+</Box>
     </Container>
   )
 }

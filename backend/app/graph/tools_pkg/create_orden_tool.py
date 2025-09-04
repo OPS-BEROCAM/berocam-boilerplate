@@ -842,9 +842,7 @@ class CreateOrdenTools:
 
             # --- EMAIL: notificar alta de servicio ---
             try:
-                # ojo: string, NO tupla (sin coma al final)
-                email_to = "jesusvelasquezg@icloud.com
- "
+                email_to = "jesusvelasquezg@icloud.com"
 
                 # Construye un texto legible para el template
                 texto_mensaje = (
@@ -855,8 +853,12 @@ class CreateOrdenTools:
                     f"Dirección: {echo['direccion'].get('etiqueta') or (echo['direccion']['calle'] + ' ' + str(echo['direccion']['numero_calle']))}."
                 ).strip()
 
+                if self.log:
+                    self.log.info("✉️ texto_mensaje=%r (len=%d)", texto_mensaje, len(texto_mensaje))
+
                 # Genera el HTML (corrige la clave del contexto en la función: "texto_servicio", sin espacio)
                 email_data = generate_new_service_email(email_to, texto_mensaje)
+                
                 if self.log:
                     self.log.info("📧 Enviando correo de alta de servicio a %s", email_to)
 
