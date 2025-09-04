@@ -791,14 +791,7 @@ class CreateOrdenTools:
                                 "create_orden_tool: servicio_asignado creado id=%s (validación=%s, duración=%s)",
                                 asignacion_id, estado_val, duracion_total
                             )
-                            
-                        email_data = generate_new_service_email(detalles)
-                        print("📧 Enviando correo electrónico de alta de servicio:", email_data)
-                        send_email(
-                        email_to="jnc@berocam.es",
-                        subject="Registro de solicitud de Servicio",
-                        html_content= email_data.html_content,
-                    )
+
             except Exception as e:
                 try:
                     db.rollback()
@@ -846,6 +839,38 @@ class CreateOrdenTools:
                     for d in detalles
                 ],
             }
+
+            # --- EMAIL: notificar alta de servicio ---
+            try:
+                # ojo: string, NO tupla (sin coma al final)
+                email_to = "jesusvelasquezg@icloud.com
+ "
+
+                # Construye un texto legible para el template
+                texto_mensaje = (
+                    f"Orden {echo['orden']['id']} registrada para {echo['cliente']['nombre']} "
+                    f"{echo['cliente']['apellido_1']} {echo['cliente']['apellido_2'] or ''}. "
+                    f"Programado: {echo['asignacion'].get('fecha','')} "
+                    f"{echo['asignacion'].get('hora_inicio','')}. "
+                    f"Dirección: {echo['direccion'].get('etiqueta') or (echo['direccion']['calle'] + ' ' + str(echo['direccion']['numero_calle']))}."
+                ).strip()
+
+                # Genera el HTML (corrige la clave del contexto en la función: "texto_servicio", sin espacio)
+                email_data = generate_new_service_email(email_to, texto_mensaje)
+                if self.log:
+                    self.log.info("📧 Enviando correo de alta de servicio a %s", email_to)
+
+                # Envía por Graph
+                send_email(
+                    email_to=email_to,  # string
+                    subject="Registro de solicitud de Servicio",
+                    html_content=email_data.html_content,  # string
+                )
+            except Exception as email_err:
+                # No tumbes el flujo si falla el correo
+                if self.log:
+                    self.log.error("❌ Error enviando correo de alta: %s", email_err, exc_info=True)
+            # --- /EMAIL ---
 
             if self.log:
                 self.log.info(
