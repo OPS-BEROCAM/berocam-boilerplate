@@ -203,16 +203,16 @@ function PantallaDisponibilidad() {
     normalizeResponse(data)
 
   // Mejor alternativa (si el back la aporta como mejor_alternativa o alternativa)
-  const alternativa = useMemo(() => {
-    const altRaw = data?.mejor_alternativa ?? data?.alternativa
-    if (!altRaw) return null
-    const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t ?? "").slice(0, 5))
-    return {
-      fecha: altRaw.fecha ?? data?.fecha_sugerida ?? null, // si el back no envía fecha, quedará null
-      hora_inicio: toHHmm(altRaw.hora_inicio ?? altRaw.hora),
-      zona_id: String(altRaw.zona_id ?? data?.zona_id ?? zonaId ?? ""),
-    }
-  }, [data, zonaId])
+  // const alternativa = useMemo(() => {
+  //   const altRaw = data?.mejor_alternativa ?? data?.alternativa
+  //   if (!altRaw) return null
+  //   const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t ?? "").slice(0, 5))
+  //   return {
+  //     fecha: altRaw.fecha ?? data?.fecha_sugerida ?? null, // si el back no envía fecha, quedará null
+  //     hora_inicio: toHHmm(altRaw.hora_inicio ?? altRaw.hora),
+  //     zona_id: String(altRaw.zona_id ?? data?.zona_id ?? zonaId ?? ""),
+  //   }
+  // }, [data, zonaId])
 
   const total = slots.length
   const totalValido = slots.filter((s) => s.estado === "valido").length
@@ -326,7 +326,7 @@ function PantallaDisponibilidad() {
             </Field>
 
             {/* TIPO DE SERVICIO (opcional si vienes desde una orden) */}
-            <Field label="Tipo de servicio (opcional si re-agendas)">
+            <Field label="Tipo de servicio">
               {loadingServicios ? (
                 <Flex justify="center" minW="260px"><Spinner /></Flex>
               ) : (
@@ -400,7 +400,7 @@ function PantallaDisponibilidad() {
         </Stat.Root>
       </Grid>
 
-      {/* Mejor alternativa (si la hay) */}
+      {/* Mejor alternativa (si la hay)
       {!isLoading && alternativa && (
         <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" p={3}>
           <HStack gap={3}>
@@ -428,7 +428,7 @@ function PantallaDisponibilidad() {
             </Button>
           </HStack>
         </Box>
-      )}
+      )} */}
 
 
       {/* Estado de carga/errores / resultados */}

@@ -1,6 +1,7 @@
 // =============================
 // src/routes/$dominio/planning/orders/$id.tsx
 // Detalle de una Orden: cabecera + servicios (CRUD) + asignación
+// AUTO: al confirmar la orden, confirmar la PRIMERA asignación vinculada
 // =============================
 
 import { createRoute, useNavigate } from "@tanstack/react-router"
@@ -16,6 +17,7 @@ import {
   ServiciosService,
   AsignacionesService,
   ZonasGeograficasService,
+  ServicioAsignadoUpdate
 } from "@/client"
 import { useState, useMemo } from "react"
 import { useDominio } from "@/hooks/useDominio"
@@ -114,19 +116,23 @@ function OrderDetailPage() {
     staleTime: 30_000,
   })
 
-  // Asignación “actual”: la más reciente por fecha + hora
+  // Asignación MÁS RECIENTE (para mostrar) y PRIMERA (para auto-confirmar)
+  const toTS = (a: any) => {
+    const f = String(a.fecha ?? "")
+    const h = String(a.hora_inicio ?? "")
+    const hhmm = h.length >= 5 ? h.slice(0, 5) : h
+    const iso = `${f}T${hhmm || "00:00"}:00`
+    const t = Date.parse(iso)
+    return isNaN(t) ? 0 : t
+  }
+
+  // Usamos la más reciente como "visible" en etiquetas
   const asignacionActual = useMemo(() => {
     if (!asignaciones?.length) return null
-    const toTS = (a: any) => {
-      const f = String(a.fecha ?? "")
-      const h = String(a.hora_inicio ?? "")
-      const hhmm = h.length >= 5 ? h.slice(0, 5) : h
-      const iso = `${f}T${hhmm || "00:00"}:00`
-      const t = Date.parse(iso)
-      return isNaN(t) ? 0 : t
-    }
-    return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null
+    return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null // más reciente
   }, [asignaciones])
+
+
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
@@ -137,7 +143,7 @@ function OrderDetailPage() {
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
 
-  // Prefill disponibilidad
+  // Prefill disponibilidad (se mantiene por compatibilidad aunque el botón no se use aquí)
   const prefillAvailability = useMemo(() => {
     const detalles = ((orden as any)?.detalles ?? []) as Array<{ servicio_id: string }>
     const servicioId =
@@ -193,6 +199,77 @@ function OrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["orden", id] })
     },
     onError: () => showErrorToast("No se pudo eliminar"),
+  })
+
+  const confirmarPrimeraAsignacion = useMutation({
+    mutationKey: ["confirmar-primera-asignacion", id],
+    mutationFn: async (a: any) => {
+      const payload: ServicioAsignadoUpdate = {
+        zona_id: a.zona_id,
+        tipo_servicio_id: a.tipo_servicio_id,
+        fecha: a.fecha,
+        hora_inicio: a.hora_inicio,
+        duracion_total: a.duracion_total ?? 60,
+        orden_id: a.orden_id,
+        estado_validacion: a.estado_validacion ?? "pendiente",
+        estado_confirmacion: a.estado_confirmacion ?? "confirmado",
+        ...(a.recurso_id ? { recurso_id: a.recurso_id } : {}),
+        ...(a.tecnico_id ? { tecnico_id: a.tecnico_id } : {}),
+      }
+      return AsignacionesService.asignacionesActualizarAsignacion(String(a.id), payload)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+      qc.invalidateQueries({ queryKey: ["orden", id] })
+      showSuccessToast("Asignación confirmada")
+    },
+    onError: () => showErrorToast("No se pudo confirmar la asignación"),
+  })
+
+
+  // RESOLVER ASIGNACIÓN ACTUAL (mismo estilo que confirmar; cambia el valor a "resuelta")
+  const resolverAsignacionActual = useMutation({
+    mutationKey: ["resolver-asignacion-actual", id],
+    mutationFn: async (a: any) => {
+      const Svc: any = AsignacionesService as any
+
+      // (0) Endpoint específico solo para estado de confirmación
+      if (Svc.asignacionesActualizarConfirmacion)
+        return Svc.asignacionesActualizarConfirmacion(a.id, { estado_confirmacion: "realizado" })
+      if (Svc.asignacionesPatchConfirmacion)
+        return Svc.asignacionesPatchConfirmacion(a.id, { estado_confirmacion: "realizado" })
+
+      // (1) PATCH genérico
+      if (Svc.asignacionesPartialUpdate)
+        return Svc.asignacionesPartialUpdate(a.id, { estado_confirmacion: "realizado" })
+      if (Svc.partialUpdate)
+        return Svc.partialUpdate(a.id, { estado_confirmacion: "realizado" })
+
+      // (2) PUT con cuerpo completo (fallback)
+      const update = Svc.asignacionesActualizarAsignacion || Svc.asignacionesUpdate || Svc.update
+      if (update) {
+        const payload: any = {
+          zona_id: a.zona_id,
+          tipo_servicio_id: a.tipo_servicio_id,
+          fecha: a.fecha,
+          hora_inicio: a.hora_inicio,
+          duracion_total: a.duracion_total ?? 60,
+          orden_id: a.orden_id,
+          ...("recurso_id" in a ? { recurso_id: a.recurso_id } : {}),
+          ...("tecnico_id" in a ? { tecnico_id: a.tecnico_id } : {}),
+          ...("estado_validacion" in a ? { estado_validacion: a.estado_validacion } : {}),
+          estado_confirmacion: "realizado",
+        }
+        return update(a.id, payload)
+      }
+      throw new Error("No hay endpoint para actualizar la asignación")
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+      qc.invalidateQueries({ queryKey: ["orden", id] })
+      showSuccessToast("Asignación resuelta")
+    },
+    onError: () => showErrorToast("No se pudo resolver la asignación"),
   })
 
   const cambiarEstado = useMutation({
@@ -281,9 +358,40 @@ function OrderDetailPage() {
             <HStack gap={6}>
               <Tag.Root><Tag.Label>Estado: {orden.estado}</Tag.Label></Tag.Root>
               <HStack gap={2}>
-                <Button size="sm" onClick={() => cambiarEstado.mutate("confirmada")}>Confirmar</Button>
-                <Button size="sm" onClick={() => cambiarEstado.mutate("finalizada")}>Finalizar</Button>
-                <Button size="sm" colorPalette="red" variant="subtle" onClick={() => cambiarEstado.mutate("cancelada")}>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const visible = asignacionActual
+                    cambiarEstado.mutate("confirmada", {
+                      onSuccess: () => {
+                        if (visible?.id) {
+                          // Pasamos TODO el objeto para poder hacer PUT completo si hace falta
+                          confirmarPrimeraAsignacion.mutate(visible)
+                        }
+                      },
+                    })
+                  }}
+                  disabled={cambiarEstado.isPending || confirmarPrimeraAsignacion.isPending}
+                >
+                  Confirmar
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const visible = asignacionActual
+                    cambiarEstado.mutate("finalizada", {
+                      onSuccess: () => {
+                        if (visible?.id) {
+                          resolverAsignacionActual.mutate(visible)
+                        }
+                      },
+                    })
+                  }}
+                  disabled={cambiarEstado.isPending || resolverAsignacionActual.isPending}
+                >
+                  Finalizar
+                </Button>
+                <Button size="sm" colorPalette="red" variant="subtle" onClick={() => cambiarEstado.mutate("cancelada")} disabled={cambiarEstado.isPending}>
                   Cancelar
                 </Button>
               </HStack>
@@ -403,11 +511,11 @@ function OrderDetailPage() {
                         <Tag.Root><Tag.Label>Duración: {asignacionActual.duracion_total} min</Tag.Label></Tag.Root>
                       )}
 
-                      {"estado_validacion" in asignacionActual && (
+                      {/* {"estado_validacion" in asignacionActual && (
                         <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
-                      )}
+                      )} */}
                       {"estado_confirmacion" in asignacionActual && (
-                        <Tag.Root><Tag.Label>Confirmación: {asignacionActual.estado_confirmacion}</Tag.Label></Tag.Root>
+                        <Tag.Root><Tag.Label>Estado: {asignacionActual.estado_confirmacion}</Tag.Label></Tag.Root>
                       )}
                     </HStack>
 
@@ -448,7 +556,7 @@ function OrderDetailPage() {
                           })
                         }
                       >
-                        Buscar otra hora
+                        Crear otra asignación
                       </Button>
                     </HStack>
                   </Flex>
@@ -462,9 +570,9 @@ function OrderDetailPage() {
                         <Table.ColumnHeader>Fecha</Table.ColumnHeader>
                         <Table.ColumnHeader>Hora</Table.ColumnHeader>
                         <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                        <Table.ColumnHeader>Validación</Table.ColumnHeader>
-                        <Table.ColumnHeader>Confirmación</Table.ColumnHeader>
-                        <Table.ColumnHeader textAlign="right">Acciones</Table.ColumnHeader>
+                        {/* <Table.ColumnHeader>Validación</Table.ColumnHeader> */}
+                        <Table.ColumnHeader>Estado</Table.ColumnHeader>
+                        <Table.ColumnHeader>Acciones</Table.ColumnHeader>
                       </Table.Row>
                     </Table.Header>
                     <Table.Body>
@@ -473,10 +581,10 @@ function OrderDetailPage() {
                           <Table.Cell>{a.fecha}</Table.Cell>
                           <Table.Cell>{String(a.hora_inicio ?? "").slice(0, 5)}</Table.Cell>
                           <Table.Cell>{zonaNombre(a.zona_id)}</Table.Cell>
-                          <Table.Cell>{a.estado_validacion ?? "—"}</Table.Cell>
+                          {/* <Table.Cell>{a.estado_validacion ?? "—"}</Table.Cell> */}
                           <Table.Cell>{a.estado_confirmacion ?? "—"}</Table.Cell>
-                          <Table.Cell textAlign="right">
-                            <HStack justify="end" gap={2}>
+                          <Table.Cell>
+                            <HStack gap={2}>
                               <Button
                                 size="xs"
                                 variant="subtle"

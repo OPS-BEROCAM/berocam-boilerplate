@@ -589,7 +589,7 @@ function PlanningCalendar() {
                         </Flex>
                         <Separator my={2} />
                         <Text fontSize="xs">Zona: {ev.resource?._zonaLabel}</Text>
-                        <Text fontSize="xs">Estado validación: {ev.resource?.estado_validacion}</Text>
+                        <Text fontSize="xs">Estado: {ev.resource?.estado_confirmacion}</Text>
                         {ordenShort && (
                           <HStack justify="space-between" mt={1}>
                             <Text fontSize="xs">Orden: {ordenShort}</Text>

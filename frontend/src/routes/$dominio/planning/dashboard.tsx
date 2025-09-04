@@ -42,11 +42,11 @@ const confirmacionColors: Record<string, string> = {
   confirmado: "#d1fae5",
   realizado: "#e0e7ff",
 }
-const validacionColors: Record<string, string> = {
-  advertencia: "#facc15",
-  conflicto: "#ef4444",
-  valido: "#10b981",
-}
+// const validacionColors: Record<string, string> = {
+//   advertencia: "#facc15",
+//   conflicto: "#ef4444",
+//   valido: "#10b981",
+// }
 
 type KPI = {
   total: number
@@ -234,7 +234,7 @@ function PlanningDashboardPage() {
               <Stat.ValueText>
                 {kpi.pendiente} ({kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}%)
               </Stat.ValueText>
-              <Stat.HelpText>Confirmación</Stat.HelpText>
+              <Stat.HelpText>Estado</Stat.HelpText>
             </Stat.Root>
 
             <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg" bg={confirmacionColors.confirmado}>
@@ -242,7 +242,7 @@ function PlanningDashboardPage() {
               <Stat.ValueText>
                 {kpi.confirmado} ({kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}%)
               </Stat.ValueText>
-              <Stat.HelpText>Confirmación</Stat.HelpText>
+              <Stat.HelpText>Estado</Stat.HelpText>
             </Stat.Root>
 
             <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg" bg={confirmacionColors.realizado}>
@@ -250,10 +250,10 @@ function PlanningDashboardPage() {
               <Stat.ValueText>
                 {kpi.realizado} ({kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}%)
               </Stat.ValueText>
-              <Stat.HelpText>Confirmación</Stat.HelpText>
+              <Stat.HelpText>Estado</Stat.HelpText>
             </Stat.Root>
 
-            <Stat.Root border="2px solid" borderColor={validacionColors.valido} p={3} borderRadius="lg" bg="white" boxShadow="xs">
+            {/* <Stat.Root border="2px solid" borderColor={validacionColors.valido} p={3} borderRadius="lg" bg="white" boxShadow="xs">
               <Stat.Label>Válidas</Stat.Label>
               <Stat.ValueText>
                 {kpi.valido} ({kpi.total ? Math.round((kpi.valido / kpi.total) * 100) : 0}%)
@@ -271,51 +271,9 @@ function PlanningDashboardPage() {
               <Stat.Label>Conflictos</Stat.Label>
               <Stat.ValueText>{kpi.conflicto}</Stat.ValueText>
               <Stat.HelpText>Validación</Stat.HelpText>
-            </Stat.Root>
+            </Stat.Root> */}
           </Grid>
 
-          {/* Resumen por zona */}
-          <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" mb={6}>
-            <Box px={4} py={3} borderBottomWidth="1px">
-              <Heading size="md">Resumen por zona · {fecha}</Heading>
-            </Box>
-            <Box p={4}>
-              <Table.Root>
-                <Table.Header>
-                  <Table.Row>
-                    <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Pend.</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Conf.</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Real.</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Válidas</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Advert.</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Conflicto</Table.ColumnHeader>
-                  </Table.Row>
-                </Table.Header>
-                <Table.Body>
-                  {resumenPorZona.map((z: any) => (
-                    <Table.Row key={z.zonaLabel}>
-                      <Table.Cell><Text fontWeight="semibold">{z.zonaLabel}</Text></Table.Cell>
-                      <Table.Cell textAlign="right">{z.total}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.pendiente}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.confirmado}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.realizado}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.valido}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.advertencia}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.conflicto}</Table.Cell>
-                    </Table.Row>
-                  ))}
-                </Table.Body>
-              </Table.Root>
-
-              {resumenPorZona.length === 0 && (
-                <Box p={4}><Text color="gray.600">Sin asignaciones para los filtros.</Text></Box>
-              )}
-            </Box>
-          </Box>
-
-          {/* Asignaciones del día */}
           {/* Asignaciones del día */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
             <Box px={4} py={3} borderBottomWidth="1px">
@@ -328,10 +286,10 @@ function PlanningDashboardPage() {
                     <Table.ColumnHeader>Servicio</Table.ColumnHeader>
                     <Table.ColumnHeader>Zona</Table.ColumnHeader>
                     <Table.ColumnHeader>Hora</Table.ColumnHeader>
-                    <Table.ColumnHeader>Validación</Table.ColumnHeader>
-                    <Table.ColumnHeader>Confirmación</Table.ColumnHeader>
+                    {/* <Table.ColumnHeader>Validación</Table.ColumnHeader> */}
+                    <Table.ColumnHeader>Estado</Table.ColumnHeader>
                     <Table.ColumnHeader>Orden ID</Table.ColumnHeader> {/* nueva columna */}
-                    <Table.ColumnHeader textAlign="right">Acciones</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="center">Acciones</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
@@ -340,7 +298,7 @@ function PlanningDashboardPage() {
                       <Table.Cell>{servicioName(String(a.tipo_servicio_id))}</Table.Cell>
                       <Table.Cell>{zonaName(String(a.zona_id))}</Table.Cell>
                       <Table.Cell>{String(a.hora_inicio).slice(0, 5)}</Table.Cell>
-                      <Table.Cell>
+                      {/* <Table.Cell>
                         <Box
                           px={2}
                           py={1}
@@ -357,7 +315,7 @@ function PlanningDashboardPage() {
                         >
                           {capitalize(a.estado_validacion ?? "")}
                         </Box>
-                      </Table.Cell>
+                      </Table.Cell> */}
                       <Table.Cell>
                         <Box
                           px={2}
@@ -379,9 +337,9 @@ function PlanningDashboardPage() {
                       <Table.Cell>
                         {!!(a as any).orden_id ? `#${String((a as any).orden_id).slice(-6)}` : "-"}
                       </Table.Cell>
-                      <Table.Cell textAlign="right">
-                        <HStack gap={2} justify="end">
-                          <Button
+                      <Table.Cell>
+                        <HStack gap={2} justify="center">
+                          {/* <Button
                             size="xs"
                             variant="subtle"
                             onClick={() =>
@@ -400,7 +358,7 @@ function PlanningDashboardPage() {
                             }
                           >
                             Disponibilidad
-                          </Button>
+                          </Button> */}
                           {!!(a as any).orden_id && (
                             <Button
                               size="xs"
@@ -429,6 +387,46 @@ function PlanningDashboardPage() {
             </Box>
           </Box>
 
+{/* Resumen por zona */}
+          <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" mb={6}>
+            <Box px={4} py={3} borderBottomWidth="1px">
+              <Heading size="md">Resumen por zona · {fecha}</Heading>
+            </Box>
+            <Box p={4}>
+              <Table.Root>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.ColumnHeader>Zona</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">Pendientes</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">Confirmadas</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">Realizadas</Table.ColumnHeader>
+                    {/* <Table.ColumnHeader textAlign="right">Válidas</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">Advert.</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">Conflicto</Table.ColumnHeader> */}
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {resumenPorZona.map((z: any) => (
+                    <Table.Row key={z.zonaLabel}>
+                      <Table.Cell><Text fontWeight="semibold">{z.zonaLabel}</Text></Table.Cell>
+                      <Table.Cell textAlign="right">{z.total}</Table.Cell>
+                      <Table.Cell textAlign="right">{z.pendiente}</Table.Cell>
+                      <Table.Cell textAlign="right">{z.confirmado}</Table.Cell>
+                      <Table.Cell textAlign="right">{z.realizado}</Table.Cell>
+                      {/* <Table.Cell textAlign="right">{z.valido}</Table.Cell>
+                      <Table.Cell textAlign="right">{z.advertencia}</Table.Cell>
+                      <Table.Cell textAlign="right">{z.conflicto}</Table.Cell> */}
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table.Root>
+
+              {resumenPorZona.length === 0 && (
+                <Box p={4}><Text color="gray.600">Sin asignaciones para los filtros.</Text></Box>
+              )}
+            </Box>
+          </Box>
 
           <Separator my={6} visibility="hidden" />
         </>
