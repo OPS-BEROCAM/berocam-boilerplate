@@ -59,7 +59,7 @@ export const getQueryString = (params: Record<string, any>): string => {
     let qs: string[] = [];
 
     const append = (key: string, value: any) => {
-        qs.concat(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+    qs = qs.concat(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
     };
 
     const process = (key: string, value: any) => {
