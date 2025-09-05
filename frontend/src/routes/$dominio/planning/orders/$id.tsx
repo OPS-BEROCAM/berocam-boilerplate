@@ -17,7 +17,8 @@ import {
   ServiciosService,
   AsignacionesService,
   ZonasGeograficasService,
-  ServicioAsignadoUpdate
+  ServicioAsignadoUpdate,
+  EstadoConfirmacion
 } from "@/client"
 import { useState, useMemo } from "react"
 import { useDominio } from "@/hooks/useDominio"
@@ -212,7 +213,7 @@ function OrderDetailPage() {
         duracion_total: a.duracion_total ?? 60,
         orden_id: a.orden_id,
         estado_validacion: a.estado_validacion ?? "pendiente",
-        estado_confirmacion: a.estado_confirmacion ?? "confirmado",
+        estado_confirmacion: EstadoConfirmacion.CONFIRMADO,
         ...(a.recurso_id ? { recurso_id: a.recurso_id } : {}),
         ...(a.tecnico_id ? { tecnico_id: a.tecnico_id } : {}),
       }
