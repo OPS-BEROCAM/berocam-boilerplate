@@ -214,61 +214,60 @@ def consultar_disponibilidad(
     # 6) Elegir “mejor alternativa” en el mismo día
     mejor = pick_best_slot(slots, q.prefer_hora)
 
-    # 7) Si no hay huecos, intentar días siguientes (p. ej. +14)
+    # 7) Si no hay huecos, intentar hasta ±7 días (primero delante, luego detrás)
     if mejor is None:
-        max_days = 14
+        max_days = 7  # ← una semana
         for offset in range(1, max_days + 1):
-            cand_date = q.fecha + timedelta(days=offset)
-            j_ini = datetime.combine(cand_date, zona.jornada_inicio)
-            j_fin = datetime.combine(cand_date, zona.jornada_fin)
+            for cand_date in (q.fecha + timedelta(days=offset), q.fecha - timedelta(days=offset)):
+                j_ini = datetime.combine(cand_date, zona.jornada_inicio)
+                j_fin = datetime.combine(cand_date, zona.jornada_fin)
 
-            current_time = j_ini
-            slots_cand: List[Slot] = []
+                current_time = j_ini
+                slots_cand: List[Slot] = []
 
-            while current_time + bloque_duracion <= j_fin:
-                h_ini = current_time.time()
-                h_fin = (current_time + bloque_duracion).time()
+                while current_time + bloque_duracion <= j_fin:
+                    h_ini = current_time.time()
+                    h_fin = (current_time + bloque_duracion).time()
 
-                if not tipo_servicio_id_repr:
-                    estado = "valido"
-                else:
-                    asignacion_simulada = AsignacionParaValidar(
-                        zona_id=zona_id,
-                        tipo_servicio_id=tipo_servicio_id_repr,
-                        fecha=cand_date,
-                        hora_inicio=h_ini,
-                        duracion_total=duracion_total,
-                        estado_validacion="valido",
-                        estado_confirmacion="pendiente",
-                        orden_id=q.orden_id,
-                    )
-                    estado = crud.crud_servicio_asignado.validar_asignacion(
-                        db=db,
-                        empresa_id=empresa.id,
-                        asignacion=asignacion_simulada,
-                        ignore_asignacion_id=q.ignore_asignacion_id,
-                    )
-
-                if estado in ("valido", "advertencia"):
-                    slots_cand.append(
-                        Slot(
+                    if not tipo_servicio_id_repr:
+                        estado = "valido"
+                    else:
+                        asignacion_simulada = AsignacionParaValidar(
+                            zona_id=zona_id,
+                            tipo_servicio_id=tipo_servicio_id_repr,
+                            fecha=cand_date,
                             hora_inicio=h_ini,
-                            hora_fin=h_fin,
-                            capacidad_cumplida=True,
-                            motivos=[] if estado == "valido" else [estado],
+                            duracion_total=duracion_total,
+                            estado_validacion="valido",
+                            estado_confirmacion="pendiente",
+                            orden_id=q.orden_id,
                         )
-                    )
-                current_time += step
+                        estado = crud.crud_servicio_asignado.validar_asignacion(
+                            db=db,
+                            empresa_id=empresa.id,
+                            asignacion=asignacion_simulada,
+                            ignore_asignacion_id=q.ignore_asignacion_id,
+                        )
 
-            mejor_cand = pick_best_slot(slots_cand, q.prefer_hora)
-            if mejor_cand is not None:
-                # devolvemos mejor alternativa de un día distinto
-                return DisponibilidadResponse(
-                    fecha=q.fecha,           # día solicitado originalmente
-                    zona_id=zona_id,
-                    slots=slots,             # slots del día solicitado (vacío)
-                    mejor_alternativa=mejor_cand,
-                )
+                    if estado in ("valido", "advertencia"):
+                        slots_cand.append(
+                            Slot(
+                                hora_inicio=h_ini,
+                                hora_fin=h_fin,
+                                capacidad_cumplida=True,
+                                motivos=[] if estado == "valido" else [estado],
+                            )
+                        )
+                    current_time += step
+
+                mejor_cand = pick_best_slot(slots_cand, q.prefer_hora)
+                if mejor_cand is not None:
+                    return DisponibilidadResponse(
+                        fecha=q.fecha,        
+                        zona_id=zona_id,
+                        slots=slots,          
+                        mejor_alternativa=mejor_cand,  
+                    )
 
     # 8) Respuesta normal (con o sin mejor_alternativa)
     return DisponibilidadResponse(
