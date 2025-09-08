@@ -18,6 +18,8 @@ from app.schemas.disponibilidad import (
     Slot,
 )
 
+from app.services.horario_zona import horario_para_fecha
+
 router = APIRouter(prefix="/disponibilidad", tags=["disponibilidad"])
 
 STEP_MINUTES = 15  # tamaño de slot
@@ -84,9 +86,6 @@ def consultar_disponibilidad(
     zona = crud.crud_zona_geografica.get(db, zona_id)
     if zona is None or zona.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Zona no válida")
-    # extra: jornada coherente
-    if zona.jornada_inicio >= zona.jornada_fin:
-        raise HTTPException(status_code=400, detail="Jornada inválida para la zona")
 
     # --- Duración y tipo-servicio "representativo" ---
     tipo_servicio_id_repr: Optional[UUID] = q.tipo_servicio_id  # para validar reglas
@@ -104,9 +103,7 @@ def consultar_disponibilidad(
             zona = crud.crud_zona_geografica.get(db, zona_id)
             if zona is None or zona.empresa_id != empresa.id:
                 raise HTTPException(status_code=404, detail="Zona de la orden no válida")
-            if zona.jornada_inicio >= zona.jornada_fin:
-                raise HTTPException(status_code=400, detail="Jornada inválida para la zona de la orden")
-
+           
         detalles = getattr(orden, "detalles", None)
         if detalles:
             duraciones: List[tuple[UUID, int]] = []
@@ -159,57 +156,63 @@ def consultar_disponibilidad(
     step = timedelta(minutes=STEP_MINUTES)
     bloque_duracion = timedelta(minutes=duracion_total)
 
-    jornada_inicio_dt = datetime.combine(q.fecha, zona.jornada_inicio)
-    jornada_fin_dt = datetime.combine(q.fecha, zona.jornada_fin)
-    
-
-    current_time = jornada_inicio_dt
-    hoy = date.today()
-    if q.fecha == hoy:
-        now = datetime.now()
-        if now >= jornada_fin_dt:
-            # No hay horas hoy → seguiremos buscando alternativa más abajo
-            pass
-        else:
-            current_time = max(current_time, _ceil_to_step(now, STEP_MINUTES))
-       
-            
+    es_festivo = False #TODO: Integrar calendario de festivos cuando exista
+    jornada = horario_para_fecha(zona, q.fecha, es_festivo=es_festivo)
+              
     slots: List[Slot] = []
-    while current_time + bloque_duracion <= jornada_fin_dt:
-        hora_inicio = current_time.time()
-        hora_fin = (current_time + bloque_duracion).time()
-
-        if not tipo_servicio_id_repr:
-            estado = "valido"
+    
+    if jornada:
+        j_ini, j_fin = jornada
+        if j_ini >= j_fin:
+            # Jornada mal configurada → sin slots 
+            jornada_inicio_dt = jornada_fin_dt = None
         else:
-            asignacion_simulada = AsignacionParaValidar(
-                zona_id=zona_id,
-                tipo_servicio_id=tipo_servicio_id_repr,
-                fecha=q.fecha,
-                hora_inicio=hora_inicio,
-                duracion_total=duracion_total,
-                estado_validacion="valido",
-                estado_confirmacion="pendiente",
-                orden_id=q.orden_id,
-            )
-            estado = crud.crud_servicio_asignado.validar_asignacion(
-                db=db,
-                empresa_id=empresa.id,
-                asignacion=asignacion_simulada,
-                ignore_asignacion_id=q.ignore_asignacion_id,
-            )
+            jornada_inicio_dt = datetime.combine(q.fecha, j_ini)
+            jornada_fin_dt = datetime.combine(q.fecha, j_fin)
 
-        if estado in ("valido", "advertencia"):
-            slots.append(
-                Slot(
-                    hora_inicio=hora_inicio,
-                    hora_fin=hora_fin,
-                    capacidad_cumplida=True,
-                    motivos=[] if estado == "valido" else [estado],
-                )
-            )
+            current_time = jornada_inicio_dt
+            hoy = date.today()
+            if q.fecha == hoy:
+                now = datetime.now()
+                if now < jornada_fin_dt:
+                    current_time = max(current_time, _ceil_to_step(now, STEP_MINUTES))
 
-        current_time += step
+            while current_time and (current_time + bloque_duracion <= jornada_fin_dt):
+                hora_inicio = current_time.time()
+                hora_fin = (current_time + bloque_duracion).time()
+
+                if not tipo_servicio_id_repr:
+                    estado = "valido"
+                else:
+                    asignacion_simulada = AsignacionParaValidar(
+                        zona_id=zona_id,
+                        tipo_servicio_id=tipo_servicio_id_repr,
+                        fecha=q.fecha,
+                        hora_inicio=hora_inicio,
+                        duracion_total=duracion_total,
+                        estado_validacion="valido",
+                        estado_confirmacion="pendiente",
+                        orden_id=q.orden_id,
+                    )
+                    estado = crud.crud_servicio_asignado.validar_asignacion(
+                        db=db,
+                        empresa_id=empresa.id,
+                        asignacion=asignacion_simulada,
+                        ignore_asignacion_id=q.ignore_asignacion_id,
+                    )
+
+                if estado in ("valido", "advertencia"):
+                    slots.append(
+                        Slot(
+                            hora_inicio=hora_inicio,
+                            hora_fin=hora_fin,
+                            capacidad_cumplida=True,
+                            motivos=[] if estado == "valido" else [estado],
+                        )
+                    )
+
+                current_time += step
+
 
     # 6) Elegir “mejor alternativa” en el mismo día
     mejor = pick_best_slot(slots, q.prefer_hora)
@@ -219,13 +222,21 @@ def consultar_disponibilidad(
         max_days = 7  # ← una semana
         for offset in range(1, max_days + 1):
             for cand_date in (q.fecha + timedelta(days=offset), q.fecha - timedelta(days=offset)):
-                j_ini = datetime.combine(cand_date, zona.jornada_inicio)
-                j_fin = datetime.combine(cand_date, zona.jornada_fin)
+                # jornada del candidato (respeta sab/dom/festivo)
+                jornada_cand = horario_para_fecha(zona, cand_date, es_festivo=False)
+                if not jornada_cand:
+                    continue
+                j_ini, j_fin = jornada_cand
+                if j_ini >= j_fin:
+                    continue
 
-                current_time = j_ini
+                j_ini_dt = datetime.combine(cand_date, j_ini)
+                j_fin_dt = datetime.combine(cand_date, j_fin)
+
+                current_time = j_ini_dt
                 slots_cand: List[Slot] = []
 
-                while current_time + bloque_duracion <= j_fin:
+                while current_time + bloque_duracion <= j_fin_dt:
                     h_ini = current_time.time()
                     h_fin = (current_time + bloque_duracion).time()
 

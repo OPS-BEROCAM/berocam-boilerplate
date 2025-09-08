@@ -1,9 +1,9 @@
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Time, ForeignKey
+from sqlalchemy import String, Time, ForeignKey, Boolean, CheckConstraint
 from datetime import time
 from uuid import UUID, uuid4
 from app.models.base import Base
-from typing import List
+from typing import List, Optional
 
 class ZonaGeografica(Base):
     __tablename__ = "zona_geografica"
@@ -11,13 +11,36 @@ class ZonaGeografica(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     nombre: Mapped[str] = mapped_column(String(100), nullable=False)
+    
+    # Jornada por defecto (L-V)
     jornada_inicio: Mapped[time] = mapped_column(Time)
     jornada_fin: Mapped[time] = mapped_column(Time)
 
+    # Sábado
+    sabado_habil: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sabado_inicio: Mapped[time] = mapped_column(Time, nullable=True)
+    sabado_fin: Mapped[time] = mapped_column(Time, nullable=True)
+
+    # Domingo
+    domingo_habil: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    domingo_inicio: Mapped[time] = mapped_column(Time, nullable=True)
+    domingo_fin: Mapped[time] = mapped_column(Time, nullable=True)
+
+    # Festivos (horario genérico para cualquier festivo)
+    festivo_habil:  Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    festivo_inicio: Mapped[Optional[time]] = mapped_column(Time, nullable=True)
+    festivo_fin:    Mapped[Optional[time]] = mapped_column(Time, nullable=True)
+    
     recursos: Mapped[List["Recurso"]] = relationship(back_populates="zona")
     servicios_asignados: Mapped[List["ServicioAsignado"]] = relationship(back_populates="zona")
 
-
+    __table_args__ = (
+        # checks condicionales: si está habilitado, exige rango válido
+        CheckConstraint("jornada_inicio < jornada_fin", name="chk_lv_inicio_fin"),
+        CheckConstraint("(sabado_habil = false) OR (sabado_inicio IS NOT NULL AND sabado_fin IS NOT NULL AND sabado_inicio < sabado_fin)", name="chk_sabado_rango"),
+        CheckConstraint("(domingo_habil = false) OR (domingo_inicio IS NOT NULL AND domingo_fin IS NOT NULL AND domingo_inicio < domingo_fin)", name="chk_domingo_rango"),
+        CheckConstraint("(festivo_habil = false) OR (festivo_inicio IS NOT NULL AND festivo_fin IS NOT NULL AND festivo_inicio < festivo_fin)", name="chk_festivo_rango"),
+    )
 
 
 

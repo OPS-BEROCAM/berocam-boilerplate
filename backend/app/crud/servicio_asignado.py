@@ -6,11 +6,13 @@ from datetime import datetime, timedelta
 from app.models.servicio_asignado import ServicioAsignado
 from app.models.tipo_servicio_recurso import TipoServicioRecurso
 from app.models.recurso import Recurso
+from app.models.zona_geografica import ZonaGeografica
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
     ServicioAsignadoUpdate,
     EstadoValidacion,
 )
+from app.services.horario_zona import horario_para_fecha
 
 class CRUDServicioAsignado:
     def get(self, db: Session, id: UUID):
@@ -77,13 +79,36 @@ class CRUDServicioAsignado:
         ignore_asignacion_id: UUID | None = None,
     ) -> EstadoValidacion:
         """
-        Valida si la asignación cumple con la disponibilidad de recursos para el tipo de servicio y zona.
+        Valida si la asignación cumple con el horario de la zona y la disponibilidad
+        de recursos para el tipo de servicio y zona.
 
-        Mejoras:
-        - Si la asignación viene de la misma ORDEN (asignacion.orden_id), excluimos esas filas para no “auto-bloquear”.
-        - Si se está actualizando una asignación existente, puedes pasar ignore_asignacion_id para excluirla del solapamiento.
+        - Excluye asignaciones de la misma ORDEN (si viene orden_id).
+        - En update, puedes pasar ignore_asignacion_id para excluirse a sí misma
         """
 
+        # 0) Respetar horario de la zona (L-V / sábado / domingo / festivo)
+        fecha = asignacion.fecha
+        zona = db.get(ZonaGeografica, asignacion.zona_id)
+        if not zona:
+            return EstadoValidacion.conflicto
+
+        es_festivo = False  # TODO: integrar calendario real cuando exista
+        jornada = horario_para_fecha(zona, fecha, es_festivo=es_festivo)
+        if not jornada:
+            return EstadoValidacion.conflicto
+
+        j_ini, j_fin = jornada
+        if not (j_ini < j_fin):
+            return EstadoValidacion.conflicto
+
+        hora_inicio_dt = datetime.combine(fecha, asignacion.hora_inicio)
+        hora_fin_dt = hora_inicio_dt + timedelta(minutes=asignacion.duracion_total)
+
+        # inicio y fin deben quedar dentro de la franja disponible del día
+        if not (asignacion.hora_inicio >= j_ini and hora_fin_dt.time() <= j_fin):
+            return EstadoValidacion.conflicto
+        
+    
         # 1) Requerimientos
         requerimientos = db.execute(
             select(TipoServicioRecurso).where(
@@ -96,10 +121,6 @@ class CRUDServicioAsignado:
             return EstadoValidacion.advertencia
 
         # 2) Ventana de tiempo de la asignación a validar
-        fecha = asignacion.fecha
-        hora_inicio_dt = datetime.combine(fecha, asignacion.hora_inicio)
-        hora_fin_dt = hora_inicio_dt + timedelta(minutes=asignacion.duracion_total)
-
         for req in requerimientos:
             # 3) Recursos disponibles de ese tipo en zona y fecha
             recursos_disponibles = db.execute(
