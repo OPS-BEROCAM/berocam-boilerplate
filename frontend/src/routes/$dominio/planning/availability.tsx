@@ -1,5 +1,5 @@
 // src/routes/$dominio/planning/availability.tsx
-import { useMemo, useEffect } from "react"
+import { useMemo, useEffect, useState } from "react"
 import {
   Box,
   Button,
@@ -202,17 +202,13 @@ function PantallaDisponibilidad() {
   const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
     normalizeResponse(data)
 
-  // Mejor alternativa (si el back la aporta como mejor_alternativa o alternativa)
-  // const alternativa = useMemo(() => {
-  //   const altRaw = data?.mejor_alternativa ?? data?.alternativa
-  //   if (!altRaw) return null
-  //   const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t ?? "").slice(0, 5))
-  //   return {
-  //     fecha: altRaw.fecha ?? data?.fecha_sugerida ?? null, // si el back no envía fecha, quedará null
-  //     hora_inicio: toHHmm(altRaw.hora_inicio ?? altRaw.hora),
-  //     zona_id: String(altRaw.zona_id ?? data?.zona_id ?? zonaId ?? ""),
-  //   }
-  // }, [data, zonaId])
+  // ← Mostrar solo 10 por defecto + "Mostrar más"
+  const [visibleCount, setVisibleCount] = useState(10)
+  useEffect(() => {
+    setVisibleCount(10)
+  }, [zonaId, tipoServicioId, fecha, search.orderId])
+  const visibleSlots = useMemo(() => slots.slice(0, visibleCount), [slots, visibleCount])
+  const hasMore = visibleCount < slots.length
 
   const total = slots.length
   const totalValido = slots.filter((s) => s.estado === "valido").length
@@ -400,37 +396,6 @@ function PantallaDisponibilidad() {
         </Stat.Root>
       </Grid>
 
-      {/* Mejor alternativa (si la hay)
-      {!isLoading && alternativa && (
-        <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" p={3}>
-          <HStack gap={3}>
-            <Heading size="sm">Mejor alternativa:</Heading>
-            <Text color="fg.muted">
-              Te sugerimos {alternativa.hora_inicio}
-              {alternativa.fecha ? ` el ${moment(alternativa.fecha).format("ddd D MMM YYYY")}` : ""}.
-            </Text>
-            {alternativa.fecha && (
-              <Button
-                size="sm"
-                variant="subtle"
-                onClick={() => setValue("fecha", alternativa.fecha!)}
-              >
-                Ver ese día
-              </Button>
-            )}
-            <Button
-              size="sm"
-              onClick={() =>
-                openCreateAt(alternativa.hora_inicio, alternativa.fecha || undefined)
-              }
-            >
-              Usar esta hora
-            </Button>
-          </HStack>
-        </Box>
-      )} */}
-
-
       {/* Estado de carga/errores / resultados */}
       {!enabled ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
@@ -450,7 +415,7 @@ function PantallaDisponibilidad() {
       ) : (
         <>
           <Grid templateColumns={`repeat(${cols}, minmax(0, 1fr))`} gap={3}>
-            {slots.map((b, idx) => {
+            {visibleSlots.map((b, idx) => {
               const color =
                 (b.estado === "valido" && estadoColors.valido) ||
                 (b.estado === "advertencia" && estadoColors.advertencia) ||
@@ -477,6 +442,17 @@ function PantallaDisponibilidad() {
               )
             })}
           </Grid>
+
+          {hasMore && (
+            <Flex justify="center" mt={3}>
+              <Button
+                variant="subtle"
+                onClick={() => setVisibleCount(c => Math.min(c + 10, slots.length))}
+              >
+                Mostrar más ({Math.min(slots.length - visibleCount, 10)} más)
+              </Button>
+            </Flex>
+          )}
 
           <Flex justify="flex-end" mt={4}>
             <Button
