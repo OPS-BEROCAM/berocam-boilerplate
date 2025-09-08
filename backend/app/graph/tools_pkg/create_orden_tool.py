@@ -842,10 +842,10 @@ class CreateOrdenTools:
 
             # --- EMAIL: notificar alta de servicio ---
             try:
-                email_to = "jesusvelasquezg@icloud.com"
+                email_to = "agv@berocam.es"
 
                 # Construye un texto legible para el template
-                texto_mensaje = (
+                texto_servicio = (
                     f"Orden {echo['orden']['id']} registrada para {echo['cliente']['nombre']} "
                     f"{echo['cliente']['apellido_1']} {echo['cliente']['apellido_2'] or ''}. "
                     f"Programado: {echo['asignacion'].get('fecha','')} "
@@ -854,10 +854,9 @@ class CreateOrdenTools:
                 ).strip()
 
                 if self.log:
-                    self.log.info("✉️ texto_mensaje=%r (len=%d)", texto_mensaje, len(texto_mensaje))
+                    self.log.info("✉️ texto_servicio=%r (len=%d)", texto_servicio, len(texto_servicio))
 
-                # Genera el HTML (corrige la clave del contexto en la función: "texto_servicio", sin espacio)
-                email_data = generate_new_service_email(email_to, texto_mensaje)
+                email_data = generate_new_service_email(email_to=email_to, texto_servicio=texto_servicio)
                 
                 if self.log:
                     self.log.info("📧 Enviando correo de alta de servicio a %s", email_to)

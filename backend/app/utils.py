@@ -117,14 +117,13 @@ def send_email(*, email_to: str, subject: str = "", html_content: str = "") -> N
     else:
         raise Exception("❌ No hay configuración válida para enviar correos: falta SMTP o credenciales Graph API")
 
-def generate_new_service_email(email_to: str, texto_mensaje: str) -> EmailData:
+def generate_new_service_email(email_to: str, texto_servicio: str) -> EmailData:
     subject = "SOLICITUD DE SERVICIO"
     html_content = render_email_template(
-        template_name="alta_servicio.html",
-        context={
-            "texto_servicio": texto_mensaje,   # <-- sin espacio
-            "texto_mensaje": texto_mensaje,    # <-- por si el template usa este
-        },
+    template_name="alta_servicio.html",
+    context={
+            "texto_servicio": texto_servicio,
+    }
     )
     return EmailData(html_content=html_content, subject=subject)
 
