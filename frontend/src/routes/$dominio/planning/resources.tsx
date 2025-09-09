@@ -337,7 +337,11 @@ function PlanningResourcesPage() {
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
     ;(recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
-    return ["__all__", ...Array.from(set).sort()]
+    {
+      const arr = Array.from(set)
+      arr.sort() // ordena la copia local, no toca nada externo
+      return ["__all__", ...arr]
+    }
   }, [recursos])
 
   const recursosFiltrados = useMemo(() => {

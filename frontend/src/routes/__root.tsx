@@ -3,30 +3,31 @@ import React, { Suspense } from "react"
 
 import NotFound from "@/components/Common/NotFound"
 
-const loadDevtools = () =>
-  Promise.all([
-    import("@tanstack/router-devtools"),
-    import("@tanstack/react-query-devtools"),
-  ]).then(([routerDevtools, reactQueryDevtools]) => {
-    return {
+// ⚠️ Solo definimos la carga perezosa en DEV
+const Devtools = 
+  import.meta.env.DEV
+  ? React.lazy(async () => {
+      const [{ TanStackRouterDevtools }, { ReactQueryDevtools }] = await Promise.all([
+        import("@tanstack/router-devtools"),
+        import("@tanstack/react-query-devtools"),
+      ])
+      return {
       default: () => (
         <>
-          <routerDevtools.TanStackRouterDevtools />
-          <reactQueryDevtools.ReactQueryDevtools />
+          <TanStackRouterDevtools />
+          <ReactQueryDevtools initialIsOpen={false}/>
         </>
       ),
     }
   })
-
-const TanStackDevtools =
-  process.env.NODE_ENV === "production" ? () => null : React.lazy(loadDevtools)
+  : () => null // en PROD no renderiza nada y NO hay imports
 
 export const rootRoute = createRootRoute({
   component: () => (
     <>
       <Outlet />
-      <Suspense>
-        <TanStackDevtools />
+      <Suspense fallback={null}>
+        <Devtools />
       </Suspense>
     </>
   ),

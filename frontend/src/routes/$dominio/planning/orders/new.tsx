@@ -8,7 +8,7 @@ import { DominioLayoutRoute } from "../../_layout"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
     chakra, Box, Button, Container, Heading, HStack, VStack, Input, Spinner, Text,
-    Tabs, Table, Tag, Alert, Flex
+    Tabs, Table, Alert, Flex
 } from "@chakra-ui/react"
 import {
     UsersService,
@@ -21,7 +21,7 @@ import {
 } from "@/client"
 import { ClienteModal } from "@/components/Clientes/ClientesModal"
 import { Field } from "@/components/ui/field"
-import React, { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useDominio } from "@/hooks/useDominio"
 
@@ -656,13 +656,6 @@ function LineaPicker({
     const [precioUnitario, setPrecioUnitario] = useState<number>(0)
 
     const total = calcTotal(cantidad, precioUnitario)
-
-    const reset = () => {
-        setServicioId("")
-        setCantidad(1)
-        setDescripcion("")
-        setPrecioUnitario(0)
-    }
 
     return (
         <Flex w="full" gap={3} align="end" wrap="nowrap">

@@ -105,7 +105,7 @@ function PlanningDashboardPage() {
     if (zonaFilter !== "__all__") list = list.filter((a) => String(a.zona_id) === zonaFilter)
     if (tipoFilter !== "__all__") list = list.filter((a) => String(a.tipo_servicio_id) === tipoFilter)
     // ordenamos por hora
-    return list.sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio)))
+    return [...list].sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio)))
   }, [asignaciones, fecha, zonaFilter, tipoFilter])
 
   // KPIs
@@ -139,7 +139,11 @@ function PlanningDashboardPage() {
       if (a.estado_validacion === "advertencia") z.advertencia += 1
       if (a.estado_validacion === "conflicto") z.conflicto += 1
     })
-    return Array.from(map.values()).sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
+{
+      const arr = Array.from(map.values())
+      arr.sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
+      return arr
+    }  
   }, [asignacionesFiltradas, zonaName])
 
   return (

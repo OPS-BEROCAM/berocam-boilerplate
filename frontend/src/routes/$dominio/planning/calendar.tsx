@@ -1,5 +1,5 @@
 // src/routes/$dominio/planning/calendar.tsx
-import { useMemo, useState, useRef } from "react"
+import { useMemo, useState } from "react"
 import {
   Box,
   Button,
@@ -228,9 +228,8 @@ function PlanningCalendar() {
     const map = new Map<string, any[]>()
     for (const ev of events) {
       const key = moment(ev.start).format("YYYY-MM-DD")
-      const arr = map.get(key)
-      if (arr) arr.push(ev)
-      else map.set(key, [ev])
+      const prev = map.get(key)
+      map.set(key, prev ? [...prev, ev] : [ev])
     }
     return map
   }, [events])
@@ -423,22 +422,8 @@ function PlanningCalendar() {
     )
   }
 
-  const DateHeaderWithLink = ({ label, date }: any) => {
-    const key = moment(date).format("YYYY-MM-DD")
-    const items = eventsByDay.get(key) ?? []
-    const count = items.length
-
-    const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.preventDefault()
-      e.stopPropagation()
-      const cell =
-        (e.currentTarget.closest(".rbc-date-cell") as HTMLElement) ||
-        (e.currentTarget as HTMLElement)
-      const rect = cell.getBoundingClientRect()
-      openOverlayFromRect(rect, items, date)
-    }
-
-    return (
+  const DateHeaderWithLink = ({ label }: any) => {
+      return (
       <Box display="flex" flexDirection="column" alignItems="flex-start" gap={0}>
         <Text as="span">{label}</Text>
         {/* {count > 1 && (

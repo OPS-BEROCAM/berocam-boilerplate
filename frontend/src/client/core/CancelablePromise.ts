@@ -26,7 +26,8 @@ export class CancelablePromise<T> implements Promise<T> {
     #isResolved: boolean;
     #isRejected: boolean;
     #isCancelled: boolean;
-    readonly #cancelHandlers: (() => void)[];
+    // Quitar readonly para poder reasignar el array de handlers de forma inmutable
+    #cancelHandlers: (() => void)[];
     readonly #promise: Promise<T>;
     #resolve?: (value: T | PromiseLike<T>) => void;
     #reject?: (reason?: any) => void;
@@ -66,7 +67,8 @@ export class CancelablePromise<T> implements Promise<T> {
                 if (this.#isResolved || this.#isRejected || this.#isCancelled) {
                     return;
                 }
-                this.#cancelHandlers.push(cancelHandler);
+                // Reemplazo inmutable del array (evita push sobre posibles arrays congelados)
+                this.#cancelHandlers = [...this.#cancelHandlers, cancelHandler];
             };
 
             Object.defineProperty(onCancel, 'isResolved', {
@@ -113,7 +115,9 @@ export class CancelablePromise<T> implements Promise<T> {
         this.#isCancelled = true;
         if (this.#cancelHandlers.length) {
             try {
-                for (const cancelHandler of this.#cancelHandlers) {
+                // Ejecutar una copia para evitar efectos de modificación durante la iteración
+                const handlers = this.#cancelHandlers.slice();
+                for (const cancelHandler of handlers) {
                     cancelHandler();
                 }
             } catch (error) {
@@ -121,7 +125,8 @@ export class CancelablePromise<T> implements Promise<T> {
                 return;
             }
         }
-        this.#cancelHandlers.length = 0;
+        // Reasignar a un nuevo array (en vez de mutar length)
+        this.#cancelHandlers = [];
         if (this.#reject) this.#reject(new CancelError('Request aborted'));
     }
 
