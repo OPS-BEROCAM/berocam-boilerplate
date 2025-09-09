@@ -79,13 +79,14 @@ function OrderDetailPage() {
 
   const zonaNombre = useMemo(() => {
     const m = new Map<string, string>()
-      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: any) => {
       const key = String(id ?? "")
       if (!key) return "—"
-      return m.get(key) ?? key.slice(0, 6) // fallback corto si no está en el map
+      return m.get(key) ?? key.slice(0, 6)
     }
   }, [zonas])
+
   // Catálogo de servicios
   const { data: servicios } = useQuery({
     queryKey: ["servicios"],
@@ -117,7 +118,7 @@ function OrderDetailPage() {
     staleTime: 30_000,
   })
 
-  // Asignación MÁS RECIENTE (para mostrar) y PRIMERA (para auto-confirmar)
+  // Asignación MÁS RECIENTE (visible)
   const toTS = (a: any) => {
     const f = String(a.fecha ?? "")
     const h = String(a.hora_inicio ?? "")
@@ -126,25 +127,20 @@ function OrderDetailPage() {
     const t = Date.parse(iso)
     return isNaN(t) ? 0 : t
   }
-
-  // Usamos la más reciente como "visible" en etiquetas
   const asignacionActual = useMemo(() => {
     if (!asignaciones?.length) return null
-    return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null // más reciente
+    return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null
   }, [asignaciones])
-
-
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
-      ; (servicios ?? []).forEach((s: any) =>
-        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
-      )
+    ;(servicios ?? []).forEach((s: any) =>
+      m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+    )
     return (sid?: string) =>
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
 
-  // Prefill disponibilidad (se mantiene por compatibilidad aunque el botón no se use aquí)
   const prefillAvailability = useMemo(() => {
     const detalles = ((orden as any)?.detalles ?? []) as Array<{ servicio_id: string }>
     const servicioId =
@@ -177,10 +173,10 @@ function OrderDetailPage() {
   const addLinea = useMutation({
     mutationFn: async () =>
       DetalleOrdenServicioService.detalleOrdenServicioCrearDetalleOrdenServicio({
-        orden_id: id as any,                 // importa para vincular a la orden
+        orden_id: id as any,
         servicio_id: nuevoServicioId as any,
         cantidad,
-        descripcion,                          // detalles libres
+        descripcion,
         precio_unitario: precioUnitario,
         total: totalLinea,
       }),
@@ -202,10 +198,32 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo eliminar"),
   })
 
+  // === NUEVO: modal para conflicto de validación ===
+  const [forceDialogOpen, setForceDialogOpen] = useState(false)
+  const [forceAsignacion, setForceAsignacion] = useState<any | null>(null)
+  const [forceMode, setForceMode] = useState<"confirmar" | "finalizar">("confirmar")
+
+  const conflictDescription = (a: any) => {
+    const arr =
+      (a?.motivos_conflicto as string[]) ||
+      (a?.motivos as string[]) ||
+      (a?.detalle_validacion as string[]) ||
+      (a?.conflictos as string[]) ||
+      null
+    if (Array.isArray(arr) && arr.length) return arr.join(" · ")
+    const str =
+      (a?.motivo_conflicto as string) ||
+      (a?.detalle_conflicto as string) ||
+      (a?.validacion_mensaje as string) ||
+      ""
+    return str || "La validación devolvió 'conflicto' (capacidad, solapamientos o restricciones horarias)."
+  }
+
   const confirmarPrimeraAsignacion = useMutation({
     mutationKey: ["confirmar-primera-asignacion", id],
-    mutationFn: async (a: any) => {
-      const payload: ServicioAsignadoUpdate = {
+    mutationFn: async (input: { a: any; force?: boolean }) => {
+      const a = input.a
+      const payload: any = {
         zona_id: a.zona_id,
         tipo_servicio_id: a.tipo_servicio_id,
         fecha: a.fecha,
@@ -216,8 +234,13 @@ function OrderDetailPage() {
         estado_confirmacion: EstadoConfirmacion.CONFIRMADO,
         ...(a.recurso_id ? { recurso_id: a.recurso_id } : {}),
         ...(a.tecnico_id ? { tecnico_id: a.tecnico_id } : {}),
-      }
-      return AsignacionesService.asignacionesActualizarAsignacion(String(a.id), payload)
+      } as any
+
+      return AsignacionesService.asignacionesActualizarAsignacion(
+        String(a.id),
+        payload,
+        input.force === true // <- clave: forzar va en QUERY
+      )
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
@@ -227,43 +250,29 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo confirmar la asignación"),
   })
 
-
-  // RESOLVER ASIGNACIÓN ACTUAL (mismo estilo que confirmar; cambia el valor a "resuelta")
+  // === NUEVO: Finalizar (resolver) con soporte de ?forzar= ===
   const resolverAsignacionActual = useMutation({
     mutationKey: ["resolver-asignacion-actual", id],
-    mutationFn: async (a: any) => {
-      const Svc: any = AsignacionesService as any
+    mutationFn: async (input: { a: any; force?: boolean }) => {
+      const a = input.a
+      const payload: ServicioAsignadoUpdate = {
+        zona_id: a.zona_id,
+        tipo_servicio_id: a.tipo_servicio_id,
+        fecha: a.fecha,
+        hora_inicio: a.hora_inicio,
+        duracion_total: a.duracion_total ?? 60,
+        orden_id: a.orden_id,
+        estado_validacion: a.estado_validacion ?? "pendiente",
+        estado_confirmacion: "realizado",
+        ...(a.recurso_id ? { recurso_id: a.recurso_id } : {}),
+        ...(a.tecnico_id ? { tecnico_id: a.tecnico_id } : {}),
+      } as any
 
-      // (0) Endpoint específico solo para estado de confirmación
-      if (Svc.asignacionesActualizarConfirmacion)
-        return Svc.asignacionesActualizarConfirmacion(a.id, { estado_confirmacion: "realizado" })
-      if (Svc.asignacionesPatchConfirmacion)
-        return Svc.asignacionesPatchConfirmacion(a.id, { estado_confirmacion: "realizado" })
-
-      // (1) PATCH genérico
-      if (Svc.asignacionesPartialUpdate)
-        return Svc.asignacionesPartialUpdate(a.id, { estado_confirmacion: "realizado" })
-      if (Svc.partialUpdate)
-        return Svc.partialUpdate(a.id, { estado_confirmacion: "realizado" })
-
-      // (2) PUT con cuerpo completo (fallback)
-      const update = Svc.asignacionesActualizarAsignacion || Svc.asignacionesUpdate || Svc.update
-      if (update) {
-        const payload: any = {
-          zona_id: a.zona_id,
-          tipo_servicio_id: a.tipo_servicio_id,
-          fecha: a.fecha,
-          hora_inicio: a.hora_inicio,
-          duracion_total: a.duracion_total ?? 60,
-          orden_id: a.orden_id,
-          ...("recurso_id" in a ? { recurso_id: a.recurso_id } : {}),
-          ...("tecnico_id" in a ? { tecnico_id: a.tecnico_id } : {}),
-          ...("estado_validacion" in a ? { estado_validacion: a.estado_validacion } : {}),
-          estado_confirmacion: "realizado",
-        }
-        return update(a.id, payload)
-      }
-      throw new Error("No hay endpoint para actualizar la asignación")
+      return AsignacionesService.asignacionesActualizarAsignacion(
+        String(a.id),
+        payload,
+        input.force === true // <- clave: forzar va en QUERY
+      )
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
@@ -274,8 +283,10 @@ function OrderDetailPage() {
   })
 
   const cambiarEstado = useMutation({
-    mutationFn: (nuevo_estado: string) =>
-      OrdenServicioService.ordenServicioCambiarEstadoOrden(id, { nuevo_estado } as any),
+    mutationFn: (arg: string | { nuevo_estado: string; forzar?: boolean }) => {
+      const payload = typeof arg === "string" ? { nuevo_estado: arg } : arg
+      return OrdenServicioService.ordenServicioCambiarEstadoOrden(id, payload as any)
+    },
     onSuccess: () => {
       showSuccessToast("Estado actualizado")
       qc.invalidateQueries({ queryKey: ["orden", id] })
@@ -311,7 +322,7 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo actualizar la línea"),
   })
 
-  // ---- Renders condicionales (después de TODOS los hooks) ----
+  // ---- Renders condicionales ----
   if (isLoading) {
     return (
       <Box display="flex" justifyContent="center" py={10}>
@@ -331,7 +342,7 @@ function OrderDetailPage() {
 
   return (
     <Container maxW="full" py={6}>
-      {/* Cabecera: título/cliente a la izquierda + estado/botones a la derecha */}
+      {/* Cabecera */}
       <Box mb={4}>
         <Flex
           direction={{ base: "column", md: "row" }}
@@ -339,7 +350,6 @@ function OrderDetailPage() {
           align={{ base: "stretch", md: "flex-start" }}
           gap={1}
         >
-          {/* Izquierda: título + cliente/dirección */}
           <Box flex="1 1 auto">
             <Heading size="lg" mb={1}>Orden #{idShort}</Heading>
             <Text color="fg.muted">
@@ -347,15 +357,8 @@ function OrderDetailPage() {
             </Text>
           </Box>
 
-          {/* Derecha: estado + acciones */}
-          <Box
-            borderWidth="1px"
-            borderRadius="lg"
-            bg="white"
-            p={3}
-            flexShrink={0}
-            alignSelf={{ base: "stretch", md: "flex-start" }}
-          >
+          {/* Estado + acciones */}
+          <Box borderWidth="1px" borderRadius="lg" bg="white" p={3} flexShrink={0} alignSelf={{ base: "stretch", md: "flex-start" }}>
             <HStack gap={6}>
               <Tag.Root><Tag.Label>Estado: {orden.estado}</Tag.Label></Tag.Root>
               <HStack gap={2}>
@@ -363,11 +366,16 @@ function OrderDetailPage() {
                   size="sm"
                   onClick={() => {
                     const visible = asignacionActual
+                    if (visible?.estado_validacion === "conflicto") {
+                      setForceAsignacion(visible)
+                      setForceMode("confirmar")
+                      setForceDialogOpen(true)
+                      return
+                    }
                     cambiarEstado.mutate("confirmada", {
                       onSuccess: () => {
                         if (visible?.id) {
-                          // Pasamos TODO el objeto para poder hacer PUT completo si hace falta
-                          confirmarPrimeraAsignacion.mutate(visible)
+                          confirmarPrimeraAsignacion.mutate({ a: visible })
                         }
                       },
                     })
@@ -380,10 +388,16 @@ function OrderDetailPage() {
                   size="sm"
                   onClick={() => {
                     const visible = asignacionActual
+                    if (visible?.estado_validacion === "conflicto") {
+                      setForceAsignacion(visible)
+                      setForceMode("finalizar")
+                      setForceDialogOpen(true)
+                      return
+                    }
                     cambiarEstado.mutate("finalizada", {
                       onSuccess: () => {
                         if (visible?.id) {
-                          resolverAsignacionActual.mutate(visible)
+                          resolverAsignacionActual.mutate({ a: visible, force: false })
                         }
                       },
                     })
@@ -429,7 +443,6 @@ function OrderDetailPage() {
                   const info = servicioInfo(String(d.servicio_id))
                   return (
                     <Table.Row key={d.id}>
-                      {/* Servicio (nombre + descripción de catálogo) */}
                       <Table.Cell>
                         <VStack align="start" gap={0}>
                           <Text fontWeight="semibold" fontSize="sm">
@@ -442,14 +455,10 @@ function OrderDetailPage() {
                           )}
                         </VStack>
                       </Table.Cell>
-
-                      {/* Detalles libres de la línea */}
                       <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
-
                       <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
                       <Table.Cell textAlign="right">{money(d.precio_unitario)}</Table.Cell>
                       <Table.Cell textAlign="right">{money(d.total)}</Table.Cell>
-
                       <Table.Cell textAlign="right">
                         <HStack justify="end" gap={2}>
                           <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
@@ -503,24 +512,20 @@ function OrderDetailPage() {
                     gap={3}
                     w="full"
                   >
-                    {/* Izquierda: chips informativos */}
                     <HStack gap={2} wrap="wrap">
-
                       <Tag.Root><Tag.Label>Fecha: {asignacionActual.fecha}</Tag.Label></Tag.Root>
                       <Tag.Root><Tag.Label>Hora: {String(asignacionActual.hora_inicio ?? "").slice(0, 5)}</Tag.Label></Tag.Root>
                       {"duracion_total" in asignacionActual && (
                         <Tag.Root><Tag.Label>Duración: {asignacionActual.duracion_total} min</Tag.Label></Tag.Root>
                       )}
-
-                      {/* {"estado_validacion" in asignacionActual && (
-                        <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
-                      )} */}
                       {"estado_confirmacion" in asignacionActual && (
                         <Tag.Root><Tag.Label>Estado: {asignacionActual.estado_confirmacion}</Tag.Label></Tag.Root>
                       )}
+                      {"estado_validacion" in asignacionActual && (
+                        <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
+                      )}
                     </HStack>
 
-                    {/* Derecha: acciones */}
                     <HStack gap={2} wrap="wrap" justify="flex-end">
                       <Button
                         variant="subtle"
@@ -571,7 +576,6 @@ function OrderDetailPage() {
                         <Table.ColumnHeader>Fecha</Table.ColumnHeader>
                         <Table.ColumnHeader>Hora</Table.ColumnHeader>
                         <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                        {/* <Table.ColumnHeader>Validación</Table.ColumnHeader> */}
                         <Table.ColumnHeader>Estado</Table.ColumnHeader>
                         <Table.ColumnHeader>Acciones</Table.ColumnHeader>
                       </Table.Row>
@@ -582,7 +586,6 @@ function OrderDetailPage() {
                           <Table.Cell>{a.fecha}</Table.Cell>
                           <Table.Cell>{String(a.hora_inicio ?? "").slice(0, 5)}</Table.Cell>
                           <Table.Cell>{zonaNombre(a.zona_id)}</Table.Cell>
-                          {/* <Table.Cell>{a.estado_validacion ?? "—"}</Table.Cell> */}
                           <Table.Cell>{a.estado_confirmacion ?? "—"}</Table.Cell>
                           <Table.Cell>
                             <HStack gap={2}>
@@ -637,7 +640,6 @@ function OrderDetailPage() {
                   ))}
                 </CSelect>
 
-                {/* Detalles libres: m², habitaciones, BTU, etc. */}
                 <Input
                   placeholder="Detalles (m², habitaciones, BTU, etc.)"
                   value={descripcion}
@@ -681,7 +683,7 @@ function OrderDetailPage() {
         </Dialog.Positioner>
       </Dialog.Root>
 
-      {/* Modal Editar servicio (línea) */}
+      {/* Modal Editar servicio */}
       {editLinea && (
         <Dialog.Root open={!!editLinea} onOpenChange={(d: any) => !d.open && closeEdit()}>
           <Dialog.Backdrop />
@@ -692,12 +694,10 @@ function OrderDetailPage() {
               </Dialog.Header>
               <Dialog.Body>
                 <VStack align="stretch" gap={3}>
-                  {/* Servicio (solo lectura) */}
                   <Text fontSize="sm" color="gray.600">
                     {servicioInfo(String(editLinea.servicio_id))?.nombre}
                   </Text>
 
-                  {/* Detalles libres */}
                   <Input
                     value={editLinea.descripcion ?? ""}
                     onChange={(e) =>
@@ -757,6 +757,62 @@ function OrderDetailPage() {
                     }
                   >
                     Guardar
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
+              <Dialog.CloseTrigger />
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
+
+      {/* === Modal conflicto de validación (confirmar/finalizar) === */}
+      {forceAsignacion && (
+        <Dialog.Root open={forceDialogOpen} onOpenChange={(d: any) => setForceDialogOpen(!!d.open)}>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>
+                  {forceMode === "confirmar" ? "Conflicto en la asignación" : "Finalizar con conflicto"}
+                </Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <VStack align="stretch" gap={2}>
+                  <Text>
+                    La asignación seleccionada tiene <b>conflictos</b> y no está validada.
+                  </Text>
+                  <Box borderWidth="1px" borderRadius="md" p={3} bg="gray.50">
+                    <Text fontSize="sm" whiteSpace="pre-wrap">
+                      {conflictDescription(forceAsignacion)}
+                    </Text>
+                  </Box>
+                  <Text fontSize="sm" color="fg.muted">
+                    Puedes cancelar para corregir la asignación o continuar igualmente (se enviará con <code>?forzar=true</code>).
+                  </Text>
+                </VStack>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack justify="end" w="full" gap={2}>
+                  <Button variant="subtle" onClick={() => setForceDialogOpen(false)}>Cancelar</Button>
+                  <Button
+                    onClick={() => {
+                      const a = forceAsignacion
+                      setForceDialogOpen(false)
+                      if (!a?.id) return
+                      if (forceMode === "confirmar") {
+                        cambiarEstado.mutate({ nuevo_estado: "confirmada", forzar: true }, {
+                          onSuccess: () => confirmarPrimeraAsignacion.mutate({ a, force: true }),
+                        })
+                      } else {
+                        cambiarEstado.mutate({ nuevo_estado: "finalizada", forzar: true }, {
+                          onSuccess: () => resolverAsignacionActual.mutate({ a, force: true }),
+                        })
+                      }
+                    }}
+                    loading={cambiarEstado.isPending || confirmarPrimeraAsignacion.isPending || resolverAsignacionActual.isPending}
+                  >
+                    {forceMode === "confirmar" ? "Confirmar igualmente" : "Finalizar igualmente"}
                   </Button>
                 </HStack>
               </Dialog.Footer>

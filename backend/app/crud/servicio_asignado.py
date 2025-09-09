@@ -13,6 +13,7 @@ from app.schemas.servicio_asignado import (
     EstadoValidacion,
 )
 from app.services.horario_zona import horario_para_fecha
+from app import crud
 
 class CRUDServicioAsignado:
     def get(self, db: Session, id: UUID):
@@ -91,8 +92,19 @@ class CRUDServicioAsignado:
         zona = db.get(ZonaGeografica, asignacion.zona_id)
         if not zona:
             return EstadoValidacion.conflicto
-
-        es_festivo = False  # TODO: integrar calendario real cuando exista
+        
+        # Detectar festivo real (empresa/zona/fecha) como en /disponibilidad
+        try:
+            festivo_reg = crud.crud_festivo_zona.get_for_date(db, empresa_id, asignacion.zona_id, fecha)
+            es_festivo = bool(festivo_reg)
+        except Exception:
+            es_festivo = False
+        
+        # Si es festivo y la zona NO es hábil en festivo, el día está cerrado
+        if es_festivo and not bool(getattr(zona, "festivo_habil", False)):
+            return EstadoValidacion.conflicto
+       
+        # Jornada según la fecha (considerando festivo)
         jornada = horario_para_fecha(zona, fecha, es_festivo=es_festivo)
         if not jornada:
             return EstadoValidacion.conflicto
@@ -176,9 +188,9 @@ class CRUDServicioAsignado:
 
             if recursos_libres < req.cantidad:
                 return EstadoValidacion.conflicto
-            elif recursos_libres == req.cantidad:
-                # Justo al límite -> advertencia
-                return EstadoValidacion.advertencia
+            # elif recursos_libres == req.cantidad:
+            #     # Justo al límite -> advertencia
+            #     return EstadoValidacion.advertencia
 
         return EstadoValidacion.valido
 

@@ -12,6 +12,7 @@ import {
   Text,
   chakra,
   Separator,
+  Tag,
 } from "@chakra-ui/react"
 import useCustomToast from "@/hooks/useCustomToast"
 import { FiEdit2, FiTrash2 } from "react-icons/fi"
@@ -35,12 +36,20 @@ import {
   ServiciosService,
   type ServicioAsignadoRead,
   type UserPublic,
+  OpenAPI,
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 
 type UUID = string
 
+// === Locale en ES y lunes como primer día ===
 moment.locale("es")
+moment.updateLocale("es", {
+  week: { dow: 1, doy: 4 },
+  weekdaysShort: ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"],
+  weekdaysMin: ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"],
+})
+
 const localizer = momentLocalizer(moment)
 const DnDCalendar = withDragAndDrop(RBCalendar as any)
 const Select = chakra("select")
@@ -70,10 +79,22 @@ const confirmacionColors: Record<string, string> = {
   confirmado: "#d1fae5",
   realizado: "#e0e7ff",
 }
-const validacionColors: Record<string, string> = {
-  advertencia: "#facc15",
-  conflicto: "#ef4444",
-  valido: "#10b981",
+// const validacionColors: Record<string, string> = {
+//   advertencia: "#facc15",
+//   conflicto: "#ef4444",
+//   valido: "#10b981",
+// }
+
+// ---- Tipado local de festivos (misma casuística que en settings/dashboard)
+type Festivo = {
+  id: string
+  zona_id: string | null
+  fecha?: string | null
+  recurrente?: boolean
+  dia?: number | null
+  mes?: number | null
+  descripcion?: string | null
+  activo?: boolean | null
 }
 
 // ---------- Overlay anclado ----------
@@ -100,7 +121,7 @@ function clampToViewport(rect: DOMRect, width = 340, height = 220) {
 function colorsFor(ev: any) {
   const a: ServicioAsignadoRead | undefined = ev?.resource
   const bg = (a && confirmacionColors[a.estado_confirmacion]) ?? "#f3f4f6"
-  const border = (a && validacionColors[a.estado_validacion]) ?? "#d1d5db"
+  const border = "#d1d5db"
   return { bg, border }
 }
 
@@ -117,7 +138,6 @@ function PlanningCalendar() {
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
 
-  // Solo operador
   if (currentUser?.role_name?.toLowerCase() !== "operador") {
     return (
       <Container maxW="full" py={10}>
@@ -149,7 +169,18 @@ function PlanningCalendar() {
     staleTime: 5 * 60_000,
   })
 
-  // Mapas ID->Nombre
+  // Mapas ID->obj / nombre
+  const zonaById = useMemo(() => {
+    const map = new Map<string, any>()
+      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
+    return map
+  }, [zonas])
+
+  const selectedZona = useMemo(
+    () => (zonaFilter !== "__all__" ? zonaById.get(String(zonaFilter)) : null),
+    [zonaFilter, zonaById]
+  )
+
   const zonaName = useMemo(() => {
     const map = new Map<string, string>()
     zonas?.forEach((z: any) => map.set(z.id, z.nombre))
@@ -162,6 +193,75 @@ function PlanningCalendar() {
     return (id?: string) => (id ? map.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
 
+  // === Festivos de la zona seleccionada (misma llamada que en settings/dashboard)
+  const { data: festivosZona } = useQuery({
+    queryKey: ["festivos-zona", selectedZona?.id],
+    enabled: !!selectedZona?.id,
+    queryFn: async () => {
+      const base = (OpenAPI as any)?.BASE || ""
+      const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${selectedZona!.id}`
+      const resp = await fetch(url, { credentials: cred as RequestCredentials })
+      if (!resp.ok) throw new Error(await resp.text())
+      return (await resp.json()) as Festivo[]
+    },
+    staleTime: 5 * 60_000,
+  })
+
+  // === Helpers horario por fecha (UI, espejo del backend) ===
+  const isFestivo = (date: Date) => {
+    if (!festivosZona || festivosZona.length === 0) return false
+    const ymd = moment(date).format("YYYY-MM-DD")
+    const d = date.getDate()
+    const m = date.getMonth() + 1
+    return festivosZona.some((f) =>
+      f?.recurrente
+        ? f.dia === d && f.mes === m
+        : (f?.fecha ? String(f.fecha).slice(0, 10) : "") === ymd
+    )
+  }
+
+  function horarioParaFechaUI(date: Date): { abierto: boolean; inicio?: string; fin?: string; motivo?: string } {
+    if (!selectedZona) return { abierto: true, inicio: "08:00", fin: "18:00" }
+    const z: any = selectedZona
+    const dow = moment(date).isoWeekday() // 1..7 (Lunes..Domingo)
+
+    // Festivo
+    if (isFestivo(date)) {
+      const habil = !!z.festivo_habil
+      if (!habil) return { abierto: false, motivo: "Festivo" }
+      if (!z.festivo_inicio || !z.festivo_fin) return { abierto: false, motivo: "Festivo" }
+      return { abierto: true, inicio: String(z.festivo_inicio).slice(0, 5), fin: String(z.festivo_fin).slice(0, 5), motivo: "Festivo" }
+    }
+
+    // Sábado
+    if (dow === 6) {
+      const habil = !!z.sabado_habil
+      if (!habil) return { abierto: false, motivo: "Sábado" }
+      if (!z.sabado_inicio || !z.sabado_fin) return { abierto: false, motivo: "Sábado" }
+      return { abierto: true, inicio: String(z.sabado_inicio).slice(0, 5), fin: String(z.sabado_fin).slice(0, 5), motivo: "Sábado" }
+    }
+
+    // Domingo
+    if (dow === 7) {
+      const habil = !!z.domingo_habil
+      if (!habil) return { abierto: false, motivo: "Domingo" }
+      if (!z.domingo_inicio || !z.domingo_fin) return { abierto: false, motivo: "Domingo" }
+      return { abierto: true, inicio: String(z.domingo_inicio).slice(0, 5), fin: String(z.domingo_fin).slice(0, 5), motivo: "Domingo" }
+    }
+
+    // L-V (jornada normal)
+    if (!z.jornada_inicio || !z.jornada_fin) return { abierto: false, motivo: "Jornada no configurada" }
+    return { abierto: true, inicio: String(z.jornada_inicio).slice(0, 5), fin: String(z.jornada_fin).slice(0, 5) }
+  }
+
+  const isWithinHorario = (date: Date) => {
+    const h = horarioParaFechaUI(date)
+    if (!h.abierto || !h.inicio || !h.fin) return false
+    const t = moment(date).format("HH:mm")
+    return t >= h.inicio && t < h.fin
+  }
+
   // Mutaciones
   const updateMutation = useMutation({
     mutationFn: (payload: { id: UUID; data: ServicioAsignadoRead }) =>
@@ -173,7 +273,7 @@ function PlanningCalendar() {
         duracion_total: payload.data.duracion_total,
         estado_validacion: payload.data.estado_validacion,
         estado_confirmacion: payload.data.estado_confirmacion,
-        orden_id: payload.data.orden_id, // si viene, asignación forzada a orden
+        orden_id: payload.data.orden_id,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["asignaciones"] })
@@ -215,7 +315,7 @@ function PlanningCalendar() {
           end,
           resource: {
             ...a,
-            _ordenId: (a as any).orden_id,                  // ⬅️ conservar orden
+            _ordenId: (a as any).orden_id,
             _zonaLabel: zonaName(String(a.zona_id)),
             _tipoLabel: servicioName(String(a.tipo_servicio_id)),
           },
@@ -248,9 +348,9 @@ function PlanningCalendar() {
     navigate({
       to: "/$dominio/planning/orders/new",
       params: { dominio: dominio! },
+      search: { zonaId: "", servicioId: "", fecha: "", hora: "" },
     })
 
-  // (se bloquea la creación directa desde el grid)
   const openCreateAt = (_date: Date) => blockNoOrder()
 
   const openEdit = (event: any) => {
@@ -264,8 +364,19 @@ function PlanningCalendar() {
   }
   const deleteEvent = (event: any) => deleteMutation.mutate(String(event.id))
 
-  // drag & drop / resize
+  // drag & drop / resize con validación de horario/cierre (incluye festivos)
   const onEventDrop = ({ event, start, end }: any) => {
+    if (selectedZona) {
+      const h = horarioParaFechaUI(start)
+      if (!h.abierto) {
+        showErrorToast(`Día cerrado en ${selectedZona.nombre}${h.motivo ? ` · ${h.motivo}` : ""}`)
+        return
+      }
+      if (!isWithinHorario(start) || !isWithinHorario(moment(end).subtract(1, "minute").toDate())) {
+        showErrorToast(`Fuera de horario (${h.inicio}–${h.fin}) para ${selectedZona.nombre}`)
+        return
+      }
+    }
     const a: ServicioAsignadoRead = event.resource
     const nuevaFecha = moment(start).format("YYYY-MM-DD")
     const nuevaHora = moment(start).format("HH:mm:ss")
@@ -276,6 +387,17 @@ function PlanningCalendar() {
     })
   }
   const onEventResize = ({ event, start, end }: any) => {
+    if (selectedZona) {
+      const h = horarioParaFechaUI(start)
+      if (!h.abierto) {
+        showErrorToast(`Día cerrado en ${selectedZona.nombre}${h.motivo ? ` · ${h.motivo}` : ""}`)
+        return
+      }
+      if (!isWithinHorario(start) || !isWithinHorario(moment(end).subtract(1, "minute").toDate())) {
+        showErrorToast(`Fuera de horario (${h.inicio}–${h.fin}) para ${selectedZona.nombre}`)
+        return
+      }
+    }
     const a: ServicioAsignadoRead = event.resource
     const nuevaDuracion = moment(end).diff(moment(start), "minutes")
     updateMutation.mutate({
@@ -288,8 +410,8 @@ function PlanningCalendar() {
     const zona = ev?.resource?._zonaLabel ?? ""
     const tipo = ev?.resource?._tipoLabel ?? ev?.title ?? ""
     const hora = moment(ev?.start).format("HH:mm")
-    const valid = ev?.resource?.estado_validacion ?? ""
-    return `Zona: ${zona}\nTipo: ${tipo}\nHora: ${hora}\nValidación: ${valid}`
+    const estado = ev?.resource?.estado_confirmacion ?? ""
+    return `Zona: ${zona}\nTipo: ${tipo}\nHora: ${hora}\nEstado: ${estado}`
   }
 
   const eventPropGetter: EventPropGetter<any> = (event) => {
@@ -309,20 +431,14 @@ function PlanningCalendar() {
     }
   }
 
-  // ---------- Overlay controlado (detalle / ver más) ----------
+  // ---------- Overlay controlado ----------
   const [overlay, setOverlay] = useState<OverlayState>(null)
-
   const openOverlayFromTarget = (e: React.MouseEvent<HTMLElement>, items: any[], date: Date) => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     setOverlay({ rect, date, items })
   }
-
-  const openOverlayFromRect = (rect: DOMRect, items: any[], date: Date) => {
-    setOverlay({ rect, date, items })
-  }
-
+  const openOverlayFromRect = (rect: DOMRect, items: any[], date: Date) => setOverlay({ rect, date, items })
   const closeOverlay = () => setOverlay(null)
-
   const onShowMoreRBC = ((events: any[], date: Date, cell?: HTMLElement) => {
     const rect = cell?.getBoundingClientRect?.()
     if (rect) openOverlayFromRect(rect, events, date)
@@ -422,15 +538,18 @@ function PlanningCalendar() {
     )
   }
 
-  const DateHeaderWithLink = ({ label }: any) => {
-      return (
-      <Box display="flex" flexDirection="column" alignItems="flex-start" gap={0}>
+  // Cabecera del día en vista mes con etiqueta “Cerrado/Festivo”
+  const DateHeaderWithLabel = ({ label, date }: { label: string; date: Date }) => {
+    const h = selectedZona ? horarioParaFechaUI(date) : { abierto: true }
+    const cerr = selectedZona && !h.abierto
+    return (
+      <Box display="flex" flexDirection="column" alignItems="flex-start" gap={1}>
         <Text as="span">{label}</Text>
-        {/* {count > 1 && (
-          <Button onClick={handleClick} size="2xs" variant="plain" p={0} mt={0}>
-            Ver todos ({count})
-          </Button>
-        )} */}
+        {cerr && (
+          <Tag.Root size="sm" variant="subtle" colorPalette={h.motivo === "Festivo" ? "red" : "gray"}>
+            <Tag.Label>{h.motivo === "Festivo" ? "Festivo" : "Cerrado"}</Tag.Label>
+          </Tag.Root>
+        )}
       </Box>
     )
   }
@@ -492,7 +611,7 @@ function PlanningCalendar() {
               Limpiar filtros
             </Button>
 
-            {/* CTA correcto: crear orden (no asignación “suelta”) */}
+            {/* CTA correcto: crear orden */}
             <Button onClick={openOrderWizard}>Crear orden</Button>
           </HStack>
         </Flex>
@@ -502,6 +621,9 @@ function PlanningCalendar() {
         culture="es"
         messages={messagesEs as any}
         localizer={localizer}
+        formats={{
+          weekdayFormat: (date, culture) => localizer.format(date, "ddd", culture),
+        }}
         events={events}
         startAccessor="start"
         endAccessor="end"
@@ -515,10 +637,49 @@ function PlanningCalendar() {
         timeslots={2}
         components={{
           event: EventComponent,
-          month: { event: MonthEvent, dateHeader: DateHeaderWithLink as any },
+          month: { event: MonthEvent, dateHeader: DateHeaderWithLabel as any },
         }}
         eventPropGetter={eventPropGetter}
-        onSelectSlot={({ start }) => openCreateAt(start)}
+        // --- Desactivar interacción en días/horas cerrados ---
+        dayPropGetter={(date) => {
+          if (!selectedZona) return {}
+          const h = horarioParaFechaUI(date)
+          if (!h.abierto) {
+            return {
+              className: "rbc-day-closed",
+              style: { backgroundColor: "#f8fafc", opacity: 0.9 },
+            }
+          }
+          return {}
+        }}
+        slotPropGetter={(date) => {
+          if (!selectedZona) return {}
+          const h = horarioParaFechaUI(date)
+          if (!h.abierto || !isWithinHorario(date)) {
+            return {
+              style: {
+                background:
+                  "repeating-linear-gradient(45deg, #fff, #fff 6px, #f1f5f9 6px, #f1f5f9 12px)",
+                pointerEvents: "none",
+              },
+            }
+          }
+          return {}
+        }}
+        onSelectSlot={({ start }) => {
+          if (selectedZona) {
+            const h = horarioParaFechaUI(start)
+            if (!h.abierto) {
+              showErrorToast(`Día cerrado en ${selectedZona.nombre}${h.motivo ? ` · ${h.motivo}` : ""}`)
+              return
+            }
+            if (!isWithinHorario(start)) {
+              showErrorToast(`Fuera de horario (${h.inicio}–${h.fin}) para ${selectedZona.nombre}`)
+              return
+            }
+          }
+          openCreateAt(start)
+        }}
         onEventDrop={onEventDrop}
         onEventResize={onEventResize}
         onShowMore={onShowMoreRBC}

@@ -23,6 +23,7 @@ import {
   ServiciosService,
   ZonasGeograficasService,
   type ServicioAsignadoRead,
+  OpenAPI
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 
@@ -42,11 +43,6 @@ const confirmacionColors: Record<string, string> = {
   confirmado: "#d1fae5",
   realizado: "#e0e7ff",
 }
-// const validacionColors: Record<string, string> = {
-//   advertencia: "#facc15",
-//   conflicto: "#ef4444",
-//   valido: "#10b981",
-// }
 
 type KPI = {
   total: number
@@ -56,6 +52,18 @@ type KPI = {
   valido: number
   advertencia: number
   conflicto: number
+}
+
+// tipo local
+type Festivo = {
+  id: string
+  zona_id: string | null
+  fecha?: string | null
+  recurrente?: boolean
+  dia?: number | null
+  mes?: number | null
+  descripcion?: string | null
+  activo?: boolean | null
 }
 
 function PlanningDashboardPage() {
@@ -85,6 +93,22 @@ function PlanningDashboardPage() {
     staleTime: 60_000,
   })
 
+  // Festivos de la zona seleccionada (incluye zona_id = null desde el backend)
+  const { data: festivosZona } = useQuery({
+    queryKey: ["festivos-zona", zonaFilter],
+    queryFn: async () => {
+      if (zonaFilter === "__all__") return []
+      const base = (OpenAPI as any)?.BASE || ""
+      const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${zonaFilter}`
+      const resp = await fetch(url, { credentials: cred as RequestCredentials })
+      if (!resp.ok) throw new Error(await resp.text())
+      return (await resp.json()) as Festivo[]
+    },
+    enabled: zonaFilter !== "__all__",
+    staleTime: 60_000,
+  })
+
   // Helpers de nombre
   const zonaName = useMemo(() => {
     const m = new Map<string, string>()
@@ -97,6 +121,42 @@ function PlanningDashboardPage() {
       ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
+
+  // Zona seleccionada (objeto)
+  const zonaActual = useMemo(
+    () => (zonas ?? []).find((z: any) => String(z.id) === zonaFilter),
+    [zonas, zonaFilter]
+  )
+
+  const esDiaFestivoSeleccionado = useMemo(() => {
+    if (!fecha || !festivosZona) return false
+    const d = new Date(`${fecha}T00:00:00`)
+    const day = d.getDate()
+    const month = d.getMonth() + 1
+
+    return festivosZona.some((f) => {
+      if (f.recurrente) {
+        return Number(f.dia) === day && Number(f.mes) === month
+      }
+      return f.fecha === fecha
+    })
+  }, [fecha, festivosZona])
+
+  const isZonaCerrada = useMemo(() => {
+    if (!zonaActual || zonaFilter === "__all__" || !fecha) return false
+    const d = new Date(`${fecha}T00:00:00`)
+    const dow = d.getDay() // 0=domingo ... 6=sábado
+    const sabadoHabil = (zonaActual as any)?.sabado_habil ?? false
+    const domingoHabil = (zonaActual as any)?.domingo_habil ?? false
+    const festivoHabil = (zonaActual as any)?.festivo_habil ?? false
+
+    if (dow === 6 && !sabadoHabil) return true
+    if (dow === 0 && !domingoHabil) return true
+    // Festivo del día y la zona NO trabaja en festivo → cerrado
+    if (esDiaFestivoSeleccionado && !festivoHabil) return true
+
+    return false
+  }, [zonaActual, zonaFilter, fecha])
 
   // Filtros UI → lista del día
   const asignacionesFiltradas = useMemo(() => {
@@ -116,9 +176,9 @@ function PlanningDashboardPage() {
       if (a.estado_confirmacion === "pendiente") k.pendiente += 1
       if (a.estado_confirmacion === "confirmado") k.confirmado += 1
       if (a.estado_confirmacion === "realizado") k.realizado += 1
-      if (a.estado_validacion === "valido") k.valido += 1
-      if (a.estado_validacion === "advertencia") k.advertencia += 1
-      if (a.estado_validacion === "conflicto") k.conflicto += 1
+      if ((a as any).estado_validacion === "valido") k.valido += 1
+      if ((a as any).estado_validacion === "advertencia") k.advertencia += 1
+      if ((a as any).estado_validacion === "conflicto") k.conflicto += 1
     })
     return k
   }, [asignacionesFiltradas])
@@ -135,15 +195,15 @@ function PlanningDashboardPage() {
       if (a.estado_confirmacion === "pendiente") z.pendiente += 1
       if (a.estado_confirmacion === "confirmado") z.confirmado += 1
       if (a.estado_confirmacion === "realizado") z.realizado += 1
-      if (a.estado_validacion === "valido") z.valido += 1
-      if (a.estado_validacion === "advertencia") z.advertencia += 1
-      if (a.estado_validacion === "conflicto") z.conflicto += 1
+      if ((a as any).estado_validacion === "valido") z.valido += 1
+      if ((a as any).estado_validacion === "advertencia") z.advertencia += 1
+      if ((a as any).estado_validacion === "conflicto") z.conflicto += 1
     })
-{
+    {
       const arr = Array.from(map.values())
       arr.sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
       return arr
-    }  
+    }
   }, [asignacionesFiltradas, zonaName])
 
   return (
@@ -187,7 +247,9 @@ function PlanningDashboardPage() {
           </HStack>
 
           <HStack gap={2}>
-            <Button onClick={() => navigate({ to: "/$dominio/planning/orders/new", params: { dominio: dominio! } })}>
+            <Button onClick={() => navigate({ to: "/$dominio/planning/orders/new",
+               params: { dominio: dominio! }, 
+               search: {zonaId: "", servicioId: "", fecha: "", hora: "" } })}>
               Crear orden
             </Button>
             <Button variant="subtle" onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}>
@@ -252,26 +314,6 @@ function PlanningDashboardPage() {
               </Stat.ValueText>
               <Stat.HelpText>Estado</Stat.HelpText>
             </Stat.Root>
-
-            {/* <Stat.Root border="2px solid" borderColor={validacionColors.valido} p={3} borderRadius="lg" bg="white" boxShadow="xs">
-              <Stat.Label>Válidas</Stat.Label>
-              <Stat.ValueText>
-                {kpi.valido} ({kpi.total ? Math.round((kpi.valido / kpi.total) * 100) : 0}%)
-              </Stat.ValueText>
-              <Stat.HelpText>Validación</Stat.HelpText>
-            </Stat.Root>
-
-            <Stat.Root border="2px solid" borderColor={validacionColors.advertencia} p={3} borderRadius="lg" bg="white" boxShadow="xs">
-              <Stat.Label>Advertencias</Stat.Label>
-              <Stat.ValueText>{kpi.advertencia}</Stat.ValueText>
-              <Stat.HelpText>Validación</Stat.HelpText>
-            </Stat.Root>
-
-            <Stat.Root border="2px solid" borderColor={validacionColors.conflicto} p={3} borderRadius="lg" bg="white" boxShadow="xs">
-              <Stat.Label>Conflictos</Stat.Label>
-              <Stat.ValueText>{kpi.conflicto}</Stat.ValueText>
-              <Stat.HelpText>Validación</Stat.HelpText>
-            </Stat.Root> */}
           </Grid>
 
           {/* Asignaciones del día */}
@@ -286,9 +328,9 @@ function PlanningDashboardPage() {
                     <Table.ColumnHeader>Servicio</Table.ColumnHeader>
                     <Table.ColumnHeader>Zona</Table.ColumnHeader>
                     <Table.ColumnHeader>Hora</Table.ColumnHeader>
-                    {/* <Table.ColumnHeader>Validación</Table.ColumnHeader> */}
+                    {/* (No mostrar columna de Validación) */}
                     <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                    <Table.ColumnHeader>Orden ID</Table.ColumnHeader> {/* nueva columna */}
+                    <Table.ColumnHeader>Orden ID</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="center">Acciones</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
@@ -298,24 +340,6 @@ function PlanningDashboardPage() {
                       <Table.Cell>{servicioName(String(a.tipo_servicio_id))}</Table.Cell>
                       <Table.Cell>{zonaName(String(a.zona_id))}</Table.Cell>
                       <Table.Cell>{String(a.hora_inicio).slice(0, 5)}</Table.Cell>
-                      {/* <Table.Cell>
-                        <Box
-                          px={2}
-                          py={1}
-                          bg="white"
-                          border="2px solid"
-                          borderColor={validacionColors[a.estado_validacion ?? ""] ?? "gray.300"}
-                          borderRadius="md"
-                          boxShadow="xs"
-                          fontSize="xs"
-                          fontWeight="semibold"
-                          display="inline-block"
-                          minW="84px"
-                          textAlign="center"
-                        >
-                          {capitalize(a.estado_validacion ?? "")}
-                        </Box>
-                      </Table.Cell> */}
                       <Table.Cell>
                         <Box
                           px={2}
@@ -339,26 +363,6 @@ function PlanningDashboardPage() {
                       </Table.Cell>
                       <Table.Cell>
                         <HStack gap={2} justify="center">
-                          {/* <Button
-                            size="xs"
-                            variant="subtle"
-                            onClick={() =>
-                              navigate({
-                                to: "/$dominio/planning/availability",
-                                params: { dominio: dominio! },
-                                search: {
-                                  zonaId: String(a.zona_id),
-                                  servicioId: String(a.tipo_servicio_id),
-                                  fecha: String(a.fecha),
-                                  orderId: String(a.orden_id),
-                                  preferHora: String(a.hora_inicio),
-                                  ignoreAsignacionId: String(a.id),
-                                },
-                              })
-                            }
-                          >
-                            Disponibilidad
-                          </Button> */}
                           {!!(a as any).orden_id && (
                             <Button
                               size="xs"
@@ -379,15 +383,26 @@ function PlanningDashboardPage() {
                 </Table.Body>
               </Table.Root>
 
-              {(asignacionesFiltradas ?? []).length === 0 && (
+              {(asignacionesFiltradas ?? []).length === 0 && zonaFilter !== "__all__" && isZonaCerrada && (
+                <Box p={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg" mt={3}>
+                  <Text fontWeight="semibold">
+                    La zona <b>{zonaName(zonaFilter)}</b> está cerrada el {fecha}.
+                  </Text>
+                  <Text fontSize="sm" color="gray.700">
+                    Cambia la fecha o selecciona otra zona para ver asignaciones.
+                  </Text>
+                </Box>
+              )}
+
+              {(asignacionesFiltradas ?? []).length === 0 && !(zonaFilter !== "__all__" && isZonaCerrada) && (
                 <Box p={4}>
-                  <Text color="gray.600">No hay asignaciones para el día seleccionado.</Text>
+                  <Text color="gray.600">No hay asignaciones para los filtros seleccionados.</Text>
                 </Box>
               )}
             </Box>
           </Box>
 
-{/* Resumen por zona */}
+          {/* Resumen por zona */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" mb={6}>
             <Box px={4} py={3} borderBottomWidth="1px">
               <Heading size="md">Resumen por zona · {fecha}</Heading>
@@ -401,9 +416,6 @@ function PlanningDashboardPage() {
                     <Table.ColumnHeader textAlign="right">Pendientes</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="right">Confirmadas</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="right">Realizadas</Table.ColumnHeader>
-                    {/* <Table.ColumnHeader textAlign="right">Válidas</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Advert.</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Conflicto</Table.ColumnHeader> */}
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
@@ -414,9 +426,6 @@ function PlanningDashboardPage() {
                       <Table.Cell textAlign="right">{z.pendiente}</Table.Cell>
                       <Table.Cell textAlign="right">{z.confirmado}</Table.Cell>
                       <Table.Cell textAlign="right">{z.realizado}</Table.Cell>
-                      {/* <Table.Cell textAlign="right">{z.valido}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.advertencia}</Table.Cell>
-                      <Table.Cell textAlign="right">{z.conflicto}</Table.Cell> */}
                     </Table.Row>
                   ))}
                 </Table.Body>
