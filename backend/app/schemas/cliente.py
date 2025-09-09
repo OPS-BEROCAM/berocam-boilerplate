@@ -14,22 +14,21 @@ class TipoCliente(str, Enum):
 
 # 🧱 Base común (sin empresa_id aquí)
 class ClienteBase(BaseModel):
-    tipo_documento: Optional[str]
-    numero_documento: Optional[str]
-    nacionalidad: Optional[str]
-    tipo_cliente: Optional[TipoCliente]
+    tipo_documento: Optional[str] = None
+    numero_documento: Optional[str] = None
+    nacionalidad: Optional[str] = None
+    tipo_cliente: Optional[TipoCliente] = None
 
-    nombre: Optional[str]
-    apellido_1: Optional[str]
-    apellido_2: Optional[str]
-    sexo: Optional[str]
-    fecha_nacimiento: Optional[date]
+    nombre: Optional[str] = None
+    apellido_1: Optional[str] = None
+    apellido_2: Optional[str] = None
+    sexo: Optional[str] = None
+    fecha_nacimiento: Optional[date] = None
 
-    telefono: Optional[str]
-    email: Optional[EmailStr]
+    telefono: Optional[str] = None
+    email: Optional[EmailStr] = None
 
     fecha_baja: Optional[date] = None
-
 
 class ClienteUpdate(BaseModel):
     id: UUID

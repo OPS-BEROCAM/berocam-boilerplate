@@ -3,7 +3,8 @@ from app.crud.session_state import crud_session_state
 from app.schemas.session_state import SessionStateCreate
 from app.graph.state_types import LGState
 from app.graph.state_io import pack_persistent_state
-
+from app.graph.utils.logger import log_messages_types   
+import logging, json
 def persist_node_factory():
     """
     Persistimos el snapshot del estado en tu tabla 'sesiones'.
@@ -37,6 +38,9 @@ def persist_node_factory():
             state=snap,   
         )
         crud_session_state.upsert_state(db, payload)
-        print(f"Persisted state for session {state['session_id']}")
+        log = total_state["runnable"]["logger"] or logging.getLogger(__name__)
+        log_messages_types(log,state)
+        log.info("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(state["context"], ensure_ascii=False), 0,len(state["messages"]))
+        log.info(f"Persisted state for session {state['session_id']}")
         return {}
     return _persist_node   

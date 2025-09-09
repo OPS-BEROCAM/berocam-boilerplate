@@ -4,7 +4,7 @@ from __future__ import annotations
 import importlib
 import logging
 import pkgutil
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 from sqlalchemy.orm import Session
 
@@ -37,7 +37,6 @@ def _has_flag_pred(flags: Any) -> Callable[[str], bool]:
         return lambda f: bool(flags.get(f, False))
     if isinstance(flags, (set, list, tuple)):
         s = set(flags)
-        print(f"{flags}:s, ")
         return lambda f: f in s
     raise TypeError("flags debe ser dict o colección de strings")
 
@@ -63,7 +62,28 @@ def _tool_name(tool: Any) -> str:
     # fallback
     return getattr(tool, "__class__", type(tool)).__name__
 
-def classify_tools(built_list: Iterable[Any], flags: Any):
+def _tool_tags(t: Any) -> List[str]:
+    # Soporta t.tags y metadata["tags"]
+    tags = set()
+    if hasattr(t, "tags") and getattr(t, "tags"):
+        tags |= set(getattr(t, "tags"))
+    meta = getattr(t, "metadata", {}) or {}
+    if isinstance(meta.get("tags"), (list, tuple, set)):
+        tags |= set(meta["tags"])
+    return list(tags)
+
+def _dedupe_tools(tools: List[Any]) -> List[Any]:
+    out, seen = [], set()
+    for t in tools:
+        n = _tool_name(t)
+        if n in seen:
+            continue
+        seen.add(n)
+        out.append(t)
+    return out
+
+
+def classify_tools(built_list: Iterable[Any], flags: Any,logger):
     """
     Devuelve (permitidas, no_permitidas, obligadas) como listas de nombres/IDs.
     Reglas:
@@ -97,7 +117,9 @@ def classify_tools(built_list: Iterable[Any], flags: Any):
             permitidas.append(tool)
             if is_required:
                 obligadas.append(tool)
-    print(f"Tools Permitidas: %{permitidas} por los flags: {flags}")
+    vals = permitidas.values() if isinstance(permitidas, dict) else permitidas
+    names = [getattr(t, "name", getattr(t, "__name__", type(t).__name__)) for t in vals]
+    logger.info("Tools Permitidas: %s por los flags: %s", ", ".join(names), flags)
      
     
     return permitidas, no_permitidas, obligadas
@@ -117,7 +139,7 @@ def make_tools(
     only_modules: Optional[List[str]] = None,   # p.ej. ["user_tools"] en tests
     allow_tags: Optional[List[str]] = None,     # p.ej. ["user","read"]
     deny_tags: Optional[List[str]] = None,      # p.ej. ["admin"]
-) -> List[Any]:
+) -> Tuple[List[Any], List[Any], List[Any]]:
     """
     Construye la lista final de tools:
       1) Crea un contexto (ctx) común con dependencias (db, ids, policy, etc.).
@@ -144,6 +166,10 @@ def make_tools(
     allow = set(allow_tags or [])
     deny = set(deny_tags or [])
 
+    allowed_acc: List[Any] = []
+    forbidden_acc: List[Any] = []
+    mandatory_acc: List[Any] = []
+
     tools: List[Any] = []
 
     for mod_name in _iter_modules(TOOLS_PACKAGE):
@@ -157,16 +183,31 @@ def make_tools(
         if not hasattr(mod, "build_tools"):
             logger.debug("Módulo %s sin build_tools(ctx); se ignora.", mod_name)
             continue
-
+        
         built = mod.build_tools(ctx)
         if not built:
             logger.debug("Módulo %s no devolvió tools.", mod_name)
-            continue
-
-        # Normalizamos a lista
+            continue 
+        
         built_list = built if isinstance(built, list) else [built]
+
+        # Filtro por tags (si se solicitan)
+        if allow or deny:
+            filtered = []
+            for t in built_list:
+                ttags = set(_tool_tags(t))
+                if allow and not (ttags & allow):
+                    continue  # no cumple allow
+                if deny and (ttags & deny):
+                    continue  # cae en deny
+                filtered.append(t)
+            built_list = filtered
+
+        # Clasificación por flags (tu lógica DNF interna)
+        a, f, m = classify_tools(built_list, ctx["flags"], logger=logger)
+        allowed_acc.extend(a)
+        forbidden_acc.extend(f)
+        mandatory_acc.extend(m)
         
-        tools_allowed, tools_forbidden,tools_mandatory = classify_tools(built_list, ctx["flags"])
-        
-    return tools_allowed, tools_forbidden,tools_mandatory
+    return allowed_acc, forbidden_acc, mandatory_acc
 

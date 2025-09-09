@@ -2,7 +2,6 @@ import { Box,Flex,IconButton , Spinner, Text, Textarea } from "@chakra-ui/react"
 import { useEffect, useRef, useState } from "react"
 import { v4 as uuidv4 } from "uuid"
 import { ChatService } from "@/client/services/ChatService"
-
 import { ArrowUpIcon } from "@/components/ui/arrowupicon"
  
 import type { Body_chat_send_question } from "@/client/models/Body_chat_send_question"
@@ -114,7 +113,7 @@ return (
           <Box
             key={msg.id}
             alignSelf={msg.sender === "user" ? "flex-end" : "flex-start"}
-            bg={msg.sender === "user" ? "blue.100" : "gray.100"}
+            bg={msg.sender === "user" ? "brand.50" : "gray.100"}
             borderRadius="md"
             p={3}
             maxW="80%"
@@ -140,14 +139,14 @@ return (
         <Textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="¿En que te puedo ayudar hoy?"
+          placeholder="...."
           resize="none"
           overflowY="auto"
           minH="40px"
           maxH="150px"
           border="none"
           _focusVisible={{ boxShadow: "none" }}
-          _placeholder={{ color: "gray.400" }}
+          _placeholder={{ color: "gray.500" }}
           flex="1"
           fontSize="sm"
           bg="transparent"
@@ -161,14 +160,17 @@ return (
         <IconButton
           aria-label="Enviar"
           size="sm"
-          borderRadius="full"
-          bg="teal.500"
-          _hover={{ bg: "teal.200" }}
+          variant = "solid"
+          rounded="full"
+          colorPalette="brand"
+          color ="white"
+          _hover={{ bg: "brand.200" }}
           onClick={handleSubmit}
+          
           >
-
-            {<ArrowUpIcon />}
-          </IconButton>
+            {/* el SVG escala con fontSize y hereda color */}
+            <Box as={ArrowUpIcon} fontSize="1.1rem" color="white" />
+        </IconButton>
         
       </Flex>
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timezone, timedelta
+from fastapi.encoders import jsonable_encoder  # <—
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -91,7 +92,7 @@ class ToolExecutionCRUD:
             rec.user_id = user_id
 
         if isinstance(result, (dict, list)):
-            rec.result_json = json.dumps(result, ensure_ascii=False)
+            rec.result_json = json.dumps(jsonable_encoder(result), ensure_ascii=False)
         else:
             rec.result_json = None if result is None else str(result)
 

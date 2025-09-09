@@ -30,6 +30,7 @@ def build_messages_for_llm(
     Devuelve la ventana final para el LLM:
     [System] + [Resumen previo (opcional)] + [historial recortado] + [Human actual]
     """
+     
     msgs: List[BaseMessage] = [SystemMessage(content=system_prompt)]
     if rolling_summary:
         msgs.append(SystemMessage(content=f"[Resumen previo]\n{rolling_summary.strip()}"))

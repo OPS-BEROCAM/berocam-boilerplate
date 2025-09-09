@@ -29,7 +29,7 @@ from app.schemas import (
     ClienteOut,
 )
 from app.utils import generate_new_account_email, send_email
-from app.crud import get_default_role
+from app.crud import get_default_role, create_user as crud_create_user
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -128,17 +128,9 @@ def create_user(
     user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
     if user:
         raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
-    hashed_password = get_password_hash(user_in.password)
-    db_obj = User(
-        email=user_in.email,
-        nombre=user_in.nombre,
-        apellido_1=user_in.apellido_1,
-        apellido_2=user_in.apellido_2,
-        hashed_password=hashed_password,
-        role_id=user_in.role_id,
-        empresa_id=empresa.id,
-    )
-    session.add(db_obj)
+     
+    db_obj = crud_create_user(session=session,create_user=user_in,empresa_id=empresa.id)
+    #session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
     if settings.emails_enabled and user_in.email:
@@ -227,19 +219,18 @@ def register_user(
     user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
     if user:
         raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
-    hashed_password = get_password_hash(user_in.password)
-    db_obj = User(
-        email=user_in.email,
-        nombre=user_in.nombre,
-        apellido_1=user_in.apellido_1,
-        apellido_2=user_in.apellido_2,
-        hashed_password=hashed_password,
-        role_id=get_default_role(session),
-        empresa_id=empresa.id,
-    )
-    session.add(db_obj)
+     
+    
+    db_obj= crud_create_user(session = session, user_create=user_in, empresa_id=empresa.id)
+    #session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
+    if settings.emails_enabled and user_in.email:
+        email_data = generate_new_account_email(
+            email_to=user_in.email, username=user_in.email, password=user_in.password,
+            dominio=empresa.dominio if empresa else "berocam",
+        )
+        send_email(email_to=user_in.email, subject=email_data.subject, html_content=email_data.html_content)
     return db_obj
 
 

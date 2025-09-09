@@ -23,7 +23,7 @@ class Cliente(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     tipo_documento: Mapped[Optional[str]] = mapped_column(String(120))
-    numero_documento: Mapped[Optional[str]] = mapped_column(String(16), unique=True)
+    numero_documento: Mapped[Optional[str]] = mapped_column(String(40), unique=True)
     nacionalidad: Mapped[Optional[str]] = mapped_column(String(120))
     tipo_cliente: Mapped[Optional[TipoCliente]] = mapped_column(Enum(TipoCliente))
 

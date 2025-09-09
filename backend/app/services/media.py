@@ -156,7 +156,7 @@ def upload_file(
         final = make_logo_blob_name(empresa_id, file.filename)
     else:
         final = make_file_blob_name(empresa_id, file.filename)
-    print("Subiendo archivo a:", final)
+    
     # Subida en streaming (sin persistir el archivo en disco del servidor)
     return _upload_stream(
         final,

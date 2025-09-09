@@ -11,7 +11,7 @@ from app.graph.tools_schemas import UpdateUserArgs
 from app.schemas.user import UserUpdate
 from app.models import User
 from app.crud.user import update_user as crud_update_user
-
+from app.graph.flags import VALID_FLAGS as f
 
 
 class UserTools:
@@ -44,10 +44,7 @@ class UserTools:
 
         self.logger.info("tool_update_user args=%s", data)
 
-        # 1) Confirmación previa
-        if not data.get("confirmado", False):
-            self.logger.info("tool_update_user return = %s", "status: need_confirm,kind: user_update")
-            return {"status": "need_confirm", "kind": "user_update"}
+ 
 
         # 2) Payload con campos relevantes
         payload = {
@@ -90,7 +87,10 @@ class UserTools:
         return {
             "status": "ok",
             "kind": "user_update",
-            "contact_id": str(db_user.id),
+            "context":{
+            "user_name": str(db_user.nombre),
+            "email": str(db_user.email),
+            "contact_id": str(db_user.id)},
             "updated_fields": updated_fields,
         }
 
@@ -118,9 +118,9 @@ class UserTools:
                     "cooldown_seconds": 300,       # evita repeticiones idénticas 5 min
                     "success_statuses": ["ok", "already_current"],
                     },
-                    "allow": [["required_by_user"],["withouth_user_contact"]], #Condición expresada en forma normal disyuntiva
+                    "allow": [["required_by_user"],[f.USR_HAS_DATA_CONTACT]], #Condición expresada en forma normal disyuntiva
                     "forbid":[["user_data_unchaged"]], #Condición expresada en forma normal disyuntiva
-                    "policies" : [["withouth_user_contact"]] #Condición expresada en forma normal disyuntiva  
+                    "policies" : [f.USR_WITHOUT_DATA_CONTACT] #Condición expresada en forma normal disyuntiva  
                     },
         )
 

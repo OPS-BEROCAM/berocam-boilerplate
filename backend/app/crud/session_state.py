@@ -51,11 +51,11 @@ class SessionStateCRUD:
         Limita el tamaño de `messages` en el snapshot.
         El historial completo vive en tu tabla `mensajes`.
         """
-        if not isinstance(state, dict):
-            return state
-        msgs = state.get("messages")
-        if isinstance(msgs, list) and len(msgs) > self.max_messages:
-            state = {**state, "messages": msgs[-self.max_messages:]}
+        #if not isinstance(state, dict):
+        #    return state
+        #msgs = state.get("messages")
+        #if isinstance(msgs, list) and len(msgs) > self.max_messages:
+        #    state = {**state, "messages": msgs[-self.max_messages:]}
         return state
 
     # ---------- operaciones CRUD ----------

@@ -1,5 +1,7 @@
 # app/graph/nodes/safe_tools_node.py
 from __future__ import annotations
+from app.graph.utils.logger import log_messages_types   
+
 
 """
 Nodo de ejecución de tools con idempotencia y dedupe semántico.
@@ -25,6 +27,86 @@ from app.graph.utils.dedup import compute_fingerprint  # registry de estrategias
 
 log = logging.getLogger(__name__)
 
+import json, dataclasses, uuid, decimal
+from datetime import datetime, date
+
+def _json_default(o: Any):
+    if isinstance(o, (datetime, date)):
+        return o.isoformat()
+    if isinstance(o, (uuid.UUID, decimal.Decimal)):
+        return str(o)
+    if dataclasses.is_dataclass(o):
+        return dataclasses.asdict(o)
+    # Pydantic v2
+    try:
+        from pydantic import BaseModel  # type: ignore
+        if isinstance(o, BaseModel):
+            return o.model_dump(exclude_none=True)
+    except Exception:
+        pass
+    return str(o)
+
+def _normalize_tool_output(raw: Any) -> Tuple[str, Dict[str, Any]]:
+    """
+    Devuelve:
+      - content: string para ToolMessage.content (sin _state)
+      - context: dict extraído de raw['_state']['context'] si existe
+    """
+    context: Dict[str, Any] = {}
+
+    # Caso dict: extraemos _state.context y limpiamos _state del contenido
+    if isinstance(raw, dict):
+        st = raw.get("_state")
+        if isinstance(st, dict):
+            ctx = st.get("context")
+            if isinstance(ctx, dict):
+                # Limpia None para no ensuciar el prompt
+                context = {k: v for k, v in ctx.items() if v is not None}
+
+        safe = {k: v for k, v in raw.items() if k != "_state"}
+        try:
+            content = json.dumps(safe, ensure_ascii=False, default=_json_default)
+        except Exception:
+            content = str(safe)
+        return content, context
+
+    # Colecciones comunes
+    if isinstance(raw, (list, tuple, set)):
+        try:
+            content = json.dumps(list(raw), ensure_ascii=False, default=_json_default)
+        except Exception:
+            content = str(list(raw))
+        return content, context
+
+    # Bytes -> utf-8
+    if isinstance(raw, (bytes, bytearray)):
+        try:
+            return bytes(raw).decode("utf-8", errors="replace"), context
+        except Exception:
+            return str(raw), context
+
+    # Dataclass
+    if dataclasses.is_dataclass(raw):
+        data = dataclasses.asdict(raw)
+        content = json.dumps(data, ensure_ascii=False, default=_json_default)
+        return content, context
+
+    # Pydantic v2 (por si llega crudo)
+    try:
+        from pydantic import BaseModel  # type: ignore
+        if isinstance(raw, BaseModel):
+            data = raw.model_dump(exclude_none=True)
+            content = json.dumps(data, ensure_ascii=False, default=_json_default)
+            return content, context
+    except Exception:
+        pass
+
+    # Fallback genérico
+    try:
+        content = json.dumps(raw, ensure_ascii=False, default=_json_default)
+    except Exception:
+        content = str(raw)
+    return content, context
 
 def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
     """Indexa las tools por su `name` para lookups O(1)."""
@@ -81,6 +163,7 @@ def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
     """
     md = getattr(tool_obj, "metadata", {}) or {}
     dd = md.get("dedupe")
+    #Si el único metadata es un booleano
     if dd is True:
         return {
             "enabled": True,
@@ -89,6 +172,7 @@ def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
             "cooldown_seconds": 0,
             "success_statuses": ["ok", "already_current"],
         }
+     #Si es un dict
     if isinstance(dd, dict):
         return {
             "enabled": bool(dd.get("enabled", True)),
@@ -136,6 +220,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 break  # no cruzar el AI anterior
 
         out: List[ToolMessage] = []
+        ctx: dict[str,Any] ={}
 
         # 3) Procesar tool_calls en orden
         for tc in ai.tool_calls:
@@ -170,6 +255,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     success_statuses=dd.get("success_statuses", ["ok", "already_current"]),
                     cooldown_seconds=int(dd.get("cooldown_seconds", 0)),
                 ):
+                    print("YA EJECUTADO:fp")
                     payload = {
                         "status": "already_current",
                         "kind": name.replace("tool_", ""),
@@ -177,8 +263,10 @@ def safe_tools_node_factory(get_tools_from_state):
                         "args_norm": args_norm,
                         "dedup": True,
                     }
-                    # Inyecta ToolMessage sintético
-                    out.append(ToolMessage(tool_call_id=tid, name=name, content=json.dumps(payload)))
+                    # Inyecta ToolMessage sintético4
+                    raw, ctxa = _normalize_tool_output(json.dumps(payload))
+                    out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
+                    ctx.update(ctxa)
                     # Y registra el hit sintético (útil para auditoría)
                     crud.record_success(
                         db,
@@ -208,7 +296,12 @@ def safe_tools_node_factory(get_tools_from_state):
                 except Exception:
                     reused = {"status": "ok", "result": rec.result_json}
                 _log.info("[tools] Cache hit tool=%s tid=%s", name, tid)
-                out.append(ToolMessage(tool_call_id=tid, name=name, content=reused))
+
+                raw, ctxa = _normalize_tool_output(reused)
+                out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
+                ctx.update(ctxa)
+
+                
                 continue
 
             # 3d) Ejecutar tool real
@@ -219,19 +312,29 @@ def safe_tools_node_factory(get_tools_from_state):
                 _log.exception("[tools] Error ejecutando tool=%s tid=%s", name, tid)
                 result = {"status": "error", "error": str(e)}
                 crud.finish(db, rec=rec, result=result, status="error", user_id=user_id)
-                out.append(ToolMessage(tool_call_id=tid, name=name, content=result))
+                raw, ctxa = _normalize_tool_output(result)
+                
+                out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
+                ctx.update(ctxa) 
+               
                 continue
 
-            # 3e) Guardar resultado OK (si prefieres, puedes delegar a post_tools_update_node)
-            #     Aquí también puedes pasar fingerprint si dd.enabled para consolidar dedupe.
+            
             if dd.get("enabled"):
                 fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
                 crud.finish(db, rec=rec, result=result, status="ok", fingerprint=fp, user_id=user_id)
             else:
                 crud.finish(db, rec=rec, result=result, status="ok", user_id=user_id)
 
-            out.append(ToolMessage(tool_call_id=tid, name=name, content=result))
+            raw, ctxa = _normalize_tool_output(result)
+            log.info("MESSAGES:%s",raw)
+            log.info("CONTEXT:%s",ctxa)
+            out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
+            ctx.update(ctxa) 
 
-        return {"messages": out}
+        log.info("MENSAJE:%S",out)
+        log.info("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(ctx, ensure_ascii=False), len(out),len(state["messages"]))
+        log_messages_types(log,state)
+        return {"messages": out, "context":ctx}
 
     return _node

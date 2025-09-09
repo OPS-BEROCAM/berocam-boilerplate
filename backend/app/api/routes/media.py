@@ -64,14 +64,14 @@ async def media_upload(
     - **blob_name** informado → se usa tal cual (omite convención)
     """
     try:
-        print("Subiendo puto archivo", file.filename, "is_logo:", is_logo, "blob_name:", blob_name)
+         
         saved = upload_file(
             file=file,
             empresa_id=str(empresa.id),
             is_logo=is_logo,
             blob_name=blob_name,
         )
-        print("Archivo subido con blob_name:", saved)
+         
         return UploadResponse(blob_name=saved)
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -81,7 +81,7 @@ async def media_upload(
 @router.post("/media/upload-echo")
 async def media_upload_echo(file: UploadFile = File(...), is_logo: str | bool | None = Form(None)):
     data = await file.read()
-    print("Archivo recibido:", file.filename, "is_logo:", is_logo, "bytes:", len(data))
+     
     return {
         "filename": file.filename,
         "content_type": file.content_type,
@@ -107,8 +107,7 @@ async def media_get(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Blob ajeno al tenant")
 
     try:
-        print("Leyendo archivo:", decoded)
-        data, ct = get_file(decoded)
+       data, ct = get_file(decoded)
     except FileNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No encontrado")
 

@@ -14,7 +14,7 @@ from app.crud.session_state import crud_session_state
 #from app.graph.tools_impl import make_tools
 from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH, build_graph
-
+from app.crud.user import has_valid_contact
 from app.graph.state_io import from_snapshot_dict
 from langchain.callbacks import StdOutCallbackHandler
 
@@ -91,33 +91,28 @@ def run_turn(
     rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
 
     # 1.1) Construir messages que verá el LLM
+    
+    
     messages = build_messages_for_llm(
         system_prompt=system_preamble or "",
         rolling_summary=rolling_summary or None,
         history_msgs=history,
         user_text=user_text,
     )
-
+    
     #print(f"Loaded state for session {session_id} with {(messages)} messages")
 
-    # 2) Actualizar context/policy/flags si llega algo nuevo
+    # 2) Actualizar context 
     if context_updates:
         context.update(context_updates)
-    if policy_updates:
-        policy = policy.update(policy_updates)
-    if flags_updates:
-        flags  = list(set(flags) | set(flags_updates))
+    
 
     # 3) Flags centralizados: BD → + overrides API
     derived = derive_flags_from_db(db, user_id=user_id, session_id=session_id)
-    flags   = merge_flags(existing=flags, derived=derived, overrides=flags_updates)
+    policy = merge_flags(policy,policy_updates)                         
+    flags   = merge_flags(flags, derived, flags_updates)
 
-    # 3) Primer turno: insertar System
-    #if not messages and system_preamble:
-    #    messages.append(SystemMessage(content=system_preamble))
-    # 4) Añadir el mensaje del usuario
-    #messages.append(HumanMessage(content=user_text))
-    
+       
     # Uso de Timezone para tools
     tz = timezone or (context.get("timezone") if 'context' in locals() else None)
 
@@ -152,10 +147,12 @@ def run_turn(
         "messages": messages,  # <- lista de BaseMessage
         "meta": meta or {},
     })
+
     print(f"Ejecutando turno {session_id} ({canal}): {len(messages)} mensajes, context={context}, policy={policy}, flags={flags}")
     print("[RUN] LLM window len:", len(messages))
     print("[RUN] First:", type(messages[0]).__name__)
     print("[RUN] Last:", type(messages[-1]).__name__)
+
     _dbg_dump_initial(initial_state)
     final_state: LGState = APP_GRAPH.invoke(
         initial_state,
@@ -163,21 +160,5 @@ def run_turn(
             "callbacks": [handler,hd2],  # Puedes añadir más callbacks si necesitas
         }
     )
-    """
-    final_state: LGState = graph.invoke({
-        "session_id": session_id,
-        "empresa_id": empresa_id,
-        "user_id": user_id,
-        "canal": canal,
-        "lang": lang,
-        "context": context,
-        "policy": policy,
-        "flags": flags,
-        "messages": messages,
-        "meta": meta or {},},
-        config = {
-            "callbacks": [handler],  # Puedes añadir más callbacks si necesitas
-        }
-    )
-    """ 
+
     return final_state

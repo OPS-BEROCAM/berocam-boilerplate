@@ -31,8 +31,8 @@ def get_tools_from_state(state: LGState):
         "timezone":state["context"]["timezone"],
     }
 
- 
-    return make_tools(db=ctx["db"],
+    print(f"FLAGS:{ctx["flags"]}")
+    permitidas, prohibidas, mandatory = make_tools(db=ctx["db"],
                         session_id=ctx["session_id"],
                         empresa_id=ctx["empresa_id"],
                         user_id=ctx["user_id"],
@@ -40,6 +40,13 @@ def get_tools_from_state(state: LGState):
                         flags=ctx["flags"],
                         timezone=ctx["timezone"],
                         logger = ctx["logger"])
+    
+    vals = permitidas.values() if isinstance(permitidas, dict) and not all(isinstance(k, str) for k in permitidas) else (permitidas if not isinstance(permitidas, dict) else permitidas.keys())
+    nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(permitidas, dict) and all(isinstance(k, str) for k in permitidas)) else list(vals)
+    #print("TOOLS_PERMITIDAS:", ", ".join(nombres))
+    # o con logger:
+
+    return permitidas,prohibidas,mandatory
 
   
 
