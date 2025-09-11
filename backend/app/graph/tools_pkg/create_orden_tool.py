@@ -842,7 +842,7 @@ class CreateOrdenTools:
 
             # --- EMAIL: notificar alta de servicio ---
             try:
-                email_to = "agv@berocam.es"
+                email_to = "jesusvelasquezg@icloud.com"
 
                 # Construye un texto legible para el template
                 texto_servicio = (
