@@ -79,7 +79,7 @@ function OrderDetailPage() {
 
   const zonaNombre = useMemo(() => {
     const m = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: any) => {
       const key = String(id ?? "")
       if (!key) return "—"
@@ -93,6 +93,15 @@ function OrderDetailPage() {
     queryFn: () => ServiciosService.serviciosListarServicios(),
     staleTime: 5 * 60_000,
   })
+
+  const isActive = (v: any) =>
+    v === true || v === 1 || v === "1" || v === "true";
+
+  // Solo servicios activos para el selector del modal "Añadir servicio"
+  const serviciosActivos = useMemo(
+    () => (servicios ?? []).filter((s: any) => isActive((s as any)?.activo)),
+    [servicios]
+  )
 
   // Orden
   const { data: orden, isLoading, error } = useQuery({
@@ -134,9 +143,9 @@ function OrderDetailPage() {
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
-    ;(servicios ?? []).forEach((s: any) =>
-      m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
-    )
+      ; (servicios ?? []).forEach((s: any) =>
+        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+      )
     return (sid?: string) =>
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
@@ -198,7 +207,7 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo eliminar"),
   })
 
-  // === NUEVO: modal para conflicto de validación ===
+  // === modal para conflicto de validación ===
   const [forceDialogOpen, setForceDialogOpen] = useState(false)
   const [forceAsignacion, setForceAsignacion] = useState<any | null>(null)
   const [forceMode, setForceMode] = useState<"confirmar" | "finalizar">("confirmar")
@@ -250,7 +259,7 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo confirmar la asignación"),
   })
 
-  // === NUEVO: Finalizar (resolver) con soporte de ?forzar= ===
+  // === Finalizar (resolver) con soporte de ?forzar= ===
   const resolverAsignacionActual = useMutation({
     mutationKey: ["resolver-asignacion-actual", id],
     mutationFn: async (input: { a: any; force?: boolean }) => {
@@ -635,9 +644,12 @@ function OrderDetailPage() {
               <VStack align="stretch" gap={3}>
                 <CSelect value={nuevoServicioId} onChange={(e) => setNuevoServicioId(e.target.value)}>
                   <option value="">— Seleccionar —</option>
-                  {(servicios ?? []).map((s: any) => (
+                  {(serviciosActivos ?? []).map((s: any) => (
                     <option key={s.id} value={s.id}>{s.nombre}</option>
                   ))}
+                  {serviciosActivos.length === 0 && (
+                    <option value="" disabled>No hay servicios activos</option>
+                  )}
                 </CSelect>
 
                 <Input

@@ -91,6 +91,9 @@ function pickServicioBase(lineas: Linea[], catalogoServicios: any[]): string {
   return bestId
 }
 
+// para servicios activos (bool, 0/1,"0"/"1","true")
+const isActive = (v: any) => v === true || v === 1 || v === "1" || v === "true";
+
 export const DominioPlanningOrdersNewRoute = createRoute({
   path: "/planning/orders/new",
   getParentRoute: () => DominioLayoutRoute,
@@ -213,6 +216,12 @@ function OrderWizardPage() {
     staleTime: 5 * 60_000,
   })
 
+  // SOLO activos para el picker
+  const serviciosActivos = useMemo(
+    () => (servicios as any[]).filter(s => isActive((s as any)?.activo)),
+    [servicios]
+  )
+
   const [lineas, setLineas] = useState<Linea[]>([])
   const addLinea = (l: Linea) => setLineas((prev) => [...prev, l])
   const removeLinea = (idx: number) => setLineas((prev) => prev.filter((_, i) => i !== idx))
@@ -251,7 +260,7 @@ function OrderWizardPage() {
   const [fecha, setFecha] = useState<string>(new Date().toISOString().slice(0, 10))
   const [hora, setHora] = useState<string>("")
 
-  // ✅ aplicar preloads (zona/fecha/hora) al montar
+  // aplicar preloads (zona/fecha/hora) al montar
   useEffect(() => {
     if (preload.zonaId) setZonaId(preload.zonaId)
     if (preload.fecha) setFecha(preload.fecha)
@@ -275,6 +284,7 @@ function OrderWizardPage() {
       if (!resp.ok) throw new Error(await resp.text())
       return (await resp.json()) as Festivo[]
     },
+    staleTime: 5 * 60_000,
   })
 
   const [diaCerradoMsg, setDiaCerradoMsg] = useState<string | null>(null)
@@ -282,15 +292,15 @@ function OrderWizardPage() {
   // servicio base editable (por defecto, el de mayor duración entre las líneas)
   const [servicioBaseId, setServicioBaseId] = useState<string>("")
 
-  // ✅ si vienen datos precargados de servicio, crear una línea inicial
+  // si vienen datos precargados de servicio, crear una línea inicial
   useEffect(() => {
     if (preload.servicioId && lineas.length === 0) {
-      const exists = (servicios as any[]).some(s => String(s.id) === preload.servicioId)
-      if (exists) {
+      const existsAndActive = (servicios as any[]).some(s => String(s.id) === preload.servicioId && isActive((s as any)?.activo))
+      if (existsAndActive) {
         setLineas([{ servicio_id: preload.servicioId, cantidad: 1, descripcion: "", precio_unitario: 0, total: 0 }])
       }
     }
-  }, [preload.servicioId, servicios]) // solo cuando tengamos catálogo
+  }, [preload.servicioId, servicios])
 
   useEffect(() => {
     if (lineas.length === 0) {
@@ -309,6 +319,11 @@ function OrderWizardPage() {
     () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
     [zonas]
   )
+
+  // booleando el festivo para no depender del array completo en el efecto
+  const festivoSeleccionado = useMemo(
+    () => esFestivoFecha(festivosZona as Festivo[], fecha),
+    [festivosZona, fecha])
 
   const servicioBaseOptions = useMemo(() => {
     const items = lineas.map(l => {
@@ -330,7 +345,7 @@ function OrderWizardPage() {
       setDiaCerradoMsg(null)
       setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
       // 🔧 cambio mínimo: no limpiamos la hora si venía precargada
-      if (!preloadHora) setHora("")
+      if (!preloadHora && hora !== "") setHora("")
       return
     }
     let cancel = false; (async () => {
@@ -343,7 +358,7 @@ function OrderWizardPage() {
           const dow = d.getDay()
           if (dow === 6 && !z.sabado_habil) msg = "Sábado no habilitado en esta zona"
           else if (dow === 0 && !z.domingo_habil) msg = "Domingo no habilitado en esta zona"
-          else if (esFestivoFecha(festivosZona as Festivo[], fecha) && !z.festivo_habil)
+          else if (festivoSeleccionado && !z.festivo_habil)
             msg = "Festivo no habilitado en esta zona"
         }
 
@@ -351,7 +366,7 @@ function OrderWizardPage() {
           if (!cancel) {
             setDiaCerradoMsg(msg)
             setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
-            if (!preloadHora) setHora("")
+            if (!preloadHora && hora !== "") setHora("")
             setLoadingHoras(false)
           }
           return
@@ -402,7 +417,7 @@ function OrderWizardPage() {
       }
     })()
     return () => { cancel = true }
-  }, [zonaId, servicioBaseId, fecha, festivosZona, selectedZona, base, preloadHora])
+  }, [zonaId, servicioBaseId, fecha, festivoSeleccionado, preloadHora])
 
   // 🔧 cambio mínimo extra: si hay hora precargada y ya tenemos opciones, seleccionarla
   useEffect(() => {
@@ -622,7 +637,7 @@ function OrderWizardPage() {
         <Tabs.Content value="servicios">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             <Heading size="sm" mb={2}>Añadir servicios</Heading>
-            <LineaPicker servicios={servicios as any[]} onAdd={addLinea} />
+            <LineaPicker servicios={serviciosActivos as any[]} onAdd={addLinea} />
 
             <Table.Root mt={3}>
               <Table.Header>

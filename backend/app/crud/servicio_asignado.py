@@ -4,6 +4,7 @@ from uuid import UUID
 from datetime import datetime, timedelta
 
 from app.models.servicio_asignado import ServicioAsignado
+from app.models.opcion_servicio import OpcionServicio
 from app.models.tipo_servicio_recurso import TipoServicioRecurso
 from app.models.recurso import Recurso
 from app.models.zona_geografica import ZonaGeografica
@@ -119,14 +120,22 @@ class CRUDServicioAsignado:
         # inicio y fin deben quedar dentro de la franja disponible del día
         if not (asignacion.hora_inicio >= j_ini and hora_fin_dt.time() <= j_fin):
             return EstadoValidacion.conflicto
-        
-    
+         
         # 1) Requerimientos
-        requerimientos = db.execute(
-            select(TipoServicioRecurso).where(
-                TipoServicioRecurso.tipo_servicio_id == asignacion.tipo_servicio_id
-            )
-        ).scalars().all()
+        if getattr(asignacion, "opcion_servicio_id", None):
+            # Filtra por la opción concreta si viene
+            requerimientos = db.execute(
+                select(TipoServicioRecurso).where(
+                    TipoServicioRecurso.opcion_servicio_id == asignacion.opcion_servicio_id
+                )
+            ).scalars().all()
+        else:
+            # Si no, obtenlos por tipo de servicio uniendo con OpcionServicio
+            requerimientos = db.execute(
+                select(TipoServicioRecurso)
+                .join(OpcionServicio, TipoServicioRecurso.opcion_servicio_id == OpcionServicio.id)
+                .where(OpcionServicio.servicio_id == asignacion.tipo_servicio_id)
+            ).scalars().all()
 
         if not requerimientos:
             # Sin requerimientos => no podemos garantizar recursos; devolvemos advertencia

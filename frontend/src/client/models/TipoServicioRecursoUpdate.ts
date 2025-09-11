@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export type TipoServicioRecursoUpdate = {
-    tipo_servicio_id: string;
+    opcion_servicio_id: string;
     duracion: number;
     buffer: number;
     tipo_recurso: string;

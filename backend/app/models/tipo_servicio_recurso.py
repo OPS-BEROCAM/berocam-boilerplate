@@ -7,8 +7,11 @@ class TipoServicioRecurso(Base):
     __tablename__ = "tipo_servicio_recurso"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    tipo_servicio_id: Mapped[UUID] = mapped_column(ForeignKey("servicio.id"), nullable=False)
+    opcion_servicio_id: Mapped[UUID] = mapped_column(
+        ForeignKey("opciones_servicio.id", ondelete="CASCADE"), nullable=False, index=True)
     duracion: Mapped[int] = mapped_column(Integer)
     buffer: Mapped[int] = mapped_column(Integer)
     tipo_recurso: Mapped[str] = mapped_column(String(100))
     cantidad: Mapped[int] = mapped_column(Integer)
+    
+    opcion = relationship("OpcionServicio", back_populates="requisitos")

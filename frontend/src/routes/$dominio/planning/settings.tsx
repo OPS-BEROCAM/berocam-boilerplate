@@ -19,17 +19,19 @@ import {
   VStack,
   Separator,
   Tabs,
+  Badge,
+  NativeSelect
 } from "@chakra-ui/react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FiEdit2, FiPlus, FiTrash2, FiInfo, FiCalendar } from "react-icons/fi"
 
 import {
   ServiciosService,
-  TiposServicioRecursosService,
   ZonasGeograficasService,
   ServicioOut,
   TipoServicioRecursoRead,
   ZonaGeograficaRead,
+  RecursosService,
   OpenAPI,
 } from "@/client"
 
@@ -49,6 +51,105 @@ import {
 const apiToHHMM = (t?: string | null) => (t ? t.slice(0, 5) : "")
 const hhmmToApi = (t: string) => (t?.length === 5 ? `${t}:00` : t || "")
 const pad2 = (n?: number | null) => (n == null ? "" : String(n).padStart(2, "0"))
+const dateYMD = (d?: string | null) => (d ? String(d).slice(0, 10) : "—")
+
+// ------- Tipos locales -------
+type OpcionServicio = {
+  id: string
+  servicio_id: string
+  descripcion: string
+  regla_precio?: string | null
+  activo: boolean
+}
+
+type OpcionRequisito = {
+  id: string
+  opcion_servicio_id: string
+  tipo_recurso: string
+  cantidad: number
+  duracion: number
+  buffer: number
+}
+
+// ------- Helpers API (para opciones y requisitos por opción) -------
+const apiBase = (OpenAPI as any)?.BASE || ""
+const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+const baseUrl = String(apiBase).replace(/\/$/, "")
+
+async function listarOpciones(servicioId: string): Promise<OpcionServicio[]> {
+  const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, { credentials: cred as RequestCredentials })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+async function crearOpcion(servicioId: string, data: Partial<OpcionServicio>) {
+  const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, {
+    method: "POST",
+    credentials: cred as RequestCredentials,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+async function actualizarOpcion(opcionId: string, data: Partial<OpcionServicio>) {
+  const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
+    method: "PUT",
+    credentials: cred as RequestCredentials,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+async function eliminarOpcion(opcionId: string) {
+  const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
+    method: "DELETE",
+    credentials: cred as RequestCredentials,
+  })
+  if (!r.ok) throw new Error(await r.text())
+}
+
+async function listarRequisitosOpcion(opcionId: string): Promise<OpcionRequisito[]> {
+  const r = await fetch(`${baseUrl}/requisitos-opcion?opcion_servicio_id=${opcionId}`, { credentials: cred as RequestCredentials })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+async function crearRequisitoEnOpcion(opcionId: string, data: Omit<OpcionRequisito, "id" | "opcion_servicio_id">) {
+  const r = await fetch(`${baseUrl}/requisitos-opcion`, {
+    method: "POST",
+    credentials: cred as RequestCredentials,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ opcion_servicio_id: opcionId, ...data }),
+  })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+// incluye opcion_servicio_id en el PUT
+async function actualizarRequisito(
+  requisitoId: string,
+  opcionId: string,
+  data: Partial<OpcionRequisito>
+) {
+  const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
+    method: "PUT",
+    credentials: cred as RequestCredentials,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      opcion_servicio_id: opcionId,   // <- requerido por el backend
+      ...data,
+    }),
+  })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
+
+async function eliminarRequisito(requisitoId: string) {
+  const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
+    method: "DELETE",
+    credentials: cred as RequestCredentials,
+  })
+  if (!r.ok) throw new Error(await r.text())
+}
 
 // ---------- Tipos locales Festivos ----------
 type Festivo = {
@@ -69,6 +170,10 @@ type Festivo = {
 type ServicioForm = {
   nombre: string
   descripcion?: string | null
+  restricciones_cobertura?: string | null
+  condiciones_especiales?: string | null
+  fecha_inicio?: string | null   // YYYY-MM-DD
+  fecha_fin?: string | null      // YYYY-MM-DD
   activo?: boolean | null
 }
 
@@ -345,6 +450,10 @@ function ServicioModal({
     defaultValues: {
       nombre: servicio?.nombre ?? "",
       descripcion: (servicio as any)?.descripcion ?? "",
+      restricciones_cobertura: (servicio as any)?.restricciones_cobertura ?? "",
+      condiciones_especiales: (servicio as any)?.condiciones_especiales ?? "",
+      fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
+      fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
     },
     mode: "onBlur",
@@ -355,15 +464,27 @@ function ServicioModal({
     reset({
       nombre: servicio?.nombre ?? "",
       descripcion: (servicio as any)?.descripcion ?? "",
+      restricciones_cobertura: (servicio as any)?.restricciones_cobertura ?? "",
+      condiciones_especiales: (servicio as any)?.condiciones_especiales ?? "",
+      fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
+      fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
     })
   }, [servicio, reset])
+
+  // Convierte cadenas vacías a null
+  const toNullIfEmpty = (v?: string | null) =>
+    v && String(v).trim() !== "" ? v : null
 
   const createMutation = useMutation({
     mutationFn: (data: ServicioForm) =>
       ServiciosService.serviciosCrearServicio({
         nombre: data.nombre,
         descripcion: (data.descripcion ?? "") as any,
+        restricciones_cobertura: (data.restricciones_cobertura ?? "") as any,
+        condiciones_especiales: (data.condiciones_especiales ?? "") as any,
+        fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
+        fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
       }),
     onSuccess: () => {
@@ -375,12 +496,30 @@ function ServicioModal({
     onError: () => showErrorToast("No se pudo crear el servicio"),
   })
 
+  const updateMutation = useMutation({
+    mutationFn: (data: ServicioForm) =>
+      ServiciosService.serviciosActualizarServicio(servicio!.id, {
+        nombre: data.nombre,
+        descripcion: (data.descripcion ?? "") as any,
+        restricciones_cobertura: (data.restricciones_cobertura ?? "") as any,
+        condiciones_especiales: (data.condiciones_especiales ?? "") as any,
+        fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
+        fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
+        activo: (data.activo ?? true) as any,
+      }),
+    onSuccess: () => {
+      showSuccessToast("Servicio actualizado")
+      qc.invalidateQueries({ queryKey: ["servicios"] })
+      onSaved?.()
+      onClose()
+    },
+    onError: () => showErrorToast("No se pudo actualizar el servicio"),
+  })
+
+
   const onSubmit = (values: ServicioForm) => {
-    if (servicio?.id) {
-      showErrorToast("Falta endpoint de actualización en el backend")
-      return
-    }
-    createMutation.mutate(values)
+    if (servicio?.id) return updateMutation.mutate(values)
+    return createMutation.mutate(values)
   }
 
   return (
@@ -399,6 +538,29 @@ function ServicioModal({
                 <Field label="Descripción">
                   <Input {...register("descripcion")} />
                 </Field>
+                <Field label="Restricciones de cobertura">
+                  <Input {...register("restricciones_cobertura")} />
+                </Field>
+                <Field label="Condiciones especiales">
+                  <Input {...register("condiciones_especiales")} />
+                </Field>
+                <HStack>
+                  <Field label="Fecha inicio">
+                    <Input type="date" {...register("fecha_inicio", {
+                      setValueAs: (v) => (v && String(v).trim() !== "" ? v : null),
+                    })} />
+                  </Field>
+                  <Field label="Fecha fin">
+                    <Input type="date" {...register("fecha_fin", {
+                      setValueAs: (v) => (v && String(v).trim() !== "" ? v : null),
+                    })}
+                    />
+                  </Field>
+                </HStack>
+                <Checkbox checked={!!methods.watch("activo")}
+                  onCheckedChange={({ checked }) =>
+                    methods.setValue("activo", Boolean(checked), { shouldDirty: true })
+                  }>Activo</Checkbox>
               </VStack>
             </DialogBody>
             <DialogFooter gap={2}>
@@ -409,6 +571,91 @@ function ServicioModal({
             </DialogFooter>
           </form>
         </FormProvider>
+        <DialogCloseTrigger />
+      </DialogContent>
+    </DialogRoot>
+  )
+}
+
+// --- Modal de opción de servicio ---
+function OpcionModal({
+  isOpen,
+  onClose,
+  servicioId,
+  opcion,
+  onSaved,
+}: {
+  isOpen: boolean
+  onClose: () => void
+  servicioId: string
+  opcion?: OpcionServicio | null
+  onSaved?: () => void
+}) {
+  const qc = useQueryClient()
+  const { showSuccessToast, showErrorToast } = useCustomToast()
+
+  const methods = useForm<{ descripcion: string; regla_precio?: string | null; activo: boolean }>({
+    defaultValues: {
+      descripcion: opcion?.descripcion ?? "",
+      regla_precio: opcion?.regla_precio ?? "",
+      activo: opcion?.activo ?? true,
+    },
+    mode: "onBlur",
+  })
+  const { register, handleSubmit, reset, formState: { isSubmitting } } = methods
+
+  useEffect(() => {
+    reset({
+      descripcion: opcion?.descripcion ?? "",
+      regla_precio: opcion?.regla_precio ?? "",
+      activo: opcion?.activo ?? true,
+    })
+  }, [opcion, reset])
+
+  const onSubmit = async (values: { descripcion: string; regla_precio?: string | null; activo: boolean }) => {
+    try {
+      if (opcion?.id) await actualizarOpcion(opcion.id, values)
+      else await crearOpcion(servicioId, values)
+      showSuccessToast(opcion?.id ? "Opción actualizada" : "Opción creada")
+      qc.invalidateQueries({ queryKey: ["opciones", servicioId] })
+      onSaved?.()
+      onClose()
+    } catch (e) {
+      showErrorToast("No se pudo guardar la opción")
+    }
+  }
+
+  const activoServicio = methods.watch("activo");
+
+  return (
+    <DialogRoot open={isOpen} onOpenChange={({ open }) => !open && onClose()}>
+      <DialogContent>
+        <form onSubmit={handleSubmit(onSubmit)}>
+          <DialogHeader><DialogTitle>{opcion ? "Editar opción" : "Nueva opción"}</DialogTitle></DialogHeader>
+          <DialogBody>
+            <VStack gap={4} align="stretch">
+              <Field label="Descripción" required>
+                <Input {...register("descripcion", { required: "Requerido" })} placeholder="Mañana / Tramo 1 / Express..." />
+              </Field>
+              <Field label="Regla de precio">
+                <Input {...register("regla_precio")} placeholder='Ej: "10€/m2 si > 50 m2"' />
+              </Field>
+              <Checkbox
+                checked={!!activoServicio}
+                onCheckedChange={({ checked }) =>
+                  methods.setValue("activo", Boolean(checked), { shouldDirty: true })
+                }
+              >
+                Activo
+              </Checkbox>
+
+            </VStack>
+          </DialogBody>
+          <DialogFooter gap={2}>
+            <Button variant="ghost" onClick={onClose} type="button">Cancelar</Button>
+            <Button type="submit" loading={isSubmitting}>{opcion ? "Guardar" : "Crear"}</Button>
+          </DialogFooter>
+        </form>
         <DialogCloseTrigger />
       </DialogContent>
     </DialogRoot>
@@ -785,6 +1032,43 @@ function Panel({
   )
 }
 
+/** ===== ConfirmDialog reutilizable ===== */
+function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmText = "Eliminar",
+  cancelText = "Cancelar",
+  onConfirm,
+  onClose,
+}: {
+  open: boolean
+  title: string
+  message?: string
+  confirmText?: string
+  cancelText?: string
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  return (
+    <DialogRoot open={open} onOpenChange={({ open }) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <Text>{message || "¿Seguro que quieres continuar?"}</Text>
+        </DialogBody>
+        <DialogFooter gap={2}>
+          <Button variant="ghost" onClick={onClose}>{cancelText}</Button>
+          <Button onClick={onConfirm}>{confirmText}</Button>
+        </DialogFooter>
+        <DialogCloseTrigger />
+      </DialogContent>
+    </DialogRoot>
+  )
+}
+
 // ---------- Página ----------
 export default function PlanningSettingsServicesPage() {
   const qc = useQueryClient()
@@ -822,35 +1106,67 @@ export default function PlanningSettingsServicesPage() {
 
   const [servicioSel, setServicioSel] = useState<ServicioOut | null>(null)
   const [openServicioModal, setOpenServicioModal] = useState(false)
-  const [openReqModal, setOpenReqModal] = useState(false)
-  const [reqSel, setReqSel] = useState<TipoServicioRecursoRead | null>(null)
+  const [openDeleteServicio, setOpenDeleteServicio] = useState(false)
+  const [servicioDel, setServicioDel] = useState<ServicioOut | null>(null)
 
-  // Requerimientos del servicio seleccionado
-  const { data: requerimientos, isLoading: loadingReqs } = useQuery({
-    queryKey: ["requerimientos", servicioSel?.id],
-    queryFn: async () => {
-      if (!servicioSel?.id) return []
-      return TiposServicioRecursosService.tiposServicioRecursosListarRequerimientos(
-        servicioSel.id
-      )
+  const deleteServicio = useMutation({
+    mutationFn: (id: string) => ServiciosService.serviciosEliminarServicio(id),
+    onSuccess: () => {
+      showSuccessToast("Servicio eliminado")
+      qc.invalidateQueries({ queryKey: ["servicios"] })
+      if (servicioSel?.id === servicioDel?.id) {
+        setServicioSel(null)
+        setOpcionSel(null)
+      }
+      setOpenDeleteServicio(false)
+      setServicioDel(null)
     },
-    enabled: !!servicioSel?.id,
+    onError: () => showErrorToast("No se pudo eliminar el servicio"),
   })
 
-  const deleteReq = useMutation({
-    mutationFn: (id: string) =>
-      TiposServicioRecursosService.tiposServicioRecursosEliminarRequerimiento(id),
+  // === NUEVO: OPCIONES & REQUERIMIENTOS POR OPCIÓN ===
+  const [opcionSel, setOpcionSel] = useState<OpcionServicio | null>(null)
+  const [openOpcionModal, setOpenOpcionModal] = useState(false)
+  const [openReqModal, setOpenReqModal] = useState(false)
+  const [reqSel, setReqSel] = useState<TipoServicioRecursoRead | null>(null)
+  const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicio | null>(null)
+  const [openConfirmDeleteOpcion, setOpenConfirmDeleteOpcion] = useState(false)
+  const [reqToDelete, setReqToDelete] = useState<OpcionRequisito | null>(null)
+  const [openConfirmDeleteReq, setOpenConfirmDeleteReq] = useState(false)
+
+  // Opciones del servicio seleccionado
+  const { data: opciones, isLoading: loadingOpciones } = useQuery({
+    queryKey: ["opciones", servicioSel?.id],
+    queryFn: () => (servicioSel?.id ? listarOpciones(servicioSel.id) : []),
+    enabled: !!servicioSel?.id,
+    staleTime: 60_000,
+  })
+
+  // Requisitos de la opción seleccionada
+  const { data: requisitosOpcion, isLoading: loadingReqsOpcion } = useQuery({
+    queryKey: ["requisitos-opcion", opcionSel?.id],
+    queryFn: () => (opcionSel?.id ? listarRequisitosOpcion(opcionSel.id) : []),
+    enabled: !!opcionSel?.id,
+  })
+
+  const deleteOpcion = useMutation({
+    mutationFn: (id: string) => eliminarOpcion(id),
+    onSuccess: () => {
+      showSuccessToast("Opción eliminada")
+      setOpcionSel(null)
+      qc.invalidateQueries({ queryKey: ["opciones", servicioSel?.id] })
+    },
+    onError: () => showErrorToast("No se pudo eliminar la opción"),
+  })
+
+  const deleteReqNew = useMutation({
+    mutationFn: (id: string) => eliminarRequisito(id),
     onSuccess: () => {
       showSuccessToast("Requerimiento eliminado")
-      qc.invalidateQueries({ queryKey: ["requerimientos", servicioSel?.id] })
+      if (opcionSel?.id) qc.invalidateQueries({ queryKey: ["requisitos-opcion", opcionSel.id] })
     },
     onError: () => showErrorToast("No se pudo eliminar el requerimiento"),
   })
-
-  const totalMin = useMemo(() => {
-    if (!requerimientos || requerimientos.length === 0) return 0
-    return Math.max(...requerimientos.map(r => r.duracion + r.buffer))
-  }, [requerimientos])
 
   return (
     <Container maxW="full">
@@ -959,7 +1275,7 @@ export default function PlanningSettingsServicesPage() {
           </Panel>
         </Tabs.Content>
 
-        {/* --- TAB 2: SERVICIOS & REQS --- */}
+        {/* --- TAB 2: SERVICIOS → OPCIONES → REQS POR OPCIÓN --- */}
         <Tabs.Content value="servicios">
           <Flex gap={6} direction={{ base: "column", lg: "row" }}>
             {/* === Panel TIPOS DE SERVICIO === */}
@@ -983,34 +1299,53 @@ export default function PlanningSettingsServicesPage() {
                       borderRadius="lg"
                       bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
                       _hover={{ bg: "gray.50", cursor: "pointer" }}
-                      onClick={() => setServicioSel(s)}
+                      onClick={() => { setServicioSel(s); setOpcionSel(null) }}
                     >
                       <HStack justify="space-between">
-                        <VStack align="start" gap={0}>
-                          <Text fontWeight="semibold">{s.nombre}</Text>
+                        <VStack align="start" gap={1}>
+                          <HStack gap={2}>
+                            <Text fontWeight="semibold">{s.nombre}</Text>
+                            <Badge size="sm" colorScheme={(s as any)?.activo ? "green" : "red"}>
+                              {(s as any)?.activo ? "Activo" : "Inactivo"}
+                            </Badge>
+                          </HStack>
                           {(s as any)?.descripcion && (
                             <Text fontSize="sm" color="gray.600">
                               {(s as any).descripcion}
                             </Text>
                           )}
+                          {((s as any)?.fecha_inicio || (s as any)?.fecha_fin) && (
+                            <Text fontSize="xs" color="gray.600">
+                              Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
+                            </Text>
+                          )}
+                          {(s as any)?.restricciones_cobertura && (
+                            <Text fontSize="xs" color="gray.600">
+                              Restricciones: {(s as any).restricciones_cobertura}
+                            </Text>
+                          )}
+                          {(s as any)?.condiciones_especiales && (
+                            <Text fontSize="xs" color="gray.600">
+                              Condiciones: {(s as any).condiciones_especiales}
+                            </Text>
+                          )}
                         </VStack>
                         <HStack>
-                          <span title="Tu OpenAPI no incluye PUT/DELETE para servicios">
+                          <span title="Editar servicio">
                             <IconButton
                               aria-label="Editar"
                               size="xs"
                               onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
-                              disabled
                               variant="ghost"
                             >
                               <FiEdit2 />
                             </IconButton>
                           </span>
-                          <span title="Tu OpenAPI no incluye DELETE /servicios/{id}">
+                          <span title="Eliminar servicio">
                             <IconButton
                               aria-label="Eliminar"
                               size="xs"
-                              disabled
+                              onClick={(e) => { e.stopPropagation(); setServicioDel(s); setOpenDeleteServicio(true) }}
                               variant="ghost"
                             >
                               <FiTrash2 />
@@ -1027,32 +1362,75 @@ export default function PlanningSettingsServicesPage() {
               )}
             </Panel>
 
-            {/* === Panel REQUERIMIENTOS === */}
+            {/* === Panel OPCIONES DEL SERVICIO === */}
             <Panel
-              title={
-                <HStack>
-                  <Heading size="md">
-                    Requerimientos {servicioSel ? `· ${servicioSel.nombre}` : ""}
-                  </Heading>
-                  {!servicioSel && (
-                    <span title="Selecciona un servicio para ver/editar sus requerimientos">
-                      <FiInfo />
-                    </span>
-                  )}
-                </HStack>
-              }
+              title={<Heading size="md">Opciones {servicioSel ? `· ${servicioSel.nombre}` : ""}</Heading>}
               right={
-                <Button
-                  onClick={() => servicioSel && (setReqSel(null), setOpenReqModal(true))}
-                  disabled={!servicioSel}
-                >
-                  <HStack gap={2}><FiPlus /><span>Añadir requerimiento</span></HStack>
+                <Button onClick={() => servicioSel && (setOpenOpcionModal(true), setOpcionSel(null))} disabled={!servicioSel}>
+                  <HStack gap={2}><FiPlus /><span>Nueva opción</span></HStack>
                 </Button>
               }
             >
               {!servicioSel ? (
                 <Text color="gray.600">Selecciona un servicio.</Text>
-              ) : loadingReqs ? (
+              ) : loadingOpciones ? (
+                <Flex justify="center" py={8}><Spinner /></Flex>
+              ) : (
+                <VStack align="stretch" gap={2}>
+                  {(opciones ?? []).map((o) => (
+                    <Box
+                      key={o.id}
+                      px={3} py={2} borderRadius="lg"
+                      bg={opcionSel?.id === o.id ? "gray.100" : "transparent"}
+                      _hover={{ bg: "gray.50", cursor: "pointer" }}
+                      onClick={() => setOpcionSel(o)}
+                    >
+                      <HStack justify="space-between" align="start">
+                        <VStack align="start" gap={0}>
+                          <HStack gap={2}>
+                            <Text fontWeight="semibold">{o.descripcion}</Text>
+                            <Badge size="sm" colorScheme={o.activo ? "green" : "red"}>
+                              {o.activo ? "Activa" : "Inactiva"}
+                            </Badge>
+                          </HStack>
+                          <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
+                        </VStack>
+
+                        <HStack>
+                          <IconButton
+                            aria-label="Editar" size="xs" variant="ghost"
+                            onClick={(e) => { e.stopPropagation(); setOpcionSel(o); setOpenOpcionModal(true) }}
+                          >
+                            <FiEdit2 />
+                          </IconButton>
+                          <IconButton
+                            aria-label="Eliminar" size="xs" variant="ghost"
+                            onClick={(e) => { e.stopPropagation(); setOpcionToDelete(o); setOpenConfirmDeleteOpcion(true) }}
+                          >
+                            <FiTrash2 />
+                          </IconButton>
+
+                        </HStack>
+                      </HStack>
+                    </Box>
+                  ))}
+                  {(opciones ?? []).length === 0 && <Text color="gray.600">No hay opciones. Crea la primera.</Text>}
+                </VStack>
+              )}
+            </Panel>
+
+            {/* === Panel REQUERIMIENTOS DE LA OPCIÓN === */}
+            <Panel
+              title={<Heading size="md">Requerimientos {opcionSel ? `· ${opcionSel.descripcion}` : ""}</Heading>}
+              right={
+                <Button onClick={() => opcionSel && (setReqSel(null), setOpenReqModal(true))} disabled={!opcionSel}>
+                  <HStack gap={2}><FiPlus /><span>Añadir req.</span></HStack>
+                </Button>
+              }
+            >
+              {!opcionSel ? (
+                <Text color="gray.600">Selecciona una opción.</Text>
+              ) : loadingReqsOpcion ? (
                 <Flex justify="center" py={8}><Spinner /></Flex>
               ) : (
                 <>
@@ -1067,7 +1445,7 @@ export default function PlanningSettingsServicesPage() {
                       </Table.Row>
                     </Table.Header>
                     <Table.Body>
-                      {(requerimientos ?? []).map((r) => (
+                      {(requisitosOpcion ?? []).map((r) => (
                         <Table.Row key={r.id}>
                           <Table.Cell>{r.tipo_recurso}</Table.Cell>
                           <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
@@ -1075,19 +1453,14 @@ export default function PlanningSettingsServicesPage() {
                           <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
                           <Table.Cell>
                             <HStack justify="end" gap={2}>
-                              <IconButton
-                                aria-label="Editar"
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => { setReqSel(r); setOpenReqModal(true) }}
-                              >
+                              <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
                                 <FiEdit2 />
                               </IconButton>
                               <IconButton
                                 aria-label="Eliminar"
                                 size="xs"
                                 variant="ghost"
-                                onClick={() => deleteReq.mutate(r.id)}
+                                onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}
                               >
                                 <FiTrash2 />
                               </IconButton>
@@ -1100,7 +1473,8 @@ export default function PlanningSettingsServicesPage() {
 
                   <Separator my={4} />
                   <Text fontSize="sm" color="gray.600">
-                    <b>Duración total estimada:</b> {totalMin} min (máximo entre todos los requerimientos).
+                    <b>Duración total estimada:</b>{" "}
+                    {Math.max(0, ...(requisitosOpcion ?? []).map(r => r.duracion + r.buffer))} min.
                   </Text>
                 </>
               )}
@@ -1134,14 +1508,63 @@ export default function PlanningSettingsServicesPage() {
       )}
 
       {servicioSel && (
-        <RequerimientoModal
-          isOpen={openReqModal}
-          onClose={() => setOpenReqModal(false)}
-          tipoServicioId={servicioSel.id}
-          req={reqSel}
+        <OpcionModal
+          isOpen={openOpcionModal}
+          onClose={() => setOpenOpcionModal(false)}
+          servicioId={servicioSel.id}
+          opcion={opcionSel}
           onSaved={() => { }}
         />
       )}
+
+      {/* Confirmar eliminación de opción (usa ConfirmDialog) */}
+      <ConfirmDialog
+        open={openConfirmDeleteOpcion}
+        title="Eliminar opción"
+        message={`¿Seguro que quieres eliminar la opción «${opcionToDelete?.descripcion ?? ""}»? Esta acción no se puede deshacer.`}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        onConfirm={() => {
+          if (!opcionToDelete) return
+          deleteOpcion.mutate(opcionToDelete.id, {
+            onSettled: () => {
+              setOpenConfirmDeleteOpcion(false)
+              setOpcionToDelete(null)
+            },
+          })
+        }}
+        onClose={() => { setOpenConfirmDeleteOpcion(false); setOpcionToDelete(null) }}
+      />
+
+      {/* Confirmar eliminación de requerimiento (usa ConfirmDialog) */}
+      <ConfirmDialog
+        open={openConfirmDeleteReq}
+        title="Eliminar requerimiento"
+        message={`¿Seguro que quieres eliminar el requerimiento «${reqToDelete?.tipo_recurso ?? ""}»? Esta acción no se puede deshacer.`}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        onConfirm={() => {
+          if (!reqToDelete) return
+          deleteReqNew.mutate(reqToDelete.id, {
+            onSettled: () => {
+              setOpenConfirmDeleteReq(false)
+              setReqToDelete(null)
+            },
+          })
+        }}
+        onClose={() => { setOpenConfirmDeleteReq(false); setReqToDelete(null) }}
+      />
+
+      {/* Confirmación eliminar servicio (usa ConfirmDialog) */}
+      <ConfirmDialog
+        open={openDeleteServicio}
+        title="Eliminar servicio"
+        message={`¿Seguro que quieres eliminar el servicio «${servicioDel?.nombre ?? ""}»? Esta acción no se puede deshacer.`}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        onConfirm={() => { if (servicioDel) deleteServicio.mutate(servicioDel.id) }}
+        onClose={() => setOpenDeleteServicio(false)}
+      />
     </Container>
   )
 }
@@ -1157,20 +1580,56 @@ type ReqForm = {
 function RequerimientoModal({
   isOpen,
   onClose,
-  tipoServicioId,
+  opcionServicioId,
   req,
   onSaved,
 }: {
   isOpen: boolean
   onClose: () => void
-  tipoServicioId: string
+  opcionServicioId: string
   req?: TipoServicioRecursoRead | null
   onSaved?: () => void
 }) {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  // Cargar recursos para obtener los tipos disponibles
+  const { data: recursos, isLoading: loadingRecursos } = useQuery({
+    queryKey: ["recursos-all"],
+    enabled: isOpen, // solo cuando el modal está abierto
+    queryFn: async () => {
+      // 1) Intenta usar el cliente generado
+      if ((RecursosService as any)?.recursosListarRecursos) {
+        return await (RecursosService as any).recursosListarRecursos()
+      }
+      // 2) Fallback a fetch directo
+      const res = await fetch(`${baseUrl}/recursos/`, {
+        credentials: cred as RequestCredentials,
+      })
+      if (!res.ok) throw new Error(await res.text())
+      return await res.json()
+    },
+    staleTime: 60_000,
+  })
 
-  const methods = useForm<ReqForm>({
+  const tiposRecurso = useMemo(() => {
+    const arr = Array.isArray(recursos) ? recursos : []
+    const tipos = Array.from(
+      new Set(
+        arr
+          .map((r: any) => r.tipo ?? r.tipo_recurso ?? r.clase ?? r.category)
+          .filter(Boolean)
+      )
+    ).sort()
+
+    // Si estás editando y el tipo actual no está en la lista, lo inyectamos para que aparezca seleccionado
+    if (req?.tipo_recurso && !tipos.includes(req.tipo_recurso)) {
+      tipos.unshift(req.tipo_recurso)
+    }
+    return tipos
+  }, [recursos, req?.tipo_recurso])
+
+
+  const methods = useForm<{ tipo_recurso: string; cantidad: number; duracion: number; buffer: number }>({
     defaultValues: {
       tipo_recurso: req?.tipo_recurso ?? "",
       cantidad: req?.cantidad ?? 1,
@@ -1190,48 +1649,32 @@ function RequerimientoModal({
     })
   }, [req, reset])
 
-  const createMutation = useMutation({
-    mutationFn: (data: ReqForm) =>
-      TiposServicioRecursosService.tiposServicioRecursosCrearRequerimiento({
-        tipo_servicio_id: tipoServicioId as any,
-        tipo_recurso: data.tipo_recurso,
-        cantidad: Number(data.cantidad),
-        duracion: Number(data.duracion),
-        buffer: Number(data.buffer),
-      }),
-    onSuccess: () => {
-      showSuccessToast("Requerimiento creado")
-      qc.invalidateQueries({ queryKey: ["requerimientos", tipoServicioId] })
+  const onSubmit = async (values: ReqForm) => {
+    try {
+      if (req?.id) {
+        await actualizarRequisito(req.id, opcionServicioId, {
+          ...values,
+          cantidad: Number(values.cantidad),
+          duracion: Number(values.duracion),
+          buffer: Number(values.buffer),
+        })
+        showSuccessToast("Requerimiento actualizado")
+      } else {
+        await crearRequisitoEnOpcion(opcionServicioId, {
+          ...values,
+          cantidad: Number(values.cantidad),
+          duracion: Number(values.duracion),
+          buffer: Number(values.buffer),
+        })
+        showSuccessToast("Requerimiento creado")
+      }
+
+      qc.invalidateQueries({ queryKey: ["requisitos-opcion", opcionServicioId] })
       onSaved?.()
       onClose()
-    },
-    onError: () => showErrorToast("No se pudo crear el requerimiento"),
-  })
-
-  const updateMutation = useMutation({
-    mutationFn: (data: ReqForm) =>
-      TiposServicioRecursosService.tiposServicioRecursosActualizarRequerimiento(
-        req!.id,
-        {
-          tipo_servicio_id: tipoServicioId as any,
-          tipo_recurso: data.tipo_recurso,
-          cantidad: Number(data.cantidad),
-          duracion: Number(data.duracion),
-          buffer: Number(data.buffer),
-        }
-      ),
-    onSuccess: () => {
-      showSuccessToast("Requerimiento actualizado")
-      qc.invalidateQueries({ queryKey: ["requerimientos", tipoServicioId] })
-      onSaved?.()
-      onClose()
-    },
-    onError: () => showErrorToast("No se pudo actualizar el requerimiento"),
-  })
-
-  const onSubmit = (values: ReqForm) => {
-    if (req?.id) return updateMutation.mutate(values)
-    return createMutation.mutate(values)
+    } catch {
+      showErrorToast("No se pudo guardar el requerimiento")
+    }
   }
 
   return (
@@ -1245,7 +1688,29 @@ function RequerimientoModal({
             <DialogBody>
               <VStack gap={4} align="stretch">
                 <Field label="Tipo de recurso" required>
-                  <Input placeholder="técnico / vehículo / equipo..." {...register("tipo_recurso", { required: "Requerido" })} />
+                  {loadingRecursos ? (
+                    <HStack gap={2}><Spinner size="sm" /><Text fontSize="sm">Cargando tipos...</Text></HStack>
+                  ) : (
+                    <Box minW="240px">
+                      <NativeSelect.Root size="md">
+                        <NativeSelect.Field
+                          {...register("tipo_recurso", { required: "Requerido" })}
+                          aria-required
+                        >
+                          <option value="">Selecciona un tipo</option>
+                          {(tiposRecurso ?? []).map((t: string) => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                      {(!tiposRecurso || tiposRecurso.length === 0) && (
+                        <Text mt={1} fontSize="xs" color="fg.muted">
+                          No hay tipos de recurso definidos aún.
+                        </Text>
+                      )}
+                    </Box>
+                  )}
                 </Field>
                 <HStack>
                   <Field label="Cantidad" required>
@@ -1273,4 +1738,3 @@ function RequerimientoModal({
     </DialogRoot>
   )
 }
-
