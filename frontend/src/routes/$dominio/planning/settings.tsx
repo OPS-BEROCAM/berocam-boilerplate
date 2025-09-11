@@ -677,6 +677,7 @@ function FestivoModal({
   onSaved?: () => void
 }) {
   const { showSuccessToast, showErrorToast } = useCustomToast()
+  const qc = useQueryClient();
 
   type FormFestivo = {
     recurrente: boolean
@@ -758,6 +759,8 @@ function FestivoModal({
       }
       if (!resp.ok) throw new Error(await resp.text())
       showSuccessToast(festivo?.id ? "Festivo actualizado" : "Festivo creado")
+      qc.invalidateQueries({ queryKey: ["festivos-zona", zonaId] });
+      qc.invalidateQueries({ queryKey: ["festivos-zona-resumen", zonaId] });
       onSaved?.()
       onClose()
     } catch {
@@ -831,6 +834,8 @@ function FestivosListModal({
   onClose: () => void
   zona: ZonaGeograficaRead
 }) {
+  const qc = useQueryClient()
+
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const [openFestivoModal, setOpenFestivoModal] = useState(false)
   const [festivoSel, setFestivoSel] = useState<Festivo | null>(null)
@@ -855,6 +860,9 @@ function FestivosListModal({
       const resp = await fetch(url, { method: "DELETE", credentials: cred as RequestCredentials })
       if (!resp.ok) throw new Error(await resp.text())
       showSuccessToast("Festivo eliminado")
+      // actualiza tabla del modal y el resumen de la tabla principal
+      qc.invalidateQueries({ queryKey: ["festivos-zona", zona.id] });
+      qc.invalidateQueries({ queryKey: ["festivos-zona-resumen", zona.id] });
       refetch()
     } catch {
       showErrorToast("No se pudo eliminar el festivo")
@@ -1083,19 +1091,63 @@ export default function PlanningSettingsServicesPage() {
 
   const [zonaSel, setZonaSel] = useState<ZonaGeograficaRead | null>(null)
   const [openZonaModal, setOpenZonaModal] = useState(false)
+  const [openConfirmDeleteZona, setOpenConfirmDeleteZona] = useState(false)
+  const [zonaToDelete, setZonaToDelete] = useState<ZonaGeograficaRead | null>(null)
 
   // Festivos: modal de gestión por zona
   const [openFestivosList, setOpenFestivosList] = useState(false)
   const [zonaFestivosSel, setZonaFestivosSel] = useState<ZonaGeograficaRead | null>(null)
 
-  const deleteZona = useMutation({
-    mutationFn: (id: string) => ZonasGeograficasService.zonasGeograficasEliminarZona(id),
-    onSuccess: () => {
+  const deleteZonaCascade = useMutation({
+    mutationFn: async (id: string) => {
+      // 1) Intento directo (si el backend ya hace cascade, valdrá con esto)
+      try {
+        await ZonasGeograficasService.zonasGeograficasEliminarZona(id)
+        return
+      } catch {
+        // seguimos al fallback
+      }
+
+      // 2) Fallback: eliminar festivos asociados a la zona
+      try {
+        const festivosResp = await fetch(`${baseUrl}/festivos/?zona_id=${id}`, {
+          credentials: cred as RequestCredentials,
+        })
+        if (festivosResp.ok) {
+          const festivos: Array<{ id: string }> = await festivosResp.json()
+          // Borra todos los festivos (no interrumpas si alguno falla)
+          await Promise.allSettled(
+            festivos.map((f) =>
+              fetch(`${baseUrl}/festivos/${f.id}`, {
+                method: "DELETE",
+                credentials: cred as RequestCredentials,
+              })
+            )
+          )
+        }
+      } catch {
+        // si no pudimos listar/ borrar festivos, igualmente reintentamos borrar la zona
+      }
+
+      // 3) Reintento de borrado de zona (vía fetch para evitar el error de red de axios)
+      const r = await fetch(`${baseUrl}/zonas-geograficas/${id}`, {
+        method: "DELETE",
+        credentials: cred as RequestCredentials,
+      })
+      if (!r.ok) throw new Error(await r.text())
+    },
+    onSuccess: (_data, id) => {
       showSuccessToast("Zona eliminada")
       qc.invalidateQueries({ queryKey: ["zonas"] })
+      // refrescar resúmenes/ listas de festivos relacionadas
+      qc.invalidateQueries({ queryKey: ["festivos-zona", id] })
+      qc.invalidateQueries({ queryKey: ["festivos-zona-resumen", id] })
     },
-    onError: () => showErrorToast("No se pudo eliminar la zona"),
+    onError: (e: any) => {
+      showErrorToast(e?.message || "No se pudo eliminar la zona")
+    },
   })
+
 
   // SERVICIOS
   const { data: servicios, isLoading: loadingServicios } = useQuery({
@@ -1108,6 +1160,7 @@ export default function PlanningSettingsServicesPage() {
   const [openServicioModal, setOpenServicioModal] = useState(false)
   const [openDeleteServicio, setOpenDeleteServicio] = useState(false)
   const [servicioDel, setServicioDel] = useState<ServicioOut | null>(null)
+
 
   const deleteServicio = useMutation({
     mutationFn: (id: string) => ServiciosService.serviciosEliminarServicio(id),
@@ -1254,10 +1307,11 @@ export default function PlanningSettingsServicesPage() {
                               aria-label="Eliminar"
                               size="xs"
                               variant="ghost"
-                              onClick={() => deleteZona.mutate(z.id)}
+                              onClick={() => { setZonaToDelete(z); setOpenConfirmDeleteZona(true) }}
                             >
                               <FiTrash2 />
                             </IconButton>
+
                           </HStack>
                         </Table.Cell>
                       </Table.Row>
@@ -1507,6 +1561,28 @@ export default function PlanningSettingsServicesPage() {
         />
       )}
 
+<ConfirmDialog
+  open={openConfirmDeleteZona}
+  title="Eliminar zona"
+  message={`¿Seguro que quieres eliminar la zona «${zonaToDelete?.nombre ?? ""}»? Se eliminarán también sus festivos.`}
+  confirmText="Eliminar"
+  cancelText="Cancelar"
+  onConfirm={() => {
+    if (!zonaToDelete) return
+    deleteZonaCascade.mutate(zonaToDelete.id, {
+      onSettled: () => {
+        setOpenConfirmDeleteZona(false)
+        setZonaToDelete(null)
+      },
+    })
+  }}
+  onClose={() => {
+    setOpenConfirmDeleteZona(false)
+    setZonaToDelete(null)
+  }}
+/>
+
+
       {servicioSel && (
         <OpcionModal
           isOpen={openOpcionModal}
@@ -1516,7 +1592,7 @@ export default function PlanningSettingsServicesPage() {
           onSaved={() => { }}
         />
       )}
-      +
+      
       {/* Modal Requerimiento por opción */}
       {opcionSel && (
         <RequerimientoModal
