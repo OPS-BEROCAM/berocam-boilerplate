@@ -41,7 +41,7 @@ type Festivo = {
 }
 const esFestivoFecha = (lista: Festivo[] | undefined, ymd: string) => {
   if (!lista?.length) return false
-  const [Y, M, D] = ymd.split("-").map(Number)
+  const [, M, D] = ymd.split("-").map(Number)
   return lista.some(f => {
     if (f.activo === false) return false
     if (f.recurrente) return Number(f.dia) === D && Number(f.mes) === M

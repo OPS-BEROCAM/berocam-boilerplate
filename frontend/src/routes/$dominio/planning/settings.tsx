@@ -23,7 +23,7 @@ import {
   NativeSelect
 } from "@chakra-ui/react"
 import { Checkbox } from "@/components/ui/checkbox"
-import { FiEdit2, FiPlus, FiTrash2, FiInfo, FiCalendar } from "react-icons/fi"
+import { FiEdit2, FiPlus, FiTrash2, FiCalendar } from "react-icons/fi"
 
 import {
   ServiciosService,
@@ -1514,6 +1514,20 @@ export default function PlanningSettingsServicesPage() {
           servicioId={servicioSel.id}
           opcion={opcionSel}
           onSaved={() => { }}
+        />
+      )}
+      +
+      {/* Modal Requerimiento por opción */}
+      {opcionSel && (
+        <RequerimientoModal
+          isOpen={openReqModal}
+          onClose={() => setOpenReqModal(false)}
+          opcionServicioId={opcionSel.id}
+          req={reqSel}
+          onSaved={() => {
+            // refresca la lista de requisitos de esa opción
+            if (opcionSel?.id) qc.invalidateQueries({ queryKey: ["requisitos-opcion", opcionSel.id] })
+          }}
         />
       )}
 

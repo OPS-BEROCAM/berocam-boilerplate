@@ -15,6 +15,7 @@ export class DisponibilidadService {
      * @param zonaId
      * @param fecha
      * @param tipoServicioId
+     * @param opcionServicioId
      * @param duracionMinutos
      * @param ordenId
      * @param preferHora
@@ -26,6 +27,7 @@ export class DisponibilidadService {
         zonaId: string,
         fecha: string,
         tipoServicioId?: (string | null),
+        opcionServicioId?: (string | null),
         duracionMinutos?: (number | null),
         ordenId?: (string | null),
         preferHora?: (string | null),
@@ -38,6 +40,7 @@ export class DisponibilidadService {
                 'zona_id': zonaId,
                 'fecha': fecha,
                 'tipo_servicio_id': tipoServicioId,
+                'opcion_servicio_id': opcionServicioId,
                 'duracion_minutos': duracionMinutos,
                 'orden_id': ordenId,
                 'prefer_hora': preferHora,

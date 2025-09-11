@@ -62,7 +62,7 @@ function OrdersListPage() {
 
   const servicioName = useMemo(() => {
     const m = new Map<string, string>()
-    ;(servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
+      ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 6) : "")
   }, [servicios])
 
@@ -79,7 +79,7 @@ function OrdersListPage() {
     if (estado !== "__all__") list = list.filter((o) => o.estado === estado)
     if (zonaId !== "__all__")
       list = list.filter((o) => String(o?.asignacion?.zona_id ?? "") === zonaId)
-      // Orden: fecha_creacion DESC
+    // Orden: fecha_creacion DESC
     const toTs = (o: any) => {
       const raw = o?.fecha_creacion
       if (!raw) return 0
@@ -89,7 +89,7 @@ function OrdersListPage() {
       const t = Date.parse(norm)
       return Number.isNaN(t) ? 0 : t
     }
-    list.sort((a, b) => toTs(b) - toTs(a)) 
+    list.sort((a, b) => toTs(b) - toTs(a))
     return list
   }, [ordenes, q, estado, zonaId])
 
@@ -131,7 +131,18 @@ function OrdersListPage() {
             </Select>
           </Box>
           <Button onClick={() => { setQ(""); setEstado("__all__"); setZonaId("__all__") }} variant="subtle">Limpiar</Button>
-          <Button onClick={() => navigate({ to: "/$dominio/planning/orders/new", params: { dominio: dominio! } })}>Crear orden</Button>
+          <Button
+            onClick={() =>
+              navigate({
+                to: "/$dominio/planning/orders/new",
+                params: { dominio: dominio! },
+                // search requerido por validateSearch del wizard
+                search: { zonaId: "", servicioId: "", fecha: "", hora: "" },
+              })
+            }
+          >
+            Crear orden
+          </Button>
           <Button onClick={() => refetch()} loading={isFetching}>Refrescar</Button>
         </HStack>
       </Box>

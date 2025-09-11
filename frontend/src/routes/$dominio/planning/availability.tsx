@@ -20,7 +20,6 @@ import { createRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService } from "@/client"
-import useCustomToast from "@/hooks/useCustomToast"
 import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
@@ -62,7 +61,6 @@ export const DominioPlanningAvailabilityRoute = createRoute({
 function PantallaDisponibilidad() {
   const dominio = useDominio()
   const navigate = useNavigate()
-  const { showErrorToast } = useCustomToast()
   const search = DominioPlanningAvailabilityRoute.useSearch() as {
     zonaId?: string
     servicioId?: string
@@ -201,21 +199,21 @@ function PantallaDisponibilidad() {
     return []
   }
 
-  const getMejorAlternativa = (data: any) => {
-    if (!data?.mejor_alternativa) return null
-    const alt = data.mejor_alternativa
-    const altFecha =
-      data?.mejor_alternativa_fecha ||
-      data?.fecha_alternativa ||
-      alt?.fecha ||
-      data?.mejor_fecha ||
-      null
-    return {
-      hora_inicio: toHHmm(alt?.hora_inicio),
-      hora_fin: toHHmm(alt?.hora_fin),
-      fecha: altFecha as string | null,
-    }
-  }
+  // const getMejorAlternativa = (data: any) => {
+  //   if (!data?.mejor_alternativa) return null
+  //   const alt = data.mejor_alternativa
+  //   const altFecha =
+  //     data?.mejor_alternativa_fecha ||
+  //     data?.fecha_alternativa ||
+  //     alt?.fecha ||
+  //     data?.mejor_fecha ||
+  //     null
+  //   return {
+  //     hora_inicio: toHHmm(alt?.hora_inicio),
+  //     hora_fin: toHHmm(alt?.hora_fin),
+  //     fecha: altFecha as string | null,
+  //   }
+  // }
 
   // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
   const enabled = Boolean(zonaId && fecha && (tipoServicioId || search.orderId) && !isZonaCerrada)
@@ -259,7 +257,7 @@ function PantallaDisponibilidad() {
   const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
     useMemo(() => (isZonaCerrada ? [] : normalizeResponse(data)), [data, isZonaCerrada])
 
-  const mejorAlternativa = useMemo(() => (isZonaCerrada ? null : getMejorAlternativa(data)), [data, isZonaCerrada])
+  // const mejorAlternativa = useMemo(() => (isZonaCerrada ? null : getMejorAlternativa(data)), [data, isZonaCerrada])
 
   const [visibleCount, setVisibleCount] = useState(10)
   useEffect(() => { setVisibleCount(10) }, [zonaId, tipoServicioId, fecha, search.orderId])
@@ -272,11 +270,11 @@ function PantallaDisponibilidad() {
 
   const cols = useBreakpointValue({ base: 2, sm: 3, md: 4, lg: 6, xl: 8 }) ?? 4
 
-  const estadoColors: Record<string, string> = {
-    valido: "#10b981",
-    advertencia: "#f59e0b",
-    otro: "#d1d5db",
-  }
+  // const estadoColors: Record<string, string> = {
+  //   valido: "#10b981",
+  //   advertencia: "#f59e0b",
+  //   otro: "#d1d5db",
+  // }
 
   // ✅ Si NO hay orderId, navegar al wizard de nueva orden
   const openCreateAt = (horaHHmm: string, fechaOverride?: string) => {
