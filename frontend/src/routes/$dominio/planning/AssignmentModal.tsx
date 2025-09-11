@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Controller, FormProvider, useForm } from "react-hook-form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  Box,
   Button,
   DialogTitle,
   Flex,
@@ -16,14 +17,13 @@ import {
   AsignacionesService,
   ServiciosService,
   ZonasGeograficasService,
-  // DisponibilidadService,  // ⬅️ ya no lo usamos para la llamada (usamos fetch)
   EstadoConfirmacion,
   EstadoValidacion,
-  OpenAPI, // ⬅️ para construir la URL del backend
+  OpenAPI,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 
-// UI helpers (como en AddUser)
+// UI helpers
 import {
   DialogBody,
   DialogCloseTrigger,
@@ -45,6 +45,17 @@ type FormValues = {
   estado_confirmacion: EstadoConfirmacion | string
   estado_validacion: EstadoValidacion | string
   forzar?: boolean
+}
+
+type Festivo = {
+  id: string
+  zona_id: string | null
+  fecha?: string | null
+  recurrente?: boolean
+  dia?: number | null
+  mes?: number | null
+  descripcion?: string | null
+  activo?: boolean | null
 }
 
 type Props = {
@@ -148,85 +159,153 @@ export default function AssignmentModal({
   const tipoServicioId = watch("tipo_servicio_id")
   const fechaSel = watch("fecha")
 
+  // ---------- NUEVO: festivos & jornadas no hábiles ----------
+  const zonaActual = useMemo(
+    () => (zonas ?? []).find((z: any) => String(z.id) === String(zonaId)),
+    [zonas, zonaId]
+  )
+
+  const { data: festivosZona } = useQuery({
+    queryKey: ["festivos-zona", zonaId],
+    enabled: Boolean(zonaId),
+    queryFn: async () => {
+      const base = (OpenAPI as any)?.BASE || ""
+      const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${zonaId}`
+      const resp = await fetch(url, { credentials: cred as RequestCredentials })
+      if (!resp.ok) throw new Error(await resp.text())
+      return (await resp.json()) as Festivo[]
+    },
+    staleTime: 60_000,
+  })
+
+  const esDiaFestivoSeleccionado = useMemo(() => {
+    if (!fechaSel || !festivosZona) return false
+    const d = new Date(`${fechaSel}T00:00:00`)
+    const day = d.getDate()
+    const month = d.getMonth() + 1
+    return (festivosZona ?? []).some((f) => {
+      if (f.recurrente) return Number(f.dia) === day && Number(f.mes) === month
+      return f.fecha === fechaSel
+    })
+  }, [fechaSel, festivosZona])
+
+  const isZonaCerrada = useMemo(() => {
+    if (!zonaActual || !fechaSel) return false
+    const d = new Date(`${fechaSel}T00:00:00`)
+    const dow = d.getDay() // 0=domingo ... 6=sábado
+    const sabadoHabil = (zonaActual as any)?.sabado_habil ?? false
+    const domingoHabil = (zonaActual as any)?.domingo_habil ?? false
+    const festivoHabil = (zonaActual as any)?.festivo_habil ?? false
+
+    if (dow === 6 && !sabadoHabil) return true
+    if (dow === 0 && !domingoHabil) return true
+    if (esDiaFestivoSeleccionado && !festivoHabil) return true
+    return false
+  }, [zonaActual, fechaSel, esDiaFestivoSeleccionado])
+  // -----------------------------------------------------------
+
   useEffect(() => {
     // Condición mínima: zona + fecha + (tipo_servicio o orderId)
-    if (!zonaId || !fechaSel || (!tipoServicioId && !orderId)) {
+    if (!zonaId || !fechaSel || (!tipoServicioId && !effectiveOrderId)) {
       setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
       return
     }
 
+    // No consultar si la zona está cerrada
+    if (isZonaCerrada) {
+      setHoraOptions([{ id: "", descripcion: "Zona cerrada en la fecha seleccionada" }])
+      return
+    }
+
     let cancel = false
-      ; (async () => {
-        setLoadingHoras(true)
-        try {
-          // Llamada manual para evitar problemas de serialización del SDK
-          const base: string = (OpenAPI as any)?.BASE || ""
-          const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
+    ;(async () => {
+      setLoadingHoras(true)
+      try {
+        // Llamada manual para evitar problemas de serialización del SDK
+        const base: string = (OpenAPI as any)?.BASE || ""
+        const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
 
-          const params = new URLSearchParams()
-          params.set("zona_id", zonaId)
-          params.set("fecha", fechaSel)
-          if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
-          if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
+        const params = new URLSearchParams()
+        params.set("zona_id", zonaId)
+        params.set("fecha", fechaSel)
+        if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
+        if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
 
-          const res = await fetch(`${endpoint}?${params.toString()}`, {
-            credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
-          })
+        const res = await fetch(`${endpoint}?${params.toString()}`, {
+          credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+        })
 
-          const ct = res.headers.get("content-type") || ""
-          const bodyText = await res.text().catch(() => "")
-          if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
-          if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
+        const ct = res.headers.get("content-type") || ""
+        const bodyText = await res.text().catch(() => "")
+        if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
+        if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
 
-          const data = JSON.parse(bodyText)
+        const data = JSON.parse(bodyText)
 
-          // Normaliza respuesta (nuevo: slots; compat: disponibilidad)
-          const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
-          const slots =
-            Array.isArray(data?.slots)
-              ? data.slots
+        const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
+        const slots =
+          Array.isArray(data?.slots)
+            ? data.slots
                 .filter((s: any) => s.capacidad_cumplida)
                 .map((s: any) => ({
                   hora_inicio: toHHmm(s.hora_inicio),
                   hora_fin: toHHmm(s.hora_fin),
                   estado: s.motivos && s.motivos.length ? "advertencia" : "valido",
                 }))
-              : Array.isArray(data?.disponibilidad)
-                ? data.disponibilidad
-                : []
+            : Array.isArray(data?.disponibilidad)
+            ? data.disponibilidad
+            : []
 
-          let optionsFromApi = (slots as any[]).map((b: any) => ({
-            id: String(b.hora_inicio),
-            descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
-          })) as { id: string; descripcion: string }[]
+        let optionsFromApi = (slots as any[]).map((b: any) => ({
+          id: String(b.hora_inicio),
+          descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
+        })) as { id: string; descripcion: string }[]
 
-          // Mantén la hora actual si existe pero ya no está en la lista
-          const current = methods.getValues("hora_inicio")
-          if (current && current !== "" && !optionsFromApi.some(o => o.id === current)) {
-            optionsFromApi = [{ id: current, descripcion: `${current} (actual)` }, ...optionsFromApi]
-          }
-
-          const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
-          if (!cancel) setHoraOptions(finalOptions)
-        } catch {
-          if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
-        } finally {
-          if (!cancel) setLoadingHoras(false)
+        // Mantén la hora actual si existe pero ya no está en la lista
+        const current = methods.getValues("hora_inicio")
+        if (current && current !== "" && !optionsFromApi.some((o) => o.id === current)) {
+          optionsFromApi = [{ id: current, descripcion: `${current} (actual)` }, ...optionsFromApi]
         }
-      })()
 
-    return () => { cancel = true }
-  }, [zonaId, tipoServicioId, fechaSel, orderId])
+        const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
+        if (!cancel) setHoraOptions(finalOptions)
+      } catch {
+        if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+      } finally {
+        if (!cancel) setLoadingHoras(false)
+      }
+    })()
+
+    return () => {
+      cancel = true
+    }
+  }, [zonaId, tipoServicioId, fechaSel, effectiveOrderId, isZonaCerrada, methods])
   // ====== FIN HORAS DISPONIBLES ======
 
   // Opciones catálogos (con placeholder)
+  // solo servicios activos, pero si el actual (edición) es inactivo lo incluimos marcado.
+  const servicioOptions = useMemo(() => {
+    const activos = (servicios ?? []).filter((s: any) => (s as any)?.activo !== false)
+    const base = activos.map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))
+
+    const currentId = methods.getValues("tipo_servicio_id")
+    const currentExists = base.some((o) => o.id === String(currentId))
+    if (currentId && !currentExists) {
+      const sOrig = (servicios ?? []).find((s: any) => String(s.id) === String(currentId))
+      if (sOrig) {
+        base.unshift({
+          id: String(sOrig.id),
+          descripcion: `${sOrig.nombre} (inactivo)`,
+        })
+      }
+    }
+    return [{ id: "", descripcion: "Selecciona un servicio" }, ...base]
+  }, [servicios, methods])
+
   const zonaOptions = useMemo(
     () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
     [zonas]
-  )
-  const servicioOptions = useMemo(
-    () => [{ id: "", descripcion: "Selecciona un servicio" }, ...(servicios ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))],
-    [servicios]
   )
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["asignaciones"] })
@@ -325,6 +404,18 @@ export default function AssignmentModal({
                 </Text>
               )}
 
+              {/* Aviso si la zona está cerrada en esa fecha */}
+              {Boolean(zonaId && fechaSel) && isZonaCerrada && (
+                <Box p={3} mb={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
+                  <Text fontWeight="semibold">
+                    La zona <b>{(zonaActual as any)?.nombre ?? zonaId}</b> está cerrada el {fechaSel}.
+                  </Text>
+                  <Text fontSize="sm" color="gray.700">
+                    Cambia la fecha o selecciona otra zona para ver horas disponibles.
+                  </Text>
+                </Box>
+              )}
+
               {loadingAsignacion && isEdit ? (
                 <Flex justify="center" py={4}><Spinner /></Flex>
               ) : (
@@ -338,7 +429,6 @@ export default function AssignmentModal({
                   </Field>
 
                   <Field
-                    // Requerido solo si NO hay orderId
                     label={`Tipo de servicio${orderId ? " (opcional si re-agendas)" : ""}`}
                     invalid={!!errors.tipo_servicio_id}
                     errorText={errors.tipo_servicio_id?.message as any}
