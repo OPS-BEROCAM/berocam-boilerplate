@@ -1181,11 +1181,11 @@ export default function PlanningSettingsServicesPage() {
   })
 
   // === OPCIONES & REQUERIMIENTOS POR OPCIÓN ===
-const [opcionSel, setOpcionSel] = useState<OpcionServicioRead | null>(null);
+  const [opcionSel, setOpcionSel] = useState<OpcionServicioRead | null>(null);
   const [openOpcionModal, setOpenOpcionModal] = useState(false)
   const [openReqModal, setOpenReqModal] = useState(false)
   const [reqSel, setReqSel] = useState<TipoServicioRecursoRead | null>(null)
-const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicioRead | null>(null);
+  const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicioRead | null>(null);
   const [openConfirmDeleteOpcion, setOpenConfirmDeleteOpcion] = useState(false)
   const [reqToDelete, setReqToDelete] = useState<OpcionRequisito | null>(null)
   const [openConfirmDeleteReq, setOpenConfirmDeleteReq] = useState(false)
@@ -1201,7 +1201,8 @@ const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicioRead | null>(
   const { data: requisitosOpcion, isLoading: loadingReqsOpcion } = useQuery({
     queryKey: ["requisitos-opcion", opcionSel?.id],
     queryFn: () => RequisitosOpcionService.requisitosOpcionListarRequisitos(opcionSel!.id),
-    staleTime: 60_000,})
+    staleTime: 60_000,
+  })
 
   const deleteOpcion = useMutation({
     mutationFn: (id: string) => OpcionesServicioService.opcionesServicioEliminarOpcion(id),
@@ -1489,43 +1490,45 @@ const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicioRead | null>(
                 <Flex justify="center" py={8}><Spinner /></Flex>
               ) : (
                 <>
-                  <Table.Root>
-                    <Table.Header>
-                      <Table.Row>
-                        <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
-                        <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                        <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
-                        <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
-                        <Table.ColumnHeader />
-                      </Table.Row>
-                    </Table.Header>
-                    <Table.Body>
-                      {(requisitosOpcion ?? []).map((r) => (
-                        <Table.Row key={r.id}>
-                          <Table.Cell>{r.tipo_recurso}</Table.Cell>
-                          <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
-                          <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
-                          <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
-                          <Table.Cell>
-                            <HStack justify="end" gap={2}>
-                              <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
-                                <FiEdit2 />
-                              </IconButton>
-                              <IconButton
-                                aria-label="Eliminar"
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}
-                              >
-                                <FiTrash2 />
-                              </IconButton>
-                            </HStack>
-                          </Table.Cell>
-                        </Table.Row>
-                      ))}
-                    </Table.Body>
-                  </Table.Root>
+                  <Box overflowX="auto">
+                    <Table.Root minW="300px">
 
+                      <Table.Header>
+                        <Table.Row>
+                          <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
+                          <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                          <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
+                          <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
+                          <Table.ColumnHeader />
+                        </Table.Row>
+                      </Table.Header>
+                      <Table.Body>
+                        {(requisitosOpcion ?? []).map((r) => (
+                          <Table.Row key={r.id}>
+                            <Table.Cell>{r.tipo_recurso}</Table.Cell>
+                            <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
+                            <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
+                            <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
+                            <Table.Cell>
+                              <HStack justify="end" gap={2}>
+                                <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
+                                  <FiEdit2 />
+                                </IconButton>
+                                <IconButton
+                                  aria-label="Eliminar"
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}
+                                >
+                                  <FiTrash2 />
+                                </IconButton>
+                              </HStack>
+                            </Table.Cell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </Table.Root>
+                  </Box>
                   <Separator my={4} />
                   <Text fontSize="sm" color="gray.600">
                     <b>Duración total estimada:</b>{" "}
