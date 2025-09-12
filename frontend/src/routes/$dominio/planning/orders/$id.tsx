@@ -41,6 +41,23 @@ const money = (n?: number) =>
 const calcTotal = (cantidad: number, unit: number) =>
   Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
 
+// === helpers de color y formateo (como en dashboard) ===
+const confirmacionColors: Record<string, string> = {
+  pendiente: "#fef3c7",   // ámbar claro
+  confirmado: "#d1fae5",  // verde claro
+  realizado: "#e0e7ff",   // índigo claro
+}
+
+const orderEstadoColors: Record<string, string> = {
+  pendiente: "#fef3c7",
+  confirmada: "#d1fae5",
+  reagendada: "#e0e7ff",
+  cancelada: "#fee2e2",
+  finalizada: "#c7d2fe",
+}
+
+const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
+
 function Panel({
   title,
   right,
@@ -79,7 +96,7 @@ function OrderDetailPage() {
 
   const zonaNombre = useMemo(() => {
     const m = new Map<string, string>()
-      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: any) => {
       const key = String(id ?? "")
       if (!key) return "—"
@@ -143,9 +160,9 @@ function OrderDetailPage() {
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
-      ; (servicios ?? []).forEach((s: any) =>
-        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
-      )
+    ;(servicios ?? []).forEach((s: any) =>
+      m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+    )
     return (sid?: string) =>
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
@@ -299,6 +316,7 @@ function OrderDetailPage() {
     onSuccess: () => {
       showSuccessToast("Estado actualizado")
       qc.invalidateQueries({ queryKey: ["orden", id] })
+      qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
     },
     onError: () => showErrorToast("No se pudo cambiar el estado"),
   })
@@ -368,8 +386,24 @@ function OrderDetailPage() {
 
           {/* Estado + acciones */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" p={3} flexShrink={0} alignSelf={{ base: "stretch", md: "flex-start" }}>
-            <HStack gap={6}>
-              <Tag.Root><Tag.Label>Estado: {orden.estado}</Tag.Label></Tag.Root>
+            <HStack gap={6} align="center">
+              {/* === Estado de la orden con color === */}
+              <Box
+                px={2}
+                py={1}
+                bg={orderEstadoColors[orden.estado ?? ""] ?? "gray.100"}
+                border="1px solid"
+                borderColor="gray.300"
+                borderRadius="md"
+                boxShadow="xs"
+                fontSize="xs"
+                fontWeight="semibold"
+                minW="140px"
+                textAlign="center"
+              >
+                Estado: {capitalize(orden.estado ?? "")}
+              </Box>
+
               <HStack gap={2}>
                 <Button
                   size="sm"
@@ -424,73 +458,11 @@ function OrderDetailPage() {
         </Flex>
       </Box>
 
-      <Tabs.Root defaultValue="servicios" variant="subtle">
+      <Tabs.Root defaultValue="asignacion" variant="subtle">
         <Tabs.List>
-          <Tabs.Trigger value="servicios">Servicios de la orden</Tabs.Trigger>
           <Tabs.Trigger value="asignacion">Asignación</Tabs.Trigger>
+          <Tabs.Trigger value="servicios">Servicios de la orden</Tabs.Trigger>
         </Tabs.List>
-
-        {/* --- TAB: SERVICIOS --- */}
-        <Tabs.Content value="servicios">
-          <Panel
-            title="Servicios de la orden"
-            right={<Button size="sm" onClick={openAdd}>Añadir servicio</Button>}
-          >
-            <Table.Root>
-              <Table.Header>
-                <Table.Row>
-                  <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {(orden.detalles ?? []).map((d: any) => {
-                  const info = servicioInfo(String(d.servicio_id))
-                  return (
-                    <Table.Row key={d.id}>
-                      <Table.Cell>
-                        <VStack align="start" gap={0}>
-                          <Text fontWeight="semibold" fontSize="sm">
-                            {info?.nombre}
-                          </Text>
-                          {info?.descripcion && (
-                            <Text fontSize="xs" color="gray.600">
-                              {info.descripcion}
-                            </Text>
-                          )}
-                        </VStack>
-                      </Table.Cell>
-                      <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
-                      <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
-                      <Table.Cell textAlign="right">{money(d.precio_unitario)}</Table.Cell>
-                      <Table.Cell textAlign="right">{money(d.total)}</Table.Cell>
-                      <Table.Cell textAlign="right">
-                        <HStack justify="end" gap={2}>
-                          <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
-                            Editar
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            colorPalette="red"
-                            onClick={() => removeLinea.mutate(String(d.id))}
-                          >
-                            Eliminar
-                          </Button>
-                        </HStack>
-                      </Table.Cell>
-                    </Table.Row>
-                  )
-                })}
-              </Table.Body>
-            </Table.Root>
-          </Panel>
-        </Tabs.Content>
-
         {/* --- TAB: ASIGNACIÓN --- */}
         <Tabs.Content value="asignacion">
           <Panel title="Asignación">
@@ -528,7 +500,23 @@ function OrderDetailPage() {
                         <Tag.Root><Tag.Label>Duración: {asignacionActual.duracion_total} min</Tag.Label></Tag.Root>
                       )}
                       {"estado_confirmacion" in asignacionActual && (
-                        <Tag.Root><Tag.Label>Estado: {asignacionActual.estado_confirmacion}</Tag.Label></Tag.Root>
+                        // === Estado de confirmación con color ===
+                        <Box
+                          px={2}
+                          py={1}
+                          bg={confirmacionColors[asignacionActual.estado_confirmacion ?? ""] ?? "gray.100"}
+                          border="1px solid"
+                          borderColor="gray.300"
+                          borderRadius="md"
+                          boxShadow="xs"
+                          fontSize="xs"
+                          fontWeight="semibold"
+                          display="inline-block"
+                          minW="84px"
+                          textAlign="center"
+                        >
+                          Estado: {capitalize(asignacionActual.estado_confirmacion ?? "")}
+                        </Box>
                       )}
                       {"estado_validacion" in asignacionActual && (
                         <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
@@ -595,7 +583,25 @@ function OrderDetailPage() {
                           <Table.Cell>{a.fecha}</Table.Cell>
                           <Table.Cell>{String(a.hora_inicio ?? "").slice(0, 5)}</Table.Cell>
                           <Table.Cell>{zonaNombre(a.zona_id)}</Table.Cell>
-                          <Table.Cell>{a.estado_confirmacion ?? "—"}</Table.Cell>
+                          <Table.Cell>
+                            {/* === Estado (columna) con color como en dashboard === */}
+                            <Box
+                              px={2}
+                              py={1}
+                              bg={confirmacionColors[a.estado_confirmacion ?? ""] ?? "gray.100"}
+                              border="1px solid"
+                              borderColor="gray.300"
+                              borderRadius="md"
+                              boxShadow="xs"
+                              fontSize="xs"
+                              fontWeight="semibold"
+                              display="inline-block"
+                              minW="84px"
+                              textAlign="center"
+                            >
+                              {capitalize(a.estado_confirmacion ?? "—")}
+                            </Box>
+                          </Table.Cell>
                           <Table.Cell>
                             <HStack gap={2}>
                               <Button
@@ -630,6 +636,68 @@ function OrderDetailPage() {
             )}
           </Panel>
         </Tabs.Content>
+
+        {/* --- TAB: SERVICIOS --- */}
+        <Tabs.Content value="servicios">
+          <Panel
+            title="Servicios de la orden"
+            right={<Button size="sm" onClick={openAdd}>Añadir servicio</Button>}
+          >
+            <Table.Root>
+              <Table.Header>
+                <Table.Row>
+                  <Table.ColumnHeader>Servicio</Table.ColumnHeader>
+                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {(orden.detalles ?? []).map((d: any) => {
+                  const info = servicioInfo(String(d.servicio_id))
+                  return (
+                    <Table.Row key={d.id}>
+                      <Table.Cell>
+                        <VStack align="start" gap={0}>
+                          <Text fontWeight="semibold" fontSize="sm">
+                            {info?.nombre}
+                          </Text>
+                          {info?.descripcion && (
+                            <Text fontSize="xs" color="gray.600">
+                              {info.descripcion}
+                            </Text>
+                          )}
+                        </VStack>
+                      </Table.Cell>
+                      <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
+                      <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
+                      <Table.Cell textAlign="right">{money(d.precio_unitario)}</Table.Cell>
+                      <Table.Cell textAlign="right">{money(d.total)}</Table.Cell>
+                      <Table.Cell textAlign="right">
+                        <HStack justify="end" gap={2}>
+                          <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
+                            Editar
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            colorPalette="red"
+                            onClick={() => removeLinea.mutate(String(d.id))}
+                          >
+                            Eliminar
+                          </Button>
+                        </HStack>
+                      </Table.Cell>
+                    </Table.Row>
+                  )
+                })}
+              </Table.Body>
+            </Table.Root>
+          </Panel>
+        </Tabs.Content>
+
       </Tabs.Root>
 
       {/* Modal Añadir servicio */}

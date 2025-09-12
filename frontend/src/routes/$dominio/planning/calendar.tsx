@@ -1,5 +1,5 @@
 // src/routes/$dominio/planning/calendar.tsx
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
 import {
   Box,
   Button,
@@ -53,6 +53,9 @@ moment.updateLocale("es", {
 const localizer = momentLocalizer(moment)
 const DnDCalendar = withDragAndDrop(RBCalendar as any)
 const Select = chakra("select")
+// Flags de activo que pueden venir como true/1/"1"/"true"
+const isActive = (v: any) => v === true || v === 1 || v === "1" || v === "true";
+
 
 const messagesEs = {
   date: "Fecha",
@@ -168,6 +171,21 @@ function PlanningCalendar() {
     queryFn: () => ServiciosService.serviciosListarServicios(),
     staleTime: 5 * 60_000,
   })
+  // Sólo activos para el <Select>
+  const serviciosActivos = useMemo(
+    () => (servicios ?? []).filter((s: any) => isActive((s as any)?.activo)),
+    [servicios]
+  )
+
+  // Si el usuario tenía seleccionado un servicio que ahora está inactivo, resetea a "Todos"
+  useEffect(() => {
+    if (
+      servicioFilter !== "__all__" &&
+      !serviciosActivos.some((s: any) => String(s.id) === servicioFilter)
+    ) {
+      setServicioFilter("__all__");
+    }
+  }, [servicioFilter, serviciosActivos]);
 
   // Mapas ID->obj / nombre
   const zonaById = useMemo(() => {
@@ -588,7 +606,7 @@ function PlanningCalendar() {
 
             <Select maxW="xs" value={servicioFilter} onChange={(e) => setServicioFilter(e.target.value)}>
               <option value="__all__">Todos los servicios</option>
-              {servicios?.map((s: any) => (
+              {serviciosActivos?.map((s: any) => (
                 <option key={s.id} value={s.id}>{s.nombre}</option>
               ))}
             </Select>

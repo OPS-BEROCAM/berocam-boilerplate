@@ -28,11 +28,14 @@ import { FiEdit2, FiPlus, FiTrash2, FiCalendar } from "react-icons/fi"
 import {
   ServiciosService,
   ZonasGeograficasService,
+  OpcionesServicioService,
+  OpcionServicioRead,
   ServicioOut,
   TipoServicioRecursoRead,
   ZonaGeograficaRead,
   RecursosService,
   OpenAPI,
+  RequisitosOpcionService,
 } from "@/client"
 
 import useCustomToast from "@/hooks/useCustomToast"
@@ -588,7 +591,7 @@ function OpcionModal({
   isOpen: boolean
   onClose: () => void
   servicioId: string
-  opcion?: OpcionServicio | null
+  opcion?: OpcionServicioRead | null
   onSaved?: () => void
 }) {
   const qc = useQueryClient()
@@ -598,7 +601,7 @@ function OpcionModal({
     defaultValues: {
       descripcion: opcion?.descripcion ?? "",
       regla_precio: opcion?.regla_precio ?? "",
-      activo: opcion?.activo ?? true,
+      activo: Boolean(opcion?.activo),
     },
     mode: "onBlur",
   })
@@ -608,14 +611,14 @@ function OpcionModal({
     reset({
       descripcion: opcion?.descripcion ?? "",
       regla_precio: opcion?.regla_precio ?? "",
-      activo: opcion?.activo ?? true,
+      activo: Boolean(opcion?.activo),
     })
   }, [opcion, reset])
 
   const onSubmit = async (values: { descripcion: string; regla_precio?: string | null; activo: boolean }) => {
     try {
-      if (opcion?.id) await actualizarOpcion(opcion.id, values)
-      else await crearOpcion(servicioId, values)
+      if (opcion?.id) await OpcionesServicioService.opcionesServicioActualizarOpcion(opcion.id, values as any)
+      else await OpcionesServicioService.opcionesServicioCrearOpcion(servicioId, values as any)
       showSuccessToast(opcion?.id ? "Opción actualizada" : "Opción creada")
       qc.invalidateQueries({ queryKey: ["opciones", servicioId] })
       onSaved?.()
@@ -1177,12 +1180,12 @@ export default function PlanningSettingsServicesPage() {
     onError: () => showErrorToast("No se pudo eliminar el servicio"),
   })
 
-  // === NUEVO: OPCIONES & REQUERIMIENTOS POR OPCIÓN ===
-  const [opcionSel, setOpcionSel] = useState<OpcionServicio | null>(null)
+  // === OPCIONES & REQUERIMIENTOS POR OPCIÓN ===
+const [opcionSel, setOpcionSel] = useState<OpcionServicioRead | null>(null);
   const [openOpcionModal, setOpenOpcionModal] = useState(false)
   const [openReqModal, setOpenReqModal] = useState(false)
   const [reqSel, setReqSel] = useState<TipoServicioRecursoRead | null>(null)
-  const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicio | null>(null)
+const [opcionToDelete, setOpcionToDelete] = useState<OpcionServicioRead | null>(null);
   const [openConfirmDeleteOpcion, setOpenConfirmDeleteOpcion] = useState(false)
   const [reqToDelete, setReqToDelete] = useState<OpcionRequisito | null>(null)
   const [openConfirmDeleteReq, setOpenConfirmDeleteReq] = useState(false)
@@ -1190,20 +1193,18 @@ export default function PlanningSettingsServicesPage() {
   // Opciones del servicio seleccionado
   const { data: opciones, isLoading: loadingOpciones } = useQuery({
     queryKey: ["opciones", servicioSel?.id],
-    queryFn: () => (servicioSel?.id ? listarOpciones(servicioSel.id) : []),
-    enabled: !!servicioSel?.id,
+    queryFn: () => OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(servicioSel!.id),
     staleTime: 60_000,
   })
 
   // Requisitos de la opción seleccionada
   const { data: requisitosOpcion, isLoading: loadingReqsOpcion } = useQuery({
     queryKey: ["requisitos-opcion", opcionSel?.id],
-    queryFn: () => (opcionSel?.id ? listarRequisitosOpcion(opcionSel.id) : []),
-    enabled: !!opcionSel?.id,
-  })
+    queryFn: () => RequisitosOpcionService.requisitosOpcionListarRequisitos(opcionSel!.id),
+    staleTime: 60_000,})
 
   const deleteOpcion = useMutation({
-    mutationFn: (id: string) => eliminarOpcion(id),
+    mutationFn: (id: string) => OpcionesServicioService.opcionesServicioEliminarOpcion(id),
     onSuccess: () => {
       showSuccessToast("Opción eliminada")
       setOpcionSel(null)
@@ -1285,7 +1286,7 @@ export default function PlanningSettingsServicesPage() {
                           </VStack>
                         </Table.Cell>
 
-                        {/* Nueva columna: Festivos (gestión inline por zona) */}
+                        {/* Festivos (gestión inline por zona) */}
                         <Table.Cell textAlign="right">
                           <FestivosResumenCell
                             zona={z}
@@ -1561,26 +1562,26 @@ export default function PlanningSettingsServicesPage() {
         />
       )}
 
-<ConfirmDialog
-  open={openConfirmDeleteZona}
-  title="Eliminar zona"
-  message={`¿Seguro que quieres eliminar la zona «${zonaToDelete?.nombre ?? ""}»? Se eliminarán también sus festivos.`}
-  confirmText="Eliminar"
-  cancelText="Cancelar"
-  onConfirm={() => {
-    if (!zonaToDelete) return
-    deleteZonaCascade.mutate(zonaToDelete.id, {
-      onSettled: () => {
-        setOpenConfirmDeleteZona(false)
-        setZonaToDelete(null)
-      },
-    })
-  }}
-  onClose={() => {
-    setOpenConfirmDeleteZona(false)
-    setZonaToDelete(null)
-  }}
-/>
+      <ConfirmDialog
+        open={openConfirmDeleteZona}
+        title="Eliminar zona"
+        message={`¿Seguro que quieres eliminar la zona «${zonaToDelete?.nombre ?? ""}»? Se eliminarán también sus festivos.`}
+        confirmText="Eliminar"
+        cancelText="Cancelar"
+        onConfirm={() => {
+          if (!zonaToDelete) return
+          deleteZonaCascade.mutate(zonaToDelete.id, {
+            onSettled: () => {
+              setOpenConfirmDeleteZona(false)
+              setZonaToDelete(null)
+            },
+          })
+        }}
+        onClose={() => {
+          setOpenConfirmDeleteZona(false)
+          setZonaToDelete(null)
+        }}
+      />
 
 
       {servicioSel && (
@@ -1592,7 +1593,7 @@ export default function PlanningSettingsServicesPage() {
           onSaved={() => { }}
         />
       )}
-      
+
       {/* Modal Requerimiento por opción */}
       {opcionSel && (
         <RequerimientoModal
