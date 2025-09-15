@@ -10,6 +10,10 @@ export type ServicioOut = {
     fecha_inicio?: (string | null);
     fecha_fin?: (string | null);
     activo?: (boolean | null);
+    /**
+     * Frecuencia en días
+     */
+    repetir_cada?: (number | null);
     id: string;
     empresa_id: string;
 };

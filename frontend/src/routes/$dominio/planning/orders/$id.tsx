@@ -96,7 +96,7 @@ function OrderDetailPage() {
 
   const zonaNombre = useMemo(() => {
     const m = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: any) => {
       const key = String(id ?? "")
       if (!key) return "—"
@@ -144,25 +144,81 @@ function OrderDetailPage() {
     staleTime: 30_000,
   })
 
-  // Asignación MÁS RECIENTE (visible)
-  const toTS = (a: any) => {
-    const f = String(a.fecha ?? "")
-    const h = String(a.hora_inicio ?? "")
+  // --- Helper: fecha+hora -> timestamp
+  function toTS(a: any): number {
+    const f = String(a?.fecha ?? "")
+    const h = String(a?.hora_inicio ?? "")
     const hhmm = h.length >= 5 ? h.slice(0, 5) : h
     const iso = `${f}T${hhmm || "00:00"}:00`
     const t = Date.parse(iso)
     return isNaN(t) ? 0 : t
   }
-  const asignacionActual = useMemo(() => {
-    if (!asignaciones?.length) return null
-    return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null
+
+  // Ordenadas por cercanía a "ahora": primero futuras (más próximas -> más lejanas),
+  // luego pasadas (más recientes -> más antiguas)
+  const sortedAsignaciones = useMemo(() => {
+    const now = Date.now()
+    return [...(asignaciones ?? [])].sort((a, b) => {
+      const ta = toTS(a)
+      const tb = toTS(b)
+      const aFuture = ta >= now
+      const bFuture = tb >= now
+
+      // Futuras primero
+      if (aFuture !== bFuture) return aFuture ? -1 : 1
+
+      // Dentro del mismo grupo: por proximidad a ahora
+      const da = Math.abs(ta - now)
+      const db = Math.abs(tb - now)
+      if (da !== db) return da - db
+
+      // Desempate estable por timestamp
+      return ta - tb
+    })
   }, [asignaciones])
+
+  // Asignación visible: 1) alguna de HOY, 2) si no hay, la próxima FUTURA,
+  // 3) si tampoco hay, la más cercana en el pasado (ya lo cubre el array ordenado)
+
+  const asignacionActual = useMemo(() => {
+    if (!sortedAsignaciones.length) return null
+
+    // YYYY-MM-DD local (sin UTC)
+    const d = new Date()
+    const todayStr =
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+    const now = Date.now()
+
+    // 1) Priorizar asignaciones del día de hoy (aunque ya hayan pasado)
+    const delDia = sortedAsignaciones.filter(a => String(a.fecha) === todayStr)
+    if (delDia.length) {
+      return delDia.reduce((best, a) => {
+        const delta = Math.abs(toTS(a) - now)
+        const bestDelta = Math.abs(toTS(best) - now)
+        return delta < bestDelta ? a : best
+      }, delDia[0])
+    }
+
+    // 2) Si no hay de hoy, tomar la primera futura
+    const futuras = sortedAsignaciones.filter(a => toTS(a) >= now)
+    return futuras[0] ?? sortedAsignaciones[0] ?? null
+  }, [sortedAsignaciones])
+
+  // Poner la asignación visible en primer lugar de la tabla
+  const asignacionesParaTabla = useMemo(() => {
+    if (!sortedAsignaciones.length) return []
+    if (!asignacionActual) return sortedAsignaciones
+    const idActual = String(asignacionActual.id)
+    const resto = sortedAsignaciones.filter(a => String(a.id) !== idActual)
+    return [asignacionActual, ...resto]
+  }, [sortedAsignaciones, asignacionActual])
+
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
-    ;(servicios ?? []).forEach((s: any) =>
-      m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
-    )
+      ; (servicios ?? []).forEach((s: any) =>
+        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+      )
     return (sid?: string) =>
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
@@ -449,9 +505,35 @@ function OrderDetailPage() {
                 >
                   Finalizar
                 </Button>
-                <Button size="sm" colorPalette="red" variant="subtle" onClick={() => cambiarEstado.mutate("cancelada")} disabled={cambiarEstado.isPending}>
+                <Button
+                  size="sm"
+                  colorPalette="red"
+                  variant="subtle"
+                  onClick={() =>
+                    cambiarEstado.mutate(
+                      { nuevo_estado: "cancelada" },
+                      {
+                        onSuccess: async () => {
+                          try {
+                            await Promise.allSettled(
+                              (asignaciones ?? []).map((a: any) =>
+                                AsignacionesService.asignacionesEliminarAsignacion(String(a.id))
+                              )
+                            )
+                          } finally {
+                            qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+                            qc.invalidateQueries({ queryKey: ["orden", id] })
+                          }
+                        },
+                      }
+                    )
+                  }
+                  disabled={cambiarEstado.isPending}
+                >
                   Cancelar
                 </Button>
+
+
               </HStack>
             </HStack>
           </Box>
@@ -578,13 +660,13 @@ function OrderDetailPage() {
                       </Table.Row>
                     </Table.Header>
                     <Table.Body>
-                      {asignaciones.map((a: any) => (
+                      {asignacionesParaTabla.map((a: any) => (
                         <Table.Row key={a.id}>
                           <Table.Cell>{a.fecha}</Table.Cell>
                           <Table.Cell>{String(a.hora_inicio ?? "").slice(0, 5)}</Table.Cell>
                           <Table.Cell>{zonaNombre(a.zona_id)}</Table.Cell>
                           <Table.Cell>
-                            {/* === Estado (columna) con color como en dashboard === */}
+                            {/* === Estado (columna) con color como en dashboard) === */}
                             <Box
                               px={2}
                               py={1}

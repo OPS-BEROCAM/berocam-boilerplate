@@ -60,8 +60,8 @@ class OrdenServicio(Base):
         cascade="all, delete-orphan"
     )
 
-    # Relación 1-1 con la asignación (opcional)
-    asignacion: Mapped[Optional["ServicioAsignado"]] = relationship(
+    # Relación 1-N con la asignaciones
+    asignaciones: Mapped[Optional["ServicioAsignado"]] = relationship(
         back_populates="orden",
         uselist=False,
         cascade="all, delete-orphan"

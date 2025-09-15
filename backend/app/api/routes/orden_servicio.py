@@ -25,6 +25,8 @@ from app.crud.direccion_cliente import crud_direccion_cliente
 from app.crud.servicio import crud_servicio
 from app.crud.tipo_servicio_recurso import crud_tipo_servicio_recurso
 
+from app.services.recurrencia import expandir_recurrencia_asignacion
+
 router = APIRouter(
     prefix="/ordenes-servicio",
     tags=["orden_servicio"],
@@ -121,10 +123,27 @@ def crear_orden_servicio(
             )
 
         asignacion_final = asignacion_simulada.model_copy(update={"estado_validacion": estado})
+        
+        # 1) Crear la asignación base vinculada a la orden
         crud_servicio_asignado.create(
             db, obj_in=asignacion_final, empresa_id=empresa.id
         )
 
+        # 2) EXPANSIÓN POR RECURRENCIA: cada N días hasta +1 año (o hasta fecha_fin del servicio)
+        servicio_principal = crud_servicio.get(db, servicio_ids[0])
+        repetir_cada = int(getattr(servicio_principal, "repetir_cada", 0) or 0)
+        fecha_fin_servicio = getattr(servicio_principal, "fecha_fin", None)
+
+        if repetir_cada > 0:
+            expandir_recurrencia_asignacion(
+                db=db,
+                empresa_id=empresa.id,
+                base=asignacion_final,         # mismo horario/duración que la base
+                repetir_cada=repetir_cada,     # N días
+                fecha_fin_servicio=fecha_fin_servicio,
+                forzar=forzar,                 # respeta “forzar” igual que la base
+            )
+            
     return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
 
 
@@ -191,7 +210,7 @@ def eliminar_orden_servicio(
         raise HTTPException(status_code=404, detail="Orden no encontrada")
 
     if getattr(orden, "asignacion", None):
-        crud_servicio_asignado.remove(db, id=orden.asignacion.id)
+        crud_servicio_asignado.remove_all_by_orden(db, orden_id=orden_id)
 
     crud_orden_servicio.remove(db, orden_id=orden_id)
 
@@ -238,6 +257,24 @@ def cambiar_estado_orden(
                 raise HTTPException(status_code=409, detail="Asignación en conflicto. No se puede reagendar sin forzar.")
             asignacion_final = asignacion_simulada.model_copy(update={"estado_validacion": estado})
             crud_servicio_asignado.create(db, obj_in=asignacion_final, empresa_id=empresa.id)
+
+            # EXPANSIÓN POR RECURRENCIA (si el servicio lo define)
+            servicio_principal = None
+            if servicio_ids:
+                servicio_principal = crud_servicio.get(db, servicio_ids[0])
+            repetir_cada = int(getattr(servicio_principal, "repetir_cada", 0) or 0) if servicio_principal else 0
+            fecha_fin_servicio = getattr(servicio_principal, "fecha_fin", None) if servicio_principal else None
+
+            if repetir_cada > 0:
+                expandir_recurrencia_asignacion(
+                    db=db,
+                    empresa_id=empresa.id,
+                    base=asignacion_final,         # usa la base ya validada/creada
+                    repetir_cada=repetir_cada,     # N días
+                    fecha_fin_servicio=fecha_fin_servicio,
+                    forzar=forzar,
+                )
+        
         else:
             actualizar = ServicioAsignadoCreate(
                 zona_id=cambio.zona_id,
@@ -260,6 +297,21 @@ def cambiar_estado_orden(
             asignacion_final = actualizar.model_copy(update={"estado_validacion": estado})
             crud_servicio_asignado.update(db, db_obj=orden.asignacion, obj_in=asignacion_final)
 
+            # EXPANSIÓN POR RECURRENCIA (si el servicio lo define)
+            servicio_principal = crud_servicio.get(db, orden.asignacion.tipo_servicio_id)
+            repetir_cada = int(getattr(servicio_principal, "repetir_cada", 0) or 0) if servicio_principal else 0
+            fecha_fin_servicio = getattr(servicio_principal, "fecha_fin", None) if servicio_principal else None
+
+            if repetir_cada > 0:
+                expandir_recurrencia_asignacion(
+                    db=db,
+                    empresa_id=empresa.id,
+                    base=asignacion_final,         # usa la base ya validada/actualizada
+                    repetir_cada=repetir_cada,
+                    fecha_fin_servicio=fecha_fin_servicio,
+                    forzar=forzar,
+                )
+                
         return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
 
     return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)

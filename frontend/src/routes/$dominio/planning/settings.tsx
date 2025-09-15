@@ -178,6 +178,7 @@ type ServicioForm = {
   fecha_inicio?: string | null   // YYYY-MM-DD
   fecha_fin?: string | null      // YYYY-MM-DD
   activo?: boolean | null
+  repetir_cada?: number | null
 }
 
 export const DominioPlanningSettingsRoute = createRoute({
@@ -458,6 +459,7 @@ function ServicioModal({
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
+      repetir_cada: (servicio as any)?.repetir_cada ?? 0,
     },
     mode: "onBlur",
   })
@@ -472,12 +474,18 @@ function ServicioModal({
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
+      repetir_cada: (servicio as any)?.repetir_cada ?? 0,   // por defecto 0 = sin repetición
     })
   }, [servicio, reset])
 
   // Convierte cadenas vacías a null
   const toNullIfEmpty = (v?: string | null) =>
     v && String(v).trim() !== "" ? v : null
+  // Convierte a entero positivo o cero
+  const toIntOrZero = (v: any) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0 // 0 = sin repetición
+  }
 
   const createMutation = useMutation({
     mutationFn: (data: ServicioForm) =>
@@ -489,6 +497,7 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
+        repetir_cada: toIntOrZero(data.repetir_cada) as any,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio creado")
@@ -509,6 +518,7 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
+        repetir_cada: toIntOrZero(data.repetir_cada) as any,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio actualizado")
@@ -560,6 +570,26 @@ function ServicioModal({
                     />
                   </Field>
                 </HStack>
+                {/* Repetir cada (días) */}
+                <Field label="Repetir cada (días)">
+                  <Box w="100px" flex="0 0 auto">
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      {...register("repetir_cada", { valueAsNumber: true, min: 0 })}
+                      placeholder="0 = sin repetición"
+                    />
+                  </Box>
+
+                  {(methods.watch("repetir_cada") ?? 0) > 0 && (
+                    <Text fontSize="xs" color="fg.muted">
+                      Al asignar este servicio, se crearán repeticiones cada {methods.watch("repetir_cada")} días
+                      hasta 1 año desde la primera asignación (o antes si hay fecha fin).
+                    </Text>
+                  )}
+                </Field>
+
                 <Checkbox checked={!!methods.watch("activo")}
                   onCheckedChange={({ checked }) =>
                     methods.setValue("activo", Boolean(checked), { shouldDirty: true })
@@ -1375,6 +1405,11 @@ export default function PlanningSettingsServicesPage() {
                               Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
                             </Text>
                           )}
+                          {Number((s as any)?.repetir_cada) > 0 && (
+                            <Text fontSize="xs" color="gray.600">
+                              Repite: cada {(s as any).repetir_cada} día(s) · se expandirá hasta 1 año al asignar (antes si hay fecha fin).
+                            </Text>
+                          )}
                           {(s as any)?.restricciones_cobertura && (
                             <Text fontSize="xs" color="gray.600">
                               Restricciones: {(s as any).restricciones_cobertura}
@@ -1745,30 +1780,29 @@ function RequerimientoModal({
 
   const onSubmit = async (values: ReqForm) => {
     try {
+      const payload = {
+        opcion_servicio_id: opcionServicioId,             // <- IMPORTANTE para el PUT
+        tipo_recurso: values.tipo_recurso,
+        cantidad: Number(values.cantidad),
+        duracion: Number(values.duracion),
+        buffer: Number(values.buffer),
+      }
+
       if (req?.id) {
-        await actualizarRequisito(req.id, opcionServicioId, {
-          ...values,
-          cantidad: Number(values.cantidad),
-          duracion: Number(values.duracion),
-          buffer: Number(values.buffer),
-        })
+        await RequisitosOpcionService.requisitosOpcionActualizarRequisito(req.id, payload as any)
         showSuccessToast("Requerimiento actualizado")
       } else {
-        await crearRequisitoEnOpcion(opcionServicioId, {
-          ...values,
-          cantidad: Number(values.cantidad),
-          duracion: Number(values.duracion),
-          buffer: Number(values.buffer),
-        })
+        await RequisitosOpcionService.requisitosOpcionCrearRequisito(payload as any)
         showSuccessToast("Requerimiento creado")
       }
 
       qc.invalidateQueries({ queryKey: ["requisitos-opcion", opcionServicioId] })
       onSaved?.()
       onClose()
-    } catch {
-      showErrorToast("No se pudo guardar el requerimiento")
+    } catch (err: any) {
+      showErrorToast(err?.message || "No se pudo guardar el requerimiento")
     }
+
   }
 
   return (

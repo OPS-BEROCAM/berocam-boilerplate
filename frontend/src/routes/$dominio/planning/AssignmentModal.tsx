@@ -204,6 +204,88 @@ export default function AssignmentModal({
     return false
   }, [zonaActual, fechaSel, esDiaFestivoSeleccionado])
   // -----------------------------------------------------------
+  /* === RECURRENCIA (ayuda visual) === */
+  const tipoServicioIdValue = watch("tipo_servicio_id")
+
+  const servicioActual = useMemo(
+    () => (servicios ?? []).find((s: any) => String(s.id) === String(tipoServicioIdValue)),
+    [servicios, tipoServicioIdValue]
+  )
+
+
+  const repetirCadaDias = useMemo(() => {
+    const v = Number((servicioActual as any)?.repetir_cada ?? 0)
+    return Number.isFinite(v) ? v : 0
+  }, [servicioActual])
+
+  const fechaFinCatalogo = useMemo(() => {
+    const f = (servicioActual as any)?.fecha_fin
+    // viene YYYY-MM-DD del backend; devolvemos tal cual para pintar
+    return f ? String(f) : null
+  }, [servicioActual])
+
+  // Utilidades pequeñas para la ayuda
+  const addDays = (isoYMD: string, days: number) => {
+    const d = new Date(`${isoYMD}T00:00:00`)
+    d.setDate(d.getDate() + days)
+    return d
+  }
+  const addYears = (isoYMD: string, years: number) => {
+    const d = new Date(`${isoYMD}T00:00:00`)
+    d.setFullYear(d.getFullYear() + years)
+    return d
+  }
+  const fmtES = (d: Date) =>
+    `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`
+
+  // Texto compacto bajo el selector de servicio
+  const servicioRepText = (s: any) => {
+    if (!s) return ""
+    // Acepta varias convenciones del catálogo
+    const rep =
+      Number(s?.repite_cada ?? s?.repetir_cada ?? s?.cada_dias ?? 0) || 0
+
+    // Si no hay repetición, no mostramos nada
+    if (rep <= 0) return ""
+
+    const fin = s?.fecha_fin ?? s?.fecha_fin_servicio ?? null
+    const base = `Repite: cada ${rep} día(s)`
+    return fin
+      ? `${base} · se expandirá hasta el ${fmtES(new Date(`${String(fin).slice(0, 10)}T00:00:00`))}`
+      : base
+  }
+
+  // Con base en la fecha elegida, calculamos el horizonte “como mucho”
+  const fechaBase = watch("fecha") || ""
+  const textoAyudaRecurrencia = useMemo(() => {
+    if (!repetirCadaDias || !fechaBase) return null
+
+    // Lógica alineada con el back:
+    // exclusive_end = min(base + 1 año, fecha_fin + 1 día si existe)
+    const end1yExclusive = addYears(fechaBase, 1) // exclusivo
+    const endCatExclusive = fechaFinCatalogo ? addDays(fechaFinCatalogo, 1) : null
+
+    const exclusiveEnd = endCatExclusive
+      ? (endCatExclusive < end1yExclusive ? endCatExclusive : end1yExclusive)
+      : end1yExclusive
+
+    // Mostramos un “como mucho hasta …” (exclusiveEnd - 1 día)
+    const inclusiveHorizon = addDays(
+      `${exclusiveEnd.getFullYear()}-${String(exclusiveEnd.getMonth() + 1).padStart(2, "0")}-${String(exclusiveEnd.getDate()).padStart(2, "0")}`,
+      -1
+    )
+
+    // Mensaje principal
+    let msg = `Este servicio se repetirá automáticamente cada ${repetirCadaDias} días, como mucho hasta el ${fmtES(inclusiveHorizon)}`
+    if (fechaFinCatalogo) {
+      msg += ` (y nunca más allá de la Fecha fin del servicio: ${fmtES(new Date(`${fechaFinCatalogo}T00:00:00`))}).`
+    } else {
+      msg += ` (1 año vista).`
+    }
+
+    return { msg }
+  }, [repetirCadaDias, fechaBase, fechaFinCatalogo])
+
 
   useEffect(() => {
     // Condición mínima: zona + fecha + (tipo_servicio o orderId)
@@ -219,63 +301,63 @@ export default function AssignmentModal({
     }
 
     let cancel = false
-    ;(async () => {
-      setLoadingHoras(true)
-      try {
-        // Llamada manual para evitar problemas de serialización del SDK
-        const base: string = (OpenAPI as any)?.BASE || ""
-        const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
+      ; (async () => {
+        setLoadingHoras(true)
+        try {
+          // Llamada manual para evitar problemas de serialización del SDK
+          const base: string = (OpenAPI as any)?.BASE || ""
+          const endpoint = `${base.replace(/\/$/, "")}/disponibilidad/`
 
-        const params = new URLSearchParams()
-        params.set("zona_id", zonaId)
-        params.set("fecha", fechaSel)
-        if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
-        if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
+          const params = new URLSearchParams()
+          params.set("zona_id", zonaId)
+          params.set("fecha", fechaSel)
+          if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
+          if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
 
-        const res = await fetch(`${endpoint}?${params.toString()}`, {
-          credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
-        })
+          const res = await fetch(`${endpoint}?${params.toString()}`, {
+            credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+          })
 
-        const ct = res.headers.get("content-type") || ""
-        const bodyText = await res.text().catch(() => "")
-        if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
-        if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
+          const ct = res.headers.get("content-type") || ""
+          const bodyText = await res.text().catch(() => "")
+          if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
+          if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
 
-        const data = JSON.parse(bodyText)
+          const data = JSON.parse(bodyText)
 
-        const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
-        const slots =
-          Array.isArray(data?.slots)
-            ? data.slots
+          const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
+          const slots =
+            Array.isArray(data?.slots)
+              ? data.slots
                 .filter((s: any) => s.capacidad_cumplida)
                 .map((s: any) => ({
                   hora_inicio: toHHmm(s.hora_inicio),
                   hora_fin: toHHmm(s.hora_fin),
                   estado: s.motivos && s.motivos.length ? "advertencia" : "valido",
                 }))
-            : Array.isArray(data?.disponibilidad)
-            ? data.disponibilidad
-            : []
+              : Array.isArray(data?.disponibilidad)
+                ? data.disponibilidad
+                : []
 
-        let optionsFromApi = (slots as any[]).map((b: any) => ({
-          id: String(b.hora_inicio),
-          descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
-        })) as { id: string; descripcion: string }[]
+          let optionsFromApi = (slots as any[]).map((b: any) => ({
+            id: String(b.hora_inicio),
+            descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
+          })) as { id: string; descripcion: string }[]
 
-        // Mantén la hora actual si existe pero ya no está en la lista
-        const current = methods.getValues("hora_inicio")
-        if (current && current !== "" && !optionsFromApi.some((o) => o.id === current)) {
-          optionsFromApi = [{ id: current, descripcion: `${current} (actual)` }, ...optionsFromApi]
+          // Mantén la hora actual si existe pero ya no está en la lista
+          const current = methods.getValues("hora_inicio")
+          if (current && current !== "" && !optionsFromApi.some((o) => o.id === current)) {
+            optionsFromApi = [{ id: current, descripcion: `${current} (actual)` }, ...optionsFromApi]
+          }
+
+          const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
+          if (!cancel) setHoraOptions(finalOptions)
+        } catch {
+          if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+        } finally {
+          if (!cancel) setLoadingHoras(false)
         }
-
-        const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
-        if (!cancel) setHoraOptions(finalOptions)
-      } catch {
-        if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
-      } finally {
-        if (!cancel) setLoadingHoras(false)
-      }
-    })()
+      })()
 
     return () => {
       cancel = true
@@ -331,7 +413,11 @@ export default function AssignmentModal({
         !!data.forzar
       ),
     onSuccess: () => {
-      showSuccessToast("Asignación creada")
+      if (repetirCadaDias > 0) {
+        showSuccessToast("Asignación creada. Repeticiones generadas automáticamente según la configuración del servicio.")
+      } else {
+        showSuccessToast("Asignación creada")
+      }
       reset()
       onDone()
     },
@@ -366,133 +452,158 @@ export default function AssignmentModal({
     return createMutation.mutate(values)
   }
 
+  // Modal de progreso: abierto mientras alguna mutación esté pendiente
+  const isMutating = createMutation.isPending || updateMutation.isPending
+
+
   // Validación extra para impedir guardar el placeholder vacío en hora
   register("hora_inicio", {
     validate: (v) => (v && v !== "") || "Selecciona una hora",
   })
 
   return (
-    <DialogRoot
-      size={{ base: "xs", md: "md" }}
-      placement="center"
-      open={isOpen}
-      onOpenChange={({ open }) => !open && onClose()}
-    >
-      <DialogContent>
-        <FormProvider {...methods}>
-          <form onSubmit={handleSubmit(onSubmit)}>
-            <DialogHeader>
-              <Flex direction="column" gap={2}>
-                <DialogTitle>{isEdit ? "Editar asignación" : "Nueva asignación"}</DialogTitle>
-                {effectiveOrderId && (
-                  <Tag.Root variant="subtle" size="sm" colorPalette="blue">
-                    <Tag.Label>Orden #{String(effectiveOrderId).slice(-6)}</Tag.Label>
-                  </Tag.Root>
-                )}
-              </Flex>
-            </DialogHeader>
+    <>
+      <DialogRoot
+        size={{ base: "xs", md: "md" }}
+        placement="center"
+        open={isOpen}
+        onOpenChange={({ open }) => !open && onClose()}
+      >
+        <DialogContent>
+          <FormProvider {...methods}>
+            <form onSubmit={handleSubmit(onSubmit)}>
+              <DialogHeader>
+                <Flex direction="column" gap={2}>
+                  <DialogTitle>{isEdit ? "Editar asignación" : "Nueva asignación"}</DialogTitle>
+                  {effectiveOrderId && (
+                    <Tag.Root variant="subtle" size="sm" colorPalette="blue">
+                      <Tag.Label>Orden #{String(effectiveOrderId).slice(-6)}</Tag.Label>
+                    </Tag.Root>
+                  )}
+                </Flex>
+              </DialogHeader>
 
-            <DialogBody>
-              <Text mb={4}>
-                {isEdit
-                  ? "Modifica los datos de la asignación."
-                  : "Completa la información para crear una nueva asignación."}
-              </Text>
-              {!isEdit && !orderId && (
-                <Text mb={3} fontSize="sm" color="red.600">
-                  Esta instalación debe estar ligada a una orden. Abre esta modal desde el detalle de la orden.
+              <DialogBody>
+                <Text mb={4}>
+                  {isEdit
+                    ? "Modifica los datos de la asignación."
+                    : "Completa la información para crear una nueva asignación."}
                 </Text>
-              )}
-
-              {/* Aviso si la zona está cerrada en esa fecha */}
-              {Boolean(zonaId && fechaSel) && isZonaCerrada && (
-                <Box p={3} mb={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
-                  <Text fontWeight="semibold">
-                    La zona <b>{(zonaActual as any)?.nombre ?? zonaId}</b> está cerrada el {fechaSel}.
+                {!isEdit && !orderId && (
+                  <Text mb={3} fontSize="sm" color="red.600">
+                    Esta instalación debe estar ligada a una orden. Abre esta modal desde el detalle de la orden.
                   </Text>
-                  <Text fontSize="sm" color="gray.700">
-                    Cambia la fecha o selecciona otra zona para ver horas disponibles.
-                  </Text>
-                </Box>
-              )}
+                )}
 
-              {loadingAsignacion && isEdit ? (
-                <Flex justify="center" py={4}><Spinner /></Flex>
-              ) : (
-                <VStack gap={4} align="stretch">
-                  <Field required label="Zona" invalid={!!errors.zona_id} errorText={errors.zona_id?.message as any}>
-                    {loadingZonas ? (
-                      <Flex justify="center"><Spinner /></Flex>
-                    ) : (
-                      <ComboBox name="zona_id" label="" options={zonaOptions} isRequired />
-                    )}
-                  </Field>
+                {/* Aviso si la zona está cerrada en esa fecha */}
+                {Boolean(zonaId && fechaSel) && isZonaCerrada && (
+                  <Box p={3} mb={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
+                    <Text fontWeight="semibold">
+                      La zona <b>{(zonaActual as any)?.nombre ?? zonaId}</b> está cerrada el {fechaSel}.
+                    </Text>
+                    <Text fontSize="sm" color="gray.700">
+                      Cambia la fecha o selecciona otra zona para ver horas disponibles.
+                    </Text>
+                  </Box>
+                )}
 
-                  <Field
-                    label={`Tipo de servicio${orderId ? " (opcional si re-agendas)" : ""}`}
-                    invalid={!!errors.tipo_servicio_id}
-                    errorText={errors.tipo_servicio_id?.message as any}
-                  >
-                    {loadingServicios ? (
-                      <Flex justify="center"><Spinner /></Flex>
-                    ) : (
-                      <ComboBox
-                        name="tipo_servicio_id"
-                        label=""
-                        options={servicioOptions}
-                        isRequired={!orderId}
-                      />
-                    )}
-                  </Field>
-
-                  <Flex gap={3} wrap="wrap">
-                    <Field required label="Fecha" invalid={!!errors.fecha} errorText={errors.fecha?.message}>
-                      <Input
-                        type="date"
-                        {...register("fecha", { required: "La fecha es obligatoria" })}
-                      />
-                    </Field>
-
-                    <Field required label="Hora" invalid={!!errors.hora_inicio} errorText={errors.hora_inicio?.message}>
-                      {loadingHoras ? (
+                {loadingAsignacion && isEdit ? (
+                  <Flex justify="center" py={4}><Spinner /></Flex>
+                ) : (
+                  <VStack gap={4} align="stretch">
+                    <Field required label="Zona" invalid={!!errors.zona_id} errorText={errors.zona_id?.message as any}>
+                      {loadingZonas ? (
                         <Flex justify="center"><Spinner /></Flex>
                       ) : (
-                        <ComboBox
-                          name="hora_inicio"
-                          label=""
-                          options={horaOptions} // con placeholder y "(actual)" si aplica
-                          isRequired
-                        />
+                        <ComboBox name="zona_id" label="" options={zonaOptions} isRequired />
                       )}
                     </Field>
 
-                    <Field required label="Duración (min)" invalid={!!errors.duracion_total} errorText={errors.duracion_total?.message}>
-                      <Input
-                        type="number"
-                        min={15}
-                        step={15}
-                        {...register("duracion_total", {
-                          required: "La duración es obligatoria",
-                          valueAsNumber: true,
-                          min: { value: 15, message: "Mínimo 15 minutos" },
-                        })}
-                      />
+                    <Field
+                      label={`Tipo de servicio${orderId ? " (opcional si re-agendas)" : ""}`}
+                      invalid={!!errors.tipo_servicio_id}
+                      errorText={errors.tipo_servicio_id?.message as any}
+                    >
+                      {loadingServicios ? (
+                        <Flex justify="center"><Spinner /></Flex>
+                      ) : (
+                        <>
+                          <ComboBox
+                            name="tipo_servicio_id"
+                            label=""
+                            options={servicioOptions}
+                            isRequired={!orderId}
+                          />
+                          {/* Mensaje dinámico: aparece solo si hay repetición en el servicio */}
+                          {servicioActual && servicioRepText(servicioActual) && (
+                            <Text fontSize="xs" color="fg.muted" mt={1}>
+                              {servicioRepText(servicioActual)}
+                            </Text>
+                          )}
+                        </>
+                      )}
                     </Field>
-                  </Flex>
 
-                  <Flex gap={3} wrap="wrap">
-                    <Field label="Estado de confirmación">
-                      <select
-                        {...register("estado_confirmacion")}
-                        style={{ width: "100%", padding: 8, borderRadius: 6 }}
-                      >
-                        <option value="pendiente">pendiente</option>
-                        <option value="confirmado">confirmado</option>
-                        <option value="realizado">realizado</option>
-                      </select>
-                    </Field>
 
-                    {/* <Field label="Validación">
+
+                    <Flex gap={3} wrap="wrap">
+                      <Field required label="Fecha" invalid={!!errors.fecha} errorText={errors.fecha?.message}>
+                        <Input
+                          type="date"
+                          {...register("fecha", { required: "La fecha es obligatoria" })}
+                        />
+                      </Field>
+
+                      <Field required label="Hora" invalid={!!errors.hora_inicio} errorText={errors.hora_inicio?.message}>
+                        {loadingHoras ? (
+                          <Flex justify="center"><Spinner /></Flex>
+                        ) : (
+                          <ComboBox
+                            name="hora_inicio"
+                            label=""
+                            options={horaOptions} // con placeholder y "(actual)" si aplica
+                            isRequired
+                          />
+                        )}
+                      </Field>
+
+                      <Field required label="Duración (min)" invalid={!!errors.duracion_total} errorText={errors.duracion_total?.message}>
+                        <Input
+                          type="number"
+                          min={15}
+                          step={15}
+                          {...register("duracion_total", {
+                            required: "La duración es obligatoria",
+                            valueAsNumber: true,
+                            min: { value: 15, message: "Mínimo 15 minutos" },
+                          })}
+                        />
+                      </Field>
+                    </Flex>
+                    {/* Ayuda de recurrencia (debajo de Fecha/Hora/Duración) */}
+                    {textoAyudaRecurrencia && (
+                      <Box mt={-1}>
+                        <Text fontSize="xs" color="fg.muted">
+                          {textoAyudaRecurrencia.msg}
+                        </Text>
+                        <Text fontSize="xs" color="fg.muted" mt={1}>
+                          {textoAyudaRecurrencia.ejemplo}
+                        </Text>
+                      </Box>
+                    )}
+                    <Flex gap={3} wrap="wrap">
+                      <Field label="Estado de confirmación">
+                        <select
+                          {...register("estado_confirmacion")}
+                          style={{ width: "100%", padding: 8, borderRadius: 6 }}
+                        >
+                          <option value="pendiente">pendiente</option>
+                          <option value="confirmado">confirmado</option>
+                          <option value="realizado">realizado</option>
+                        </select>
+                      </Field>
+
+                      {/* <Field label="Validación">
                       <select
                         {...register("estado_validacion")}
                         style={{ width: "100%", padding: 8, borderRadius: 6 }}
@@ -502,52 +613,79 @@ export default function AssignmentModal({
                         <option value="conflicto">conflicto</option>
                       </select>
                     </Field> */}
-                  </Flex>
+                    </Flex>
 
-                  {!isEdit && (
-                    <Controller
-                      control={control}
-                      name="forzar"
-                      render={({ field }) => (
-                        <Field>
-                          <Checkbox
-                            checked={!!field.value}
-                            onCheckedChange={({ checked }) => field.onChange(checked)}
-                          >
-                            Forzar asignación (permitir advertencia/conflicto)
-                          </Checkbox>
-                        </Field>
-                      )}
-                    />
-                  )}
-                </VStack>
-              )}
-            </DialogBody>
+                    {!isEdit && (
+                      <Controller
+                        control={control}
+                        name="forzar"
+                        render={({ field }) => (
+                          <Field>
+                            <Checkbox
+                              checked={!!field.value}
+                              onCheckedChange={({ checked }) => field.onChange(checked)}
+                            >
+                              Forzar asignación (permitir advertencia/conflicto)
+                            </Checkbox>
+                          </Field>
+                        )}
+                      />
+                    )}
+                  </VStack>
+                )}
+              </DialogBody>
 
-            <DialogFooter gap={2}>
-              <Button
-                variant="subtle"
-                colorPalette="gray"
-                type="button"
-                onClick={onClose}
-                disabled={isSubmitting}
-              >
-                Cancelar
-              </Button>
-              <Button
-                variant="solid"
-                type="submit"
-                disabled={!isValid || creatingWithoutOrder}
-                loading={isSubmitting}
-              >
-                {isEdit ? "Guardar cambios" : "Crear"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </FormProvider>
+              <DialogFooter gap={2}>
+                <Button
+                  variant="subtle"
+                  colorPalette="gray"
+                  type="button"
+                  onClick={onClose}
+                  disabled={isSubmitting || isMutating}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  variant="solid"
+                  type="submit"
+                  disabled={!isValid || creatingWithoutOrder || isMutating}
+                  loading={isSubmitting || isMutating}
+                >
+                  {isEdit ? "Guardar cambios" : "Crear"}
+                </Button>
 
-        <DialogCloseTrigger />
-      </DialogContent>
-    </DialogRoot>
+              </DialogFooter>
+            </form>
+          </FormProvider>
+
+          <DialogCloseTrigger />
+        </DialogContent>
+      </DialogRoot>
+      {/* === Modal de progreso (se cierra solo cuando termina la mutación) === */}
+      <DialogRoot
+        open={isMutating}
+        onOpenChange={() => { /* bloqueamos el cierre manual mientras procesa */ }}
+        size="xs"
+        placement="center"
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {isEdit ? "Guardando cambios…" : "Creando asignación…"}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <VStack align="center" gap={3} py={2}>
+              <Spinner />
+              <Text fontSize="sm" color="fg.muted" textAlign="center">
+                {repetirCadaDias > 0
+                  ? "Procesando y generando repeticiones…"
+                  : "Procesando…"}
+              </Text>
+            </VStack>
+          </DialogBody>
+        </DialogContent>
+      </DialogRoot>
+    </>
   )
 }

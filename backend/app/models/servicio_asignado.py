@@ -30,8 +30,7 @@ class ServicioAsignado(Base):
     orden_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("orden_servicio.id"),
         nullable=True,
-        unique=True,
     )
     
     zona: Mapped["ZonaGeografica"] = relationship(back_populates="servicios_asignados")
-    orden: Mapped["OrdenServicio"] = relationship(back_populates="asignacion")  
+    orden: Mapped["OrdenServicio"] = relationship(back_populates="asignaciones")  

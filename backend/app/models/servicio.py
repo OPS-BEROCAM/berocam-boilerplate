@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, List
 from datetime import date
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Boolean, ForeignKey, Text, Date
+from sqlalchemy import String, Boolean, ForeignKey, Text, Date, Integer
 from uuid import UUID, uuid4
 from app.models.base import Base
 
@@ -33,6 +33,9 @@ class Servicio(Base):
     fecha_fin: Mapped[Optional[date]] = mapped_column(Date)     # Hasta cuándo está disponible
     
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    # frecuencia en días (None o <=0 ⇒ sin recurrencia)
+    repetir_cada: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     # 🔁 Relación con detalles de órdenes
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(

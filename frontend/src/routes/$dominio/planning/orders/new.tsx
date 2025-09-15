@@ -58,6 +58,25 @@ const money = (n?: number) =>
 const calcTotal = (cantidad: number, unit: number) =>
   Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
 
+// --- repetición: helpers de formateo ---
+const formatDMY = (ymd?: string | null) => {
+  if (!ymd) return ""
+  const s = String(ymd).slice(0, 10)
+  const [y, m, d] = s.split("-")
+  return y && m && d ? `${d}/${m}/${y}` : String(ymd)
+}
+
+/** Devuelve el texto "Repite: cada X día(s) · se expandirá hasta el DD/MM/YYYY" si aplica */
+const servicioRepText = (s: any) => {
+  if (!s) return ""
+  const rep =
+    Number(s?.repite_cada ?? s?.repetir_cada ?? s?.cada_dias ?? 0) || 0
+  if (rep <= 0) return ""
+  const fin = s?.fecha_fin ?? s?.fecha_fin_servicio ?? null
+  const base = `Repite: cada ${rep} día(s)`
+  return fin ? `${base} · se expandirá hasta el ${formatDMY(fin)}` : base
+}
+
 type Linea = {
   servicio_id: string
   cantidad: number
@@ -226,6 +245,8 @@ function OrderWizardPage() {
   const addLinea = (l: Linea) => setLineas((prev) => [...prev, l])
   const removeLinea = (idx: number) => setLineas((prev) => prev.filter((_, i) => i !== idx))
 
+  const [showPreloadedHint, setShowPreloadedHint] = useState(false)
+
   // === Modal editar línea ===
   const [editIdx, setEditIdx] = useState<number | null>(null)
   const [editDraft, setEditDraft] = useState<Linea | null>(null)
@@ -298,6 +319,7 @@ function OrderWizardPage() {
       const existsAndActive = (servicios as any[]).some(s => String(s.id) === preload.servicioId && isActive((s as any)?.activo))
       if (existsAndActive) {
         setLineas([{ servicio_id: preload.servicioId, cantidad: 1, descripcion: "", precio_unitario: 0, total: 0 }])
+        setShowPreloadedHint(true)
       }
     }
   }, [preload.servicioId, servicios])
@@ -333,6 +355,11 @@ function OrderWizardPage() {
     const map = new Map(items.map(i => [i.id, i]))
     return [{ id: "", descripcion: "Selecciona servicio base" }, ...Array.from(map.values())]
   }, [lineas, servicios])
+
+  const servicioBaseSeleccionado = useMemo(
+    () => (servicios as any[]).find(x => String(x.id) === servicioBaseId) ?? null,
+    [servicios, servicioBaseId]
+  )
 
   // Horas disponibles (zona + servicio base + fecha)
   const [loadingHoras, setLoadingHoras] = useState(false)
@@ -473,6 +500,9 @@ function OrderWizardPage() {
       console.error("Error creando orden:", e)
     },
   })
+
+  // Abre el modal de progreso mientras se crea la orden
+  const isCreatingOrder = crearOrden.isPending
 
   const canCreate =
     !!userId &&
@@ -637,6 +667,24 @@ function OrderWizardPage() {
         <Tabs.Content value="servicios">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             <Heading size="sm" mb={2}>Añadir servicios</Heading>
+            {showPreloadedHint && (
+              <Alert.Root status="info" mb={3}>
+                <Alert.Indicator />
+                <VStack align="start" gap={1}>
+                  <Alert.Title>Servicio precargado</Alert.Title>
+                  <Alert.Description>
+                    Revisa y edita los <b>Detalles</b>, la <b>Cantidad</b> y el <b>Unitario</b> del servicio seleccionado antes de continuar.
+                  </Alert.Description>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => setShowPreloadedHint(false)}
+                  >
+                    Entendido
+                  </Button>
+                </VStack>
+              </Alert.Root>
+            )}
             <LineaPicker servicios={serviciosActivos as any[]} onAdd={addLinea} />
 
             <Table.Root mt={3}>
@@ -661,13 +709,21 @@ function OrderWizardPage() {
                           <Text fontWeight="semibold" fontSize="sm">
                             {s?.nombre ?? l.servicio_id}
                           </Text>
+
                           {(s as any)?.descripcion && (
                             <Text fontSize="xs" color="gray.600">
                               {(s as any).descripcion}
                             </Text>
                           )}
+
+                          {servicioRepText(s) && (
+                            <Text fontSize="xs" color="fg.muted" mt={1}>
+                              {servicioRepText(s)}
+                            </Text>
+                          )}
                         </VStack>
                       </Table.Cell>
+
 
                       <Table.Cell>{l.descripcion ?? "—"}</Table.Cell>
                       <Table.Cell textAlign="right">{l.cantidad}</Table.Cell>
@@ -741,6 +797,11 @@ function OrderWizardPage() {
                     </option>
                   ))}
                 </CSelect>
+                {servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) && (
+                  <Text fontSize="xs" color="fg.muted" mt={1}>
+                    {servicioRepText(servicioBaseSeleccionado)}
+                  </Text>
+                )}
               </Field>
 
               <HStack gap={3} wrap="wrap">
@@ -787,17 +848,51 @@ function OrderWizardPage() {
         <Button
           variant="subtle"
           onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}
+          disabled={isCreatingOrder}
         >
           Cancelar
         </Button>
-        <Button onClick={() => crearOrden.mutate()} disabled={!canCreate}>
+
+        <Button
+          onClick={() => crearOrden.mutate()}
+          disabled={!canCreate || isCreatingOrder}
+          loading={isCreatingOrder}
+        >
           Crear orden
         </Button>
+
       </HStack>
+
+      {/* Modal de progreso de creación de orden */}
+      <Dialog.Root
+        open={isCreatingOrder}
+        onOpenChange={() => { /* impedir cierre manual mientras procesa */ }}
+      >
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>Creando orden…</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <VStack align="center" gap={3} py={2}>
+                <Spinner />
+                <Text fontSize="sm" color="fg.muted" textAlign="center">
+                  Procesando la creación{servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? " y configurando repeticiones…" : "…"}
+                </Text>
+              </VStack>
+            </Dialog.Body>
+            {/* Sin CloseTrigger: se cierra solo cuando termina la mutación */}
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Dialog.Root>
+
 
       {/* Modal editar línea */}
       {editDraft && (
-        <Dialog.Root open={editIdx !== null} onOpenChange={(d: any) => { if (!d.open) closeEdit() }}>
+        <Dialog.Root
+          open={editIdx !== null}
+          onOpenChange={(d: any) => { if (!d.open) closeEdit() }}>
           <Dialog.Backdrop />
           <Dialog.Positioner>
             <Dialog.Content>
@@ -866,21 +961,33 @@ function LineaPicker({
 
   const total = calcTotal(cantidad, precioUnitario)
 
+  const servicioSeleccionado = useMemo(
+    () => (servicios ?? []).find((s: any) => String(s.id) === servicioId),
+    [servicios, servicioId]
+  )
+
   return (
     <Flex w="full" gap={3} align="end" wrap="nowrap">
       {/* IZQUIERDA: Servicio + Detalles */}
       <HStack gap={2} flex="1" minW={0}>
-        <CSelect
-          value={servicioId}
-          onChange={(e) => setServicioId(e.target.value)}
-          w="260px"
-          flexShrink={0}
-        >
-          <option value="">— Seleccionar servicio —</option>
-          {(servicios ?? []).map((s: any) => (
-            <option key={s.id} value={s.id}>{s.nombre}</option>
-          ))}
-        </CSelect>
+        <VStack align="stretch" gap={1} w="260px" flexShrink={0}>
+          <CSelect
+            value={servicioId}
+            onChange={(e) => setServicioId(e.target.value)}
+          >
+            <option value="">— Seleccionar servicio —</option>
+            {(servicios ?? []).map((s: any) => (
+              <option key={s.id} value={s.id}>{s.nombre}</option>
+            ))}
+          </CSelect>
+
+          {servicioSeleccionado && servicioRepText(servicioSeleccionado) && (
+            <Text fontSize="xs" color="fg.muted">
+              {servicioRepText(servicioSeleccionado)}
+            </Text>
+          )}
+        </VStack>
+
 
         <Input
           placeholder="Detalles (m², habitaciones, BTU, etc.)"

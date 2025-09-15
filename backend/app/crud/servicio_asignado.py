@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, func
 from uuid import UUID
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date, time
 
 from app.models.servicio_asignado import ServicioAsignado
 from app.models.opcion_servicio import OpcionServicio
@@ -32,10 +32,15 @@ class CRUDServicioAsignado:
         ).first()
         
     def get_by_orden(self, db: Session, orden_id: UUID):
-        """Obtener la asignación (si existe) ligada a una orden."""
+        """Obtener las asignación (si existe) ligada a una orden."""
         return db.execute(
             select(ServicioAsignado).where(ServicioAsignado.orden_id == orden_id)
         ).scalar_one_or_none()
+
+    def get_all_by_orden(self, db: Session, orden_id: UUID):
+        return db.execute(
+            select(ServicioAsignado).where(ServicioAsignado.orden_id == orden_id)
+        ).scalars().all()
 
     def create(self, db: Session, obj_in: ServicioAsignadoCreate, empresa_id: UUID) -> ServicioAsignado:
         data = obj_in.model_dump()
@@ -72,6 +77,13 @@ class CRUDServicioAsignado:
             db.commit()
         return obj
 
+    def remove_all_by_orden(self, db: Session, orden_id: UUID):
+        # versión simple: borrar en lote
+        db.execute(
+            self.remove(ServicioAsignado).where(ServicioAsignado.orden_id == orden_id)
+        )
+        db.commit()
+        
     def validar_asignacion(
         self,
         db: Session,
@@ -203,5 +215,35 @@ class CRUDServicioAsignado:
 
         return EstadoValidacion.valido
 
+    def exists_equivalente(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        zona_id: UUID,
+        tipo_servicio_id: UUID,
+        fecha: date,
+        hora_inicio: time,
+        ignore_asignacion_id: UUID | None = None,
+    ) -> bool:
+        """
+        Devuelve True si ya existe una asignación idéntica (misma empresa, zona,
+        tipo_servicio, fecha y hora_inicio). Útil para no duplicar al expandir recurrencia.
+        """
+        q = (
+            select(func.count())
+            .select_from(ServicioAsignado)
+            .where(
+                ServicioAsignado.empresa_id == empresa_id,
+                ServicioAsignado.zona_id == zona_id,
+                ServicioAsignado.tipo_servicio_id == tipo_servicio_id,
+                ServicioAsignado.fecha == fecha,
+                ServicioAsignado.hora_inicio == hora_inicio,
+            )
+        )
+        if ignore_asignacion_id is not None:
+            q = q.where(ServicioAsignado.id != ignore_asignacion_id)
+
+        return db.execute(q).scalar_one() > 0
 
 crud_servicio_asignado = CRUDServicioAsignado()
