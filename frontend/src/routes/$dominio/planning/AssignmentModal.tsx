@@ -414,7 +414,7 @@ export default function AssignmentModal({
       ),
     onSuccess: () => {
       if (repetirCadaDias > 0) {
-        showSuccessToast("Asignación creada. Repeticiones generadas automáticamente según la configuración del servicio.")
+        showSuccessToast("Asignación creada. Repeticiones generadas automáticamente según conf. servicio.")
       } else {
         showSuccessToast("Asignación creada")
       }
@@ -585,9 +585,6 @@ export default function AssignmentModal({
                       <Box mt={-1}>
                         <Text fontSize="xs" color="fg.muted">
                           {textoAyudaRecurrencia.msg}
-                        </Text>
-                        <Text fontSize="xs" color="fg.muted" mt={1}>
-                          {textoAyudaRecurrencia.ejemplo}
                         </Text>
                       </Box>
                     )}
