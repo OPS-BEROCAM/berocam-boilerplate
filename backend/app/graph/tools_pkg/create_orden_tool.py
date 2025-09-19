@@ -32,7 +32,69 @@ from app.crud.servicio_asignado import crud_servicio_asignado
 from app.models.servicio import Servicio
 from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
 from app.models.zona_geografica import ZonaGeografica
+from app.models.cliente import Cliente
+from app.models.direccion_cliente import DireccionCliente
 
+from app.models.cliente import Cliente
+from app.models.direccion_cliente import DireccionCliente
+
+def _normalize_phone(s: Optional[str]) -> Optional[str]:
+    if not s: return None
+    return "".join(ch for ch in str(s) if ch.isdigit())
+
+def _normalize_str(s: Optional[str]) -> Optional[str]:
+    return s.strip().lower() if isinstance(s, str) else None
+
+def _find_existing_cliente(db: Session, empresa_id: UUID, *, tipo_documento: Optional[str], numero_documento: Optional[str], email: Optional[str], telefono: Optional[str], nombre: Optional[str], apellido_1: Optional[str]) -> Optional[Cliente]:
+    # 1) por documento (único)
+    doc = (numero_documento or "").strip() if numero_documento else None
+    if doc:
+        cli = db.query(Cliente).filter(Cliente.numero_documento == doc, Cliente.empresa_id == empresa_id).first()
+        if cli: return cli
+    # 2) por email exacto
+    if email:
+        rows = (db.query(Cliente)
+                  .filter(func.lower(Cliente.email) == func.lower(email), Cliente.empresa_id == empresa_id)
+                  .order_by(Cliente.fecha_alta.desc())
+                ).all()
+        if len(rows) == 1: return rows[0]
+        if len(rows) > 1 and nombre:
+            nn, na = _normalize_str(nombre), _normalize_str(apellido_1)
+            for r in rows:
+                if _normalize_str(r.nombre) == nn and (_normalize_str(r.apellido_1) == na if na else True):
+                    return r
+    # 3) por teléfono normalizado
+    tel = _normalize_phone(telefono)
+    if tel:
+        rows = (db.query(Cliente)
+                  .filter(Cliente.telefono == tel, Cliente.empresa_id == empresa_id)
+                  .order_by(Cliente.fecha_alta.desc())
+                ).all()
+        if len(rows) == 1: return rows[0]
+        if len(rows) > 1 and nombre:
+            nn, na = _normalize_str(nombre), _normalize_str(apellido_1)
+            for r in rows:
+                if _normalize_str(r.nombre) == nn and (_normalize_str(r.apellido_1) == na if na else True):
+                    return r
+    return None
+
+def _find_existing_direccion(db: Session, cliente_id: UUID, empresa_id: UUID, *, etiqueta: Optional[str], calle: Optional[str], numero_calle: Optional[int], poblacion: Optional[str], provincia: Optional[str], codigo_postal: Optional[str]) -> Optional[DireccionCliente]:
+    q = db.query(DireccionCliente).filter(
+        DireccionCliente.cliente_id == cliente_id,
+        DireccionCliente.empresa_id == empresa_id
+    )
+    if calle:        q = q.filter(func.lower(DireccionCliente.calle) == func.lower(calle))
+    if numero_calle is not None: q = q.filter(DireccionCliente.numero_calle == numero_calle)
+    if poblacion:    q = q.filter(func.lower(DireccionCliente.poblacion) == func.lower(poblacion))
+    if provincia:    q = q.filter(func.lower(DireccionCliente.provincia) == func.lower(provincia))
+    if codigo_postal:q = q.filter(func.lower(DireccionCliente.codigo_postal) == func.lower(codigo_postal))
+    rows = q.order_by(DireccionCliente.id.desc()).all()
+    if not rows: return None
+    if etiqueta:
+        for r in rows:
+            if _normalize_str(r.etiqueta) == _normalize_str(etiqueta):
+                return r
+    return rows[0]
 
 def _is_uuid_like(v: Union[str, UUID]) -> bool:
     if isinstance(v, UUID):
@@ -502,6 +564,7 @@ class CreateOrdenTools:
         }
 
         cliente = None
+        # 1) intentar reutilizar
         doc = None
         try:
             v = getattr(c, "numero_documento", None)
@@ -512,6 +575,18 @@ class CreateOrdenTools:
         if doc:
             cliente = crud_cliente.get_by_doc(db, doc, empresa_id)
 
+        if not cliente:
+            cliente = _find_existing_cliente(
+                db, empresa_id,
+                tipo_documento=getattr(c, "tipo_documento", None),
+                numero_documento=doc,
+                email=getattr(c, "email", None),
+                telefono=getattr(c, "telefono", None),
+                nombre=getattr(c, "nombre", None),
+                apellido_1=getattr(c, "apellido_1", None),
+            )
+
+        # 2) si no hay coincidencias → crear
         if not cliente:
             cli_in = ClienteConContactoCreate(**cli_payload)
             try:
@@ -651,30 +726,45 @@ class CreateOrdenTools:
             zona_id_orden = zona_res["id"]
 
         # ------ Dirección ------
-        etiqueta_dir = (
-            (getattr(args.direccion, "etiqueta", None) or "") or
-            f"{args.direccion.calle}, {args.direccion.numero_calle}"
-        )
-        dir_in = DireccionClienteCreate(
-            etiqueta=etiqueta_dir,
-            calle=args.direccion.calle,
-            numero_calle=args.direccion.numero_calle,
-            referencia=args.direccion.referencia,
-            sector=args.direccion.sector,
-            poblacion=args.direccion.poblacion,
-            provincia=args.direccion.provincia,
-            codigo_postal=args.direccion.codigo_postal,
-            cliente_id=cliente.id,
-            empresa_id=empresa_id,
-        )
-        try:
-            direccion = crud_direccion_cliente.create(db, obj_in=dir_in, empresa_id=empresa_id)
-            if self.log:
-                self.log.info(
-                    "create_orden_tool: direccion creada id=%s",
-                    getattr(direccion, "id", None),
-                )
+        etiqueta_dir = ((getattr(args.direccion, "etiqueta", None) or "") 
+                or f"{args.direccion.calle}, {args.direccion.numero_calle}")
 
+        # intenta reutilizar
+        direccion = _find_existing_direccion(
+            db, cliente_id=cliente.id, empresa_id=empresa_id,
+            etiqueta=etiqueta_dir or getattr(args.direccion, "etiqueta", None),
+            calle=getattr(args.direccion, "calle", None),
+            numero_calle=getattr(args.direccion, "numero_calle", None),
+            poblacion=getattr(args.direccion, "poblacion", None),
+            provincia=getattr(args.direccion, "provincia", None),
+            codigo_postal=getattr(args.direccion, "codigo_postal", None),
+        )
+        if not direccion:
+            dir_in = DireccionClienteCreate(
+                etiqueta=etiqueta_dir,
+                calle=args.direccion.calle,
+                numero_calle=args.direccion.numero_calle,
+                referencia=args.direccion.referencia,
+                sector=args.direccion.sector,
+                poblacion=args.direccion.poblacion,
+                provincia=args.direccion.provincia,
+                codigo_postal=args.direccion.codigo_postal,
+                cliente_id=cliente.id,
+                empresa_id=empresa_id,
+            )
+            try:
+                direccion = crud_direccion_cliente.create(db, obj_in=dir_in, empresa_id=empresa_id)
+                if self.log:
+                    self.log.info(
+                        "create_orden_tool: direccion creada id=%s",
+                        getattr(direccion, "id", None),
+                    )
+            except IntegrityError:
+                db.rollback()
+                return {
+                    "status": "error",
+                    "message": "No pude crear la dirección (restricción o integridad fallida)."
+                }
             # ------ Orden + detalles ------
             # (fecha/hora de alta = now)
             ord_in = OrdenServicioCreate(
@@ -842,7 +932,7 @@ class CreateOrdenTools:
 
             # --- EMAIL: notificar alta de servicio ---
             try:
-                email_to = "jesusvelasquezg@icloud.com"
+                email_to = "agv@berocam.es"
 
                 # Construye un texto legible para el template
                 texto_servicio = (
@@ -892,19 +982,18 @@ class CreateOrdenTools:
                 "echo": echo,
             }
 
-        except Exception as e:
-            try:
-                db.rollback()
-                if self.log:
-                    self.log.exception(
-                        "create_orden_tool: ERROR persistiendo (rollback hecho)"
-                    )
-                return {"status": "error", "message": f"{e.__class__.__name__}: {e}"}
-            except Exception:
-                pass
+        try:
+            db.rollback()
             if self.log:
-                self.log.error("create_orden_tool ERROR: %s", e, exc_info=True)
+                self.log.exception(
+                    "create_orden_tool: ERROR persistiendo (rollback hecho)"
+                )
             return {"status": "error", "message": f"{e.__class__.__name__}: {e}"}
+        except Exception:
+            pass
+        if self.log:
+            self.log.error("create_orden_tool ERROR: %s", e, exc_info=True)
+        return {"status": "error", "message": f"{e.__class__.__name__}: {e}"}
 
     def as_tools(self) -> List[Any]:
         return [
