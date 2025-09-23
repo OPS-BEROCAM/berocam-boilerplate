@@ -11,5 +11,6 @@ export type DetalleOrdenServicioRead = {
     empresa_id: string;
     precio_unitario: number;
     total: number;
+    opcion_servicio_id?: (string | null);
 };
 

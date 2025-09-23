@@ -63,6 +63,7 @@ type OpcionServicio = {
   descripcion: string
   regla_precio?: string | null
   activo: boolean
+  repetir_cada?: number | null
 }
 
 type OpcionRequisito = {
@@ -178,7 +179,6 @@ type ServicioForm = {
   fecha_inicio?: string | null   // YYYY-MM-DD
   fecha_fin?: string | null      // YYYY-MM-DD
   activo?: boolean | null
-  repetir_cada?: number | null
 }
 
 export const DominioPlanningSettingsRoute = createRoute({
@@ -459,7 +459,6 @@ function ServicioModal({
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
-      repetir_cada: (servicio as any)?.repetir_cada ?? 0,
     },
     mode: "onBlur",
   })
@@ -474,7 +473,6 @@ function ServicioModal({
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
-      repetir_cada: (servicio as any)?.repetir_cada ?? 0,   // por defecto 0 = sin repetición
     })
   }, [servicio, reset])
 
@@ -497,7 +495,6 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
-        repetir_cada: toIntOrZero(data.repetir_cada) as any,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio creado")
@@ -518,7 +515,6 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
-        repetir_cada: toIntOrZero(data.repetir_cada) as any,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio actualizado")
@@ -570,26 +566,6 @@ function ServicioModal({
                     />
                   </Field>
                 </HStack>
-                {/* Repetir cada (días) */}
-                <Field label="Repetir cada (días)">
-                  <Box w="100px" flex="0 0 auto">
-                    <Input
-                      type="number"
-                      min={0}
-                      step={1}
-                      {...register("repetir_cada", { valueAsNumber: true, min: 0 })}
-                      placeholder="0 = sin repetición"
-                    />
-                  </Box>
-
-                  {(methods.watch("repetir_cada") ?? 0) > 0 && (
-                    <Text fontSize="xs" color="fg.muted">
-                      Al asignar este servicio, se crearán repeticiones cada {methods.watch("repetir_cada")} días
-                      hasta 1 año desde la primera asignación (o antes si hay fecha fin).
-                    </Text>
-                  )}
-                </Field>
-
                 <Checkbox checked={!!methods.watch("activo")}
                   onCheckedChange={({ checked }) =>
                     methods.setValue("activo", Boolean(checked), { shouldDirty: true })
@@ -627,11 +603,12 @@ function OpcionModal({
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
-  const methods = useForm<{ descripcion: string; regla_precio?: string | null; activo: boolean }>({
+  const methods = useForm<{ descripcion: string; regla_precio?: string | null; activo: boolean; repetir_cada?: number | null }>({
     defaultValues: {
       descripcion: opcion?.descripcion ?? "",
       regla_precio: opcion?.regla_precio ?? "",
       activo: Boolean(opcion?.activo),
+      repetir_cada: (opcion as any)?.repetir_cada ?? null,
     },
     mode: "onBlur",
   })
@@ -642,13 +619,23 @@ function OpcionModal({
       descripcion: opcion?.descripcion ?? "",
       regla_precio: opcion?.regla_precio ?? "",
       activo: Boolean(opcion?.activo),
+      repetir_cada: (opcion as any)?.repetir_cada ?? null,
     })
   }, [opcion, reset])
 
-  const onSubmit = async (values: { descripcion: string; regla_precio?: string | null; activo: boolean }) => {
+  const onSubmit = async (values: { descripcion: string; regla_precio?: string | null; activo: boolean; repetir_cada?: number | null }) => {
     try {
-      if (opcion?.id) await OpcionesServicioService.opcionesServicioActualizarOpcion(opcion.id, values as any)
-      else await OpcionesServicioService.opcionesServicioCrearOpcion(servicioId, values as any)
+      const payload: any = {
+        descripcion: values.descripcion,
+        regla_precio: values.regla_precio ?? null,
+        activo: Boolean(values.activo),
+        repetir_cada: values.repetir_cada ?? null,
+      }
+      if (opcion?.id) {
+        await OpcionesServicioService.opcionesServicioActualizarOpcion(opcion.id, payload)
+      } else {
+        await OpcionesServicioService.opcionesServicioCrearOpcion(servicioId, payload)
+      }
       showSuccessToast(opcion?.id ? "Opción actualizada" : "Opción creada")
       qc.invalidateQueries({ queryKey: ["opciones", servicioId] })
       onSaved?.()
@@ -672,6 +659,26 @@ function OpcionModal({
               </Field>
               <Field label="Regla de precio">
                 <Input {...register("regla_precio")} placeholder='Ej: "10€/m2 si > 50 m2"' />
+              </Field>
+              <Field label="Repetir cada (días)">
+                <Box w="120px">
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    {...register("repetir_cada", {
+                      setValueAs: (v) => {
+                        const n = Number(v)
+                        if (!Number.isFinite(n) || n <= 0) return null   // null o vacío ⇒ sin recurrencia
+                        return Math.trunc(n)
+                      }
+                    })}
+                    placeholder="(vacío = sin repetición)"
+                  />
+                </Box>
+                {Number((methods.watch("repetir_cada") ?? 0)) > 0 && (
+                  <Text fontSize="xs" color="fg.muted">Se programará cada {methods.watch("repetir_cada")} días (hasta 1 año o fecha fin).</Text>
+                )}
               </Field>
               <Checkbox
                 checked={!!activoServicio}
@@ -1405,11 +1412,6 @@ export default function PlanningSettingsServicesPage() {
                               Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
                             </Text>
                           )}
-                          {Number((s as any)?.repetir_cada) > 0 && (
-                            <Text fontSize="xs" color="gray.600">
-                              Repite: cada {(s as any).repetir_cada} día(s) · se expandirá hasta 1 año al asignar (antes si hay fecha fin).
-                            </Text>
-                          )}
                           {(s as any)?.restricciones_cobertura && (
                             <Text fontSize="xs" color="gray.600">
                               Restricciones: {(s as any).restricciones_cobertura}
@@ -1485,6 +1487,11 @@ export default function PlanningSettingsServicesPage() {
                             </Badge>
                           </HStack>
                           <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
+                          {Number((o as any)?.repetir_cada ?? 0) > 0 && (
+                            <Text fontSize="xs" color="gray.600">
+                              Repite: cada {(o as any).repetir_cada} día(s)
+                            </Text>
+                          )}
                         </VStack>
 
                         <HStack>

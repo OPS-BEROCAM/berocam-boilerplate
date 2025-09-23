@@ -9,5 +9,6 @@ export type DetalleOrdenServicioCreate = {
     orden_id?: (string | null);
     precio_unitario?: (number | null);
     total?: (number | null);
+    opcion_servicio_id?: (string | null);
 };
 

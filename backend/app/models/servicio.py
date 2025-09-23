@@ -34,9 +34,6 @@ class Servicio(Base):
     
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    # frecuencia en días (None o <=0 ⇒ sin recurrencia)
-    repetir_cada: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-
     # 🔁 Relación con detalles de órdenes
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(
         back_populates="servicio", cascade="all, delete-orphan"

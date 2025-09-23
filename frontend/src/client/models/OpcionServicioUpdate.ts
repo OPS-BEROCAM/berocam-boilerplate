@@ -5,6 +5,10 @@
 export type OpcionServicioUpdate = {
     descripcion: string;
     regla_precio?: (string | null);
+    /**
+     * Frecuencia en días
+     */
+    repetir_cada?: (number | null);
     activo?: (boolean | null);
 };
 

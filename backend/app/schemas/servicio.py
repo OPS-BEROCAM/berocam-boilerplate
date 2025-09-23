@@ -12,14 +12,12 @@ class ServicioBase(BaseModel):
     fecha_inicio: Optional[date] = None
     fecha_fin: Optional[date] = None
     activo: Optional[bool] = True
-    repetir_cada: int | None = Field(default=None, ge=1, description="Frecuencia en días")
 
 class ServicioCreate(ServicioBase):
     pass
 
 class ServicioUpdate(ServicioBase):
-    repetir_cada: int | None = Field(default=None, ge=1, description="Frecuencia en días")
-
+    pass
 class ServicioOut(ServicioBase):
     id: UUID
     empresa_id: UUID

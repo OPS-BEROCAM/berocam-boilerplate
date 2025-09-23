@@ -76,6 +76,7 @@ class CRUDOrdenServicio:
                 precio_unitario=getattr(d, "precio_unitario", 0),
                 total=(d.total if getattr(d, "total", None) is not None else d.cantidad * getattr(d, "precio_unitario", 0)),
                 descripcion=d.descripcion,
+                opcion_servicio_id=d.opcion_servicio_id,
             )
             db.add(det)
 
