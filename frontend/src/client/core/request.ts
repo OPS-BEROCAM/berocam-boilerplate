@@ -56,10 +56,10 @@ export const base64 = (str: string): string => {
 };
 
 export const getQueryString = (params: Record<string, any>): string => {
-    let qs: string[] = [];
+    const qs: string[] = [];
 
     const append = (key: string, value: any) => {
-    qs = qs.concat(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+        qs.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
     };
 
     const process = (key: string, value: any) => {

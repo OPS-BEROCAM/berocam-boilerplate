@@ -1,0 +1,28 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+export type HelpRequestOut = {
+    id: string;
+    session_id: string;
+    empresa_id: string;
+    user_id?: (string | null);
+    summary: string;
+    kind: HelpRequestOut.kind;
+    status: HelpRequestOut.status;
+    created_at: string;
+    closed_at?: (string | null);
+    closed_by_id?: (string | null);
+};
+export namespace HelpRequestOut {
+    export enum kind {
+        USER_REQUEST = 'user_request',
+        BOT_ISSUE = 'bot_issue',
+    }
+    export enum status {
+        PENDING = 'pending',
+        IN_PROGRESS = 'in_progress',
+        CLOSED = 'closed',
+    }
+}
+
