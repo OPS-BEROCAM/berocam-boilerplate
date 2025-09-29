@@ -2,11 +2,26 @@
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from uuid import UUID   # para evitar confusión
-
+from typing import TYPE_CHECKING, Optional, List
 from sqlalchemy import String
 from uuid import uuid4
 from app.models import Base
 from typing import Optional, List
+
+if TYPE_CHECKING:
+    from .role import Role
+    from .empresa import Empresa
+    from .usuario_canal import UsuarioCanal
+    from .item import Item
+    from .orden_servicio import OrdenServicio
+    from .help_request import HelpRequest
+    from .contacto import Contacto
+    from .user import User
+    from .cliente import Cliente
+    from .servicio import Servicio
+    from .direccion_cliente import DireccionCliente
+    from .detalle_orden_servicio import DetalleOrdenServicio    
+    
 
 class Empresa(Base):
     __tablename__ = "empresa"
@@ -35,6 +50,7 @@ class Empresa(Base):
     direcciones: Mapped[List["DireccionCliente"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     ordenes: Mapped[List["OrdenServicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
+    help_requests: Mapped[list["HelpRequest"]] = relationship(back_populates="empresa")
 
 # --- Configuración Meta ---
     whatsapp_phone_number_id: Mapped[str | None] = mapped_column(String, nullable=True)

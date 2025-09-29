@@ -1,21 +1,37 @@
 
 from __future__ import annotations
 from typing import Optional
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, field_validator, model_validator, Field   
 
 class UpdateUserArgs(BaseModel):
-
-    
     """
     Esquema de entrada para la tool 'tool_update_user'.
     - Incluye validaciones ligeras y normalización.
     - No es el modelo de negocio (ese es UserUpdate). Aquí sólo definimos la 'interfaz' de la tool.
     """
-   
-    nombre: Optional[str] = None
-    apellido_1: Optional[str] = None
-    apellido_2: Optional[str] = None
-    email: Optional[EmailStr] = None
+
+    nombre: str = Field(
+        ...,
+        description="Nombre del usuario. Puede ser usado para actualizar el registro.",
+        label = "Nombre",
+    )
+    apellido_1: str = Field(
+        ...,
+        label = "Primer apellido",
+        description="Primer apellido del usuario."
+    )
+    apellido_2: str = Field(
+        default=None,
+        label = "Segundo apellido",
+        description="Segundo apellido del usuario, si aplica."
+    )
+    email: EmailStr = Field(
+        ...,
+        description="Correo electrónico válido del usuario.",
+        label = "email",
+        format= "correo electrónico"
+        
+    )
 
     @model_validator(mode="after")
     def _at_least_one(self):
@@ -27,10 +43,10 @@ class UpdateUserArgs(BaseModel):
             raise ValueError("Debes aportar al menos un campo a actualizar (nombre, apellido_1, apellido_2 o email).")
         return self
 
-    @field_validator("nombre", "apellido_1", "apellido_2", mode="before")
+    @field_validator("nombre", "apellido_1","email", mode="before")
     @classmethod
-    def _strip(cls, v):
-        """
-        Normaliza strings: recorta espacios en blanco. Si no es str, lo deja igual.
-        """
-        return v.strip() if isinstance(v, str) else v
+    def _non_empty(cls, v):
+        v = v.strip() if isinstance(v, str) else v
+        if not v:
+            raise ValueError("Campo obligatorio y no puede estar vacío.")
+        return v

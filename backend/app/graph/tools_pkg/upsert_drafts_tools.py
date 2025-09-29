@@ -1,0 +1,253 @@
+from __future__ import annotations
+from typing import Any, Dict, List, Optional, Tuple, Union
+from langchain_core.tools import StructuredTool
+from app.models.servicio import Servicio
+from app.graph.tools_schemas.drafts import ClienteDraft, DireccionDraft, OrdenDraft
+from pydantic import ValidationError
+from uuid import UUID
+from sqlalchemy.orm import Session
+from sqlalchemy import select, func
+import re 
+from datetime import datetime, date, time
+
+def _parse_date_like(v) -> Optional[date]:
+        if isinstance(v, date):
+            return v
+        if isinstance(v, str) and v.strip():
+            s = v.strip()
+            for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+                try:
+                    return datetime.strptime(s, fmt).date()
+                except Exception:
+                    pass
+        return None
+
+def _parse_time_like(v) -> Optional[time]:
+    if isinstance(v, time):
+        return v
+    if isinstance(v, str) and v.strip():
+        s = v.strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                t = datetime.strptime(s, fmt).time()
+                return t.replace(microsecond=0)
+            except Exception:
+                pass
+    return None
+    
+class UpsertDraftsTools:
+    def __init__(self, ctx: Dict[str, Any]):
+        self.ctx = ctx
+
+    # --- helper: nombre/uuid -> UUID -------------------------------------------------
+    def _resolve_servicio_id(
+        self, db: Session, empresa_id, value: Union[str, UUID]
+    ) -> Tuple[Optional[UUID], List[str]]:
+        # Si ya es UUID, úsalo
+        if isinstance(value, UUID):
+            return value, []
+        if isinstance(value, str):
+            s = value.strip()
+            # 1) ¿Es un UUID válido pasado como string?
+            try:
+                return UUID(s), []
+            except Exception:
+                pass
+            # 2) Búsqueda exacta case-insensitive por NOMBRE
+            row = db.execute(
+                select(Servicio.id).where(
+                    Servicio.empresa_id == empresa_id,
+                    Servicio.activo == True,  # SQL Server: "= 1"
+                    func.lower(Servicio.nombre) == func.lower(s),
+                )
+            ).first()
+            if row:
+                return row[0], []
+
+            # 3) Fallback: contains (para nombres casi exactos)
+            rows = db.execute(
+                select(Servicio.nombre, Servicio.id).where(
+                    Servicio.empresa_id == empresa_id,
+                    Servicio.activo == True,
+                    Servicio.nombre.ilike(f"%{s}%"),
+                ).limit(5)
+            ).all()
+            if len(rows) == 1:
+                return rows[0][1], []
+            return None, [r[0] for r in rows]
+        return None, []
+
+    def _resolve_servicio_id_from_candidates(
+        self, db: Session, empresa_id, candidates: List[str | UUID]
+    ) -> Tuple[Optional[UUID], List[str]]:
+        """Prueba varios candidatos (uuid o nombre) hasta resolver."""
+        for c in candidates:
+            if c is None:
+                continue
+            sid, suggestions = self._resolve_servicio_id(db, empresa_id, c)
+            if sid:
+                return sid, []
+        # Si ninguno resolvió, devuelve sugerencias por el último intento con nombre
+        sugg: List[str] = []
+        for c in candidates:
+            if isinstance(c, str):
+                _, s = self._resolve_servicio_id(db, empresa_id, c)
+                if s:
+                    sugg.extend(s)
+        # dedup
+        sugg = list(dict.fromkeys(sugg))
+        return None, sugg
+
+    def _upsert_cliente(self, **kwargs) -> Dict[str, Any]:
+        try:
+            model = ClienteDraft(**kwargs)
+        except ValidationError as e:
+            return {
+                "status": "need_more_data",
+                "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
+                "message": "Necesito el nombre y al menos un medio de contacto (teléfono o email).",
+                "raw": e.errors(),
+            }
+        return {"status": "ok", "draft_cliente": model.model_dump()}
+
+    def _upsert_direccion(self, **kwargs) -> Dict[str, Any]:
+        try:
+            model = DireccionDraft(**kwargs)
+        except ValidationError as e:
+            return {
+                "status": "need_more_data",
+                "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
+                "message": "Para la dirección necesito calle, número, ciudad y provincia. Si hay torre/apto, indícalos también.",
+                "raw": e.errors(),
+            }
+
+        required = ["calle", "numero_calle", "poblacion", "provincia"]
+        missing = [k for k in required if getattr(model, k, None) in (None, "", [])]
+
+        if missing:
+            return {
+                "status": "need_more_data",
+                "missing": missing,
+                "message": "Para la dirección necesito calle, número, ciudad y provincia. ¿Me los compartes?",
+            }
+
+        return {"status": "ok", "draft_direccion": model.model_dump()}
+
+    
+    def _upsert_orden(self, **kwargs) -> Dict[str, Any]:
+        """
+        Normaliza servicios: si llega nombre en `servicio_id` o si la descripción
+        contiene el nombre de catálogo (p.ej. 'Servicio de Limpieza General Básica'),
+        se resuelve a UUID. Si no se puede resolver, devolvemos need_more_data con sugerencias.
+        """
+        db: Session = self.ctx["db"]
+        empresa_id = self.ctx["empresa_id"]
+
+        try:
+            args = OrdenDraft(**kwargs)  # ✅ parseo correcto
+        except ValidationError as e:
+            return {
+                "status": "need_more_data",
+                "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
+                "message": "La orden debe incluir al menos un servicio, además de fecha y hora de inicio.",
+                "raw": e.errors(),
+            }
+
+        normalized = []
+        unresolved = []
+
+        for idx, item in enumerate(args.servicios or []):
+            # candidatos de búsqueda:
+            candidates: List[Union[str, UUID]] = []
+
+            # 1) lo que venga en servicio_id
+            if item.servicio_id is not None:
+                candidates.append(item.servicio_id)
+
+            # 2) la descripción completa (ej.: "Servicio de Limpieza General Básica para 3 habitaciones")
+            if item.descripcion:
+                desc_full = item.descripcion.strip()
+                candidates.append(desc_full)
+
+                # 3) recortar "para ..." (nos quedamos con el "nombre catálogo")
+                desc_base = re.split(r"\s+para\s+", desc_full, 1)[0]
+                if desc_base != desc_full:
+                    candidates.append(desc_base)
+
+                # 4) quitar prefijo "Servicio de "
+                desc_no_prefix = re.sub(r"^\s*servicio\s+de\s+", "", desc_base, flags=re.I)
+                if desc_no_prefix != desc_base:
+                    candidates.append(desc_no_prefix)
+
+            sid, suggestions = self._resolve_servicio_id_from_candidates(db, empresa_id, candidates)
+            if not sid:
+                unresolved.append({
+                    "index": idx,
+                    "field": "servicio_id",
+                    "provided": str(item.servicio_id),
+                    "descripcion": item.descripcion,
+                    "suggestions": suggestions,
+                })
+            else:
+                normalized.append({
+                    "servicio_id": str(sid),
+                    "cantidad": item.cantidad,
+                    "descripcion": item.descripcion,
+                    "precio_unitario": item.precio_unitario,
+                    "total": item.total,
+                })
+
+        if unresolved:
+            # Lista de nombres disponibles (útil para el LLM)
+            all_names = db.execute(
+                select(Servicio.nombre).where(
+                    Servicio.empresa_id == empresa_id,
+                    Servicio.activo == True
+                ).order_by(Servicio.nombre.asc()).limit(50)
+            ).scalars().all()
+
+            return {
+                "status": "need_more_data",
+                "message": "No pude identificar uno o más servicios por nombre/descripcion.",
+                "missing": unresolved,
+                "options": {"servicios_disponibles": all_names},
+            }
+
+        fecha_norm = _parse_date_like(getattr(args, "fecha", None))
+        hora_norm  = _parse_time_like(getattr(args, "hora_inicio", None))
+
+        payload = {
+            "observaciones": args.observaciones,
+            "servicios": normalized,
+            "fecha": fecha_norm,
+            "hora_inicio": hora_norm,
+        }
+        return {"status": "ok", "draft_orden": payload, "servicios": normalized}
+
+    def as_tools(self) -> List[Any]:
+        return [
+            StructuredTool.from_function(
+                name="upsert_cliente_draft_tool",
+                description="Valida y guarda en memoria los datos de la cuenta de facturación del usuario especificado.  No invvocar si se desea actualizar los datos de usuario.",
+                func=self._upsert_cliente,
+                args_schema=ClienteDraft,
+                metadata={"allow": [[]], "forbid": [["client_available"]], "policies": [], "dedupe": True,"write" : True},
+            ),
+            StructuredTool.from_function(
+                name="upsert_direccion_draft_tool",
+                description="Valida y guarda en memoria los datos de dirección. No persiste en BBDD. Marca address_available.",
+                func=self._upsert_direccion,
+                args_schema=DireccionDraft,
+                metadata={"allow": [[]], "forbid": [["address_available"]], "policies": [], "dedupe": True ,"write" : True},
+            ),
+            StructuredTool.from_function(
+                name="upsert_orden_draft_tool",
+                description="Valida observaciones y servicios. No persiste en BBDD. Marca order_available cuando hay ≥1 servicio.",
+                func=self._upsert_orden,
+                args_schema=OrdenDraft,
+                metadata={"allow": [[]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
+            ),
+        ]
+
+def build_tools(ctx: Dict[str, Any]):
+    return UpsertDraftsTools(ctx).as_tools()

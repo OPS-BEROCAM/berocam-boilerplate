@@ -1,6 +1,6 @@
 # app/crud/session_state_crud.py
 from __future__ import annotations
-
+import  orjson
 import json
  
 from datetime import datetime, UTC  
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models.session_state import SessionState  # tu modelo SQLAlchemy 2.x (mapeo moderno)
 from app.schemas.session_state import SessionStateCreate, SessionStateUpdate
+from fastapi.encoders import jsonable_encoder
 
 
 class SessionStateCRUD:
@@ -38,25 +39,16 @@ class SessionStateCRUD:
 
     @staticmethod
     def _to_state_json(state_dict: Dict[str, Any]) -> str:
-        """dict -> JSON (str)."""
-        return json.dumps(state_dict, ensure_ascii=False)
-
+        """dict -> JSON (str). Normaliza tipos no-JSON (UUID, datetime, etc.)."""
+        safe = jsonable_encoder(state_dict)
+        # separators para JSON más compacto; ensure_ascii=False para UTF-8 limpio
+        return orjson.dumps(safe).decode("utf-8")   
+    
     @staticmethod
     def _from_state_json(state_json: str) -> Dict[str, Any]:
         """JSON (str) -> dict."""
-        return json.loads(state_json) if state_json else {}
+        return orjson.loads(state_json) if state_json else {}
 
-    def _trim_messages(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Limita el tamaño de `messages` en el snapshot.
-        El historial completo vive en tu tabla `mensajes`.
-        """
-        #if not isinstance(state, dict):
-        #    return state
-        #msgs = state.get("messages")
-        #if isinstance(msgs, list) and len(msgs) > self.max_messages:
-        #    state = {**state, "messages": msgs[-self.max_messages:]}
-        return state
 
     # ---------- operaciones CRUD ----------
 
@@ -78,9 +70,9 @@ class SessionStateCRUD:
         Comportamiento:
         - Inserta si no existe.
         - Si existe: reemplaza `state_json` y actualiza metadatos (empresa_id, user_id, canal, lang) si vienen informados.
-        - Recorta `messages` para mantener pequeño el snapshot.
+        
         """
-        state = self._trim_messages(dict(data.state))
+        state = data.state #self._trim_messages(dict(data.state))
 
         row = db.execute(
             select(self.model).where(self.model.session_id == data.session_id)
@@ -115,7 +107,7 @@ class SessionStateCRUD:
         Reemplaza por completo el snapshot de una sesión (no hace merge).
         Úsalo cuando ya hayas aplicado tu lógica de reducers en memoria.
         """
-        new_state = self._trim_messages(dict(patch.state))
+        new_state = patch.state #self._trim_messages(dict(patch.state))
 
         row = db.execute(
             select(self.model).where(self.model.session_id == session_id)
@@ -185,7 +177,7 @@ class SessionStateCRUD:
         if not hasattr(self.model, "row_ver"):
             raise NotImplementedError("El modelo no define 'row_ver' (ROWVERSION).")
 
-        new_state = self._trim_messages(dict(state))
+        new_state = dict(state) # self._trim_messages(dict(state))
 
         row = db.execute(
             select(self.model).where(self.model.session_id == session_id)

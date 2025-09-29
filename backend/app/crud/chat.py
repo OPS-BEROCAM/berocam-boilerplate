@@ -5,7 +5,7 @@ from typing import Optional
 from uuid import UUID
 import json
 
-from sqlalchemy import select, and_, func
+from sqlalchemy import select, and_, func 
 from sqlalchemy.orm import Session
 
 from app.models import ChatSession, ChatMessage
@@ -33,6 +33,7 @@ def get_or_create_session_for_today(
     today = utc_now.date()
     start_of_day = datetime.combine(today, time.min).replace(tzinfo=timezone.utc)
     end_of_day = start_of_day + timedelta(days=1)
+     
 
     stmt = select(ChatSession).where(
         ChatSession.empresa_id == empresa_id,
@@ -53,11 +54,21 @@ def get_or_create_session_for_today(
             user_id=user_id,
             created_at=utc_now,
         )
+       
         db.add(session_db)
         db.commit()
         db.refresh(session_db)
 
-    return session_db
+    stmt = select(func.count()).select_from(ChatMessage).where(
+        and_(
+        ChatMessage.session_id == session_db.id,
+        ChatMessage.is_user == False))
+    
+    count = db.execute(stmt).scalar_one()
+    
+    new_session = count == 0
+  
+    return session_db,new_session 
 
 
 # =============================================================================
@@ -235,7 +246,7 @@ def get_current_session_messages(
     Devuelve los mensajes de la sesión ACTUAL (del día en curso), ordenados por turno/seq.
     """
       
-    session = get_or_create_session_for_today(
+    session,new_session = get_or_create_session_for_today(
         db,
         empresa_id=empresa_id,
         canal=canal,

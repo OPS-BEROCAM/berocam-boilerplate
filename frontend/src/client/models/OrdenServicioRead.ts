@@ -2,7 +2,9 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ClienteOut } from './ClienteOut';
 import type { DetalleOrdenServicioRead } from './DetalleOrdenServicioRead';
+import type { DireccionClienteRead } from './DireccionClienteRead';
 import type { EstadoOrden } from './EstadoOrden';
 export type OrdenServicioRead = {
     cliente_id: string;
@@ -13,6 +15,8 @@ export type OrdenServicioRead = {
     user_id: string;
     empresa_id: string;
     fecha_creacion: string;
+    cliente?: (ClienteOut | null);
+    direccion?: (DireccionClienteRead | null);
     detalles?: Array<DetalleOrdenServicioRead>;
 };
 

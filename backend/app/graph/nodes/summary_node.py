@@ -69,7 +69,7 @@ def summary_node_factory(keep_last: int = 8):
             return {}
 
         new_cov_id = getattr(to_cover[-1], "id", None) or covered_upto
-        print(f"Nuevo reusmen:{new_summary}")
+         
         return {
             "memory": {
                 "rolling_summary": new_summary,

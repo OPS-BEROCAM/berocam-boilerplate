@@ -5,12 +5,13 @@ from uuid import uuid4
 from app.models.usuario_canal import CanalAcceso
 from app.services.agent_executor import procesar_mensaje_chat 
 from app.api.deps import get_db, get_current_user, get_empresa_actual
-from app.services.user_service import obtener_informe_usuario_completo 
+from app.services.usuarios_canal import get_or_create_usuario_canal 
 from app.crud import (
     get_or_create_session_for_today,
     create_message,
     get_user_history,
-    get_current_session_messages
+    get_current_session_messages,
+
 )
 from app.schemas import ChatMessageRead, ChatSessionRead, ChatRequest
 from app.models import User, Item, Empresa
@@ -38,7 +39,7 @@ def send_question(
     #canal_id = current_user.email
     canal_id = current_user.email if current_user else session_id
     if current_user:
-        print(f"Enviando mensaje desde usuario logueado: {current_user.email}")
+        print(f"USER: {current_user.email}")
 
     if not canal_id:
         raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos") 

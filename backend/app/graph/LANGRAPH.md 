@@ -1,0 +1,115 @@
+
+# Qué debe pasar según el tipo de ToolMessage
+
+1. **READ tool (p. ej. `tool_list_user_addresses`)**
+
+   * `post_tools_update` no toca `pending_info`.
+   * Sube `meta.tool_results_count = 1`.
+   * Router: va a **llm_after_tools**.
+   * **llm_after_tools**: resume la info leída al usuario.
+
+2. **`confirm_tool` con `status: revised`** (has propuesto una write con args parciales o completos)
+
+   * `post_tools_update` **NO ejecuta nada**. Actualiza:
+
+     * `refs.pending_info = {stage: "collecting" | "confirm", tool, args, ask_spec?, summary?}`
+     * `flags`:
+
+       * si faltan campos ⇒ `needs_params`
+       * si args completos ⇒ `needs_confirmation`
+   * Sube `meta.tool_results_count = 1`.
+   * Router: va a **llm_after_tools**.
+   * **llm_after_tools**:
+
+     * si `pending_info.stage == "collecting"` ⇒ **pregunta SOLO lo que indique `ask_spec`**;
+     * si `stage == "confirm"` ⇒ **pide confirmación** (“¿Confirmas…?”).
+       (No ejecuta nada; sólo guía al usuario.)
+
+3. **`confirm_tool` con `status: confirmed`**
+
+   * **Dos casos**:
+
+     * (a) `payload` trae `tool` y `args` completos ⇒ `post_tools_update` **inyecta `pending_tool_calls`** con esa write.
+     * (b) No trae `tool/args` pero hay `pending_info.stage == "confirm"` previo ⇒ **inyecta** la write usando lo que hay en `pending_info`.
+   * Limpia `refs.pending_info` y quita flags `needs_*`.
+   * Router: como ahora hay `pending_tool_calls` ⇒ va a **tools** (ejecuta la write real).
+   * Tras ejecutar la write, `post_tools_update` volverá a subir `meta.tool_results_count = 1`.
+   * Router: entonces va a **llm_after_tools**.
+   * **llm_after_tools**: **narra el resultado** (“Tu nombre ha sido actualizado a…”).
+
+4. **`confirm_tool` con `status: cancelled`**
+
+   * `post_tools_update` limpia `pending_info` y flags.
+   * Router: **llm_after_tools** con un cierre breve (“Entendido, no realizo cambios.”).
+
+# Por qué no necesitas “silenciar” el mensaje en `llm_after_tools`
+
+* El **silencio** (vaciar `AIMessage.content`) sólo es útil cuando **vas a ejecutar inmediatamente** una write (caso 3): ahí puedes evitar intercalar texto entre confirmación y ejecución.
+* En **casos 1 y 2**, no hay ejecución; **sí quieres** que `llm_after_tools` hable:
+
+  * en READ: resumir lo leído,
+  * en REVISED: pedir datos faltantes o confirmación.
+
+
+
+| Caso (ToolMessage / acción)                  | post_tools_update hace…                                                     | Estado resultante                           | Router manda a…   | Qué hace llm_after_tools                                    |
+|---------------------------------------------|-----------------------------------------------------------------------------|---------------------------------------------|-------------------|-------------------------------------------------------------|
+| READ tool (ej. `tool_list_user_addresses`)  | Añade refs (`address_ctx`), setea flags (`ADDR_HAS_ANY`)                    | `refs` actualizado, `meta.tool_results_count>0` | `llm_after_tools` | Resume al usuario la info obtenida (ej: "Tienes 3 direcciones…") |
+| WRITE tool propuesta → `confirm_tool(revise)` | Guarda en `pending_info = {stage:"confirm", tool, args…}`                   | `pending_info.stage="confirm"` + flag `needs_confirmation` | `llm_after_tools` | Pide confirmación explícita al usuario ("¿Quieres actualizar tu nombre…?") |
+| Usuario confirma → `confirm_tool(yes)`      | Inyecta en `pending_tool_calls` la write tool con args confirmados          | Limpia `pending_info`, flags sin `needs_*`   | `tools`           | Ejecuta la tool → luego `llm_after_tools` narra: "Nombre actualizado" |
+| Usuario rechaza → `confirm_tool(no)`        | Limpia `pending_info` y flags                                               | Estado limpio, sin pending                   | `llm_after_tools` | Explica: "Operación cancelada, no se ha realizado ningún cambio." |
+| Usuario cancela a mitad → `confirm_tool(cancelled)` | Borra `pending_info`, flags                                                 | Estado limpio, sin pending                   | `llm_after_tools` | Explica: "Se ha cancelado la operación pendiente."           |
+| Falta info requerida (args incompletos)     | `pending_info.stage="collecting"`, añade `ask_spec`                         | `pending_info.stage="collecting"`            | `llm_after_tools` | Formula preguntas de acuerdo a `ask_spec`                   |
+| Confirmación con args incompletos           | Igual que arriba, no se ejecuta nada hasta completar args                    | Sigue en collecting → confirm                | `llm_after_tools` | Pregunta solo por los campos que faltan                     |
+
+
+# Cambios mínimos que garantizan esto
+
+1. **`post_tools_update`**
+
+   * Asegúrate de:
+
+     * Subir siempre `meta.tool_results_count += 1` cuando proceses **cualquier** ToolMessage (incluido `confirm_tool`).
+     * Poner `pending_info` + `flags` exactamente como arriba según `status`.
+     * Inyectar `pending_tool_calls` **sólo** en `status: confirmed` (con tool/args del payload o desde `pending_info`).
+   * No pongas aquí ningún “mute global”; no hace falta.
+
+2. **Router después de `post_tools_update`** (orden importa):
+
+   ```python
+   if state.get("pending_tool_calls"):
+       return "tools"                     # ejecutar write confirmada
+   if (state.get("meta") or {}).get("tool_results_count", 0) > 0:
+       return "llm_after_tools"           # contar lo que pasó / pedir params o confirm
+   return "llm"                           # turno normal
+   ```
+
+3. **`llm_after_tools`**
+
+   * Siempre recibe los ToolMessage(s) recientes + el **LLM_CTX** ya **calculado a partir del estado**:
+
+     * Si `pending_info.stage == "collecting"` ⇒ preguntará lo de `ask_spec`.
+     * Si `pending_info.stage == "confirm"` ⇒ pedirá confirmación.
+     * Si no hay `pending_info` pero sí `tool_results_count` y la última fue WRITE real ⇒ narrará el resultado.
+   * No mires el “mensaje silencioso”; **no lo necesitas**.
+   * Sí deben estar bindeadas `confirm_tool` (para poder emitir `yes/no` tras tu propia pregunta de confirmación). Las WRITE no se bindean.
+
+4. **`strip`**
+
+   * Deja de “detectar intención” ahí; su trabajo es **filtrar toolcalls permitidas** y bloquear WRITE directas, convirtiéndolas (si el modelo las emite mal) en una **propuesta `confirm_tool(decision="revise", ...)`**, o simplemente **eliminarlas** para que el modelo las vuelva a proponer bien según la política.
+   * No “mutees” el contenido salvo en el caso 3 (confirmed ⇒ ejecución inmediata). Si te molesta el intercalado, puedes vaciar el `content` **sólo** cuando `post_tools_update` vaya a inyectar `pending_tool_calls` en ese mismo tick.
+
+---
+
+## Señal de por qué “no detecta” una write
+
+Si el modelo **sigue pidiendo datos directamente** en vez de emitir `confirm_tool(revise, …)`:
+
+* Revisa que el **catálogo** (`<<WRITE_TOOLS_CATALOG>>`) esté **siempre** en el prompt y que **no estén bindeadas** las tools WRITE.
+* Confirma que en `strip` **bloqueas** cualquier write directa (si el modelo intenta `tool_update_user` sin pasar por confirm), y **no la ejecutas**.
+* La **política** debe decir explícitamente: “las tools de escritura no bindeadas **sólo** se invocan vía `confirm_tool`”. Y, en collecting/confirm, el modelo **debe** basarse en `llm_ctx.pending_info`.
+
+Con este diseño:
+
+* `llm_after_tools` **sí** “explica el resultado de la tool” (READ/WRITE real),
+* y ante `confirm_tool` de tipo “revised”, **no narra resultado**, sino que **pide lo que toca** (datos o confirmación), exactamente como quieres.

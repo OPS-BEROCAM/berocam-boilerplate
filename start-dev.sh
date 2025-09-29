@@ -11,7 +11,7 @@ lsof -ti :5173 | xargs kill -9 2>/dev/null
 
 source venv/bin/activate
 cd backend
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 &
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000  --log-config logging.ini&
 BACKEND_PID=$!
 cd ..
 

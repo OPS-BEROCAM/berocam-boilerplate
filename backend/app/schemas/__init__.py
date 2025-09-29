@@ -46,6 +46,13 @@ from .cliente import (ClienteCreate,ClienteUpdate,ClienteOut,ClienteConContactoC
 from .empresa import (EmpresaUpdate, EmpresaOut,EmpresaCreate, EmpresaPublicaRead)
 from .session_state import (SessionStateCreate, SessionStateUpdate, SessionStateOut) 
 from .tool_execution import (ToolExecutionCreate, ToolExecutionRead,ToolExecutionFinish)
+from .help_request import (
+    HelpRequestCreate,
+    HelpRequestUpdate,
+    HelpRequestUpdateStatus,
+    HelpRequestClose,
+    HelpRequestOut,
+)
 
 __all__ = [
     "UserCreate",
@@ -100,4 +107,10 @@ __all__ = [
     "ToolExecutionCreate",
     "ToolExecutionRead",
     "ToolExecutionFinish",
+    "HelpRequestCreate",
+    "HelpRequestUpdate",
+    "HelpRequestUpdateStatus",
+    "HelpRequestClose",
+    "HelpRequestOut",
+
 ]

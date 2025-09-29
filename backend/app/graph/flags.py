@@ -1,9 +1,12 @@
 # app/graph/flags.py
 from __future__ import annotations
-from typing import Optional
+from typing import Optional,Dict, Any, List
+from typing import Annotated
 from uuid import UUID
 from sqlalchemy.orm import Session
 from app.crud.user import has_valid_contact
+from fastapi.encoders import jsonable_encoder 
+
 
 class VALID_FLAGS (enumerate):
     USR_HAS_DATA_CONTACT = "with_user_contact"
@@ -19,7 +22,9 @@ class VALID_FLAGS (enumerate):
  
 
 def _has_active_address(db: Session, user_id: UUID) -> bool:
-    # TODO: pon tu lógica real si tienes direcciones
+    # Marca true si el usuario tiene direcciones asociadas
+
+
     return False
 
 # ==== API pública del módulo ====
@@ -29,10 +34,12 @@ def derive_flags_from_db(db: Session, *, user_id: UUID, session_id: UUID) -> dic
     Calculo de flags “duros” desde la Base de Datos. Se llama SIEMPRE al inicio del turno.
     """
     return {
-        "with_user_contact" if has_valid_contact(db, user_id) else "withouth_user_contact",
+        "with_user_contact" if has_valid_contact(db, user_id) else "without_user_contact",
         "has_address" if _has_active_address(db, user_id) else "without_address",
         # Añadir aquí más flags derivados
     }
+
+
 
  
 def merge_flags(*lists: list[str], removed: list[str] | None = None) -> list[str]:
@@ -53,6 +60,30 @@ def merge_flags(*lists: list[str], removed: list[str] | None = None) -> list[str
                 seen.add(x)  # marcamos como ya visto
     
     return merged
+
+# ---------- Normalización JSON ----------
+def canon(x: Any) -> Any:
+    """Convierte a JSON-safe (datetime→ISO, UUID→str, sets/tuplas→listas, etc.)."""
+    return jsonable_encoder(x)
+
+# ---------- Flags en el estado ----------
+def _ensure_flags(state: Dict) -> None:
+    state.setdefault("flags", [])
+
+def has_flag(state: Dict, flag: str) -> bool:
+    _ensure_flags(state)
+    return flag in set(state["flags"])
+
+def add_flag(state: Dict, flag: str) -> None:
+    _ensure_flags(state)
+    s = set(state["flags"]); s.add(flag)
+    state["flags"] = list(s)
+
+def del_flag(state: Dict, flag: str) -> None:
+    _ensure_flags(state)
+    s = set(state["flags"]); s.discard(flag)
+    state["flags"] = list(s)
+
 
  
  

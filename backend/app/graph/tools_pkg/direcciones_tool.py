@@ -220,9 +220,10 @@ class AddressTools:
             return {
                 "status": "ok",
                 "kind": "address_list",
-                "cliente_ids": [],
-                "items": [],
-                "items_raw": [],
+                "address_ctx":{
+                    "cliente_ids": [],
+                    "address_list": [],
+                    "address_list_raw": [] },
             }
 
         direcciones = (
@@ -240,11 +241,11 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_list",
-            "context": {
+            "address_ctx": {
                 "clients_list": [str(cid) for cid in cliente_ids],
                 "address_list": items,   
-            }                        # ← {id, text}
-            #"items_raw": [self._to_read(d) for d in direcciones],  # ← compat opcional
+                "address_list_raw": [self._to_read(d) for d in direcciones]
+            }                 
         }
 
     def _select_address(self, **kw) -> Dict[str, Any]:
@@ -262,12 +263,14 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_select",
-            "context":{
-            "selected_address_id": str(direccion.id),
-            "selected_client_id": str(direccion.cliente_id),
-            "selected_address": self._to_read(direccion)},
-            "updated_fields": [],
-        }
+            "address_ctx":{
+                "selected_address_id": str(direccion.id),
+                "selected_client_id": str(direccion.cliente_id),
+                "selected_address": self._to_read(direccion)
+            
+            },
+                "updated_fields": [],
+            }
 
     def _create_address(self, **kw) -> Dict[str, Any]:
         args = CreateDireccionArgs(**kw)
@@ -298,12 +301,14 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_create",
-            "context":{
-            "selected_client_id": str(cliente_id),
-            "selected_address_id": str(nueva.id),
-            "selected_address": self._to_read(nueva)},
-            "updated_fields": ["created"],
-        }
+            "address_ctx":{
+                "selected_client_id": str(cliente_id),
+                "selected_address_id": str(nueva.id),
+                "selected_address": self._to_read(nueva)
+            },
+                "updated_fields": ["created"],
+            }
+    
 
     def _update_address(self, **kw) -> Dict[str, Any]:
         args = UpdateDireccionArgs(**kw)
@@ -350,10 +355,10 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_update",
-            "context":{
-            "selected_address_id": str(updated.id),
-            "selected_client_id": str(updated.cliente_id),
-            "selected_address": self._to_read(updated)},
+            "address_ctx":{
+                "selected_address_id": str(updated.id),
+                "selected_client_id": str(updated.cliente_id),
+                "selected_address": self._to_read(updated)},
             "updated_fields": changes,
             
         }
@@ -385,12 +390,13 @@ class AddressTools:
 
         select_tool = StructuredTool.from_function(
             name="tool_select_address",
-            description="Selecciona una dirección del usuario para contratación o modificación. Requiere el campo 'id' del item de dirección a seleccionar.",
+            description="Selecciona una dirección de la address_list del usuario para modificarla  o contratar servicios. Requiere el campo 'id' del la dirección a seleccionar.",
             func=self._select_address,
             args_schema=SelectDireccionArgs,
             tags=["address", "read"],
             metadata={
                 "version": "v1",
+                "write" : True,
                 "domain": "address",
                 "dedupe": {
                     "enabled": True,
@@ -408,12 +414,13 @@ class AddressTools:
 
         create_tool = StructuredTool.from_function(
             name="tool_create_address",
-            description="Crea una nueva dirección en el PRIMER cliente del usuario (prioriza principal si existe).",
+            description="Crea una nueva dirección y la asocia a la primera cuenta de facturación del usuario (prioriza principal si existe).",
             func=self._create_address,
             args_schema=CreateDireccionArgs,
             tags=["address", "write"],
             metadata={
                 "version": "v1",
+                "write": True,
                 "domain": "address",
                 "dedupe": {"enabled": False},
                 "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_NOT_SELECTED], ["required_by_user"]],
@@ -423,13 +430,14 @@ class AddressTools:
 
         update_tool = StructuredTool.from_function(
             name="tool_update_address",
-            description="Actualiza parcialmente una dirección y puede moverla a otro cliente del usuario. La dirección se identifica por su id",
+            description="Actualiza parcialmente la dirección seleccionada selected_addres_id y puede moverla a otro cuenta de facturación del usuario. La dirección se identifica por su id",
             func=self._update_address,
             args_schema=UpdateDireccionArgs,
             tags=["address", "write"],
             metadata={
                 "version": "v1",
                 "domain": "address",
+                "write": True,
                 "dedupe": {
                     "enabled": True,
                     "strategy": "address_update_v1",

@@ -1,7 +1,7 @@
 # app/graph/nodes/safe_tools_node.py
 from __future__ import annotations
 from app.graph.utils.logger import log_messages_types   
-
+from uuid import uuid4
 
 """
 Nodo de ejecución de tools con idempotencia y dedupe semántico.
@@ -17,111 +17,33 @@ Nodo de ejecución de tools con idempotencia y dedupe semántico.
 import json
 import logging
 import uuid
+import re  # 
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from langchain_core.messages import BaseMessage, AIMessage, ToolMessage
+from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, HumanMessage
 
 from app.crud.tool_execution import crud_tool_execution as crud
 from app.graph.utils.dedup import compute_fingerprint  # registry de estrategias
 
 log = logging.getLogger(__name__)
 
-import json, dataclasses, uuid, decimal
-from datetime import datetime, date
+# --- utilidades locales -----------------------------------------------
 
-def _json_default(o: Any):
-    if isinstance(o, (datetime, date)):
-        return o.isoformat()
-    if isinstance(o, (uuid.UUID, decimal.Decimal)):
-        return str(o)
-    if dataclasses.is_dataclass(o):
-        return dataclasses.asdict(o)
-    # Pydantic v2
+def _to_tool_content(obj: Any) -> str:
+    if isinstance(obj, str):
+        return obj
     try:
-        from pydantic import BaseModel  # type: ignore
-        if isinstance(o, BaseModel):
-            return o.model_dump(exclude_none=True)
+        import json
+        return json.dumps(obj, ensure_ascii=False, default=str)
     except Exception:
-        pass
-    return str(o)
-
-def _normalize_tool_output(raw: Any) -> Tuple[str, Dict[str, Any]]:
-    """
-    Devuelve:
-      - content: string para ToolMessage.content (sin _state)
-      - context: dict extraído de raw['_state']['context'] si existe
-    """
-    context: Dict[str, Any] = {}
-
-    # Caso dict: extraemos _state.context y limpiamos _state del contenido
-    if isinstance(raw, dict):
-        st = raw.get("_state")
-        if isinstance(st, dict):
-            ctx = st.get("context")
-            if isinstance(ctx, dict):
-                # Limpia None para no ensuciar el prompt
-                context = {k: v for k, v in ctx.items() if v is not None}
-
-        safe = {k: v for k, v in raw.items() if k != "_state"}
-        try:
-            content = json.dumps(safe, ensure_ascii=False, default=_json_default)
-        except Exception:
-            content = str(safe)
-        return content, context
-
-    # Colecciones comunes
-    if isinstance(raw, (list, tuple, set)):
-        try:
-            content = json.dumps(list(raw), ensure_ascii=False, default=_json_default)
-        except Exception:
-            content = str(list(raw))
-        return content, context
-
-    # Bytes -> utf-8
-    if isinstance(raw, (bytes, bytearray)):
-        try:
-            return bytes(raw).decode("utf-8", errors="replace"), context
-        except Exception:
-            return str(raw), context
-
-    # Dataclass
-    if dataclasses.is_dataclass(raw):
-        data = dataclasses.asdict(raw)
-        content = json.dumps(data, ensure_ascii=False, default=_json_default)
-        return content, context
-
-    # Pydantic v2 (por si llega crudo)
-    try:
-        from pydantic import BaseModel  # type: ignore
-        if isinstance(raw, BaseModel):
-            data = raw.model_dump(exclude_none=True)
-            content = json.dumps(data, ensure_ascii=False, default=_json_default)
-            return content, context
-    except Exception:
-        pass
-
-    # Fallback genérico
-    try:
-        content = json.dumps(raw, ensure_ascii=False, default=_json_default)
-    except Exception:
-        content = str(raw)
-    return content, context
+        return str(obj)
 
 def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
-    """Indexa las tools por su `name` para lookups O(1)."""
     return {t.name: t for t in tools}
 
-
 def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
-    """
-    Retorna (name, args_dict, tool_call_id).
-    Soporta formatos OpenAI (function.arguments) y genéricos (name/args).
-    """
-    # 1) ID / fallback
     tid = tc.get("id") or tc.get("tool_call_id") or f"gen_{uuid.uuid4().hex}"
-
-    # 2) Nombre + args (OpenAI o genérico)
     if "function" in tc:
         fn = tc["function"] or {}
         name = fn.get("name")
@@ -130,7 +52,6 @@ def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
         name = tc.get("name")
         raw = tc.get("args") or "{}"
 
-    # 3) Args -> dict
     if isinstance(raw, str):
         try:
             args = json.loads(raw)
@@ -142,25 +63,14 @@ def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
 
     return name, args, tid
 
-
 def _call_tool(tool: Any, args: Dict[str, Any]) -> Any:
-    """
-    Invoca la tool respetando diferencias de versiones de LangChain:
-    - v0.2+: `.invoke(dict)`
-    - v0.1:  `.run(**kwargs)`
-    """
     if hasattr(tool, "invoke"):
         return tool.invoke(args)
     if hasattr(tool, "run"):
         return tool.run(**args)
     return tool(**args)
 
-
 def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
-    """
-    Lee metadata.dedupe: True o dict.
-    Campos soportados: enabled, strategy, scope, cooldown_seconds, success_statuses
-    """
     md = getattr(tool_obj, "metadata", {}) or {}
     dd = md.get("dedupe")
     #Si el único metadata es un booleano
@@ -184,65 +94,127 @@ def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
     return {"enabled": False}
 
 
-def safe_tools_node_factory(get_tools_from_state):
-    """
-    Espera en `state`:
-      - "messages": List[BaseMessage]
-      - "session_id": UUID|str (para idempotencia por sesión)
-      - "user_id": UUID|str (para dedupe scope="user")
-    Devuelve:
-      - {"messages": [ToolMessage, ...]} para que el grafo haga append.
-    """
-   
-    _log =  log
+# --- detección simple de afirmaciones del usuario ---------------------
+AFFIRM_RE = re.compile(
+    r"(?:^|\b)(sí|si|confirmo|confirmar|confirmada|ok|okay|vale|de acuerdo|"
+    r"correcto|adelante|procedo|procede|hazlo|hecho|dale|tramítalo|tramitelo|"
+    r"crear|crea|reserva|reservar|crea de nuevo|crear de nuevo)(?:\b|!|\.|,)",
+    re.IGNORECASE,
+)
+NEGATIVE_RE = re.compile(
+    r"(?:^|\b)(no|cancelar|cancela|no\s+(confirmo|crear|crees|procedas|reserva))",
+    re.IGNORECASE,
+)
 
-    def _node(state: LGState) -> Dict[str, Any]:
+def _looks_like_affirmation(text: Optional[str]) -> bool:
+    if not text:
+        return False
+    t = text.strip()
+    if NEGATIVE_RE.search(t):
+        return False
+    return bool(AFFIRM_RE.search(t))
+
+
+def safe_tools_node_factory(get_tools_from_state):
+    def _node(state) -> Dict[str, Any]:
         msgs: List[BaseMessage] = state.get("messages", [])
         session_id: str = str(state.get("session_id", ""))
-        user_id: Optional[str] = str(state["user_id"]) if state.get("user_id") else None
+        user_id: Optional[str] = str(state.get("user_id")) if state.get("user_id") else None
 
-        # 1) Último mensaje debe ser AI con tool_calls
-        if not msgs or not isinstance(msgs[-1], AIMessage) or not (msgs[-1].tool_calls or []):
-            _log.debug("[tools] No hay AIMessage con tool_calls; no se ejecutan tools.")
-            return {"messages": []}
+        out: List[BaseMessage] = []
 
-        ai: AIMessage = msgs[-1]
+        # ----------------------------------------------
+        # 1) FUENTE DE TOOL_CALLS: pending_tool_calls > último AIMessage
+        # ----------------------------------------------
+        pending_tool_calls = state.get("pending_tool_calls") or []
+
+        ai: Optional[AIMessage] = None
+        tool_calls_source: List[Dict[str, Any]] = []
+
+        if pending_tool_calls:  
+            # Caso A: post_tools_update inyectó una WRITE confirmada (o varias)
+            # Creamos un AIMessage sintético SOLO para alimentar este nodo.
+            ai = AIMessage(content="", tool_calls=pending_tool_calls, id=f"synthetic_ai_{uuid4().hex[:8]}",)
+            out.append(ai)
+            tool_calls_source = pending_tool_calls
+        else:
+            # Caso B: flujo normal: tomar tool_calls del último AIMessage
+            if not msgs or not isinstance(msgs[-1], AIMessage) or not (msgs[-1].tool_calls or []):
+                log.debug("[tools] No hay tool_calls (ni pending_tool_calls); no se ejecutan tools.")
+                return {"messages": []}
+            ai = msgs[-1]
+            tool_calls_source = ai.tool_calls or []
+
+ 
+        
+       
         db = state["runnable"]["db"]
-        tools,no_permitidas,obligadas  = get_tools_from_state(state)
-        tools_by_name = _tools_by_name(tools)        
-        # 2) Evitar duplicar ToolMessage en memoria para esta tanda
+        tools, _, _ = get_tools_from_state(state)
+        tools_by_name = _tools_by_name(tools)
+
+        # Último texto del usuario antes de este AIMessage (para autoconfirmación)
+        
+        # last_user_text: Optional[str] = None
+        # for m in reversed(msgs[:-1]):
+        #     if isinstance(m, HumanMessage):
+        #         # content normalmente es str; si no, lo forzamos
+        #         try:
+        #             last_user_text = m.content if isinstance(m.content, str) else str(m.content)
+        #         except Exception:
+        #             last_user_text = None
+        #         break
+        #     # si encontramos otro AIMessage/ToolMessage seguimos buscando atrás
+
+        # tool_calls ya ejecutadas (por id)
         already: set[str] = set()
         for m in reversed(msgs[:-1]):
             if isinstance(m, ToolMessage):
                 if m.tool_call_id:
                     already.add(m.tool_call_id)
             elif isinstance(m, AIMessage):
-                break  # no cruzar el AI anterior
+                break
 
-        out: List[ToolMessage] = []
-        ctx: dict[str,Any] ={}
+        
+        any_emitted = False
+        last_tool_name = ""
+        last_tool_payload: Any = None
+        last_tool_status = ""
 
-        # 3) Procesar tool_calls en orden
-        for tc in ai.tool_calls:
+        for tc in tool_calls_source:
             name, args, tid = _parse_tool_call(tc)
 
             if not name:
-                out.append(ToolMessage(tool_call_id=tid, content={"status": "error", "error": "tool_call sin nombre"}))
+                payload = {"status": "error", "error": "tool_call sin nombre"}
+                out.append(ToolMessage(tool_call_id=tid, content=_to_tool_content(payload)))
+                any_emitted = True
+                last_tool_name = ""
+                last_tool_payload = payload
+                last_tool_status = payload.get("status", "")
                 continue
 
             if tid in already:
-                _log.debug("[tools] Ya existe ToolMessage para %s; se omite duplicado.", tid)
+                log.debug("[tools] Ya existe ToolMessage para %s; se omite duplicado.", tid)
                 continue
 
-            tool =  tools_by_name.get(name)
-
+            tool = tools_by_name.get(name)
             if not tool:
-                result = {"status": "error", "error": f"Tool '{name}' no encontrada"}
-                out.append(ToolMessage(tool_call_id=tid, name=name, content=result))
+                payload = {"status": "error", "error": f"Tool '{name}' no encontrada"}
+                out.append(
+                    ToolMessage(
+                        tool_call_id=tid,
+                        name=name or "unknown_tool",
+                        content=_to_tool_content(payload),
+                        additional_kwargs={"name": name},
+                    )
+                )
+                any_emitted = True
+                last_tool_name = name
+                last_tool_payload = payload
+                last_tool_status = payload.get("status", "")
                 continue
 
-            # 3a) Dedupe semántico (si metadata.dedupe.enabled)
             dd = _dedupe_meta(tool)
+            # ¿dedupe activado y ya hecho?
             if dd.get("enabled"):
                 fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
                 if crud.already_done(
@@ -263,11 +235,14 @@ def safe_tools_node_factory(get_tools_from_state):
                         "args_norm": args_norm,
                         "dedup": True,
                     }
-                    # Inyecta ToolMessage sintético4
-                    raw, ctxa = _normalize_tool_output(json.dumps(payload))
-                    out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
-                    ctx.update(ctxa)
-                    # Y registra el hit sintético (útil para auditoría)
+                    out.append(
+                        ToolMessage(
+                            tool_call_id=tid,
+                            name=name,
+                            content=_to_tool_content(payload),
+                            additional_kwargs={"name": name},
+                        )
+                    )
                     crud.record_success(
                         db,
                         tool_name=name,
@@ -279,62 +254,91 @@ def safe_tools_node_factory(get_tools_from_state):
                         result=payload,
                         args_norm=args_norm,
                     )
+                    any_emitted = True
+                    last_tool_name = name
+                    last_tool_payload = payload
+                    last_tool_status = payload.get("status", "")
                     continue
 
-            # 3b) Idempotencia por (session_id, tool_call_id)
+            # No hay dedupe o no estaba hecho → reservar y ejecutar                     
             rec, _ = crud.reserve_or_get(
                 db,
                 session_id=session_id,
                 tool_call_id=tid,
                 tool_name=name,
             )
-
-            # 3c) Si ya está 'ok' en BD → reutiliza resultado y NO ejecutes
+            # Si ya estaba reservado y terminado (otro worker lo hizo), inyectamos
             if getattr(rec, "status", None) == "ok" and rec.result_json:
                 try:
                     reused = json.loads(rec.result_json)
                 except Exception:
                     reused = {"status": "ok", "result": rec.result_json}
-                _log.info("[tools] Cache hit tool=%s tid=%s", name, tid)
-
-                raw, ctxa = _normalize_tool_output(reused)
-                out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
-                ctx.update(ctxa)
-
-                
+                log.info("[tools] Cache hit tool=%s tid=%s", name, tid)
+                out.append(
+                    ToolMessage(
+                        tool_call_id=tid,
+                        name=name,
+                        content=_to_tool_content(reused),
+                        additional_kwargs={"name": name},
+                    )
+                )
+                any_emitted = True
+                last_tool_name = name
+                last_tool_payload = reused
+                last_tool_status = (reused.get("status") if isinstance(reused, dict) else "") or ""
                 continue
-
-            # 3d) Ejecutar tool real
+            # Ejecutar la tool
             try:
-                _log.info("[tools] Ejecutando tool=%s tid=%s args=%s", name, tid, args)
+                log.info("[tools] Ejecutando tool=%s tid=%s args=%s", name, tid, args)
                 result = _call_tool(tool, args)
             except Exception as e:
-                _log.exception("[tools] Error ejecutando tool=%s tid=%s", name, tid)
-                result = {"status": "error", "error": str(e)}
-                crud.finish(db, rec=rec, result=result, status="error", user_id=user_id)
-                raw, ctxa = _normalize_tool_output(result)
-                
-                out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
-                ctx.update(ctxa) 
-               
+                log.exception("[tools] Error ejecutando tool=%s tid=%s", name, tid)
+                payload = {"status": "error", "error": str(e)}
+                crud.finish(db, rec=rec, result=payload, status="error", user_id=user_id)
+                out.append(
+                    ToolMessage(
+                        tool_call_id=tid,
+                        name=name,
+                        content=_to_tool_content(payload),
+                        additional_kwargs={"name": name},
+                    )
+                )
+                any_emitted = True
+                last_tool_name = name
+                last_tool_payload = payload
+                last_tool_status = payload.get("status", "")
                 continue
-
-            
+            # Guardar resultado (con fingerprint si aplica)
             if dd.get("enabled"):
                 fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
                 crud.finish(db, rec=rec, result=result, status="ok", fingerprint=fp, user_id=user_id)
             else:
                 crud.finish(db, rec=rec, result=result, status="ok", user_id=user_id)
-
-            raw, ctxa = _normalize_tool_output(result)
-            log.info("MESSAGES:%s",raw)
-            log.info("CONTEXT:%s",ctxa)
-            out.append(ToolMessage(tool_call_id=tid, name=name, content=raw))
-            ctx.update(ctxa) 
-
-        log.info("MENSAJE:%S",out)
-        log.info("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(ctx, ensure_ascii=False), len(out),len(state["messages"]))
-        log_messages_types(log,state)
-        return {"messages": out, "context":ctx}
+            # Inyectar ToolMessage con el resultado
+            out.append(
+                ToolMessage(
+                    tool_call_id=tid,
+                    name=name,
+                    content=_to_tool_content(result),
+                    additional_kwargs={"name": name},
+                )
+            )
+            any_emitted = True
+            last_tool_name = name
+            last_tool_payload = result
+            last_tool_status = (result.get("status") if isinstance(result, dict) else "") or ""
+             
+        return {
+            "messages": out,
+            "pending_tool_calls":[],
+            "meta": {
+                "last_tool": {
+                    "had_tool_messages": bool(any_emitted),
+                    "last_tool_name": last_tool_name,
+                    "last_tool_payload": last_tool_payload,
+                    "last_tool_status": last_tool_status,
+                }
+            }
+        }
 
     return _node

@@ -18,8 +18,10 @@ from .recurso import Recurso
 from .servicio_asignado import ServicioAsignado
 from .session_state import SessionState 
 from .tool_execution import ToolExecution
+from .help_request import HelpRequest
+from .direccion_cliente import DireccionCliente
 
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
            "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","Contacto",
-           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution"]
+           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution","HelpRequest","OrdenServicio"]

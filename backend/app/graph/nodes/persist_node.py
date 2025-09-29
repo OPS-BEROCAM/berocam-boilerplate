@@ -19,6 +19,7 @@ def persist_node_factory():
         snap = to_snapshot_dict(
         messages=state["messages"],
         memory =state.get("memory") or {}, 
+        refs =state.get("refs") or {}, 
         context=state.get("context"),   
         policy=state.get("policy"),
         flags=state.get("flags"),
@@ -27,7 +28,8 @@ def persist_node_factory():
             "usage": state.get("usage"),
             "latency_ms": state.get("latency_ms"),
             "last_node": "persist",
-        },
+        } |  (state.get("meta") or {}),
+        pending_tool_calls=state.get("pending_tool_calls") or []
         )
         payload = SessionStateCreate(
             session_id=state["session_id"],
@@ -40,7 +42,7 @@ def persist_node_factory():
         crud_session_state.upsert_state(db, payload)
         log = total_state["runnable"]["logger"] or logging.getLogger(__name__)
         log_messages_types(log,state)
-        log.info("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(state["context"], ensure_ascii=False), 0,len(state["messages"]))
-        log.info(f"Persisted state for session {state['session_id']}")
+        log.debug("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(state["context"], ensure_ascii=False), 0,len(state["messages"]))
+        log.debug(f"Persisted state for session {state['session_id']}")
         return {}
     return _persist_node   

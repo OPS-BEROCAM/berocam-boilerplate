@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { ServicioAsignadoCreate } from '../models/ServicioAsignadoCreate';
+import type { ServicioAsignadoEstadoConfirmacionUpdate } from '../models/ServicioAsignadoEstadoConfirmacionUpdate';
 import type { ServicioAsignadoRead } from '../models/ServicioAsignadoRead';
 import type { ServicioAsignadoUpdate } from '../models/ServicioAsignadoUpdate';
 import type { CancelablePromise } from '../core/CancelablePromise';
@@ -115,6 +116,31 @@ export class AsignacionesService {
             path: {
                 'asignacion_id': asignacionId,
             },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Actualizar Estado Confirmacion Asignacion
+     * @param asignacionId
+     * @param requestBody
+     * @returns ServicioAsignadoRead Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesActualizarEstadoConfirmacionAsignacion(
+        asignacionId: string,
+        requestBody: ServicioAsignadoEstadoConfirmacionUpdate,
+    ): CancelablePromise<ServicioAsignadoRead> {
+        return __request(OpenAPI, {
+            method: 'PATCH',
+            url: '/asignaciones/{asignacion_id}/confirmacion',
+            path: {
+                'asignacion_id': asignacionId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,

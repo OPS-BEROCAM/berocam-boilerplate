@@ -46,7 +46,7 @@ class UserTools:
 
  
 
-        # 2) Payload con campos relevantes
+        # 2) Payload con campos relevantes obtenidos como argumentos 
         payload = {
             "nombre":     data.get("nombre"),
             "apellido_1": data.get("apellido_1"),
@@ -70,28 +70,31 @@ class UserTools:
             return {"status": "error", "kind": "user_update", "error": "user_not_found"} 
 
         # 5) Convertimos a modelo de negocio (DB)
-        payload_no_none = {k: v for k, v in payload.items() if v is not None}
-        user_in = UserUpdate.model_validate(payload_no_none, strict=False)
+        #payload_no_none = {k: v for k, v in payload.items() if v is not None}
+
+        user_in = UserUpdate.model_validate(payload, strict=False)
 
         # 6) Campos que realmente cambian (informativo)
         updated_fields = [
             k for k, v in payload.items()
-            if v is not None and getattr(db_user, k, None) != v
+            if  getattr(db_user, k, None) != v
         ]
 
         # 7) Ejecutamos CRUD si hay cambios
         if updated_fields:
             crud_update_user(session=self.db, db_user=db_user, user_in=user_in)
 
-        # 8) Respuesta estándar
+        # 8) Respuesta, devuelve el contexto de usuario actualizado
         return {
             "status": "ok",
             "kind": "user_update",
-            "context":{
-            "user_name": str(db_user.nombre),
-            "email": str(db_user.email),
-            "contact_id": str(db_user.id)},
-            "updated_fields": updated_fields,
+            "user_ctx":{
+                 "nombre": getattr(payload,"nombre",db_user.nombre),
+                 "email": getattr(payload,"email",db_user.email),
+                 "apellido_1":getattr(payload,"apellido_1",db_user.apellido_1),
+                 "apellido_2":getattr(payload,"apellido_2",db_user.apellido_2)
+            },
+            "updated_fields":updated_fields
         }
 
     # --------------------------
@@ -107,18 +110,22 @@ class UserTools:
         """
         update_user_tool = StructuredTool.from_function(
             name="tool_update_user",                         # ← nombre que verá el LLM
-            description="Actualiza datos del usuario (nombre, apellidos, email).",
+            description="Crea o actualiza los datos de contacto del usuario (nombre, apellidos, email) " \
+            "Cuando el usuario se refiere a su nombre, apellidos etc, siempre se refiere esta tool",
             func=self._update_user,                         # ← método que acepta **kw
             args_schema=UpdateUserArgs,                     # ← validación Pydantic
             tags=["user", "write"],
-            metadata={"version": "v1", "domain": "user","dedupe": {
-                    "enabled": True,
-                    "strategy": "user_update_v1",  # ← nombre registrado en utils/dedup
-                    "scope": "user",               # user | session
-                    "cooldown_seconds": 300,       # evita repeticiones idénticas 5 min
-                    "success_statuses": ["ok", "already_current"],
-                    },
-                    "allow": [["required_by_user"],[f.USR_HAS_DATA_CONTACT]], #Condición expresada en forma normal disyuntiva
+            metadata={"version": "v1", 
+                      "domain": "user",
+                      "dedupe": {
+                                   "enabled": True,
+                                    "strategy": "user_update_v1",  # ← nombre registrado en utils/dedup
+                                    "scope": "user",               # user | session
+                                    "cooldown_seconds": 300,       # evita repeticiones idénticas 5 min
+                                    "success_statuses": ["ok", "already_current"],
+                                },
+                    "write": True,               
+                    "allow": [], #Condición expresada en forma normal disyuntiva
                     "forbid":[["user_data_unchaged"]], #Condición expresada en forma normal disyuntiva
                     "policies" : [f.USR_WITHOUT_DATA_CONTACT] #Condición expresada en forma normal disyuntiva  
                     },

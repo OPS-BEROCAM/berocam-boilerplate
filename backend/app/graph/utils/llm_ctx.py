@@ -1,0 +1,217 @@
+# app/graph/utils/llm_ctx.py
+from __future__ import annotations
+from typing import Any, Dict, Optional, List
+from app.graph.confirm_flow  import get_pending
+from sqlalchemy.orm import Session
+
+from uuid import UUID
+from app.crud.user import get_user_by_id
+
+import logging
+logger = logging.getLogger(__name__)
+SENSITIVE_KEYS = {"token", "password", "secret", "authorization", "apikey", "apiKey"}
+
+def _sanitize(o: Any, max_str: int = 400, depth: int = 0, max_depth: int = 5) -> Any:
+    if depth > max_depth:
+        return "<…>"
+    if isinstance(o, str):
+        return o if len(o) <= max_str else o[:max_str] + "…"
+    if isinstance(o, (int, float, bool)) or o is None:
+        return o
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k and k.lower() in SENSITIVE_KEYS:
+                out[k] = "<redacted>"
+            else:
+                out[k] = _sanitize(v, max_str, depth + 1, max_depth)
+        return out
+    if isinstance(o, list):
+        return [_sanitize(x, max_str, depth + 1, max_depth) for x in o]
+    return str(o)
+
+def _cap_list(val: Any, n: int = 8) -> Any:
+    """
+    Si es lista, devuelve como mucho los primeros `n` elementos.
+    Si no es lista, devuelve el valor tal cual (no lo sustituye por []).
+    """
+    if isinstance(val, list):
+        return val[:n]
+    return val
+
+def _pick(d: Dict[str, Any], keys: List[str]) -> Dict[str, Any]:
+    return {k: d.get(k) for k in keys if k in d}
+
+# ---- ESPEC: define qué vistas del estado (refs) se exponen al LLM ----
+# Puedes ampliar con otros dominios (agenda_ctx, cliente_ctx, etc.)
+LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
+    "address": {
+        "path": ["refs", "address_ctx"],           # de dónde leer en state
+        "keys": [                                   # qué campos incluir
+            "selected_address_id",
+            "selected_client_id",
+            "selected_address",
+            "address_list",
+            "address_list_raw",
+            "clients_list",
+        ],
+        "caps": {                                   # límites por campo (opcional)
+            "address_list": 8,
+            "clients_list": 8,
+        },
+    },
+    
+    "user": {
+        "path": ["refs", "user_ctx"],
+         "keys": {
+            "nombre",
+            "email",
+            "apellido_1",
+            "apellido_2"
+             },
+         "caps":{}
+    },
+    # "agenda": {...},  # ejemplo para añadir más dominios
+}
+
+def _build_views(state: Dict) -> Dict[str, Any]:
+    views: Dict[str, Any] = {}
+    for view_name, spec in LLM_VIEWS_SPEC.items():
+        # navegar a refs.subarbol
+        cur = state
+        for part in spec.get("path", []):
+            cur = cur.get(part) if isinstance(cur, dict) else None
+            if cur is None:
+                break
+        if not isinstance(cur, dict):
+            continue
+        data = _pick(cur, spec.get("keys", []))
+         
+        # capping de listas largas
+        caps = spec.get("caps", {})
+        for k, cap in caps.items():
+            if k in data:
+                data[k] = _cap_list(data[k], cap)
+        if data:
+            views[view_name] = _sanitize(data)
+    return views
+
+def _sanitize(o: Any, max_str: int = 400, depth: int = 0, max_depth: int = 5) -> Any:
+    if depth > max_depth:
+        return "<…>"
+    if isinstance(o, str):
+        return o if len(o) <= max_str else o[:max_str] + "…"
+    if isinstance(o, (int, float, bool)) or o is None:
+        return o
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k and k.lower() in SENSITIVE_KEYS:
+                out[k] = "<redacted>"
+            else:
+                out[k] = _sanitize(v, max_str, depth + 1, max_depth)
+        return out
+    if isinstance(o, list):
+        return [_sanitize(x, max_str, depth + 1, max_depth) for x in o]
+    return str(o)
+
+# --------- NUEVO: resumen por profundidad ---------
+
+def _count_label(value: Any) -> str:
+    """
+    Devuelve una etiqueta de conteo amigable para dicts/listas u otros tipos.
+    """
+    try:
+        if isinstance(value, dict):
+            return f"{len(value)} claves"
+        if isinstance(value, list):
+            return f"{len(value)} elementos"
+        # Para otros tipos, no tiene sentido contar: devolvemos representación corta
+        return value
+    except Exception:
+        return value
+
+def _summarize_by_depth(
+    obj: Any,
+    depth: int = 1,
+    cutoff_level: int = 3,
+) -> Any:
+    """
+    A partir de cutoff_level (incluido), sustituye el contenido por conteos.
+    Nivel raíz = 1. Ejemplo:
+      - nivel 1: LLM_CTX
+      - nivel 2: 'views', 'pending_info'
+      - nivel 3: 'address', 'agenda' (aquí ya se muestran conteos)
+    """
+    # Si ya estamos en el nivel de corte o más profundo, convertir a conteo.
+    if depth >= cutoff_level:
+        return _count_label(obj)
+
+    if isinstance(obj, dict):
+        out: Dict[str, Any] = {}
+        for k, v in obj.items():
+            out[k] = _summarize_by_depth(v, depth + 1, cutoff_level)
+        return out
+
+    if isinstance(obj, list):
+        # Antes del corte, permitimos bajar un nivel más
+        return [_summarize_by_depth(v, depth + 1, cutoff_level) for v in obj]
+
+    # Primitivos/strings se dejan tal cual antes del corte
+    return obj
+
+def build_llm_ctx_summary(llm_ctx: Dict[str, Any], cutoff_level: int = 3) -> Dict[str, Any]:
+    """
+    1) Sanea (redacta/trunca) el ctx.
+    2) Aplica resumen por profundidad: desde `cutoff_level` muestra solo conteos.
+    Retorna un dict apto para loggear o mostrar.
+    """
+    sanitized = _sanitize(llm_ctx)
+    summarized = _summarize_by_depth(sanitized, depth=1, cutoff_level=cutoff_level)
+    return summarized
+
+
+
+def build_llm_ctx(state: Dict) -> Dict:
+    """
+    Devuelve un objeto compacto para el LLM con:
+      - pending_info: snapshot del flujo de confirmación (o null)
+      - views: vistas de dominio (address, agenda, etc.) capadas y saneadas
+    """
+    p = get_pending(state)
+    if p:
+        allowed = {"stage", "tool", "args", "missing", "ask_spec", "summary", "note"}
+        pending_info = _sanitize({k: p.get(k) for k in allowed if k in p})
+    else:
+        pending_info = None
+
+     
+    views = _build_views(state)  # {"address": {...}, ...}
+     
+    meta = state.get("meta") or {}
+
+    llm_ctx = {"pending_info": pending_info, "views": views or None,}
+    logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5))
+    return  llm_ctx
+
+
+def get_user_ctx (db: Session, *, user_id: UUID ) -> dict[str, bool]:
+    """
+    Obtenemos los datos de usuario
+    """
+    user = get_user_by_id(db,user_id)
+    if not user:
+        return False
+    return {
+                 "nombre":  user.nombre,
+                 "email":  user.email,
+                 "apellido_1": user.apellido_1,
+                 "apellido_2" :user.apellido_2,
+            }
+    
+from app.graph.tools_pkg.direcciones_tool import AddressTools
+
+
+
+    
+    

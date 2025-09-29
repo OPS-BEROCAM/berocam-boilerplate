@@ -3,7 +3,6 @@
 /* tslint:disable */
 /* eslint-disable */
 export type DetalleOrdenServicioUpdate = {
-    servicio_id?: (string | null);
     descripcion?: (string | null);
     cantidad?: (number | null);
     precio_unitario?: (number | null);

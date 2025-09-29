@@ -1,67 +1,254 @@
+# app/graph/nodes/post_tools_update_node.py
 from __future__ import annotations
-from typing import Dict, Any, List
-from langchain_core.messages import BaseMessage, ToolMessage
-from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _payload_dict
+
+"""
+post_tools_update_node
+
+Nodo responsable de:
+- Plegar el resultado de herramientas (especialmente confirm_tool) en el estado (flags/refs).
+- Inyectar tool calls “pendientes” ya confirmadas para su ejecución inmediata.
+- Mantener un “fast path” cuando la llamada a tools se produjo en este mismo turno (had_tool_messages),
+  y un “fallback scan” cuando hay ToolMessages posteriores al último AIMessage.
+
+Convenciones de estado:
+- refs["pending_info"] puede ser:
+  • None → no hay propuesta pendiente
+  • {"stage": "confirm", "tool": <str>, "args": <dict>} → hay propuesta de WRITE lista para confirmar
+  • {"hint": "..."} o {"ask_spec": {...}} → ayudas al LLM
+- flags relevantes:
+  • "needs_confirmation" → el LLM debe pedir/gestionar confirmación de una propuesta WRITE en pending_info
+  • "needs_params"       → faltan argumentos; el LLM debe preguntar campos (usar ask_spec si existe)
+  • "needs_proposal"     → el LLM debe emitir confirm_tool(decision="revise", tool, args) con una propuesta
+  • "confirmed"          → (no se usa aquí para lógica de ejecución; se limpia al consumir)
+
+Entradas:
+- state["meta"]["last_tool"]["had_tool_messages"]: bool, indica que en este mismo turno se ejecutó al menos una tool.
+- state["meta"]["last_tool"]["last_tool_name"], 
+  state["meta"]["last_tool"]["last_tool_payload"], 
+  state["meta"]["last_tool"]["last_tool_status"]: últimos metadatos de tool.
+- state["messages"]: historial; se usa en el fallback para escanear ToolMessages tras el último AIMessage.
+
+Salidas:
+- Devuelve delta con:
+  • "flags", "refs" actualizados
+  • "pending_tool_calls": lista de tool_calls a inyectar para ejecución (si procede)
+   
+"""
+
+from typing import Dict, Any, List, Optional
+from uuid import uuid4
 import logging
-import ast, re, json
-from app.graph.utils.logger import log_messages_types   
 
-def parse_tool_output_str(s: str) -> dict:
-    # Cambia UUID('...') → '...'
-    s = re.sub(r"UUID\('([0-9a-fA-F-]{36})'\)", r"'\1'", s)
-    # Convierte el repr de Python a objeto real (sin ejecutar código arbitrario)
-    try:
-        obj = ast.literal_eval(s)
-    except:
-        print(f"Error en objeto: {s}")
+from langchain_core.messages import AIMessage, ToolMessage, BaseMessage
+
+from app.graph.state_types import LGState
+from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _payload_dict
+from app.graph.confirm_flow import get_pending, canon
+
+logger = logging.getLogger(__name__)
 
 
-def post_tools_update_node(state: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Procesa TODAS las ToolMessage consecutivas al final de 'messages'
-    (la racha que ha generado el último ToolNode) y actualiza flags/refs.
-    """
-    messages: List[BaseMessage] = state["messages"]
-    if not messages:
+def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Construye el bloque de pending_tool_calls para ejecutar inmediatamente una WRITE confirmada."""
+    logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
+    return [{
+        "type": "tool_call",
+        "name": tool,
+        "id": f"call_{uuid4().hex[:8]}",
+        "args": canon(args),
+    }]
+
+
+def _clean_flags_after_confirm(flags: List[str]) -> List[str]:
+    """Limpia flags de confirmación/parametrización tras confirmar o cancelar."""
+    return [f for f in flags if f not in ("confirmed", "needs_confirmation", "needs_params", "needs_proposal")]
+
+
+def post_tools_update_node(state: LGState) -> Dict[str, Any]:
+    # Copias mutables del estado
+    flags: List[str] = list(state.get("flags") or [])
+    refs: Dict[str, Any] = dict(state.get("refs") or {})
+    pending_tool_calls: List[Dict[str, Any]] = []
+
+    # ============================== FAST PATH ==================================
+    # Cuando en este mismo turno se ejecutó al menos una tool, podemos usar las
+    # señales directas que dejó el tools_node.  
+    ltd = state.get("meta", {}).get("last_tool", {})
+
+    if ltd.get("had_tool_messages"):
+        name = (ltd.get("last_tool_name") or "")
+        payload = _payload_dict(ltd.get("last_tool_payload",{}))
+
+        logger.info(
+            "[post_tools_update][fast] name=%s status=%s BEFORE flags=%s refs=%s",
+            name, (payload or {}).get("status"), flags, list(refs.keys())
+        )
+
+        if name == "confirm_tool":
+            p = get_pending(state) or {}
+            st = (payload or {}).get("status")
+            tool = (payload or {}).get("tool")
+            args = (payload or {}).get("args")
+
+            if st == "confirmed":
+                if isinstance(tool, str) and isinstance(args, dict) and args:
+                    # Confirmación con propuesta explícita (tool+args) → ejecutar ya
+                    pending_tool_calls = _inject_confirmed_tool(tool, args)
+                    logger.info(f"post_tools_update: confirmed with explicit proposal {tool} {args}")
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
+                elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
+                    # Confirmación referenciando propuesta guardada previamente
+                    pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
+                else:
+                    # Confirmación sin propuesta → pedir al LLM que emita revise (propuesta)
+                    refs.setdefault("pending_info", {})
+                    refs["pending_info"]["hint"] = (
+                        "Confirma qué tool del catálogo y con qué args quieres ejecutar."
+                    )
+                    if "needs_proposal" not in flags:
+                        flags.append("needs_proposal")
+
+            elif st == "revised":
+                # El LLM propone tool+args pero NO ejecuta. Deja pending en stage=confirm
+                if isinstance(tool, str) and isinstance(args, dict):
+                    refs["pending_info"] = {
+                        "stage": "confirm",
+                        "tool": tool,
+                        "args": canon(args),
+                    }
+                    if "needs_confirmation" not in flags:
+                        flags.append("needs_confirmation")
+                    # Asegura que no quede needs_params si ahora ya hay propuesta completa
+                    flags = [f for f in flags if f != "needs_params"]
+
+            elif st == "cancelled":
+                refs["pending_info"] = None
+                flags = _clean_flags_after_confirm(flags)
+
+        else:
+            # Otras tools con handlers específicos (opcional por herramienta)
+            handler = POST_TOOL_HANDLERS.get(name)
+            if handler:
+                try:
+                    res = handler(payload, flags, refs) or {}
+                    flags = list(res.get("flags", flags) or flags)
+                    new_refs = res.get("refs")
+                    if isinstance(new_refs, dict):
+                        refs.update(new_refs)
+                    ptc = res.get("pending_tool_calls")
+                    if isinstance(ptc, list) and ptc:
+                        pending_tool_calls = ptc
+                except Exception as e:
+                    logger.exception("[post_tools_update][fast] handler error for %s: %s", name, e)
+
+        delta: Dict[str, Any] = {"flags": flags, "refs": refs,"meta":{"last_tool":{}}}
+
+        if pending_tool_calls:
+           delta["pending_tool_calls"] = pending_tool_calls
+        logger.info(
+            "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
+            delta["flags"], list(delta["refs"].keys()), len(pending_tool_calls)
+        )
+             
+        return delta
+
+    # ============================== FALLBACK SCAN ===============================
+    # Escanea ToolMessages posteriores al último AIMessage cuando no hubo fast path
+    msgs: List[BaseMessage] = state.get("messages", [])
+    if not msgs:
         return {}
 
-    # 1) Encuentra el tramo final de ToolMessages consecutivos
-    i = len(messages) - 1
-    tail: List[ToolMessage] = []
-    while i >= 0 and isinstance(messages[i], ToolMessage):
-        tail.append(messages[i])  # se acumulan en orden inverso
-        i -= 1
-    if not tail:
+    last_ai_idx: Optional[int] = None
+    for i in range(len(msgs) - 1, -1, -1):
+        if isinstance(msgs[i], AIMessage):
+            last_ai_idx = i
+            break
+    if last_ai_idx is None:
         return {}
 
-    tail.reverse()  # ahora en orden cronológico
+    tool_msgs: List[ToolMessage] = [m for m in msgs[last_ai_idx + 1:] if isinstance(m, ToolMessage)]
+    if not tool_msgs:
+        return {}
 
-    # 2) Carga estado actual
-    flags = list(state.get("flags") or [])
-    refs  = dict(state.get("refs")  or {})
+    logger.info(
+        "[post_tools_update][scan] BEFORE flags=%s refs=%s tools=%d",
+        flags, list(refs.keys()), len(tool_msgs)
+    )
 
-    # 3) Despacha cada ToolMessage a su handler (si existe)
-    for tm in tail:
-        name = getattr(tm, "name", "") or ""
+    for tm in tool_msgs:
+        name = getattr(tm, "name", None) or ""
+        payload = _payload_dict(tm.content)
+        if not isinstance(payload, dict):
+            continue
+
+        if name == "confirm_tool":
+            p = get_pending(state) or {}
+            st = payload.get("status")
+            tool = payload.get("tool")
+            args = payload.get("args")
+
+            if st == "confirmed":
+                if isinstance(tool, str) and isinstance(args, dict) and args:
+                    # Confirmación con propuesta explícita
+                    logger.info(f"post_tools_update: confirmed (fallback) with explicit proposal {tool} {args}")
+                    pending_tool_calls = _inject_confirmed_tool(tool, args)
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
+                elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
+                    # Confirmación referenciando una propuesta pendiente previa
+                    pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
+                else:
+                    # Confirmación sin propuesta → pedir revise en el próximo paso
+                    refs.setdefault("pending_info", {})
+                    refs["pending_info"]["hint"] = (
+                        "Confirma qué tool del catálogo y con qué args quieres ejecutar."
+                    )
+                    if "needs_proposal" not in flags:
+                        flags.append("needs_proposal")
+
+            elif st == "revised":
+                if isinstance(tool, str) and isinstance(args, dict):
+                    refs["pending_info"] = {
+                        "stage": "confirm",
+                        "tool": tool,
+                        "args": canon(args),
+                    }
+                    if "needs_confirmation" not in flags:
+                        flags.append("needs_confirmation")
+                    flags = [f for f in flags if f != "needs_params"]
+
+            elif st == "cancelled":
+                refs["pending_info"] = None
+                flags = _clean_flags_after_confirm(flags)
+
+        # Resto de herramientas: handlers opcionales por tool
         handler = POST_TOOL_HANDLERS.get(name)
         if not handler:
             continue
-        
-       
-        payload = _payload_dict(parse_tool_output_str(tm.content))
-        if payload is None:
-            continue
-        result = handler(payload, flags, refs) or {}
-        # fusiona devoluciones (evita reemplazar diccionarios enteros)
-        flags = result.get("flags")
-        nr = result.get("refs")
- 
-        if isinstance(nr, dict):
-            refs.update(nr)
-     
-    log = state["runnable"]["logger"] or logging.getLogger(__name__)
-    log.info("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(state["context"], ensure_ascii=False), 0,len(state["messages"]))
-    log_messages_types(log,state)
-    # 4) Devuelve solo parches
-    return {"flags": flags, "refs": refs}
+        try:
+            res = handler(payload, flags, refs) or {}
+            flags = list(res.get("flags", flags) or flags)
+            new_refs = res.get("refs")
+            if isinstance(new_refs, dict):
+                refs.update(new_refs)
+            ptc = res.get("pending_tool_calls")
+            if isinstance(ptc, list) and ptc:
+                pending_tool_calls = ptc
+        except Exception as e:
+            logger.exception("[post_tools_update][scan] handler error for %s: %s", name, e)
 
+    # Salida final del fallback
+    delta: Dict[str, Any] = {"flags": flags, "refs": refs,  }
+    if pending_tool_calls:
+        delta["pending_tool_calls"] = pending_tool_calls
+    
+    logger.info(
+        "[post_tools_update][fallback] AFTER flags=%s refs=%s pending_tool_calls=%d",
+        delta["flags"], list(delta["refs"].keys()), len(pending_tool_calls)
+    )
+    return delta

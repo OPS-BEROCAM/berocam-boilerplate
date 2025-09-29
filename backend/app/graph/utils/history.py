@@ -35,5 +35,6 @@ def build_messages_for_llm(
     if rolling_summary:
         msgs.append(SystemMessage(content=f"[Resumen previo]\n{rolling_summary.strip()}"))
     msgs.extend(history_msgs)
-    msgs.append(HumanMessage(content=user_text))
+    if user_text:
+        msgs.append(HumanMessage(content=user_text))
     return msgs

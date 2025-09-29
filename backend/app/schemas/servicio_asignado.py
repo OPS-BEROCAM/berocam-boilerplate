@@ -33,6 +33,9 @@ class ServicioAsignadoCreate(ServicioAsignadoBase):
 class ServicioAsignadoUpdate(ServicioAsignadoBase):
     pass
 
+class ServicioAsignadoEstadoConfirmacionUpdate(BaseModel):
+    estado_confirmacion: EstadoConfirmacion
+
 
 class ServicioAsignadoRead(ServicioAsignadoBase):
     id: UUID

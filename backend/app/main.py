@@ -14,7 +14,11 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.openapi.docs import get_swagger_ui_html
 from uuid import uuid4      
+from colorlog import ColoredFormatter
 
+import logging
+import sys
+ 
 def custom_generate_unique_id(route: APIRoute):
     tag = route.tags[0] if route.tags else "default"
     return f"{tag}-{route.name}"
@@ -27,6 +31,44 @@ if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
 #    openapi_url=f"{settings.API_V1_STR}/openapi.json",
 #    generate_unique_id_function=custom_generate_unique_id,
 #)
+
+LOG_FORMAT = "%(log_color)s%(asctime)s [%(levelname)s]%(reset)s %(name)s: %(message)s"
+DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+import colorama
+
+colorama.just_fix_windows_console()  # necesario en Windows
+
+log_colors = {
+    "DEBUG": "cyan",
+    "INFO": "white",
+    "WARNING": "yellow",
+    "ERROR": "red",
+    "CRITICAL": "bold_red",
+}
+ 
+
+formatter = ColoredFormatter(
+    LOG_FORMAT,
+    datefmt=DATE_FORMAT,
+    log_colors=log_colors,
+    secondary_log_colors={},
+    style="%",
+    reset=True,
+)
+
+handler = logging.StreamHandler(sys.stdout)
+handler.setFormatter(formatter)
+
+logging.basicConfig(
+    level=logging.INFO,
+    handlers=[handler],
+)
+
+# Opcional: bajar el nivel de log de librerías ruidosas
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
 if settings.GENERATE_OPEN_API:
     app = FastAPI(

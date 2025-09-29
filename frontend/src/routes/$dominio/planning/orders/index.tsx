@@ -79,6 +79,17 @@ function OrdersListPage() {
     if (estado !== "__all__") list = list.filter((o) => o.estado === estado)
     if (zonaId !== "__all__")
       list = list.filter((o) => String(o?.asignacion?.zona_id ?? "") === zonaId)
+      // Orden: fecha_creacion DESC
+    const toTs = (o: any) => {
+      const raw = o?.fecha_creacion
+      if (!raw) return 0
+      const s = String(raw)
+      // Normaliza microsegundos si vienen en ISO largo (YYYY-MM-DDTHH:mm:ss.SSSsss)
+      const norm = s.length > 24 ? s.slice(0, 23) : s
+      const t = Date.parse(norm)
+      return Number.isNaN(t) ? 0 : t
+    }
+    list.sort((a, b) => toTs(b) - toTs(a)) 
     return list
   }, [ordenes, q, estado, zonaId])
 

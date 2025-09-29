@@ -6,6 +6,7 @@ from typing import List
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
     ServicioAsignadoUpdate,
+    ServicioAsignadoEstadoConfirmacionUpdate,
     ServicioAsignadoRead,
     EstadoValidacion,
 )
@@ -103,7 +104,22 @@ def actualizar_asignacion(
         db, db_obj=asignacion, obj_in=asignacion_actualizada
     )
 
+@router.patch("/{asignacion_id}/confirmacion", response_model=ServicioAsignadoRead)
+def actualizar_estado_confirmacion_asignacion(
+    asignacion_id: UUID,
+    payload: ServicioAsignadoEstadoConfirmacionUpdate,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    asignacion = crud.crud_servicio_asignado.get_by_empresa(db, asignacion_id, empresa.id)
+    if not asignacion:
+        raise HTTPException(status_code=404, detail="Asignación no encontrada")
 
+    # Solo cambiamos el estado de confirmación, sin revalidar agenda
+    return crud.crud_servicio_asignado.update(
+        db, db_obj=asignacion, obj_in={"estado_confirmacion": payload.estado_confirmacion}
+    )
+    
 # DELETE /{dominio}/asignaciones/{asignacion_id}
 @router.delete("/{asignacion_id}")
 def eliminar_asignacion(

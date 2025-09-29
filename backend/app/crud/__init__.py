@@ -36,6 +36,7 @@ from .recurso import crud_recurso
 from .direccion_cliente import crud_direccion_cliente
 from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
+from .help_request import crud_help_request
 __all__ = [
     "get_user_by_email",
     "create_user",
@@ -45,7 +46,7 @@ __all__ = [
     "get_or_create_session_for_today",
     "create_message",
     "get_user_history",
-    "get_current_session_messages",
+    "get_current_session_messages", 
     "get_session_messages",
     "get_default_role",
     "crud_empresa",
@@ -61,7 +62,8 @@ __all__ = [
     "crud_zona_geografica",
     "crud_recurso",
     "crud_session_state",
-    "crud_tool_execution"]
+    "crud_tool_execution",
+    "crud_help_request",]
      
     
      

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.tool_execution import ToolExecution
+from fastapi.encoders import jsonable_encoder  # <—
 
 
 class ToolExecutionCRUD:

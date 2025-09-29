@@ -31,7 +31,9 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
 
     session.add(db_user)
     session.flush()
-    #Añadimos el cliente
+    
+    #Añadimos la cuenta de facturación asociada
+
     cliente_in = ClienteCreate(
                     tipo_cliente="persona",          # según tu enumeración
                     nombre=db_user.nombre or "",
@@ -80,15 +82,24 @@ def has_valid_contact(session: Session, user_id: uuid.UUID) -> bool:
     user = session.get(User, user_id)
     if not user:
         return False
-    return bool(user.nombre and user.apellido_1 and user.email)
+    return bool(user.nombre and user.apellido_1  )
 
+def get_user_by_id(session: Session, user_id: uuid.UUID) -> bool:    
+    """
+    Comprueba si el usuario tiene datos de contacto válidos.
+    Implementa tu lógica real aquí
+    """    
+    user = session.get(User, user_id)
+    if not user:
+        return None
+    return user
 
 def get_user_by_email(*, session: Session, email: str, empresa_id: uuid.UUID) -> Optional[User]:
     stmt = select(User).where(User.email == email,User.empresa_id == empresa_id)
     result = session.execute(stmt).scalars().first()
     return result
 
-
+ 
 def authenticate(*, session: Session, email: str, password: str, empresa_id : uuid.UUID) -> Optional[User]:
     user = get_user_by_email(session=session, email=email,empresa_id=empresa_id)
     if not user or not verify_password(password, user.hashed_password):

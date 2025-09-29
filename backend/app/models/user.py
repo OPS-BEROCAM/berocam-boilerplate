@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from .item import Item
     from .chat_session import ChatSession
     from .orden_servicio import OrdenServicio
+    from .help_request import HelpRequest
+    from .contacto import Contacto
 
 class User(Base):
     __tablename__ = "user"
@@ -51,12 +53,24 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan"
     )
+    help_requests_created: Mapped[list["HelpRequest"]] = relationship(
+        "HelpRequest",
+        foreign_keys="HelpRequest.user_id",
+        back_populates="user",
+    )
+    help_requests_closed: Mapped[list["HelpRequest"]] = relationship(
+        "HelpRequest",
+        foreign_keys="HelpRequest.closed_by_id",
+        back_populates="closed_by",
+) 
+
+
 
     # 👤 Nombre completo calculado (mantiene compatibilidad)
     @property
     def full_name(self) -> str:
         return " ".join(filter(None, [self.nombre, self.apellido_1, self.apellido_2]))
-
+    
     __table_args__ = (
         UniqueConstraint("empresa_id", "email", name="uq_empresa_email"),
     )

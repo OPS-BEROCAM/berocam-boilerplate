@@ -402,7 +402,7 @@ export default function AssignmentModal({
                       </select>
                     </Field>
 
-                    <Field label="Validación">
+                    {/* <Field label="Validación">
                       <select
                         {...register("estado_validacion")}
                         style={{ width: "100%", padding: 8, borderRadius: 6 }}
@@ -411,7 +411,7 @@ export default function AssignmentModal({
                         <option value="advertencia">advertencia</option>
                         <option value="conflicto">conflicto</option>
                       </select>
-                    </Field>
+                    </Field> */}
                   </Flex>
 
                   {!isEdit && (

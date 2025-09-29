@@ -1,0 +1,82 @@
+from __future__ import annotations
+from typing import List, Optional, Union
+from pydantic import BaseModel, Field, field_validator
+from uuid import UUID
+from datetime import date, time, datetime
+
+    
+class ClienteDraft(BaseModel):
+    nombre: str = Field(..., description="Nombre del cliente en la cuenta de facturación (obligatorio).")
+    apellido_1: Optional[str] = Field(default=None, description="Primer apellido del cliente en la cuenta de facturación.")
+    apellido_2: Optional[str] = Field(default=None, description="Segundo apellido del cliente en la cuenta de facturación.")
+    email: Optional[str] = Field(default=None, description="Correo electrónico de contacto de la cuenta de facturación (formato libre, valida tu lógica).")
+    telefono: Optional[str] = Field(default=None, description="Teléfono de contacto de la cuenta de facturación (puede incluir prefijo internacional).")
+    tipo: Optional[str] = Field(default="persona", description="Tipo de cliente: 'persona' o 'empresa'. Por defecto 'persona'.")
+
+    @field_validator("nombre", mode="before")
+    @classmethod
+    def strip_nombre(cls, v):
+        v = v.strip() if isinstance(v, str) else v
+        if not v:
+            raise ValueError("nombre es obligatorio")
+        return v
+
+class DireccionDraft(BaseModel):
+    etiqueta: Optional[str] = Field(default=None, description="Identifca la propiead, porjemplo Nombre de Torre y Número de Apartamenteo")
+    calle: Optional[str] = Field(default=None, description="Nombre de la vía o calle.")
+    numero_calle: Optional[int] = Field(default=None, description="Número de portal, si aplica.")
+    referencia: Optional[str] = Field(default=None, description="Referencias adicionales para localizar la dirección (p.ej. 'frente al parque').")
+    sector: Optional[str] = Field(default=None, description="Barrio/sector/zona dentro de la ciudad.")
+    poblacion: Optional[str] = Field(default=None, description="Ciudad o población.")
+    provincia: Optional[str] = Field(default=None, description="Provincia/estado/departamento.")
+    codigo_postal: Optional[str] = Field(default=None, description="Código postal o ZIP.")
+
+class DetalleServicioDraft(BaseModel):
+    servicio_id: Union[UUID, str] = Field(..., description="Identificador del servicio (UUID) o nombre exacto del catálogo.")
+    cantidad: int = Field(1, description="Cantidad/unidades del servicio. Por defecto 1.")
+    descripcion: Optional[str] = Field(default=None, description="Detalles de tarificación del servicio (nº de habitaciones, m2, ...)")
+    precio_unitario: Optional[float] = Field(0.0, description="Precio unitario del servicio (opcional).")
+    total: Optional[float] = Field(0.0, description="Importe total del renglón (opcional; puede calcularse como cantidad × precio_unitario).")
+
+
+
+class OrdenDraft(BaseModel):
+    observaciones: Optional[str] = Field(default=None, description="Notas u observaciones generales de la orden.")
+    servicios: List[DetalleServicioDraft] = Field(default_factory=list, description="Listado de servicios que componen la orden (al menos uno).")
+    fecha: Optional[Union[date, str]] = Field(default=None, description="Fecha solicitada para el servicio (date o string en formato 'YYYY-MM-DD' o 'DD/MM/YYYY').")
+    hora_inicio: Optional[Union[time, str]] = Field(default=None, description="Hora de inicio solicitada (time o string 'HH:MM' o 'HH:MM:SS').")
+
+
+    
+    @field_validator("servicios")
+    @classmethod
+    def requiere_servicios(cls, v: List[DetalleServicioDraft]):
+        if not v:
+            raise ValueError("Debes indicar al menos un servicio")
+        return v
+
+    @field_validator("fecha", mode="before")
+    @classmethod
+    def _coerce_fecha(cls, v):
+        if v is None or isinstance(v, date):
+            return v
+        s = str(v).strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(s, fmt).date()
+            except Exception:
+                pass
+        return v  # deja que pydantic falle si es inválido
+
+    @field_validator("hora_inicio", mode="before")
+    @classmethod
+    def _coerce_hora(cls, v):
+        if v is None or isinstance(v, time):
+            return v
+        s = str(v).strip()
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(s, fmt).time().replace(microsecond=0)
+            except Exception:
+                pass
+        return v

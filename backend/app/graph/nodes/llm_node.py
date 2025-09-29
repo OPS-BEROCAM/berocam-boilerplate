@@ -8,10 +8,57 @@ from langchain_core.messages import BaseMessage
 from typing import List,Union
 from langchain_core.messages import BaseMessage, SystemMessage
 import json,logging
+from app.graph.utils.llm_ctx import build_llm_ctx
+from app.graph.utils.llm_policy import POLICY_CONFIRMATION , POLICY_CONFIRMATION_POST_TOOLS
+from pydantic import BaseModel
 
 #from app.graph.nodes.utils import filtered_tools  # opcional helper
 
 from typing import Any, List, Sequence
+from app.graph.utils.debug import debug_dump_messages,log_tail_messages
+
+
+def build_write_tool_catalog(allowed_tools) -> str:
+    catalog = []
+    for t in allowed_tools:
+        meta = getattr(t, "metadata", {}) or {}
+        if not meta.get("write", False):
+            continue
+        # intenta sacar schema Pydantic si existe
+        schema = {}
+        try:
+            schema_model: BaseModel = getattr(t, "args_schema", None)
+            if schema_model and hasattr(schema_model, "model_json_schema"):
+                s = schema_model.model_json_schema()
+                props = s.get("properties", {}) or {}
+                req = set(s.get("required", []) or [])
+                schema = {
+                    "fields": [
+                        {
+                            "name": k,
+                            "type": props.get(k, {}).get("type", "any"),
+                            "required": (k in req),
+                            "description": (props.get(k, {}).get("description") or ""),
+                        }
+                        for k in props.keys()
+                    ]
+                }
+        except Exception:
+            pass
+
+        catalog.append({
+            "name": getattr(t, "name", ""),
+            "purpose": getattr(t, "description", "")[:240],
+            "schema": schema,
+            "example_confirm_revise": {
+                "decision": "revise",
+                "tool": getattr(t, "name", ""),
+                "args": {f["name"]: "<valor>" for f in schema.get("fields", []) if f.get("required")}
+            }
+        })
+    # Devuelve JSON compacto que el LLM pueda “leer”
+    return json.dumps({"write_tools_catalog": catalog}, ensure_ascii=False, indent=2)
+
 
 def _render_context(ctx: dict) -> str:
     # Muestra solo lo útil
@@ -46,37 +93,97 @@ def _upsert_dynamic_system(messages: list[BaseMessage], system: Union[str, Syste
     logger.debug(f"Messages nuevo:{msgs}")
     return msgs
 
-def llm_node_factory(get_tools_from_state: Callable[[Dict[str, Any]], Any]):
+def llm_node_factory(get_tools_from_state: Callable[[Dict[str, Any]], Any],allow_tools: bool = True) -> Callable[[LGState], dict]:
 
     def _llm_node(state: LGState) -> dict:
+       
+       
         tools, no_permitidas, obligadas = get_tools_from_state(state)
         
+        log = state["runnable"]["logger"] or logging.getLogger(__name__)
+         
+         # Normaliza a lista de objetos tool (vals)
+        if isinstance(tools, dict) and not all(isinstance(k, str) for k in tools):
+            vals = list(tools.values())
+        elif isinstance(tools, dict):  # dict con nombres -> objetos
+            vals = [tools[k] for k in tools.keys()]
+        else:
+            vals = list(tools or [])
+        
+        nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(tools, dict) and all(isinstance(k, str) for k in tools)) else list(vals)
+       
+        if allow_tools:
+            log.info(f"LLM - FLAGS:{state.get("flags")}")
+            #log.info("LLM - TO : %s", ", ".join(nombres))
+        else:
+            log.info("LLM - AFTER TOOLS: %s", ", ".join(nombres) if nombres else "<none>")
+
+        # 1) SOLO exponer tools “invocables” al LLM (READ/SYSTEM). Excluye WRITE.
+        tools_for_llm = [
+            t for t in vals
+            if not getattr(t, "metadata", {}).get("write", False)
+        ]
+        write_tools =[
+            t for t in vals
+            if  getattr(t, "metadata", {}).get("write", False)
+        ]
+        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools] if not (isinstance(write_tools, dict) and all(isinstance(k, str) for k in write_tools)) else list(write_tools)
+        log.info("BOUND TOOLS: %s", ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
+        log.info("TOOLS IN CATALOG:%s",nombres_wt)
+        write_catalog_json = build_write_tool_catalog(write_tools)
+         
+        sys_catalog = SystemMessage(
+            content="<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
+        )
+        msgs: List[BaseMessage] = state["messages"]
+
+               # 2) Política de confirmación (siempre)
+        if allow_tools:
+            sys_policy = SystemMessage(content=POLICY_CONFIRMATION)
+        else:
+            sys_policy = SystemMessage(content=POLICY_CONFIRMATION_POST_TOOLS)
+        msgs = _upsert_dynamic_system(msgs, sys_policy, log, tag="dyn_policy_v1")
+
+
+        # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
+        ctx_txt = _render_context(state.get("context", {}))
+        sys_ctx = SystemMessage(content=ctx_txt) if ctx_txt else None
+         
+        if sys_ctx:
+            msgs = _upsert_dynamic_system(msgs, sys_ctx, log, tag="dyn_ctx_v1")
 
  
-        log = state["runnable"]["logger"] or logging.getLogger(__name__)
-        log_messages_types(log,state)
-        
-        vals = tools.values() if isinstance(tools, dict) and not all(isinstance(k, str) for k in tools) else (tools if not isinstance(tools, dict) else tools.keys())
-        nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(tools, dict) and all(isinstance(k, str) for k in tools)) else list(vals)
-        log.info(f"FLAGS:{state.get("flags")}")
-        log.info("TOOLS_PERMITIDAS: %s", ", ".join(nombres))
-        model = llm.bind_tools(tools) if tools else llm
+        # 3) Inserta el catálogo (para que “conozca” las WRITE pero no pueda llamarlas) 
+        if allow_tools:
+            msgs = _upsert_dynamic_system(msgs, sys_catalog, log, tag="dyn_write_catalog_v1")
+
+       # 4) LLM_CTX con pending_info/flags/etc.
+
+        llm_ctx = build_llm_ctx(state)  # {"pending_info": None|{...}, "views": {...}|None, "known_user_fields": {...}|None}
+        sys_llmctx = SystemMessage(
+            content=f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
+        )
+        msgs = _upsert_dynamic_system(msgs, sys_llmctx, log,tag = "dyn_llmctx_v1")  
+
+        # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
+
+        model = llm.bind_tools(tools_for_llm) if (allow_tools and tools_for_llm) else llm
 
         if len(state["messages"]) == 0:
-            log.info("[llm_node] No messages to process, returning empty AIMessage")
+            log.debug("[llm_node] No messages to process, returning empty AIMessage")
         else:
-            log.info("[llm_node] in= %d first= %s last= %s ",len(state["messages"]),type(state["messages"][0]).__name__, type(state["messages"][-1]).__name__)
+            log.debug("[llm_node]  %s ",state["messages"][-1].content if state["messages"] else "No messages")
 
         collector = UsageTokenCollector()
         # Importante: pasamos callbacks por config para este run
-        #print(f"Running LLM with tools: {[t.name for t in tools]} and messages: {state['messages']} ")
-        ctx = _render_context(state.get("context", {}))
+              
+        #log_tail_messages(log, msgs, n=3, level=logging.INFO  )
+        debug_dump_messages(msgs, log, per_msg_limit=3000, total_limit=20000,level=logging.DEBUG)
         
-        sys = SystemMessage(content=ctx) if ctx else ""
-        msgs = _upsert_dynamic_system(state["messages"], sys, log) if sys  else state["messages"]
+        # 6.  Ejecuta el LLM
+        
         ai_msg = model.invoke(msgs, config={"callbacks": [collector]})
         
-
         # Escribimos métricas y modelo en el estado
         usage = {
             "prompt_tokens": collector.prompt_tokens or None,
@@ -88,12 +195,14 @@ def llm_node_factory(get_tools_from_state: Callable[[Dict[str, Any]], Any]):
             or getattr(model, "model_name", None)
             or getattr(model, "deployment_name", None)
         )
-
-        log.info("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(state["context"], ensure_ascii=False), 1,len(state["messages"]))
-
+        if allow_tools:
+            log.info(f"AIMessage: {ai_msg.content}  ")
+        else:
+            log.info(f"AIMessage (no tools): {ai_msg.content}")
+         
         return {
             "messages": [ai_msg],
             "usage": usage,
             "model_name": model_name,
-        }
+            "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)},  }
     return _llm_node
