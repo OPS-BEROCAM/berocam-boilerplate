@@ -408,6 +408,10 @@ Dentro de Santo Domingo, Distrito Nacional,  las siguientes zonas:
 • Zona 2
 • Zona 3
 • Zona 4
+• Zona 1
+• Zona 2
+• Zona 3
+• Zona 4
 • Piantini 
 • Serralle 
 • Evaristo Morales 

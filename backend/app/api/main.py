@@ -31,6 +31,7 @@ api_router.include_router(disponibilidad.router)
 api_router.include_router(festivos.router) 
 api_router.include_router(help_request.router) 
  
+api_router.include_router(festivos.router) 
 
 if settings.ENVIRONMENT == "local":
     api_router.include_router(private.router)

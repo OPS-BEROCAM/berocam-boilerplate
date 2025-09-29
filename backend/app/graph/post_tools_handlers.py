@@ -1,4 +1,5 @@
 # app/graph/post_tools_handlers.py
+# app/graph/post_tools_handlers.py
 from __future__ import annotations
 from typing import  Any
 from app.graph.flags import VALID_FLAGS as f
@@ -16,11 +17,18 @@ def _payload_dict(content: Any) -> Dict[str, Any]:
     if isinstance(content, dict):
         return content
     if isinstance(content, str):
-        import json
+        import json, ast
         try:
             return json.loads(content)
         except Exception:
-            return {"status": "raw", "text": content}
+            # intento seguro para strings tipo "{'status': 'ok', ...}"
+            try:
+                obj = ast.literal_eval(content)
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                pass
+        return {"status": "raw", "text": content}
     return {"status": "raw", "value": content}
 
 

@@ -15,6 +15,8 @@ TOOLS_PACKAGE = "app.graph.tools_pkg"
 
 # ---------------- Descubrimiento de módulos ----------------
 
+# ---------------- Descubrimiento de módulos ----------------
+
 def _iter_modules(pkg_name: str):
     """
     Devuelve los nombres completos de los submódulos (archivos .py) dentro de pkg_name.
@@ -39,6 +41,7 @@ def _has_flag_pred(flags: Any) -> Callable[[str], bool]:
         s = set(flags)
         return lambda f: f in s
     raise TypeError("flags debe ser dict o colección de strings")
+
 
 
 def eval_dnf(dnf: List[List[str]], has_flag: Callable[[str], bool]) -> bool:
@@ -117,6 +120,8 @@ def classify_tools(built_list: Iterable[Any], flags: Any, logger: Optional[loggi
 
 # ---------------- Constructor principal ----------------
 
+# ---------------- Constructor principal ----------------
+
 def make_tools(
     *,
     db: Session,
@@ -131,7 +136,7 @@ def make_tools(
     only_modules: Optional[List[str]] = None,   # p.ej. ["upsert_drafts_tools","create_orden_tool"]
     allow_tags: Optional[List[str]] = None,     # p.ej. ["read","write"]
     deny_tags: Optional[List[str]] = None,      # p.ej. ["admin"]
-) -> List[Any]:
+):
     """
     Descubre y carga tools desde todos los módulos de TOOLS_PACKAGE.
     Devuelve: (permitidas, no_permitidas_nombres, obligadas)
@@ -165,6 +170,7 @@ def make_tools(
     seen: set[str] = set()
 
     for mod_name in _iter_modules(TOOLS_PACKAGE):
+        # Si se indicó only_modules, limitamos por nombre de archivo (sin el path)
         # Si se indicó only_modules, limitamos por nombre de archivo (sin el path)
         if only_modules and mod_name.rsplit(".", 1)[-1] not in only_modules:
             continue
