@@ -35,8 +35,9 @@ from .empresa import EmpresaUpdate, EmpresaOut,EmpresaCreate
 from .zona_geografica import ZonaGeograficaCreate, ZonaGeograficaRead, ZonaGeograficaUpdate
 from .tipo_servicio_recurso import TipoServicioRecursoCreate, TipoServicioRecursoRead, TipoServicioRecursoUpdate
 from .recurso import RecursoCreate, RecursoRead, RecursoUpdate
+from .servicio import ServicioCreate, ServicioOut, ServicioUpdate
 from .servicio_asignado import ServicioAsignadoCreate, EstadoValidacion, EstadoConfirmacion
- 
+from .opcion_servicio import (OpcionServicioCreate, OpcionServicioRead, OpcionServicioUpdate) 
 from .role import(
  RoleRead,
  )
@@ -93,9 +94,15 @@ __all__ = [
     "RecursoCreate",
     "RecursoRead",
     "RecursoUpdate",
+    "ServicioCreate",
+    "ServicioOut",
+    "ServicioUpdate",
     "ServicioAsignadoCreate",
     "ServicioAsignadoRead",
     "ServicioAsignadoUpdate",
+    "OpcionServicioCreate",
+    "OpcionServicioRead",
+    "OpcionServicioUpdate",
     "EstadoValidacion",
     "EstadoConfirmacion",
     "EmpresaOut", 

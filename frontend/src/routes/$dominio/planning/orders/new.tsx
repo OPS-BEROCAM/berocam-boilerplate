@@ -14,6 +14,7 @@ import {
   UsersService,
   DireccionClienteService,
   ServiciosService,
+  OpcionesServicioService,
   OrdenServicioService,
   type OrdenServicioCreate,
   ZonasGeograficasService,
@@ -41,7 +42,7 @@ type Festivo = {
 }
 const esFestivoFecha = (lista: Festivo[] | undefined, ymd: string) => {
   if (!lista?.length) return false
-  const [Y, M, D] = ymd.split("-").map(Number)
+  const [, M, D] = ymd.split("-").map(Number)
   return lista.some(f => {
     if (f.activo === false) return false
     if (f.recurrente) return Number(f.dia) === D && Number(f.mes) === M
@@ -58,8 +59,36 @@ const money = (n?: number) =>
 const calcTotal = (cantidad: number, unit: number) =>
   Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
 
+// --- repetición: helpers de formateo ---
+const formatDMY = (ymd?: string | null) => {
+  if (!ymd) return ""
+  const s = String(ymd).slice(0, 10)
+  const [y, m, d] = s.split("-")
+  return y && m && d ? `${d}/${m}/${y}` : String(ymd)
+}
+
+/** Devuelve el texto "Repite: cada X día(s) · se expandirá hasta el DD/MM/YYYY" si aplica */
+const servicioRepText = (s: any) => {
+  if (!s) return ""
+  const rep =
+    Number(s?.repite_cada ?? s?.repetir_cada ?? s?.cada_dias ?? 0) || 0
+  if (rep <= 0) return ""
+  const fin = s?.fecha_fin ?? s?.fecha_fin_servicio ?? null
+  const base = `Repite: cada ${rep} día(s)`
+  return fin ? `${base} · se expandirá hasta el ${formatDMY(fin)}` : base
+}
+
+const opcionRepText = (o?: any) => {
+  if (!o) return ""
+  const rep = Number(o?.repetir_cada ?? 0) || 0
+  return rep > 0 ? `Repite: cada ${rep} día(s)` : ""
+}
+
+
 type Linea = {
   servicio_id: string
+  opcion_servicio_id?: string | null
+  opcion_meta?: { id: string; descripcion?: string | null; repetir_cada?: number | null }
   cantidad: number
   descripcion?: string
   precio_unitario: number
@@ -90,6 +119,9 @@ function pickServicioBase(lineas: Linea[], catalogoServicios: any[]): string {
   }
   return bestId
 }
+
+// para servicios activos (bool, 0/1,"0"/"1","true")
+const isActive = (v: any) => v === true || v === 1 || v === "1" || v === "true";
 
 export const DominioPlanningOrdersNewRoute = createRoute({
   path: "/planning/orders/new",
@@ -213,9 +245,19 @@ function OrderWizardPage() {
     staleTime: 5 * 60_000,
   })
 
+  // SOLO activos para el picker
+  const serviciosActivos = useMemo(
+    () => (servicios as any[]).filter(s => isActive((s as any)?.activo)),
+    [servicios]
+  )
+
   const [lineas, setLineas] = useState<Linea[]>([])
   const addLinea = (l: Linea) => setLineas((prev) => [...prev, l])
   const removeLinea = (idx: number) => setLineas((prev) => prev.filter((_, i) => i !== idx))
+
+  const [showPreloadedHint, setShowPreloadedHint] = useState(false)
+
+  const [preloadedServicioId, setPreloadedServicioId] = useState<string>("")
 
   // === Modal editar línea ===
   const [editIdx, setEditIdx] = useState<number | null>(null)
@@ -251,7 +293,7 @@ function OrderWizardPage() {
   const [fecha, setFecha] = useState<string>(new Date().toISOString().slice(0, 10))
   const [hora, setHora] = useState<string>("")
 
-  // ✅ aplicar preloads (zona/fecha/hora) al montar
+  // aplicar preloads (zona/fecha/hora) al montar
   useEffect(() => {
     if (preload.zonaId) setZonaId(preload.zonaId)
     if (preload.fecha) setFecha(preload.fecha)
@@ -275,6 +317,7 @@ function OrderWizardPage() {
       if (!resp.ok) throw new Error(await resp.text())
       return (await resp.json()) as Festivo[]
     },
+    staleTime: 5 * 60_000,
   })
 
   const [diaCerradoMsg, setDiaCerradoMsg] = useState<string | null>(null)
@@ -282,15 +325,18 @@ function OrderWizardPage() {
   // servicio base editable (por defecto, el de mayor duración entre las líneas)
   const [servicioBaseId, setServicioBaseId] = useState<string>("")
 
-  // ✅ si vienen datos precargados de servicio, crear una línea inicial
+  // si vienen datos precargados de servicio, preseleccionarlo en el picker (NO añadir línea)
   useEffect(() => {
     if (preload.servicioId && lineas.length === 0) {
-      const exists = (servicios as any[]).some(s => String(s.id) === preload.servicioId)
-      if (exists) {
-        setLineas([{ servicio_id: preload.servicioId, cantidad: 1, descripcion: "", precio_unitario: 0, total: 0 }])
+      const existsAndActive = (servicios as any[]).some(
+        s => String(s.id) === preload.servicioId && isActive((s as any)?.activo)
+      )
+      if (existsAndActive) {
+        setPreloadedServicioId(preload.servicioId)
+        setShowPreloadedHint(true)
       }
     }
-  }, [preload.servicioId, servicios]) // solo cuando tengamos catálogo
+  }, [preload.servicioId, servicios, lineas.length])
 
   useEffect(() => {
     if (lineas.length === 0) {
@@ -310,6 +356,11 @@ function OrderWizardPage() {
     [zonas]
   )
 
+  // booleando el festivo para no depender del array completo en el efecto
+  const festivoSeleccionado = useMemo(
+    () => esFestivoFecha(festivosZona as Festivo[], fecha),
+    [festivosZona, fecha])
+
   const servicioBaseOptions = useMemo(() => {
     const items = lineas.map(l => {
       const s = (servicios as any[]).find(x => String(x.id) === l.servicio_id)
@@ -318,6 +369,11 @@ function OrderWizardPage() {
     const map = new Map(items.map(i => [i.id, i]))
     return [{ id: "", descripcion: "Selecciona servicio base" }, ...Array.from(map.values())]
   }, [lineas, servicios])
+
+  const servicioBaseSeleccionado = useMemo(
+    () => (servicios as any[]).find(x => String(x.id) === servicioBaseId) ?? null,
+    [servicios, servicioBaseId]
+  )
 
   // Horas disponibles (zona + servicio base + fecha)
   const [loadingHoras, setLoadingHoras] = useState(false)
@@ -330,7 +386,7 @@ function OrderWizardPage() {
       setDiaCerradoMsg(null)
       setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
       // 🔧 cambio mínimo: no limpiamos la hora si venía precargada
-      if (!preloadHora) setHora("")
+      if (!preloadHora && hora !== "") setHora("")
       return
     }
     let cancel = false; (async () => {
@@ -343,7 +399,7 @@ function OrderWizardPage() {
           const dow = d.getDay()
           if (dow === 6 && !z.sabado_habil) msg = "Sábado no habilitado en esta zona"
           else if (dow === 0 && !z.domingo_habil) msg = "Domingo no habilitado en esta zona"
-          else if (esFestivoFecha(festivosZona as Festivo[], fecha) && !z.festivo_habil)
+          else if (festivoSeleccionado && !z.festivo_habil)
             msg = "Festivo no habilitado en esta zona"
         }
 
@@ -351,7 +407,7 @@ function OrderWizardPage() {
           if (!cancel) {
             setDiaCerradoMsg(msg)
             setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
-            if (!preloadHora) setHora("")
+            if (!preloadHora && hora !== "") setHora("")
             setLoadingHoras(false)
           }
           return
@@ -402,7 +458,7 @@ function OrderWizardPage() {
       }
     })()
     return () => { cancel = true }
-  }, [zonaId, servicioBaseId, fecha, festivosZona, selectedZona, base, preloadHora])
+  }, [zonaId, servicioBaseId, fecha, festivoSeleccionado, preloadHora])
 
   // 🔧 cambio mínimo extra: si hay hora precargada y ya tenemos opciones, seleccionarla
   useEffect(() => {
@@ -428,6 +484,7 @@ function OrderWizardPage() {
         zona_id: zonaId as UUID,
         detalles: lineas.map((l) => ({
           servicio_id: l.servicio_id as UUID,
+          opcion_servicio_id: l.opcion_servicio_id ?? null,
           cantidad: l.cantidad,
           descripcion: l.descripcion ?? null,
           precio_unitario: l.precio_unitario ?? 0,
@@ -458,6 +515,9 @@ function OrderWizardPage() {
       console.error("Error creando orden:", e)
     },
   })
+
+  // Abre el modal de progreso mientras se crea la orden
+  const isCreatingOrder = crearOrden.isPending
 
   const canCreate =
     !!userId &&
@@ -622,7 +682,31 @@ function OrderWizardPage() {
         <Tabs.Content value="servicios">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             <Heading size="sm" mb={2}>Añadir servicios</Heading>
-            <LineaPicker servicios={servicios as any[]} onAdd={addLinea} />
+            {showPreloadedHint && (
+              <Alert.Root status="info" mb={3}>
+                <Alert.Indicator />
+                <VStack align="start" gap={1}>
+                  <Alert.Title>Servicio precargado</Alert.Title>
+                  <Alert.Description>
+                    El servicio viene precargado desde la disponibilidad. Si este servicio tiene <b>opciones/tramos</b>,
+                    <u>debes seleccionar uno</u> en el selector de <b>opción/tramo</b> antes de pulsar <b>Añadir</b>.
+                    Luego revisa <b>Detalles</b>, <b>Cantidad</b> y <b>Unitario</b>.
+                  </Alert.Description>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => setShowPreloadedHint(false)}
+                  >
+                    Entendido
+                  </Button>
+                </VStack>
+              </Alert.Root>
+            )}
+            <LineaPicker
+              servicios={serviciosActivos as any[]}
+              onAdd={addLinea}
+              initialServicioId={preloadedServicioId}
+            />
 
             <Table.Root mt={3}>
               <Table.Header>
@@ -646,13 +730,31 @@ function OrderWizardPage() {
                           <Text fontWeight="semibold" fontSize="sm">
                             {s?.nombre ?? l.servicio_id}
                           </Text>
+
                           {(s as any)?.descripcion && (
                             <Text fontSize="xs" color="gray.600">
                               {(s as any).descripcion}
                             </Text>
                           )}
+
+                          {l.opcion_servicio_id && (
+                            <Text fontSize="xs" color="gray.600">
+                              Opción: {l.opcion_meta?.descripcion ?? String(l.opcion_servicio_id).slice(0, 6)}
+                            </Text>
+                          )}
+                          {(l.opcion_meta?.repetir_cada ?? 0) > 0 ? (
+                            <Text fontSize="xs" color="fg.muted" mt={1}>
+                              Repite: cada {l.opcion_meta!.repetir_cada} día(s)
+                            </Text>
+                          ) : (servicioRepText(s) && (
+                            <Text fontSize="xs" color="fg.muted" mt={1}>
+                              {servicioRepText(s)}
+                            </Text>
+                          )
+                          )}
                         </VStack>
                       </Table.Cell>
+
 
                       <Table.Cell>{l.descripcion ?? "—"}</Table.Cell>
                       <Table.Cell textAlign="right">{l.cantidad}</Table.Cell>
@@ -726,6 +828,21 @@ function OrderWizardPage() {
                     </option>
                   ))}
                 </CSelect>
+                {(() => {
+                  const lineaBase = lineas.find(l => l.servicio_id === servicioBaseId)
+                  if ((lineaBase?.opcion_meta?.repetir_cada ?? 0) > 0) {
+                    return (
+                      <Text fontSize="xs" color="fg.muted" mt={1}>
+                        Repite (opción): cada {lineaBase!.opcion_meta!.repetir_cada} día(s)
+                      </Text>
+                    )
+                  }
+                  return servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? (
+                    <Text fontSize="xs" color="fg.muted" mt={1}>
+                      {servicioRepText(servicioBaseSeleccionado)}
+                    </Text>
+                  ) : null
+                })()}
               </Field>
 
               <HStack gap={3} wrap="wrap">
@@ -772,17 +889,51 @@ function OrderWizardPage() {
         <Button
           variant="subtle"
           onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}
+          disabled={isCreatingOrder}
         >
           Cancelar
         </Button>
-        <Button onClick={() => crearOrden.mutate()} disabled={!canCreate}>
+
+        <Button
+          onClick={() => crearOrden.mutate()}
+          disabled={!canCreate || isCreatingOrder}
+          loading={isCreatingOrder}
+        >
           Crear orden
         </Button>
+
       </HStack>
+
+      {/* Modal de progreso de creación de orden */}
+      <Dialog.Root
+        open={isCreatingOrder}
+        onOpenChange={() => { /* impedir cierre manual mientras procesa */ }}
+      >
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>Creando orden…</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <VStack align="center" gap={3} py={2}>
+                <Spinner />
+                <Text fontSize="sm" color="fg.muted" textAlign="center">
+                  Procesando la creación{servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? " y configurando repeticiones…" : "…"}
+                </Text>
+              </VStack>
+            </Dialog.Body>
+            {/* Sin CloseTrigger: se cierra solo cuando termina la mutación */}
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Dialog.Root>
+
 
       {/* Modal editar línea */}
       {editDraft && (
-        <Dialog.Root open={editIdx !== null} onOpenChange={(d: any) => { if (!d.open) closeEdit() }}>
+        <Dialog.Root
+          open={editIdx !== null}
+          onOpenChange={(d: any) => { if (!d.open) closeEdit() }}>
           <Dialog.Backdrop />
           <Dialog.Positioner>
             <Dialog.Content>
@@ -840,32 +991,108 @@ function OrderWizardPage() {
 function LineaPicker({
   servicios,
   onAdd,
+  initialServicioId,
 }: {
   servicios: any[]
   onAdd: (l: Linea) => void
+  initialServicioId?: string
 }) {
   const [servicioId, setServicioId] = useState<string>("")
+  const [opcionId, setOpcionId] = useState<string>("")
+  const [opciones, setOpciones] = useState<any[]>([])
   const [cantidad, setCantidad] = useState<number>(1)
   const [descripcion, setDescripcion] = useState<string>("")
   const [precioUnitario, setPrecioUnitario] = useState<number>(0)
 
+  useEffect(() => {
+    if (initialServicioId && !servicioId) {
+      setServicioId(initialServicioId)
+    }
+  }, [initialServicioId, servicioId])
+
+
   const total = calcTotal(cantidad, precioUnitario)
+
+  const servicioSeleccionado = useMemo(
+    () => (servicios ?? []).find((s: any) => String(s.id) === servicioId),
+    [servicios, servicioId]
+  )
+
+  const opcionSeleccionada = useMemo(
+    () => (opciones ?? []).find((o: any) => String(o.id) === opcionId),
+    [opciones, opcionId]
+  )
+
+  useEffect(() => {
+    let cancel = false
+    setOpcionId("")
+    setOpciones([])
+    if (!servicioId) return
+      ; (async () => {
+        try {
+          const data = await OpcionesServicioService
+            .opcionesServicioListarOpcionesPorServicio(servicioId)
+          if (!cancel) setOpciones(Array.isArray(data) ? data : [])
+        } catch {
+          if (!cancel) setOpciones([])
+        }
+      })()
+    return () => { cancel = true }
+  }, [servicioId])
 
   return (
     <Flex w="full" gap={3} align="end" wrap="nowrap">
-      {/* IZQUIERDA: Servicio + Detalles */}
+      {/* IZQUIERDA: Servicio + Opción + Detalles */}
       <HStack gap={2} flex="1" minW={0}>
-        <CSelect
-          value={servicioId}
-          onChange={(e) => setServicioId(e.target.value)}
-          w="260px"
-          flexShrink={0}
-        >
-          <option value="">— Seleccionar servicio —</option>
-          {(servicios ?? []).map((s: any) => (
-            <option key={s.id} value={s.id}>{s.nombre}</option>
-          ))}
-        </CSelect>
+        <VStack align="stretch" gap={1} w="260px" flexShrink={0}>
+          {/* Servicio */}
+          <CSelect
+            value={servicioId}
+            onChange={(e) => setServicioId(e.target.value)}
+          >
+            <option value="">— Seleccionar servicio —</option>
+            {(servicios ?? []).map((s: any) => (
+              <option key={s.id} value={s.id}>{s.nombre}</option>
+            ))}
+          </CSelect>
+
+          {/* Texto informativo del servicio (solo si no hay opción elegida) */}
+          {servicioSeleccionado && !opcionId && servicioRepText(servicioSeleccionado) && (
+            <Text fontSize="xs" color="fg.muted">
+              {servicioRepText(servicioSeleccionado)}
+            </Text>
+          )}
+          {/* selector de opción/tramo si el servicio tiene opciones */}
+          {opciones.length > 0 && (
+            <>
+              <CSelect
+                value={opcionId}
+                onChange={(e) => setOpcionId(e.target.value)}
+              >
+                <option value="">— Seleccionar opción/tramo —</option>
+                {opciones.map((o: any) => (
+                  <option key={o.id} value={o.id}>
+                    {o.descripcion ?? o.nombre ?? o.id}
+                    {o?.activo === false ? " · (inactiva)" : ""}
+                  </option>
+                ))}
+              </CSelect>
+              {opciones.length > 0 && !opcionId && (
+                <Text fontSize="xs" color="fg.muted">
+                  Selecciona un tramo/opción para poder añadir el servicio.
+                </Text>
+              )}
+
+              {/* Texto informativo de recurrencia por opción */}
+              {opcionSeleccionada && opcionRepText(opcionSeleccionada) && (
+                <Text fontSize="xs" color="fg.muted">
+                  {opcionRepText(opcionSeleccionada)}
+                </Text>
+              )}
+            </>
+          )}
+        </VStack>
+
 
         <Input
           placeholder="Detalles (m², habitaciones, BTU, etc.)"
@@ -906,8 +1133,19 @@ function LineaPicker({
       <Button
         onClick={() => {
           if (servicioId) {
+            if (!servicioId) return
+            // Si el servicio TIENE opciones, exigimos elegir una
+            if (opciones.length > 0 && !opcionId) return
             onAdd({
               servicio_id: servicioId,
+              opcion_servicio_id: opcionId || null, // guarda la opción elegida
+              opcion_meta: opcionSeleccionada
+                ? {
+                  id: opcionSeleccionada.id,
+                  descripcion: opcionSeleccionada.descripcion ?? opcionSeleccionada.nombre ?? null,
+                  repetir_cada: Number(opcionSeleccionada.repetir_cada ?? 0) || null,
+                }
+                : undefined,
               cantidad,
               descripcion,
               precio_unitario: precioUnitario,
@@ -915,12 +1153,14 @@ function LineaPicker({
             })
             // reset
             setServicioId("")
+            setOpcionId("")
+            setOpciones([])
             setDescripcion("")
             setCantidad(1)
             setPrecioUnitario(0)
           }
         }}
-        disabled={!servicioId}
+        disabled={!servicioId || (opciones.length > 0 && !opcionId)}
         flexShrink={0}
       >
         Añadir

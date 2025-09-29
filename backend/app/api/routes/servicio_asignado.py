@@ -10,7 +10,11 @@ from app.schemas.servicio_asignado import (
     ServicioAsignadoRead,
     EstadoValidacion,
 )
+
+from app.services.recurrencia import expandir_recurrencia_asignacion
+
 from app.api.deps import get_db, get_empresa_actual
+from app.crud.servicio import crud_servicio
 from app import crud
 
 # Incluye {dominio} como parte de la ruta base
@@ -53,8 +57,24 @@ def crear_asignacion(
         )
 
     asignacion_final = asignacion_in.model_copy(update={"estado_validacion": estado_validacion})
+    creada = crud.crud_servicio_asignado.create(db, obj_in=asignacion_final, empresa_id=empresa.id)
+    
+    # EXPANSIÓN por días si el servicio lo pide
+    servicio = crud_servicio.get(db, asignacion_in.tipo_servicio_id)
+    repetir_cada = int(getattr(servicio, "repetir_cada", 0) or 0)
+    fecha_fin_servicio = getattr(servicio, "fecha_fin", None)
 
-    return crud.crud_servicio_asignado.create(db, obj_in=asignacion_final, empresa_id=empresa.id)
+    if repetir_cada > 0:
+        expandir_recurrencia_asignacion(
+            db=db,
+            empresa_id=empresa.id,
+            base=asignacion_final,
+            repetir_cada=repetir_cada,
+            fecha_fin_servicio=fecha_fin_servicio,
+            forzar=forzar,
+        )
+
+    return creada
 
 # GET /{dominio}/asignaciones/{asignacion_id}
 @router.get("/{asignacion_id}", response_model=ServicioAsignadoRead)

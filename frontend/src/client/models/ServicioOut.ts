@@ -5,10 +5,10 @@
 export type ServicioOut = {
     nombre: string;
     descripcion?: (string | null);
-    regla_precio?: (string | null);
-    opciones_disponibles?: (string | null);
     restricciones_cobertura?: (string | null);
     condiciones_especiales?: (string | null);
+    fecha_inicio?: (string | null);
+    fecha_fin?: (string | null);
     activo?: (boolean | null);
     id: string;
     empresa_id: string;

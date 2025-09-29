@@ -13,6 +13,9 @@ class DetalleOrdenServicioCreate(DetalleOrdenServicioBase):
     orden_id: UUID | None = None 
     precio_unitario: Optional[float] = 0.0
     total: Optional[float] = 0.0
+    
+    opcion_servicio_id: Optional[UUID] = None
+ 
 
 # Para actualizaciones parciales
 class DetalleOrdenServicioUpdate(BaseModel):
@@ -20,6 +23,8 @@ class DetalleOrdenServicioUpdate(BaseModel):
     cantidad: Optional[int] = None
     precio_unitario: Optional[float] = None
     total: Optional[float] = None
+    
+    opcion_servicio_id: Optional[UUID] = None
 
 # Para respuesta en lectura
 class DetalleOrdenServicioRead(DetalleOrdenServicioBase):
@@ -29,3 +34,6 @@ class DetalleOrdenServicioRead(DetalleOrdenServicioBase):
     empresa_id: UUID
     precio_unitario: float
     total: float
+    
+    opcion_servicio_id: Optional[UUID] = None
+

@@ -12,6 +12,6 @@ export type ServicioAsignadoUpdate = {
     duracion_total: number;
     estado_validacion: EstadoValidacion;
     estado_confirmacion: EstadoConfirmacion;
-    orden_id: string;
+    orden_id?: (string | null);
 };
 

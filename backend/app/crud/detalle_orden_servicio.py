@@ -1,15 +1,14 @@
-# app/crud/detalle_orden_servicio.py
-
 from __future__ import annotations
 from typing import List, Optional
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, delete
 
 from app.models.detalle_orden_servicio import DetalleOrdenServicio
 from app.models.servicio import Servicio
+from app.models.opcion_servicio import OpcionServicio  # <-- NUEVO
 from app.schemas.detalle_orden_servicio import (
     DetalleOrdenServicioCreate,
     DetalleOrdenServicioUpdate,
@@ -42,6 +41,34 @@ class CRUDDetalleOrdenServicio:
                 detail="Alguno de los servicios no pertenece a la empresa."
             )
 
+    def _validate_opcion(
+        self,
+        db: Session,
+        *,
+        opcion_id: Optional[UUID],
+        empresa_id: UUID,
+        servicio_id: Optional[UUID] = None,
+    ) -> None:
+        """
+        Valida que la opción exista y pertenezca a la empresa; si se provee servicio_id,
+        que la opción corresponda a ese servicio.
+        """
+        q = (select(OpcionServicio)
+        .join(Servicio, Servicio.id == OpcionServicio.servicio_id)
+        .where(
+                OpcionServicio.id == opcion_id,
+                OpcionServicio.servicio_id == servicio_id,
+                Servicio.empresa_id == empresa_id,  # la empresa se valida vía Servicio
+            )
+        )
+
+        row = db.execute(q).scalar_one_or_none()   # ✅ ejecutar primero
+        if row is None:
+            raise HTTPException(
+                status_code=400,
+                detail="La opción seleccionada no pertenece al servicio o a la empresa."
+            )
+
     def _compute_totales(
         self,
         cantidad: Optional[int],
@@ -64,7 +91,11 @@ class CRUDDetalleOrdenServicio:
         empresa_id: UUID,
     ) -> List[DetalleOrdenServicio]:
         return db.execute(
-            select(DetalleOrdenServicio).where(
+            select(DetalleOrdenServicio)
+            .options(
+                selectinload(DetalleOrdenServicio.opcion_servicio)  # <-- NUEVO: carga opción
+            )
+            .where(
                 DetalleOrdenServicio.orden_id == orden_id,
                 DetalleOrdenServicio.empresa_id == empresa_id,
             )
@@ -77,7 +108,11 @@ class CRUDDetalleOrdenServicio:
         empresa_id: UUID,
     ) -> Optional[DetalleOrdenServicio]:
         return db.execute(
-            select(DetalleOrdenServicio).where(
+            select(DetalleOrdenServicio)
+            .options(
+                selectinload(DetalleOrdenServicio.opcion_servicio)  # <-- NUEVO: carga opción
+            )
+            .where(
                 DetalleOrdenServicio.id == detalle_id,
                 DetalleOrdenServicio.empresa_id == empresa_id,
             )
@@ -99,6 +134,14 @@ class CRUDDetalleOrdenServicio:
         self._validate_servicios_pertenecen_a_empresa(
             db, [d.servicio_id for d in detalles], empresa_id
         )
+        # Validación de opciones
+        for d in detalles:
+            self._validate_opcion(
+                db,
+                opcion_id=getattr(d, "opcion_servicio_id", None),
+                empresa_id=empresa_id,
+                servicio_id=d.servicio_id,
+            )
 
         creados: List[DetalleOrdenServicio] = []
         for d in detalles:
@@ -108,6 +151,7 @@ class CRUDDetalleOrdenServicio:
             db_obj = DetalleOrdenServicio(
                 orden_id=orden_id,
                 servicio_id=d.servicio_id,
+                opcion_servicio_id=getattr(d, "opcion_servicio_id", None),  # <-- NUEVO
                 descripcion=d.descripcion,
                 cantidad=cantidad,
                 precio_unitario=precio_unitario,
@@ -138,6 +182,14 @@ class CRUDDetalleOrdenServicio:
         self._validate_servicios_pertenecen_a_empresa(
             db, [d.servicio_id for d in nuevos], empresa_id
         )
+        # Validación de opciones
+        for d in nuevos:
+            self._validate_opcion(
+                db,
+                opcion_id=getattr(d, "opcion_servicio_id", None),
+                empresa_id=empresa_id,
+                servicio_id=d.servicio_id,
+            )
 
         # Borrar actuales
         db.execute(
@@ -167,12 +219,14 @@ class CRUDDetalleOrdenServicio:
         if not db_obj:
             raise HTTPException(status_code=404, detail="Detalle no encontrado")
 
-        # Si cambia el servicio, validar pertenencia
-        # if obj_in.servicio_id is not None:
-        #     self._validate_servicios_pertenecen_a_empresa(
-        #         db, [obj_in.servicio_id], empresa_id
-        #     )
-        #     db_obj.servicio_id = obj_in.servicio_id
+        # Si cambia la opción, validar que pertenezca a la empresa y (si es posible) al mismo servicio
+        if hasattr(obj_in, "opcion_servicio_id"):
+            self._validate_opcion(
+                db,
+                opcion_id=getattr(obj_in, "opcion_servicio_id"),
+                empresa_id=empresa_id,
+                servicio_id=db_obj.servicio_id,  # el servicio de este detalle
+            )
 
         # Campos simples
         if obj_in.descripcion is not None:
@@ -183,6 +237,19 @@ class CRUDDetalleOrdenServicio:
             db_obj.precio_unitario = obj_in.precio_unitario
         if obj_in.total is not None:
             db_obj.total = obj_in.total
+        if obj_in.opcion_servicio_id is not None:
+            if obj_in.opcion_servicio_id:
+                # valida contra el servicio de la línea y la empresa
+                self._validate_opcion(
+                    db,
+                    opcion_id=obj_in.opcion_servicio_id,
+                    servicio_id=db_obj.servicio_id,
+                    empresa_id=empresa_id,
+                )
+                db_obj.opcion_servicio_id = obj_in.opcion_servicio_id
+            else:
+                # limpiar opción si viene ""/null
+                db_obj.opcion_servicio_id = None
 
         # Recalcular total si el cliente no lo envió explícitamente
         if obj_in.total is None and (obj_in.cantidad is not None or obj_in.precio_unitario is not None):

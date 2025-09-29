@@ -20,7 +20,6 @@ import { createRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService } from "@/client"
-import useCustomToast from "@/hooks/useCustomToast"
 import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
@@ -31,6 +30,16 @@ type FiltroValues = {
   zona_id: string
   tipo_servicio_id: string
   fecha: string // YYYY-MM-DD
+}
+type Festivo = {
+  id: string
+  zona_id: string | null
+  fecha?: string | null
+  recurrente?: boolean
+  dia?: number | null
+  mes?: number | null
+  descripcion?: string | null
+  activo?: boolean | null
 }
 
 moment.locale("es")
@@ -52,7 +61,6 @@ export const DominioPlanningAvailabilityRoute = createRoute({
 function PantallaDisponibilidad() {
   const dominio = useDominio()
   const navigate = useNavigate()
-  const { showErrorToast } = useCustomToast()
   const search = DominioPlanningAvailabilityRoute.useSearch() as {
     zonaId?: string
     servicioId?: string
@@ -92,12 +100,62 @@ function PantallaDisponibilidad() {
     staleTime: 5 * 60_000,
   })
 
+  const zonaActual = useMemo(
+    () => (zonas ?? []).find((z: any) => String(z.id) === String(zonaId)),
+    [zonas, zonaId]
+  )
+
+  // Festivos de la zona (para calcular si la zona está cerrada ese día)
+  const { data: festivosZona } = useQuery({
+    queryKey: ["festivos-zona", zonaId],
+    enabled: Boolean(zonaId),
+    queryFn: async () => {
+      const base = (OpenAPI as any)?.BASE || ""
+      const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${zonaId}`
+      const resp = await fetch(url, { credentials: cred as RequestCredentials })
+      if (!resp.ok) throw new Error(await resp.text())
+      return (await resp.json()) as Festivo[]
+    },
+    staleTime: 60_000,
+  })
+
+  const esDiaFestivoSeleccionado = useMemo(() => {
+    if (!fecha || !festivosZona) return false
+    const d = new Date(`${fecha}T00:00:00`)
+    const day = d.getDate()
+    const month = d.getMonth() + 1
+    return (festivosZona ?? []).some((f) => {
+      if (f.recurrente) return Number(f.dia) === day && Number(f.mes) === month
+      return f.fecha === fecha
+    })
+  }, [fecha, festivosZona])
+
+  const isZonaCerrada = useMemo(() => {
+    if (!zonaActual || !fecha) return false
+    const d = new Date(`${fecha}T00:00:00`)
+    const dow = d.getDay() // 0=domingo ... 6=sábado
+    const sabadoHabil = (zonaActual as any)?.sabado_habil ?? false
+    const domingoHabil = (zonaActual as any)?.domingo_habil ?? false
+    const festivoHabil = (zonaActual as any)?.festivo_habil ?? false
+
+    if (dow === 6 && !sabadoHabil) return true
+    if (dow === 0 && !domingoHabil) return true
+    if (esDiaFestivoSeleccionado && !festivoHabil) return true
+    return false
+  }, [zonaActual, fecha, esDiaFestivoSeleccionado])
+
   const zonaOptions = useMemo(
     () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
     [zonas]
   )
   const servicioOptions = useMemo(
-    () => [{ id: "", descripcion: "Selecciona un servicio" }, ...(servicios ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))],
+    () => [
+      { id: "", descripcion: "Selecciona un servicio" },
+      ...(servicios ?? [])
+        .filter((s: any) => (s as any)?.activo !== false) // solo activos
+        .map((s: any) => ({ id: String(s.id), descripcion: s.nombre })),
+    ],
     [servicios]
   )
 
@@ -141,23 +199,24 @@ function PantallaDisponibilidad() {
     return []
   }
 
-  const getMejorAlternativa = (data: any) => {
-    if (!data?.mejor_alternativa) return null
-    const alt = data.mejor_alternativa
-    const altFecha =
-      data?.mejor_alternativa_fecha ||
-      data?.fecha_alternativa ||
-      alt?.fecha ||
-      data?.mejor_fecha ||
-      null
-    return {
-      hora_inicio: toHHmm(alt?.hora_inicio),
-      hora_fin: toHHmm(alt?.hora_fin),
-      fecha: altFecha as string | null,
-    }
-  }
+  // const getMejorAlternativa = (data: any) => {
+  //   if (!data?.mejor_alternativa) return null
+  //   const alt = data.mejor_alternativa
+  //   const altFecha =
+  //     data?.mejor_alternativa_fecha ||
+  //     data?.fecha_alternativa ||
+  //     alt?.fecha ||
+  //     data?.mejor_fecha ||
+  //     null
+  //   return {
+  //     hora_inicio: toHHmm(alt?.hora_inicio),
+  //     hora_fin: toHHmm(alt?.hora_fin),
+  //     fecha: altFecha as string | null,
+  //   }
+  // }
 
-  const enabled = Boolean(zonaId && fecha && (tipoServicioId || search.orderId))
+  // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
+  const enabled = Boolean(zonaId && fecha && (tipoServicioId || search.orderId) && !isZonaCerrada)
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: [
@@ -194,10 +253,11 @@ function PantallaDisponibilidad() {
     },
   })
 
+  // 🔒 Si la zona está cerrada, forzamos slots vacíos aunque quede "data" previa en cache
   const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
-    normalizeResponse(data)
+    useMemo(() => (isZonaCerrada ? [] : normalizeResponse(data)), [data, isZonaCerrada])
 
-  const mejorAlternativa = useMemo(() => getMejorAlternativa(data), [data])
+  // const mejorAlternativa = useMemo(() => (isZonaCerrada ? null : getMejorAlternativa(data)), [data, isZonaCerrada])
 
   const [visibleCount, setVisibleCount] = useState(10)
   useEffect(() => { setVisibleCount(10) }, [zonaId, tipoServicioId, fecha, search.orderId])
@@ -210,13 +270,13 @@ function PantallaDisponibilidad() {
 
   const cols = useBreakpointValue({ base: 2, sm: 3, md: 4, lg: 6, xl: 8 }) ?? 4
 
-  const estadoColors: Record<string, string> = {
-    valido: "#10b981",
-    advertencia: "#f59e0b",
-    otro: "#d1d5db",
-  }
+  // const estadoColors: Record<string, string> = {
+  //   valido: "#10b981",
+  //   advertencia: "#f59e0b",
+  //   otro: "#d1d5db",
+  // }
 
-  // ✅ Cambio mínimo: si NO hay orderId, navegar al wizard de NUEVA ORDEN con datos precargados
+  // ✅ Si NO hay orderId, navegar al wizard de nueva orden
   const openCreateAt = (horaHHmm: string, fechaOverride?: string) => {
     if (search?.orderId) {
       navigate({
@@ -361,13 +421,25 @@ function PantallaDisponibilidad() {
         </Box>
       </FormProvider>
 
+      {/* Aviso de zona cerrada (como en dashboard) */}
+      {Boolean(zonaId && fecha) && isZonaCerrada && (
+        <Box p={4} mb={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
+          <Text fontWeight="semibold">
+            La zona <b>{(zonaActual as any)?.nombre ?? zonaId}</b> está cerrada el {fecha}.
+          </Text>
+          <Text fontSize="sm" color="gray.700">
+            Cambia la fecha o selecciona otra zona para ver horas disponibles.
+          </Text>
+        </Box>
+      )}
+
       <HStack gap={6} mb={4} wrap="wrap">
         <Flex align="center" gap={2}>
-          <Box w="14px" h="14px" bg={estadoColors.valido} borderRadius="2px" />
+          <Box w="14px" h="14px" bg="#10b981" borderRadius="2px" />
           <Text fontSize="sm">Válido</Text>
         </Flex>
         <Flex align="center" gap={2}>
-          <Box w="14px" h="14px" bg={estadoColors.advertencia} borderRadius="2px" />
+          <Box w="14px" h="14px" bg="#f59e0b" borderRadius="2px" />
           <Text fontSize="sm">Advertencia</Text>
         </Flex>
       </HStack>
@@ -375,6 +447,7 @@ function PantallaDisponibilidad() {
       <Grid templateColumns={{ base: "repeat(1, 1fr)", sm: "repeat(3, 1fr)" }} gap={4} mb={4}>
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
           <Stat.Label>Total slots</Stat.Label>
+          {/* ⛔ Cuando la zona está cerrada, mostramos "-" y no el valor previo */}
           <Stat.ValueText>{enabled ? total : "-"}</Stat.ValueText>
           <Stat.HelpText>{fecha || "-"}</Stat.HelpText>
         </Stat.Root>
@@ -390,9 +463,13 @@ function PantallaDisponibilidad() {
         </Stat.Root>
       </Grid>
 
-      {!enabled ? (
+      {!Boolean(zonaId && fecha && (tipoServicioId || search.orderId)) ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
           Selecciona zona y fecha, y añade tipo de servicio u orden para ver la disponibilidad.
+        </Box>
+      ) : isZonaCerrada ? (
+        <Box border="1px solid var(--chakra-colors-border)" p={6} borderRadius="lg">
+          La zona está cerrada para la fecha seleccionada.
         </Box>
       ) : isLoading ? (
         <Flex justify="center" py={10}><Spinner size="lg" /></Flex>
@@ -410,9 +487,9 @@ function PantallaDisponibilidad() {
           <Grid templateColumns={`repeat(${cols}, minmax(0, 1fr))`} gap={3}>
             {visibleSlots.map((b, idx) => {
               const color =
-                (b.estado === "valido" && estadoColors.valido) ||
-                (b.estado === "advertencia" && estadoColors.advertencia) ||
-                estadoColors.otro
+                (b.estado === "valido" && "#10b981") ||
+                (b.estado === "advertencia" && "#f59e0b") ||
+                "#d1d5db"
               return (
                 <GridItem key={`${b.hora_inicio}-${idx}`}>
                   <Box

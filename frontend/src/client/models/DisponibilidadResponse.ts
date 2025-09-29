@@ -8,5 +8,6 @@ export type DisponibilidadResponse = {
     zona_id: string;
     slots: Array<Slot>;
     mejor_alternativa?: (Slot | null);
+    avisos_dia?: Array<string>;
 };
 

@@ -183,9 +183,37 @@ def consultar_disponibilidad(
             if duraciones:
                 tipo_servicio_id_repr, duracion_total = max(duraciones, key=lambda t: t[1])
 
+    # --- NUEVO: soporte de opcion_servicio_id como representativo ---
+    opcion_id: Optional[UUID] = getattr(q, "opcion_servicio_id", None)
+    if opcion_id:
+        opcion = crud.crud_opcion_servicio.get(db, opcion_id)
+        if not opcion or opcion.empresa_id != empresa.id:
+            raise HTTPException(status_code=404, detail="Opción de servicio no válida")
+
+        # Si también vino tipo_servicio_id, debe coincidir
+        if q.tipo_servicio_id and opcion.servicio_id != q.tipo_servicio_id:
+            raise HTTPException(status_code=400, detail="La opción no pertenece al tipo de servicio indicado")
+
+        # Forzamos el "representativo" al servicio dueño de la opción
+        tipo_servicio_id_repr = opcion.servicio_id
+
     # 4) Si no se pudo derivar de la orden:
     if duracion_total is None:
-        if q.tipo_servicio_id:
+        # Prioriza duración por opción si viene opcion_servicio_id
+        if opcion_id:
+            reqs = crud.crud_tipo_servicio_recurso.get_by_opcion(db, opcion_id)
+            if not reqs and q.duracion_minutos is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="La opción no tiene requerimientos definidos",
+                )
+            if reqs:
+                duracion_total = max(r.duracion + r.buffer for r in reqs)
+            else:
+                duracion_total = q.duracion_minutos
+            # tipo_servicio_id_repr ya fue fijado arriba con el servicio de la opción
+
+        elif q.tipo_servicio_id:
             tipo_servicio = crud.crud_servicio.get(db, q.tipo_servicio_id)
             if tipo_servicio is None or tipo_servicio.empresa_id != empresa.id:
                 raise HTTPException(status_code=404, detail="Tipo de servicio no válido")
@@ -221,8 +249,20 @@ def consultar_disponibilidad(
     # ¿Es festivo ese día?
     es_festivo = _es_festivo(db, empresa.id, zona_id, q.fecha)
 
+# --- preparar avisos para el front ---
+    avisos_dia: list[str] = []
+    dow = q.fecha.weekday()  # 0=Lunes ... 5=Sábado, 6=Domingo
+    sabado = (dow == 5)
+    domingo = (dow == 6)
+
+    if es_festivo and not bool(getattr(zona, "festivo_habil", False)):
+        avisos_dia.append("festivo_no_habil")
+    if sabado and not bool(getattr(zona, "sabado_habil", False)):
+        avisos_dia.append("sabado_no_habil")
+    if domingo and not bool(getattr(zona, "domingo_habil", False)):
+        avisos_dia.append("domingo_no_habil")
+        
     # Pide la jornada para esa fecha respetando sábado/domingo y festivo
-    # Nota: horario_para_fecha debe devolver (inicio: time, fin: time) o None si cerrado.
     jornada: Optional[Tuple[time, time]] = horario_para_fecha(zona, q.fecha, es_festivo=es_festivo)
 
     # Si es festivo y la zona NO es hábil en festivo, cerrar explícitamente
@@ -317,6 +357,7 @@ def consultar_disponibilidad(
                         zona_id=zona_id,
                         slots=slots,
                         mejor_alternativa=mejor_cand,
+                        avisos_dia=avisos_dia,
                     )
 
     # 8) Respuesta normal (con o sin mejor_alternativa)
@@ -325,4 +366,5 @@ def consultar_disponibilidad(
         zona_id=zona_id,
         slots=slots,
         mejor_alternativa=mejor,
+        avisos_dia=avisos_dia,
     )

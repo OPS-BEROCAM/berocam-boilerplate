@@ -26,6 +26,8 @@ from .cliente import crud_cliente
 from .direccion_cliente import crud_direccion_cliente
 from  .usuario_canal import crud_usuario_canal
 from .servicio import crud_servicio 
+from .tipo_servicio_recurso import crud_tipo_servicio_recurso
+from .opcion_servicio import crud_opcion_servicio
 from .orden_servicio import crud_orden_servicio 
 from .detalle_orden_servicio import crud_detalle_orden_servicio 
 from .contacto import crud_contacto
@@ -52,12 +54,13 @@ __all__ = [
     "crud_empresa",
     "crud_cliente",
     "crud_direccion_cliente",
-   "crud_usuario_canal", 
+    "crud_usuario_canal", 
     "crud_servicio",
     "crud_orden_servicio",
     "crud_detalle_orden_servicio", 
     "crud_contacto",
     "crud_servicio_asignado",
+    "crud_opcion_servicio",
     "crud_tipo_servicio_recurso",
     "crud_zona_geografica",
     "crud_recurso",

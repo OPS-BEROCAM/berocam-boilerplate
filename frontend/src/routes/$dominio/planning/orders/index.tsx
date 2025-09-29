@@ -37,6 +37,16 @@ export const DominioPlanningOrdersListRoute = createRoute({
   component: OrdersListPage,
 })
 
+// === Colores para estado de ORDEN (estilo dashboard) ===
+const orderEstadoColors: Record<string, string> = {
+  pendiente: "#fef3c7",   // ámbar suave
+  confirmada: "#d1fae5",  // verde suave
+  reagendada: "#e0f2fe",  // azul suave
+  cancelada: "#fee2e2",   // rojo suave
+  finalizada: "#e0e7ff",  // índigo suave
+}
+const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
+
 function OrdersListPage() {
   const dominio = useDominio()
   const navigate = useNavigate()
@@ -79,7 +89,7 @@ function OrdersListPage() {
     if (estado !== "__all__") list = list.filter((o) => o.estado === estado)
     if (zonaId !== "__all__")
       list = list.filter((o) => String(o?.asignacion?.zona_id ?? "") === zonaId)
-      // Orden: fecha_creacion DESC
+    // Orden: fecha_creacion DESC
     const toTs = (o: any) => {
       const raw = o?.fecha_creacion
       if (!raw) return 0
@@ -89,7 +99,7 @@ function OrdersListPage() {
       const t = Date.parse(norm)
       return Number.isNaN(t) ? 0 : t
     }
-    list.sort((a, b) => toTs(b) - toTs(a)) 
+    list.sort((a, b) => toTs(b) - toTs(a))
     return list
   }, [ordenes, q, estado, zonaId])
 
@@ -125,13 +135,24 @@ function OrdersListPage() {
               <option value="__all__">Todos</option>
               <option value="pendiente">pendiente</option>
               <option value="confirmada">confirmada</option>
-              <option value="reagendada">reagendada</option>
+              {/* <option value="reagendada">reagendada</option> */}
               <option value="cancelada">cancelada</option>
               <option value="finalizada">finalizada</option>
             </Select>
           </Box>
           <Button onClick={() => { setQ(""); setEstado("__all__"); setZonaId("__all__") }} variant="subtle">Limpiar</Button>
-          <Button onClick={() => navigate({ to: "/$dominio/planning/orders/new", params: { dominio: dominio! } })}>Crear orden</Button>
+          <Button
+            onClick={() =>
+              navigate({
+                to: "/$dominio/planning/orders/new",
+                params: { dominio: dominio! },
+                // search requerido por validateSearch del wizard
+                search: { zonaId: "", servicioId: "", fecha: "", hora: "" },
+              })
+            }
+          >
+            Crear orden
+          </Button>
           <Button onClick={() => refetch()} loading={isFetching}>Refrescar</Button>
         </HStack>
       </Box>
@@ -178,9 +199,29 @@ function OrdersListPage() {
                         ))}
                       </HStack>
                     </Table.Cell>
-                    <Table.Cell>{o.estado}</Table.Cell>
+
+                    {/* === Estado con etiqueta de color (estilo dashboard) === */}
+                    <Table.Cell>
+                      <Box
+                        px={2}
+                        py={1}
+                        bg={orderEstadoColors[o.estado] ?? "gray.100"}
+                        border="1px solid"
+                        borderColor="gray.300"
+                        borderRadius="md"
+                        boxShadow="xs"
+                        fontSize="xs"
+                        fontWeight="semibold"
+                        display="inline-block"
+                        minW="100px"
+                        textAlign="center"
+                      >
+                        {capitalize(o.estado)}
+                      </Box>
+                    </Table.Cell>
+
                     <Table.Cell textAlign="left">
-                      <HStack justify="end" gap={2}>
+                      <HStack justify="left" gap={2}>
                         <Button
                           size="sm"
                           variant="subtle"
@@ -191,34 +232,6 @@ function OrdersListPage() {
                         >
                           Ver
                         </Button>
-
-                        {/* Selector de acción — si eligen reagendar, vamos a la pantalla de asignación */}
-                        <NativeSelect.Root size="sm" maxW="44">
-                          <NativeSelect.Field
-                            value="__estado__"
-                            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-                              const val = e.currentTarget.value as
-                                | "confirmada" | "reagendada" | "cancelada" | "finalizada" | "__estado__"
-                              if (val === "__estado__") return
-                              if (val === "reagendada") {
-                                navigate({
-                                  to: "/$dominio/planning/new",
-                                  params: { dominio: dominio! },
-                                  search: { orderId: String(o.id) }
-                                })
-                                return
-                              }
-                              cambiarEstado.mutate({ id: String(o.id), nuevo_estado: val as any })
-                            }}
-                          >
-                            <option value="__estado__">Cambiar estado…</option>
-                            <option value="confirmada">confirmada</option>
-                            <option value="reagendada">reagendada</option>
-                            <option value="cancelada">cancelada</option>
-                            <option value="finalizada">finalizada</option>
-                          </NativeSelect.Field>
-                          <NativeSelect.Indicator />
-                        </NativeSelect.Root>
 
                         <Button
                           size="sm"

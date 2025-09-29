@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 from typing import List
 from uuid import UUID
+from datetime import date
 
 from app.schemas.orden_servicio import (
     OrdenServicioCreate,
@@ -23,7 +24,10 @@ from app.crud.servicio_asignado import crud_servicio_asignado
 from app.crud.cliente import crud_cliente
 from app.crud.direccion_cliente import crud_direccion_cliente
 from app.crud.servicio import crud_servicio
+from app.crud.opcion_servicio import crud_opcion_servicio
 from app.crud.tipo_servicio_recurso import crud_tipo_servicio_recurso
+
+from app.services.recurrencia import expandir_recurrencia_asignacion
 
 router = APIRouter(
     prefix="/ordenes-servicio",
@@ -63,6 +67,32 @@ def _calcular_duracion_orden(db: Session, servicio_ids: List[UUID]) -> int:
         local_max = max(r.duracion + r.buffer for r in reqs)
         dur_max = max(dur_max, local_max)
     return max(dur_max, 0)
+
+def _obtener_recurrencia_desde_opcion(
+    db: Session,
+    servicio_id: UUID,
+    opcion_id: UUID | None,
+) -> tuple[int, date | None]:
+    """
+    Devuelve (repetir_cada_en_dias, fecha_fin_del_servicio).
+    - Si viene opcion_id, usa esa opción (si está activa y pertenece al servicio).
+    - Si no, toma alguna opción activa del servicio (la de mayor repetir_cada).
+    """
+    servicio = crud_servicio.get(db, servicio_id)
+    fecha_fin_servicio = getattr(servicio, "fecha_fin", None)
+
+    repetir_cada = 0
+    if opcion_id:
+        op = crud_opcion_servicio.get(db, opcion_id)
+        if op and op.servicio_id == servicio_id and op.activo:
+            repetir_cada = int(op.repetir_cada or 0)
+    else:
+        op = crud_opcion_servicio.get_best_for_recurrencia(db, servicio_id)
+        if op:
+            repetir_cada = int(op.repetir_cada or 0)
+
+    return repetir_cada, fecha_fin_servicio
+
 
 # ---------------------------
 # Endpoints
@@ -121,10 +151,32 @@ def crear_orden_servicio(
             )
 
         asignacion_final = asignacion_simulada.model_copy(update={"estado_validacion": estado})
+        
+        # 1) Crear la asignación base vinculada a la orden
         crud_servicio_asignado.create(
             db, obj_in=asignacion_final, empresa_id=empresa.id
         )
 
+        # 2) EXPANSIÓN POR RECURRENCIA: cada N días hasta +1 año (o hasta fecha_fin del servicio)
+        detalle0 = next(iter(getattr(orden_in, "detalles", [])), None)
+        opcion_id = getattr(detalle0, "opcion_servicio_id", None) if detalle0 else None
+
+        repetir_cada, fecha_fin_servicio = _obtener_recurrencia_desde_opcion(
+            db=db,
+            servicio_id=servicio_ids[0],
+            opcion_id=opcion_id,
+        )
+
+        if repetir_cada > 0:
+            expandir_recurrencia_asignacion(
+                db=db,
+                empresa_id=empresa.id,
+                base=asignacion_final,         # mismo horario/duración que la base
+                repetir_cada=repetir_cada,     # N días
+                fecha_fin_servicio=fecha_fin_servicio,
+                forzar=forzar,                 # respeta “forzar” igual que la base
+            )
+            
     return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
 
 
@@ -191,7 +243,7 @@ def eliminar_orden_servicio(
         raise HTTPException(status_code=404, detail="Orden no encontrada")
 
     if getattr(orden, "asignacion", None):
-        crud_servicio_asignado.remove(db, id=orden.asignacion.id)
+        crud_servicio_asignado.remove_all_by_orden(db, orden_id=orden_id)
 
     crud_orden_servicio.remove(db, orden_id=orden_id)
 
@@ -238,6 +290,29 @@ def cambiar_estado_orden(
                 raise HTTPException(status_code=409, detail="Asignación en conflicto. No se puede reagendar sin forzar.")
             asignacion_final = asignacion_simulada.model_copy(update={"estado_validacion": estado})
             crud_servicio_asignado.create(db, obj_in=asignacion_final, empresa_id=empresa.id)
+
+            # EXPANSIÓN POR RECURRENCIA (si el servicio lo define)
+            opcion_id = None
+            if getattr(orden, "detalles", None):
+                detalle0 = orden.detalles[0]
+                opcion_id = getattr(detalle0, "opcion_servicio_id", None)
+
+            repetir_cada, fecha_fin_servicio = _obtener_recurrencia_desde_opcion(
+                db=db,
+                servicio_id=servicio_ids[0] if servicio_ids else None,
+                opcion_id=opcion_id,
+            )
+
+            if repetir_cada > 0:
+                expandir_recurrencia_asignacion(
+                    db=db,
+                    empresa_id=empresa.id,
+                    base=asignacion_final,         # usa la base ya validada/creada
+                    repetir_cada=repetir_cada,     # N días
+                    fecha_fin_servicio=fecha_fin_servicio,
+                    forzar=forzar,
+                )
+        
         else:
             actualizar = ServicioAsignadoCreate(
                 zona_id=cambio.zona_id,
@@ -260,6 +335,30 @@ def cambiar_estado_orden(
             asignacion_final = actualizar.model_copy(update={"estado_validacion": estado})
             crud_servicio_asignado.update(db, db_obj=orden.asignacion, obj_in=asignacion_final)
 
+            # EXPANSIÓN POR RECURRENCIA (si el servicio lo define)
+            opcion_id = None
+            if getattr(orden, "detalles", None):
+                for d in orden.detalles:
+                    if d.servicio_id == orden.asignacion.tipo_servicio_id:
+                        opcion_id = getattr(d, "opcion_servicio_id", None)
+                        break
+
+            repetir_cada, fecha_fin_servicio = _obtener_recurrencia_desde_opcion(
+                db=db,
+                servicio_id=orden.asignacion.tipo_servicio_id,
+                opcion_id=opcion_id,
+            )
+            
+            if repetir_cada > 0:
+                expandir_recurrencia_asignacion(
+                    db=db,
+                    empresa_id=empresa.id,
+                    base=asignacion_final,         # usa la base ya validada/actualizada
+                    repetir_cada=repetir_cada,
+                    fecha_fin_servicio=fecha_fin_servicio,
+                    forzar=forzar,
+                )
+                
         return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
 
     return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)

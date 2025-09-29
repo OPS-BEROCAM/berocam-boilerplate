@@ -3,7 +3,7 @@ from uuid import UUID
 
 
 class TipoServicioRecursoBase(BaseModel):
-    tipo_servicio_id: UUID
+    opcion_servicio_id: UUID
     duracion: int  # en minutos
     buffer: int    # en minutos
     tipo_recurso: str
@@ -20,6 +20,5 @@ class TipoServicioRecursoUpdate(TipoServicioRecursoBase):
 
 class TipoServicioRecursoRead(TipoServicioRecursoBase):
     id: UUID
-
     model_config = ConfigDict(from_attributes=True)
 

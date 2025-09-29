@@ -18,9 +18,10 @@ import {
   AsignacionesService,
   ZonasGeograficasService,
   ServicioAsignadoUpdate,
-  EstadoConfirmacion
+  EstadoConfirmacion,
+  OpcionesServicioService,
 } from "@/client"
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"   // <— añadido useEffect
 import { useDominio } from "@/hooks/useDominio"
 import useCustomToast from "@/hooks/useCustomToast"
 
@@ -40,6 +41,49 @@ const money = (n?: number) =>
 
 const calcTotal = (cantidad: number, unit: number) =>
   Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
+
+const opcionRepText = (o?: any) => {
+  if (!o) return ""
+  const rep = Number(o?.repetir_cada ?? 0) || 0
+  return rep > 0 ? `Repite (opción): cada ${rep} día(s)` : ""
+}
+// Id de opción robusto: acepta múltiples nombres posibles
+const opcionIdFromDetalle = (d: any): string => {
+  const oid =
+    d?.opcion_servicio_id ??
+    d?.opcion_id ??
+    d?.opcionServicioId ??
+    d?.opcion?.id ??
+    d?.opcion_servicio?.id ??
+    null
+  return oid ? String(oid) : ""
+}
+
+// Recurrencia robusta 
+const opcionRepTextRobusto = (o?: any) => {
+  if (!o) return ""
+  const rep =
+    Number(o?.repetir_cada ?? o?.repite_cada ?? 0) || 0
+  return rep > 0 ? `Repite (opción): cada ${rep} día(s)` : ""
+}
+
+
+// === helpers de color y formateo (como en dashboard) ===
+const confirmacionColors: Record<string, string> = {
+  pendiente: "#fef3c7",   // ámbar claro
+  confirmado: "#d1fae5",  // verde claro
+  realizado: "#e0e7ff",   // índigo claro
+}
+
+const orderEstadoColors: Record<string, string> = {
+  pendiente: "#fef3c7",
+  confirmada: "#d1fae5",
+  reagendada: "#e0e7ff",
+  cancelada: "#fee2e2",
+  finalizada: "#c7d2fe",
+}
+
+const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
 
 function Panel({
   title,
@@ -79,7 +123,7 @@ function OrderDetailPage() {
 
   const zonaNombre = useMemo(() => {
     const m = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: any) => {
       const key = String(id ?? "")
       if (!key) return "—"
@@ -93,6 +137,15 @@ function OrderDetailPage() {
     queryFn: () => ServiciosService.serviciosListarServicios(),
     staleTime: 5 * 60_000,
   })
+
+  const isActive = (v: any) =>
+    v === true || v === 1 || v === "1" || v === "true";
+
+  // Solo servicios activos para el selector del modal "Añadir servicio"
+  const serviciosActivos = useMemo(
+    () => (servicios ?? []).filter((s: any) => isActive((s as any)?.activo)),
+    [servicios]
+  )
 
   // Orden
   const { data: orden, isLoading, error } = useQuery({
@@ -118,25 +171,76 @@ function OrderDetailPage() {
     staleTime: 30_000,
   })
 
-  // Asignación MÁS RECIENTE (visible)
-  const toTS = (a: any) => {
-    const f = String(a.fecha ?? "")
-    const h = String(a.hora_inicio ?? "")
+  // --- Helper: fecha+hora -> timestamp
+  function toTS(a: any): number {
+    const f = String(a?.fecha ?? "")
+    const h = String(a?.hora_inicio ?? "")
     const hhmm = h.length >= 5 ? h.slice(0, 5) : h
     const iso = `${f}T${hhmm || "00:00"}:00`
     const t = Date.parse(iso)
     return isNaN(t) ? 0 : t
   }
-  const asignacionActual = useMemo(() => {
-    if (!asignaciones?.length) return null
-    return [...asignaciones].sort((a, b) => toTS(a) - toTS(b)).at(-1) ?? null
+
+  // Ordenadas por cercanía a "ahora": primero futuras (más próximas -> más lejanas),
+  // luego pasadas (más recientes -> más antiguas)
+  const sortedAsignaciones = useMemo(() => {
+    const now = Date.now()
+    return [...(asignaciones ?? [])].sort((a, b) => {
+      const ta = toTS(a)
+      const tb = toTS(b)
+      const aFuture = ta >= now
+      const bFuture = tb >= now
+
+      // Futuras primero
+      if (aFuture !== bFuture) return aFuture ? -1 : 1
+
+      // Dentro del mismo grupo: por proximidad a ahora
+      const da = Math.abs(ta - now)
+      const db = Math.abs(tb - now)
+      if (da !== db) return da - db
+
+      // Desempate estable por timestamp
+      return ta - tb
+    })
   }, [asignaciones])
+
+  // Asignación visible…
+  const asignacionActual = useMemo(() => {
+    if (!sortedAsignaciones.length) return null
+
+    const d = new Date()
+    const todayStr =
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+    const now = Date.now()
+
+    const delDia = sortedAsignaciones.filter(a => String(a.fecha) === todayStr)
+    if (delDia.length) {
+      return delDia.reduce((best, a) => {
+        const delta = Math.abs(toTS(a) - now)
+        const bestDelta = Math.abs(toTS(best) - now)
+        return delta < bestDelta ? a : best
+      }, delDia[0])
+    }
+
+    const futuras = sortedAsignaciones.filter(a => toTS(a) >= now)
+    return futuras[0] ?? sortedAsignaciones[0] ?? null
+  }, [sortedAsignaciones])
+
+  // Poner la asignación visible al principio
+  const asignacionesParaTabla = useMemo(() => {
+    if (!sortedAsignaciones.length) return []
+    if (!asignacionActual) return sortedAsignaciones
+    const idActual = String(asignacionActual.id)
+    const resto = sortedAsignaciones.filter(a => String(a.id) !== idActual)
+    return [asignacionActual, ...resto]
+  }, [sortedAsignaciones, asignacionActual])
+
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
-    ;(servicios ?? []).forEach((s: any) =>
-      m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
-    )
+      ; (servicios ?? []).forEach((s: any) =>
+        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+      )
     return (sid?: string) =>
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
@@ -154,15 +258,40 @@ function OrderDetailPage() {
 
   // ------- Alta rápida de línea -------
   const [nuevoServicioId, setNuevoServicioId] = useState<string>("")
+  const [opciones, setOpciones] = useState<any[]>([])
+  const [opcionId, setOpcionId] = useState<string>("")
   const [cantidad, setCantidad] = useState<number>(1)
   const [descripcion, setDescripcion] = useState<string>("")
   const [precioUnitario, setPrecioUnitario] = useState<number>(0)
   const totalLinea = calcTotal(cantidad, precioUnitario)
 
+  // Cargar opciones al cambiar el servicio (modal Añadir)
+  useEffect(() => {
+    let cancel = false
+    setOpcionId("")
+    setOpciones([])
+    if (!nuevoServicioId) return
+
+      ; (async () => {
+        try {
+          const data =
+            await (OpcionesServicioService as any)
+              .opcionesServicioListarOpcionesPorServicio(nuevoServicioId)
+          if (!cancel) setOpciones(Array.isArray(data) ? data : [])
+        } catch {
+          if (!cancel) setOpciones([])
+        }
+      })()
+
+    return () => { cancel = true }
+  }, [nuevoServicioId])
+
   // Modal Añadir servicio
   const [isAddOpen, setIsAddOpen] = useState(false)
   const openAdd = () => {
     setNuevoServicioId("")
+    setOpcionId("")
+    setOpciones([])
     setCantidad(1)
     setDescripcion("")
     setPrecioUnitario(0)
@@ -175,6 +304,7 @@ function OrderDetailPage() {
       DetalleOrdenServicioService.detalleOrdenServicioCrearDetalleOrdenServicio({
         orden_id: id as any,
         servicio_id: nuevoServicioId as any,
+        opcion_servicio_id: opcionId || null,
         cantidad,
         descripcion,
         precio_unitario: precioUnitario,
@@ -198,7 +328,7 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo eliminar"),
   })
 
-  // === NUEVO: modal para conflicto de validación ===
+  // === modal para conflicto de validación ===
   const [forceDialogOpen, setForceDialogOpen] = useState(false)
   const [forceAsignacion, setForceAsignacion] = useState<any | null>(null)
   const [forceMode, setForceMode] = useState<"confirmar" | "finalizar">("confirmar")
@@ -250,7 +380,7 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo confirmar la asignación"),
   })
 
-  // === NUEVO: Finalizar (resolver) con soporte de ?forzar= ===
+  // === Finalizar (resolver) con soporte de ?forzar= ===
   const resolverAsignacionActual = useMutation({
     mutationKey: ["resolver-asignacion-actual", id],
     mutationFn: async (input: { a: any; force?: boolean }) => {
@@ -290,6 +420,7 @@ function OrderDetailPage() {
     onSuccess: () => {
       showSuccessToast("Estado actualizado")
       qc.invalidateQueries({ queryKey: ["orden", id] })
+      qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
     },
     onError: () => showErrorToast("No se pudo cambiar el estado"),
   })
@@ -307,8 +438,39 @@ function OrderDetailPage() {
 
   // ------ Editar línea (detalle) ------
   const [editLinea, setEditLinea] = useState<any | null>(null)
-  const openEdit = (d: any) => setEditLinea({ ...d })
+
+  // Estados para edición de opción
+  const [editOpciones, setEditOpciones] = useState<any[]>([])
+  const [editOpcionId, setEditOpcionId] = useState<string>("")
+
+  const openEdit = (d: any) => {
+    setEditLinea({ ...d })
+    setEditOpciones([])
+    const initialOpt =
+      d?.opcion_servicio_id ??
+      (d?.opcion_servicio ? d.opcion_servicio.id : null)
+    setEditOpcionId(initialOpt ? String(initialOpt) : "")
+  }
   const closeEdit = () => setEditLinea(null)
+
+  // Cargar opciones del servicio de la línea a editar
+  useEffect(() => {
+    let cancel = false
+    setEditOpciones([])
+    const sid = editLinea?.servicio_id ? String(editLinea.servicio_id) : ""
+    if (!sid) return
+      ; (async () => {
+        try {
+          const data =
+            await (OpcionesServicioService as any)
+              .opcionesServicioListarOpcionesPorServicio(sid)
+          if (!cancel) setEditOpciones(Array.isArray(data) ? data : [])
+        } catch {
+          if (!cancel) setEditOpciones([])
+        }
+      })()
+    return () => { cancel = true }
+  }, [editLinea?.servicio_id])
 
   const updateLinea = useMutation({
     mutationFn: async (payload: any) =>
@@ -321,6 +483,56 @@ function OrderDetailPage() {
     },
     onError: () => showErrorToast("No se pudo actualizar la línea"),
   })
+
+
+
+  // === (NUEVO) Cache local de opciones por id para mostrar nombre/recurrencia en la tabla
+  const [opcionesById, setOpcionesById] = useState<Map<string, any>>(new Map())
+
+  useEffect(() => {
+    let cancel = false
+      ; (async () => {
+        try {
+          const detalles: any[] = (orden?.detalles ?? []) as any[]
+          if (!detalles.length) {
+            if (!cancel) setOpcionesById(new Map())
+            return
+          }
+          const servicioIds = Array.from(
+            new Set(
+              detalles
+                .map(d => d?.servicio_id)
+                .filter(Boolean)
+                .map(String)
+            )
+          )
+          const listByService = await Promise.all(
+            servicioIds.map(sid =>
+              (OpcionesServicioService as any)
+                .opcionesServicioListarOpcionesPorServicio(sid)
+                .catch(() => [])
+            )
+          )
+          const map = new Map<string, any>()
+          listByService.forEach(arr => {
+            (arr ?? []).forEach((opt: any) => {
+              if (opt?.id) map.set(String(opt.id), opt)
+            })
+          })
+          if (!cancel) setOpcionesById(map)
+        } catch {
+          if (!cancel) setOpcionesById(new Map())
+        }
+      })()
+    return () => { cancel = true }
+  }, [orden?.detalles])
+
+  const opcionDeDetalle = (d: any) => {
+  if (d?.opcion_servicio) return d.opcion_servicio
+  const oid = opcionIdFromDetalle(d)
+  return oid ? opcionesById.get(oid) ?? null : null
+}
+
 
   // ---- Renders condicionales ----
   if (isLoading) {
@@ -359,8 +571,24 @@ function OrderDetailPage() {
 
           {/* Estado + acciones */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" p={3} flexShrink={0} alignSelf={{ base: "stretch", md: "flex-start" }}>
-            <HStack gap={6}>
-              <Tag.Root><Tag.Label>Estado: {orden.estado}</Tag.Label></Tag.Root>
+            <HStack gap={6} align="center">
+              {/* === Estado de la orden con color === */}
+              <Box
+                px={2}
+                py={1}
+                bg={orderEstadoColors[orden.estado ?? ""] ?? "gray.100"}
+                border="1px solid"
+                borderColor="gray.300"
+                borderRadius="md"
+                boxShadow="xs"
+                fontSize="xs"
+                fontWeight="semibold"
+                minW="140px"
+                textAlign="center"
+              >
+                Estado: {capitalize(orden.estado ?? "")}
+              </Box>
+
               <HStack gap={2}>
                 <Button
                   size="sm"
@@ -406,7 +634,31 @@ function OrderDetailPage() {
                 >
                   Finalizar
                 </Button>
-                <Button size="sm" colorPalette="red" variant="subtle" onClick={() => cambiarEstado.mutate("cancelada")} disabled={cambiarEstado.isPending}>
+                <Button
+                  size="sm"
+                  colorPalette="red"
+                  variant="subtle"
+                  onClick={() =>
+                    cambiarEstado.mutate(
+                      { nuevo_estado: "cancelada" },
+                      {
+                        onSuccess: async () => {
+                          try {
+                            await Promise.allSettled(
+                              (asignaciones ?? []).map((a: any) =>
+                                AsignacionesService.asignacionesEliminarAsignacion(String(a.id))
+                              )
+                            )
+                          } finally {
+                            qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+                            qc.invalidateQueries({ queryKey: ["orden", id] })
+                          }
+                        },
+                      }
+                    )
+                  }
+                  disabled={cambiarEstado.isPending}
+                >
                   Cancelar
                 </Button>
               </HStack>
@@ -415,73 +667,11 @@ function OrderDetailPage() {
         </Flex>
       </Box>
 
-      <Tabs.Root defaultValue="servicios" variant="subtle">
+      <Tabs.Root defaultValue="asignacion" variant="subtle">
         <Tabs.List>
-          <Tabs.Trigger value="servicios">Servicios de la orden</Tabs.Trigger>
           <Tabs.Trigger value="asignacion">Asignación</Tabs.Trigger>
+          <Tabs.Trigger value="servicios">Servicios de la orden</Tabs.Trigger>
         </Tabs.List>
-
-        {/* --- TAB: SERVICIOS --- */}
-        <Tabs.Content value="servicios">
-          <Panel
-            title="Servicios de la orden"
-            right={<Button size="sm" onClick={openAdd}>Añadir servicio</Button>}
-          >
-            <Table.Root>
-              <Table.Header>
-                <Table.Row>
-                  <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {(orden.detalles ?? []).map((d: any) => {
-                  const info = servicioInfo(String(d.servicio_id))
-                  return (
-                    <Table.Row key={d.id}>
-                      <Table.Cell>
-                        <VStack align="start" gap={0}>
-                          <Text fontWeight="semibold" fontSize="sm">
-                            {info?.nombre}
-                          </Text>
-                          {info?.descripcion && (
-                            <Text fontSize="xs" color="gray.600">
-                              {info.descripcion}
-                            </Text>
-                          )}
-                        </VStack>
-                      </Table.Cell>
-                      <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
-                      <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
-                      <Table.Cell textAlign="right">{money(d.precio_unitario)}</Table.Cell>
-                      <Table.Cell textAlign="right">{money(d.total)}</Table.Cell>
-                      <Table.Cell textAlign="right">
-                        <HStack justify="end" gap={2}>
-                          <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
-                            Editar
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            colorPalette="red"
-                            onClick={() => removeLinea.mutate(String(d.id))}
-                          >
-                            Eliminar
-                          </Button>
-                        </HStack>
-                      </Table.Cell>
-                    </Table.Row>
-                  )
-                })}
-              </Table.Body>
-            </Table.Root>
-          </Panel>
-        </Tabs.Content>
-
         {/* --- TAB: ASIGNACIÓN --- */}
         <Tabs.Content value="asignacion">
           <Panel title="Asignación">
@@ -519,7 +709,22 @@ function OrderDetailPage() {
                         <Tag.Root><Tag.Label>Duración: {asignacionActual.duracion_total} min</Tag.Label></Tag.Root>
                       )}
                       {"estado_confirmacion" in asignacionActual && (
-                        <Tag.Root><Tag.Label>Estado: {asignacionActual.estado_confirmacion}</Tag.Label></Tag.Root>
+                        <Box
+                          px={2}
+                          py={1}
+                          bg={confirmacionColors[asignacionActual.estado_confirmacion ?? ""] ?? "gray.100"}
+                          border="1px solid"
+                          borderColor="gray.300"
+                          borderRadius="md"
+                          boxShadow="xs"
+                          fontSize="xs"
+                          fontWeight="semibold"
+                          display="inline-block"
+                          minW="84px"
+                          textAlign="center"
+                        >
+                          Estado: {capitalize(asignacionActual.estado_confirmacion ?? "")}
+                        </Box>
                       )}
                       {"estado_validacion" in asignacionActual && (
                         <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
@@ -581,12 +786,29 @@ function OrderDetailPage() {
                       </Table.Row>
                     </Table.Header>
                     <Table.Body>
-                      {asignaciones.map((a: any) => (
+                      {asignacionesParaTabla.map((a: any) => (
                         <Table.Row key={a.id}>
                           <Table.Cell>{a.fecha}</Table.Cell>
                           <Table.Cell>{String(a.hora_inicio ?? "").slice(0, 5)}</Table.Cell>
                           <Table.Cell>{zonaNombre(a.zona_id)}</Table.Cell>
-                          <Table.Cell>{a.estado_confirmacion ?? "—"}</Table.Cell>
+                          <Table.Cell>
+                            <Box
+                              px={2}
+                              py={1}
+                              bg={confirmacionColors[a.estado_confirmacion ?? ""] ?? "gray.100"}
+                              border="1px solid"
+                              borderColor="gray.300"
+                              borderRadius="md"
+                              boxShadow="xs"
+                              fontSize="xs"
+                              fontWeight="semibold"
+                              display="inline-block"
+                              minW="84px"
+                              textAlign="center"
+                            >
+                              {capitalize(a.estado_confirmacion ?? "—")}
+                            </Box>
+                          </Table.Cell>
                           <Table.Cell>
                             <HStack gap={2}>
                               <Button
@@ -621,6 +843,98 @@ function OrderDetailPage() {
             )}
           </Panel>
         </Tabs.Content>
+
+        {/* --- TAB: SERVICIOS --- */}
+        <Tabs.Content value="servicios">
+          <Panel
+            title="Servicios de la orden"
+            right={<Button size="sm" onClick={openAdd}>Añadir servicio</Button>}
+          >
+            <Table.Root>
+              <Table.Header>
+                <Table.Row>
+                  <Table.ColumnHeader>Servicio</Table.ColumnHeader>
+                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {(orden.detalles ?? []).map((d: any) => {
+                  const info = servicioInfo(String(d.servicio_id))
+                  return (
+                    <Table.Row key={d.id}>
+                      <Table.Cell>
+                        <VStack align="start" gap={0}>
+                          <Text fontWeight="semibold" fontSize="sm">
+                            {info?.nombre}
+                          </Text>
+
+                          {/* Descripción general del servicio (catálogo) */}
+                          {info?.descripcion && (
+                            <Text fontSize="xs" color="gray.600">
+                              {info.descripcion}
+                            </Text>
+                          )}
+
+                          {/* Datos de la opción aplicada (nombre y recurrencia) */}
+                          {(() => {
+                            const opt = opcionDeDetalle(d)
+                            if (opt) {
+                              return (
+                                <VStack align="start" gap={0}>
+                                  <Text fontSize="xs" color="gray.600">
+                                    Opción: {opt.descripcion ?? opt.nombre ?? String(opt.id).slice(0, 6)}
+                                  </Text>
+                                  {Number(opt.repetir_cada ?? 0) > 0 && (
+                                    <Text fontSize="xs" color="fg.muted">
+                                      {opcionRepTextRobusto(opt)}
+                                    </Text>
+                                  )}
+                                </VStack>
+                              )
+                            }
+                            const oid = opcionIdFromDetalle(d)
+                            if (oid) {
+                              return (
+                                <Text fontSize="xs" color="gray.600">
+                                  Opción: {oid.slice(0, 6)}
+                                </Text>
+                              )
+                            }
+                            return null
+                          })()}
+                        </VStack>
+                      </Table.Cell>
+                      <Table.Cell>{d.descripcion ?? "—"}</Table.Cell>
+                      <Table.Cell textAlign="right">{d.cantidad}</Table.Cell>
+                      <Table.Cell textAlign="right">{money(d.precio_unitario)}</Table.Cell>
+                      <Table.Cell textAlign="right">{money(d.total)}</Table.Cell>
+                      <Table.Cell textAlign="right">
+                        <HStack justify="end" gap={2}>
+                          <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
+                            Editar
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            colorPalette="red"
+                            onClick={() => removeLinea.mutate(String(d.id))}
+                          >
+                            Eliminar
+                          </Button>
+                        </HStack>
+                      </Table.Cell>
+                    </Table.Row>
+                  )
+                })}
+              </Table.Body>
+            </Table.Root>
+          </Panel>
+        </Tabs.Content>
+
       </Tabs.Root>
 
       {/* Modal Añadir servicio */}
@@ -635,10 +949,37 @@ function OrderDetailPage() {
               <VStack align="stretch" gap={3}>
                 <CSelect value={nuevoServicioId} onChange={(e) => setNuevoServicioId(e.target.value)}>
                   <option value="">— Seleccionar —</option>
-                  {(servicios ?? []).map((s: any) => (
+                  {(serviciosActivos ?? []).map((s: any) => (
                     <option key={s.id} value={s.id}>{s.nombre}</option>
                   ))}
+                  {serviciosActivos.length === 0 && (
+                    <option value="" disabled>No hay servicios activos</option>
+                  )}
                 </CSelect>
+                {/* Si el servicio tiene opciones, exigir elegir una */}
+                {opciones.length > 0 && (
+                  <>
+                    <CSelect value={opcionId} onChange={(e) => setOpcionId(e.target.value)}>
+                      <option value="">— Seleccionar opción/tramo —</option>
+                      {opciones.map((o: any) => (
+                        <option key={o.id} value={o.id}>
+                          {o.descripcion ?? o.nombre ?? o.id}
+                          {o?.activo === false ? " · (inactiva)" : ""}
+                        </option>
+                      ))}
+                    </CSelect>
+
+                    {/* Texto informativo de recurrencia */}
+                    {(() => {
+                      const sel = (opciones ?? []).find((o: any) => String(o.id) === opcionId)
+                      return sel && opcionRepText(sel) ? (
+                        <Text fontSize="xs" color="fg.muted">
+                          {opcionRepText(sel)}
+                        </Text>
+                      ) : null
+                    })()}
+                  </>
+                )}
 
                 <Input
                   placeholder="Detalles (m², habitaciones, BTU, etc.)"
@@ -675,7 +1016,9 @@ function OrderDetailPage() {
             <Dialog.Footer>
               <HStack justify="end" w="full" gap={2}>
                 <Button variant="subtle" onClick={closeAdd}>Cancelar</Button>
-                <Button onClick={() => addLinea.mutate()} disabled={!nuevoServicioId}>Añadir</Button>
+                <Button onClick={() => addLinea.mutate()} disabled={!nuevoServicioId || (opciones.length > 0 && !opcionId)}
+                >Añadir
+                </Button>
               </HStack>
             </Dialog.Footer>
             <Dialog.CloseTrigger />
@@ -697,6 +1040,35 @@ function OrderDetailPage() {
                   <Text fontSize="sm" color="gray.600">
                     {servicioInfo(String(editLinea.servicio_id))?.nombre}
                   </Text>
+
+                  {/* Selector de opción si el servicio tiene opciones */}
+                  {editOpciones.length > 0 && (
+                    <>
+                      <CSelect
+                        value={editOpcionId}
+                        onChange={(e) => setEditOpcionId(e.target.value)}
+                      >
+                        <option value="">— Seleccionar opción/tramo —</option>
+                        {editOpciones.map((o: any) => (
+                          <option key={String(o.id)} value={String(o.id)}>
+                            {o.descripcion ?? o.nombre ?? o.id}
+                            {o?.activo === false ? " · (inactiva)" : ""}
+                          </option>
+                        ))}
+                      </CSelect>
+
+                      {/* Texto informativo de recurrencia */}
+                      {(() => {
+                        const sel = (editOpciones ?? []).find((o: any) => String(o.id) === editOpcionId)
+                        const rep = Number(sel?.repetir_cada ?? 0) || 0
+                        return rep > 0 ? (
+                          <Text fontSize="xs" color="fg.muted">
+                            Repite (opción): cada {rep} día(s)
+                          </Text>
+                        ) : null
+                      })()}
+                    </>
+                  )}
 
                   <Input
                     value={editLinea.descripcion ?? ""}
@@ -753,6 +1125,8 @@ function OrderDetailPage() {
                           Number(editLinea.cantidad ?? 1),
                           Number(editLinea.precio_unitario ?? 0)
                         ),
+                        // enviamos siempre la opción seleccionada si hay selector
+                        ...(editOpciones.length > 0 ? { opcion_servicio_id: editOpcionId } : {}),
                       })
                     }
                   >
@@ -765,6 +1139,7 @@ function OrderDetailPage() {
           </Dialog.Positioner>
         </Dialog.Root>
       )}
+
 
       {/* === Modal conflicto de validación (confirmar/finalizar) === */}
       {forceAsignacion && (

@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 from datetime import date, time
 from enum import Enum
+from typing import Optional
 
 
 class EstadoValidacion(str, Enum):
@@ -24,18 +25,17 @@ class ServicioAsignadoBase(BaseModel):
     duracion_total: int
     estado_validacion: EstadoValidacion
     estado_confirmacion: EstadoConfirmacion
-    orden_id: UUID 
+    orden_id: Optional[UUID] = None
 
 
 class ServicioAsignadoCreate(ServicioAsignadoBase):
     pass
 
 class ServicioAsignadoUpdate(ServicioAsignadoBase):
-    pass
+    orden_id: Optional[UUID] = None
 
 class ServicioAsignadoEstadoConfirmacionUpdate(BaseModel):
     estado_confirmacion: EstadoConfirmacion
-
 
 class ServicioAsignadoRead(ServicioAsignadoBase):
     id: UUID
