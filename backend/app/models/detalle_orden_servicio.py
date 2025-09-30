@@ -5,7 +5,7 @@ from uuid import UUID  # para evitar confusión
 
 from sqlalchemy import Float, Integer, ForeignKey,String
 from uuid import uuid4
-from app.models import Base
+from app.models.base import Base
 
 if TYPE_CHECKING:
     from .orden_servicio import OrdenServicio
