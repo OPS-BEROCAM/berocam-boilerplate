@@ -2,6 +2,7 @@
 
 import { rootRoute } from './routes/__root'
 import { DominioIndexRoute } from './routes/$dominio/index'
+import { DominioChatMonitorRoute } from './routes/$dominio/chat/monitor'
 import { DominioSignupRoute } from './routes/$dominio/signup'
 import { DominioSettingsRoute } from './routes/$dominio/settings'
 import { DominioSettingsEmpresaRoute } from './routes/$dominio/settingsEmpresa'
@@ -25,6 +26,7 @@ import { DominioPlanningOrdersNewRoute } from './routes/$dominio/planning/orders
 export const routeTree = rootRoute.addChildren([
   DominioLayoutRoute.addChildren([
 	  DominioLoginRoute,            // /$dominio/login
+    DominioChatMonitorRoute,      // /$dominio/chat/monitor
  	  DominioSignupRoute,            // /$dominio/signup
    	DominioRecoverPasswordRoute,   // /$dominio/recover-password
     DominioResetPasswordRoute,     // /$dominio/reset-password

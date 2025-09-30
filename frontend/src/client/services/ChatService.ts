@@ -55,6 +55,48 @@ export class ChatService {
         });
     }
     /**
+     * Listar Sesiones Por Usuario
+     * @param userId Usuario dueño de las sesiones
+     * @returns ChatSessionRead Successful Response
+     * @throws ApiError
+     */
+    public static chatListarSesionesPorUsuario(
+        userId: string,
+    ): CancelablePromise<Array<ChatSessionRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/chat/sesiones',
+            query: {
+                'user_id': userId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Listar Mensajes De Sesion
+     * @param sesionId
+     * @returns ChatMessageRead Successful Response
+     * @throws ApiError
+     */
+    public static chatListarMensajesDeSesion(
+        sesionId: string,
+    ): CancelablePromise<Array<ChatMessageRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/chat/sesiones/{sesion_id}/mensajes',
+            path: {
+                'sesion_id': sesionId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Get Current Session History
      * @param canal
      * @param canalId

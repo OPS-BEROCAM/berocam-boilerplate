@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path, Request
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path, Request, Query
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from uuid import uuid4
+from uuid import uuid4, UUID
 from app.models.usuario_canal import CanalAcceso
 from app.services.agent_executor import procesar_mensaje_chat 
 from app.api.deps import get_db, get_current_user, get_empresa_actual
@@ -11,10 +11,10 @@ from app.crud import (
     create_message,
     get_user_history,
     get_current_session_messages,
-
+    get_session_messages,
 )
 from app.schemas import ChatMessageRead, ChatSessionRead, ChatRequest
-from app.models import User, Item, Empresa
+from app.models import User, Item, Empresa, ChatSession
 from app.services.meta_service import send_meta_message
 from fastapi.responses import PlainTextResponse
 
@@ -92,6 +92,37 @@ def get_history(
 
     sessions = get_user_history(db, user_id=user_id)
     return [ChatSessionRead.model_validate(s) for s in sessions]
+
+# Lista de sesiones por usuario (requiere privilegio de operador/admin)
+@router.get("/sesiones", response_model=List[ChatSessionRead])
+def listar_sesiones_por_usuario(
+    user_id: UUID = Query(..., description="Usuario dueño de las sesiones"),
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual),
+    current_user: User = Depends(get_current_user),
+):
+    # Aquí valida permisos según tu lógica (admin/operador). Ejemplo:
+    # if not is_admin(current_user) and (current_user.role.name or "").lower() != "operador":
+    #     raise HTTPException(status_code=403, detail="Sin privilegios")
+    sesiones = get_user_history(db, user_id=user_id)
+    return [ChatSessionRead.model_validate(s) for s in sesiones]
+
+# Mensajes por sesión concreta
+@router.get("/sesiones/{sesion_id}/mensajes", response_model=List[ChatMessageRead])
+def listar_mensajes_de_sesion(
+    sesion_id: UUID,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual),
+    current_user: User = Depends(get_current_user),
+):
+    # (opcional pero recomendado) Valida que la sesión es de la empresa actual
+    ses = db.get(ChatSession, sesion_id)
+    if not ses or ses.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+
+    mensajes = get_session_messages(db, session_id=sesion_id)
+    return [ChatMessageRead.model_validate(m) for m in mensajes]
+
 
 # 📜 Mensajes de la sesión actual de canal
 @router.get("/current-session", response_model=List[ChatMessageRead])

@@ -9,6 +9,7 @@ import {
   FiSettings,
   FiUsers,
   FiPlus,
+  FiMessageCircle, // <-- importado para Monitor chat
 } from "react-icons/fi"
 import type { IconType } from "react-icons/lib"
 
@@ -41,6 +42,11 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
     { icon: FiSettings, title: "Mi perfil", to: "/$dominio/settings" },
   ]
 
+  // Monitor chat debajo de Opciones (solo operador/admin)
+  if (role === "operador" || role === "admin") {
+    baseItems.splice(1, 0, { icon: FiMessageCircle, title: "Monitor chat", to: "/$dominio/chat/monitor" })
+  }
+
   // Solo OPERADOR
   const planningItems: Item[] =
     role === "operador"
@@ -52,7 +58,6 @@ const SidebarItems = ({ onClose }: SidebarItemsProps) => {
           { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" },
           { icon: FiUsers, title: "Recursos", to: "/$dominio/planning/resources" },
           { icon: FiSettings, title: "Configuración", to: "/$dominio/planning/settings" },
-          //{ icon: FiCalendar, title: "Nueva asignación", to: "/$dominio/planning/new" },
         ]
       : []
 
