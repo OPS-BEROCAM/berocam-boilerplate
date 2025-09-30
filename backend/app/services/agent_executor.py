@@ -204,7 +204,7 @@ prompt_base_dict: dict [str, str] = {
                   
 }   
 
-prompt_servicios =  """
+prompt_servicios_old =  """
 El horario de servicio de lunes a viernes es de 8 am a 4 pm, de lunes a viernes. Los s sábados de 8 am a 1 pm.
 Olística ofrece los siguientes servicio: 
 Servicio de Limpieza General Básica: 
@@ -435,6 +435,34 @@ En la zona Este de República Dominicana, las siguientes zonas:Punta Cana, Báva
 
 
 """
+ 
+from app.services.servicio_catalog_readable import build_llm_catalog_readable 
+
+prompt_servicios ="""
+"Zonas de Cobertura 
+Dentro de Santo Domingo, Distrito Nacional,  las siguientes zonas: 
+• Piantini 
+• Serralle 
+• Evaristo Morales 
+• Naco 
+• Esperilla 
+• El vergel 
+• La Julia 
+• El millón 
+• Mirador sur 
+• Los prados 
+• Cacicazgos 
+• Bella vista 
+• Paraíso 
+• Arroyo hondo 
+• Ensanche la fe 
+• Máximo Gómez 
+• Los próceres 
+• La independencia 
+• Julieta Morales
+En la zona Este de República Dominicana, las siguientes zonas:Punta Cana, Bávaro, Cap Cana,Vista Cana,Downtown, Pueblo Bávaro
+Cualquier área fuera de estas zonas, redirigir a operador humano.
+"""
 
 
 prompt_total  = prompt_base_dict["olistica"] + prompt_tools_bridge + prompt_servicios
@@ -609,7 +637,8 @@ def procesar_mensaje_chat(
         uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id)
         user_id = uc.user_id
 
-
+    prompt_servicios = build_llm_catalog_readable(db,empresa_id)
+    print(prompt_servicios)
     # Obtener o crear sesión
     session_db,is_new_session = get_or_create_session_for_today(
         db,
@@ -646,9 +675,11 @@ def procesar_mensaje_chat(
         pass
     # Construir system preamble solo en el primer turno de la sesión
     
+    
+    
     system_preamble = (
         f"{get_local_datetime_string(timezone)}  "
-        + prompt_total
+        + prompt_total + prompt_servicios
        
     )
     #  Políticas y flags (puedes parametrizarlas)
