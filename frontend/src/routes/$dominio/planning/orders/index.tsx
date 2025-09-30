@@ -5,7 +5,7 @@
 import { createRoute, useNavigate } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../../_layout"
 import { useMemo, useState } from "react"
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import {
   Box,
   Button,
@@ -19,17 +19,14 @@ import {
   Text,
   chakra,
   Input,
-  NativeSelect,
 } from "@chakra-ui/react"
 import {
   OrdenServicioService,
   ServiciosService,
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
-import useCustomToast from "@/hooks/useCustomToast"
 
 const Select = chakra("select")
-type UUID = string
 
 export const DominioPlanningOrdersListRoute = createRoute({
   path: "/planning/orders",
@@ -50,8 +47,6 @@ const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) :
 function OrdersListPage() {
   const dominio = useDominio()
   const navigate = useNavigate()
-  const qc = useQueryClient()
-  const { showSuccessToast, showErrorToast } = useCustomToast()
 
   const { data: servicios } = useQuery({
     queryKey: ["servicios"],
@@ -103,19 +98,19 @@ function OrdersListPage() {
     return list
   }, [ordenes, q, estado, zonaId])
 
-  const cambiarEstado = useMutation({
-    mutationFn: async (payload: { id: UUID; nuevo_estado: string }) => {
-      return OrdenServicioService.ordenServicioCambiarEstadoOrden(
-        payload.id,
-        { nuevo_estado: payload.nuevo_estado } as any
-      )
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["ordenes"] })
-      showSuccessToast("Estado actualizado")
-    },
-    onError: () => showErrorToast("No se pudo cambiar el estado"),
-  })
+  // const cambiarEstado = useMutation({
+  //   mutationFn: async (payload: { id: UUID; nuevo_estado: string }) => {
+  //     return OrdenServicioService.ordenServicioCambiarEstadoOrden(
+  //       payload.id,
+  //       { nuevo_estado: payload.nuevo_estado } as any
+  //     )
+  //   },
+  //   onSuccess: () => {
+  //     qc.invalidateQueries({ queryKey: ["ordenes"] })
+  //     showSuccessToast("Estado actualizado")
+  //   },
+  //   onError: () => showErrorToast("No se pudo cambiar el estado"),
+  // })
 
   return (
     <Container maxW="full" py={6}>

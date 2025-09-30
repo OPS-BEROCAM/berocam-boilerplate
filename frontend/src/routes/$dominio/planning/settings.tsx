@@ -57,14 +57,14 @@ const pad2 = (n?: number | null) => (n == null ? "" : String(n).padStart(2, "0")
 const dateYMD = (d?: string | null) => (d ? String(d).slice(0, 10) : "—")
 
 // ------- Tipos locales -------
-type OpcionServicio = {
-  id: string
-  servicio_id: string
-  descripcion: string
-  regla_precio?: string | null
-  activo: boolean
-  repetir_cada?: number | null
-}
+// type OpcionServicio = {
+//   id: string
+//   servicio_id: string
+//   descripcion: string
+//   regla_precio?: string | null
+//   activo: boolean
+//   repetir_cada?: number | null
+// }
 
 type OpcionRequisito = {
   id: string
@@ -80,72 +80,72 @@ const apiBase = (OpenAPI as any)?.BASE || ""
 const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
 const baseUrl = String(apiBase).replace(/\/$/, "")
 
-async function listarOpciones(servicioId: string): Promise<OpcionServicio[]> {
-  const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, { credentials: cred as RequestCredentials })
-  if (!r.ok) throw new Error(await r.text())
-  return r.json()
-}
-async function crearOpcion(servicioId: string, data: Partial<OpcionServicio>) {
-  const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, {
-    method: "POST",
-    credentials: cred as RequestCredentials,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  })
-  if (!r.ok) throw new Error(await r.text())
-  return r.json()
-}
-async function actualizarOpcion(opcionId: string, data: Partial<OpcionServicio>) {
-  const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
-    method: "PUT",
-    credentials: cred as RequestCredentials,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  })
-  if (!r.ok) throw new Error(await r.text())
-  return r.json()
-}
-async function eliminarOpcion(opcionId: string) {
-  const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
-    method: "DELETE",
-    credentials: cred as RequestCredentials,
-  })
-  if (!r.ok) throw new Error(await r.text())
-}
+// async function listarOpciones(servicioId: string): Promise<OpcionServicio[]> {
+//   const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, { credentials: cred as RequestCredentials })
+//   if (!r.ok) throw new Error(await r.text())
+//   return r.json()
+// }
+// async function crearOpcion(servicioId: string, data: Partial<OpcionServicio>) {
+//   const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, {
+//     method: "POST",
+//     credentials: cred as RequestCredentials,
+//     headers: { "Content-Type": "application/json" },
+//     body: JSON.stringify(data),
+//   })
+//   if (!r.ok) throw new Error(await r.text())
+//   return r.json()
+// }
+// async function actualizarOpcion(opcionId: string, data: Partial<OpcionServicio>) {
+//   const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
+//     method: "PUT",
+//     credentials: cred as RequestCredentials,
+//     headers: { "Content-Type": "application/json" },
+//     body: JSON.stringify(data),
+//   })
+//   if (!r.ok) throw new Error(await r.text())
+//   return r.json()
+// }
+// async function eliminarOpcion(opcionId: string) {
+//   const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
+//     method: "DELETE",
+//     credentials: cred as RequestCredentials,
+//   })
+//   if (!r.ok) throw new Error(await r.text())
+// }
 
-async function listarRequisitosOpcion(opcionId: string): Promise<OpcionRequisito[]> {
-  const r = await fetch(`${baseUrl}/requisitos-opcion?opcion_servicio_id=${opcionId}`, { credentials: cred as RequestCredentials })
-  if (!r.ok) throw new Error(await r.text())
-  return r.json()
-}
-async function crearRequisitoEnOpcion(opcionId: string, data: Omit<OpcionRequisito, "id" | "opcion_servicio_id">) {
-  const r = await fetch(`${baseUrl}/requisitos-opcion`, {
-    method: "POST",
-    credentials: cred as RequestCredentials,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ opcion_servicio_id: opcionId, ...data }),
-  })
-  if (!r.ok) throw new Error(await r.text())
-  return r.json()
-}
+// async function listarRequisitosOpcion(opcionId: string): Promise<OpcionRequisito[]> {
+//   const r = await fetch(`${baseUrl}/requisitos-opcion?opcion_servicio_id=${opcionId}`, { credentials: cred as RequestCredentials })
+//   if (!r.ok) throw new Error(await r.text())
+//   return r.json()
+// }
+// async function crearRequisitoEnOpcion(opcionId: string, data: Omit<OpcionRequisito, "id" | "opcion_servicio_id">) {
+//   const r = await fetch(`${baseUrl}/requisitos-opcion`, {
+//     method: "POST",
+//     credentials: cred as RequestCredentials,
+//     headers: { "Content-Type": "application/json" },
+//     body: JSON.stringify({ opcion_servicio_id: opcionId, ...data }),
+//   })
+//   if (!r.ok) throw new Error(await r.text())
+//   return r.json()
+// }
 // incluye opcion_servicio_id en el PUT
-async function actualizarRequisito(
-  requisitoId: string,
-  opcionId: string,
-  data: Partial<OpcionRequisito>
-) {
-  const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
-    method: "PUT",
-    credentials: cred as RequestCredentials,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      opcion_servicio_id: opcionId,   // <- requerido por el backend
-      ...data,
-    }),
-  })
-  if (!r.ok) throw new Error(await r.text())
-  return r.json()
-}
+// async function actualizarRequisito(
+//   requisitoId: string,
+//   opcionId: string,
+//   data: Partial<OpcionRequisito>
+// ) {
+//   const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
+//     method: "PUT",
+//     credentials: cred as RequestCredentials,
+//     headers: { "Content-Type": "application/json" },
+//     body: JSON.stringify({
+//       opcion_servicio_id: opcionId,   // <- requerido por el backend
+//       ...data,
+//     }),
+//   })
+//   if (!r.ok) throw new Error(await r.text())
+//   return r.json()
+// }
 
 async function eliminarRequisito(requisitoId: string) {
   const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
@@ -480,10 +480,10 @@ function ServicioModal({
   const toNullIfEmpty = (v?: string | null) =>
     v && String(v).trim() !== "" ? v : null
   // Convierte a entero positivo o cero
-  const toIntOrZero = (v: any) => {
-    const n = Number(v)
-    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0 // 0 = sin repetición
-  }
+  // const toIntOrZero = (v: any) => {
+  //   const n = Number(v)
+  //   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0 // 0 = sin repetición
+  // }
 
   const createMutation = useMutation({
     mutationFn: (data: ServicioForm) =>
