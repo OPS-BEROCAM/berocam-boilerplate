@@ -27,7 +27,6 @@ api_router.include_router(recurso.router)
 api_router.include_router(servicio_asignado.router)
 api_router.include_router(zona_geografica.router)
 api_router.include_router(disponibilidad.router)
-api_router.include_router(festivos.router) 
 api_router.include_router(help_request.router) 
  
 api_router.include_router(festivos.router) 
