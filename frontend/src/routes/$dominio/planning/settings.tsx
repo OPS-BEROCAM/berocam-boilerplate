@@ -56,16 +56,6 @@ const hhmmToApi = (t: string) => (t?.length === 5 ? `${t}:00` : t || "")
 const pad2 = (n?: number | null) => (n == null ? "" : String(n).padStart(2, "0"))
 const dateYMD = (d?: string | null) => (d ? String(d).slice(0, 10) : "—")
 
-// ------- Tipos locales -------
-// type OpcionServicio = {
-//   id: string
-//   servicio_id: string
-//   descripcion: string
-//   regla_precio?: string | null
-//   activo: boolean
-//   repetir_cada?: number | null
-// }
-
 type OpcionRequisito = {
   id: string
   opcion_servicio_id: string
@@ -75,77 +65,10 @@ type OpcionRequisito = {
   buffer: number
 }
 
-// ------- Helpers API (para opciones y requisitos por opción) -------
+// ------- Helpers API -------
 const apiBase = (OpenAPI as any)?.BASE || ""
 const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
 const baseUrl = String(apiBase).replace(/\/$/, "")
-
-// async function listarOpciones(servicioId: string): Promise<OpcionServicio[]> {
-//   const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, { credentials: cred as RequestCredentials })
-//   if (!r.ok) throw new Error(await r.text())
-//   return r.json()
-// }
-// async function crearOpcion(servicioId: string, data: Partial<OpcionServicio>) {
-//   const r = await fetch(`${baseUrl}/opciones-servicio/servicios/${servicioId}/opciones`, {
-//     method: "POST",
-//     credentials: cred as RequestCredentials,
-//     headers: { "Content-Type": "application/json" },
-//     body: JSON.stringify(data),
-//   })
-//   if (!r.ok) throw new Error(await r.text())
-//   return r.json()
-// }
-// async function actualizarOpcion(opcionId: string, data: Partial<OpcionServicio>) {
-//   const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
-//     method: "PUT",
-//     credentials: cred as RequestCredentials,
-//     headers: { "Content-Type": "application/json" },
-//     body: JSON.stringify(data),
-//   })
-//   if (!r.ok) throw new Error(await r.text())
-//   return r.json()
-// }
-// async function eliminarOpcion(opcionId: string) {
-//   const r = await fetch(`${baseUrl}/opciones-servicio/${opcionId}`, {
-//     method: "DELETE",
-//     credentials: cred as RequestCredentials,
-//   })
-//   if (!r.ok) throw new Error(await r.text())
-// }
-
-// async function listarRequisitosOpcion(opcionId: string): Promise<OpcionRequisito[]> {
-//   const r = await fetch(`${baseUrl}/requisitos-opcion?opcion_servicio_id=${opcionId}`, { credentials: cred as RequestCredentials })
-//   if (!r.ok) throw new Error(await r.text())
-//   return r.json()
-// }
-// async function crearRequisitoEnOpcion(opcionId: string, data: Omit<OpcionRequisito, "id" | "opcion_servicio_id">) {
-//   const r = await fetch(`${baseUrl}/requisitos-opcion`, {
-//     method: "POST",
-//     credentials: cred as RequestCredentials,
-//     headers: { "Content-Type": "application/json" },
-//     body: JSON.stringify({ opcion_servicio_id: opcionId, ...data }),
-//   })
-//   if (!r.ok) throw new Error(await r.text())
-//   return r.json()
-// }
-// incluye opcion_servicio_id en el PUT
-// async function actualizarRequisito(
-//   requisitoId: string,
-//   opcionId: string,
-//   data: Partial<OpcionRequisito>
-// ) {
-//   const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
-//     method: "PUT",
-//     credentials: cred as RequestCredentials,
-//     headers: { "Content-Type": "application/json" },
-//     body: JSON.stringify({
-//       opcion_servicio_id: opcionId,   // <- requerido por el backend
-//       ...data,
-//     }),
-//   })
-//   if (!r.ok) throw new Error(await r.text())
-//   return r.json()
-// }
 
 async function eliminarRequisito(requisitoId: string) {
   const r = await fetch(`${baseUrl}/requisitos-opcion/${requisitoId}`, {
@@ -159,13 +82,10 @@ async function eliminarRequisito(requisitoId: string) {
 type Festivo = {
   id: string
   zona_id: string | null
-  // opción A
-  fecha?: string | null // YYYY-MM-DD
-  // opción B
+  fecha?: string | null
   recurrente?: boolean
   dia?: number | null
   mes?: number | null
-  // extras
   descripcion?: string | null
   activo?: boolean | null
 }
@@ -179,6 +99,7 @@ type ServicioForm = {
   fecha_inicio?: string | null   // YYYY-MM-DD
   fecha_fin?: string | null      // YYYY-MM-DD
   activo?: boolean | null
+  orden?: number | null          // ⬅️ nuevo
 }
 
 export const DominioPlanningSettingsRoute = createRoute({
@@ -349,7 +270,6 @@ function ZonaModal({
                 </Field>
 
                 <HStack>
-                  {/* Jornada L-V */}
                   <Field label="Inicio de jornada" required>
                     <Input type="time" step={60} {...register("jornada_inicio", { required: true })} />
                   </Field>
@@ -357,7 +277,7 @@ function ZonaModal({
                     <Input type="time" step={60} {...register("jornada_fin", { required: true })} />
                   </Field>
                 </HStack>
-                {/* --- SÁBADO --- */}
+
                 <Box borderWidth="1px" borderRadius="lg" p={3}>
                   <HStack justify="space-between">
                     <Heading size="sm">Sábado</Heading>
@@ -368,25 +288,14 @@ function ZonaModal({
                   </HStack>
                   <HStack mt={3}>
                     <Field label="Inicio">
-                      <Input
-                        type="time"
-                        step={60}
-                        disabled={!methods.watch("sabado_habil")}
-                        {...methods.register("sabado_inicio")}
-                      />
+                      <Input type="time" step={60} disabled={!methods.watch("sabado_habil")} {...methods.register("sabado_inicio")} />
                     </Field>
                     <Field label="Fin">
-                      <Input
-                        type="time"
-                        step={60}
-                        disabled={!methods.watch("sabado_habil")}
-                        {...methods.register("sabado_fin")}
-                      />
+                      <Input type="time" step={60} disabled={!methods.watch("sabado_habil")} {...methods.register("sabado_fin")} />
                     </Field>
                   </HStack>
                 </Box>
 
-                {/* --- DOMINGO --- */}
                 <Box borderWidth="1px" borderRadius="lg" p={3}>
                   <HStack justify="space-between">
                     <Heading size="sm">Domingo</Heading>
@@ -397,24 +306,14 @@ function ZonaModal({
                   </HStack>
                   <HStack mt={3}>
                     <Field label="Inicio">
-                      <Input
-                        type="time"
-                        step={60}
-                        disabled={!methods.watch("domingo_habil")}
-                        {...methods.register("domingo_inicio")}
-                      />
+                      <Input type="time" step={60} disabled={!methods.watch("domingo_habil")} {...methods.register("domingo_inicio")} />
                     </Field>
                     <Field label="Fin">
-                      <Input
-                        type="time"
-                        step={60}
-                        disabled={!methods.watch("domingo_habil")}
-                        {...methods.register("domingo_fin")}
-                      />
+                      <Input type="time" step={60} disabled={!methods.watch("domingo_habil")} {...methods.register("domingo_fin")} />
                     </Field>
                   </HStack>
                 </Box>
-                {/* --- FESTIVO --- */}
+
                 <Box borderWidth="1px" borderRadius="lg" p={3}>
                   <HStack justify="space-between">
                     <Heading size="sm">Festivo</Heading>
@@ -425,20 +324,10 @@ function ZonaModal({
                   </HStack>
                   <HStack mt={3}>
                     <Field label="Inicio">
-                      <Input
-                        type="time"
-                        step={60}
-                        disabled={!methods.watch("festivo_habil")}
-                        {...methods.register("festivo_inicio")}
-                      />
+                      <Input type="time" step={60} disabled={!methods.watch("festivo_habil")} {...methods.register("festivo_inicio")} />
                     </Field>
                     <Field label="Fin">
-                      <Input
-                        type="time"
-                        step={60}
-                        disabled={!methods.watch("festivo_habil")}
-                        {...methods.register("festivo_fin")}
-                      />
+                      <Input type="time" step={60} disabled={!methods.watch("festivo_habil")} {...methods.register("festivo_fin")} />
                     </Field>
                   </HStack>
                 </Box>
@@ -446,9 +335,7 @@ function ZonaModal({
             </DialogBody>
             <DialogFooter gap={2}>
               <Button variant="ghost" onClick={onClose} type="button">Cancelar</Button>
-              <Button type="submit" loading={isSubmitting}>
-                {zona ? "Guardar" : "Crear"}
-              </Button>
+              <Button type="submit" loading={isSubmitting}>{zona ? "Guardar" : "Crear"}</Button>
             </DialogFooter>
           </form>
         </FormProvider>
@@ -482,6 +369,7 @@ function ServicioModal({
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
+      orden: (servicio as any)?.orden ?? 0,
     },
     mode: "onBlur",
   })
@@ -496,17 +384,12 @@ function ServicioModal({
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
+      orden: (servicio as any)?.orden ?? 0,
     })
   }, [servicio, reset])
 
-  // Convierte cadenas vacías a null
   const toNullIfEmpty = (v?: string | null) =>
     v && String(v).trim() !== "" ? v : null
-  // Convierte a entero positivo o cero
-  // const toIntOrZero = (v: any) => {
-  //   const n = Number(v)
-  //   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0 // 0 = sin repetición
-  // }
 
   const createMutation = useMutation({
     mutationFn: (data: ServicioForm) =>
@@ -518,6 +401,7 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
+        orden: (data.orden ?? 0) as any,      
       }),
     onSuccess: () => {
       showSuccessToast("Servicio creado")
@@ -538,6 +422,7 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
+        orden: (data.orden ?? 0) as any,      // ⬅️
       }),
     onSuccess: () => {
       showSuccessToast("Servicio actualizado")
@@ -547,7 +432,6 @@ function ServicioModal({
     },
     onError: () => showErrorToast("No se pudo actualizar el servicio"),
   })
-
 
   const onSubmit = (values: ServicioForm) => {
     if (servicio?.id) return updateMutation.mutate(values)
@@ -576,6 +460,19 @@ function ServicioModal({
                 <Field label="Condiciones especiales">
                   <Input {...register("condiciones_especiales")} />
                 </Field>
+                <Field label="Orden">
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    {...register("orden", {
+                      setValueAs: (v) => {
+                        const n = Number(v)
+                        return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0
+                      },
+                    })}
+                  />
+                </Field>
                 <HStack>
                   <Field label="Fecha inicio">
                     <Input type="date" {...register("fecha_inicio", {
@@ -589,17 +486,19 @@ function ServicioModal({
                     />
                   </Field>
                 </HStack>
-                <Checkbox checked={!!methods.watch("activo")}
+                <Checkbox
+                  checked={!!methods.watch("activo")}
                   onCheckedChange={({ checked }) =>
                     methods.setValue("activo", Boolean(checked), { shouldDirty: true })
-                  }>Activo</Checkbox>
+                  }
+                >
+                  Activo
+                </Checkbox>
               </VStack>
             </DialogBody>
             <DialogFooter gap={2}>
               <Button variant="ghost" onClick={onClose} type="button">Cancelar</Button>
-              <Button type="submit" loading={isSubmitting}>
-                {servicio ? "Guardar" : "Crear"}
-              </Button>
+              <Button type="submit" loading={isSubmitting}>{servicio ? "Guardar" : "Crear"}</Button>
             </DialogFooter>
           </form>
         </FormProvider>
@@ -626,12 +525,19 @@ function OpcionModal({
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
-  const methods = useForm<{ descripcion: string; regla_precio?: string | null; activo: boolean; repetir_cada?: number | null }>({
+  const methods = useForm<{
+    descripcion: string
+    regla_precio?: string | null
+    activo: boolean
+    repetir_cada?: number | null
+    orden?: number | null          // ⬅️ nuevo
+  }>({
     defaultValues: {
       descripcion: opcion?.descripcion ?? "",
       regla_precio: opcion?.regla_precio ?? "",
       activo: Boolean(opcion?.activo),
       repetir_cada: (opcion as any)?.repetir_cada ?? null,
+      orden: (opcion as any)?.orden ?? 0,   // ⬅️
     },
     mode: "onBlur",
   })
@@ -643,16 +549,24 @@ function OpcionModal({
       regla_precio: opcion?.regla_precio ?? "",
       activo: Boolean(opcion?.activo),
       repetir_cada: (opcion as any)?.repetir_cada ?? null,
+      orden: (opcion as any)?.orden ?? 0,   // ⬅️
     })
   }, [opcion, reset])
 
-  const onSubmit = async (values: { descripcion: string; regla_precio?: string | null; activo: boolean; repetir_cada?: number | null }) => {
+  const onSubmit = async (values: {
+    descripcion: string
+    regla_precio?: string | null
+    activo: boolean
+    repetir_cada?: number | null
+    orden?: number | null
+  }) => {
     try {
       const payload: any = {
         descripcion: values.descripcion,
         regla_precio: values.regla_precio ?? null,
         activo: Boolean(values.activo),
         repetir_cada: values.repetir_cada ?? null,
+        orden: values.orden ?? 0,            // ⬅️
       }
       if (opcion?.id) {
         await OpcionesServicioService.opcionesServicioActualizarOpcion(opcion.id, payload)
@@ -683,26 +597,47 @@ function OpcionModal({
               <Field label="Regla de precio">
                 <Input {...register("regla_precio")} placeholder='Ej: "10€/m2 si > 50 m2"' />
               </Field>
-              <Field label="Repetir cada (días)">
-                <Box w="120px">
-                  <Input
-                    type="number"
-                    min={0}
-                    step={1}
-                    {...register("repetir_cada", {
-                      setValueAs: (v) => {
-                        const n = Number(v)
-                        if (!Number.isFinite(n) || n <= 0) return null   // null o vacío ⇒ sin recurrencia
-                        return Math.trunc(n)
-                      }
-                    })}
-                    placeholder="(vacío = sin repetición)"
-                  />
-                </Box>
-                {Number((methods.watch("repetir_cada") ?? 0)) > 0 && (
-                  <Text fontSize="xs" color="fg.muted">Se programará cada {methods.watch("repetir_cada")} días (hasta 1 año o fecha fin).</Text>
-                )}
-              </Field>
+              <HStack>
+                <Field label="Repetir cada (días)">
+                  <Box w="120px">
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      {...register("repetir_cada", {
+                        setValueAs: (v) => {
+                          const n = Number(v)
+                          if (!Number.isFinite(n) || n <= 0) return null
+                          return Math.trunc(n)
+                        }
+                      })}
+                      placeholder="(vacío = sin repetición)"
+                    />
+                  </Box>
+                </Field>
+                <Field label="Orden">
+                  <Box w="120px">
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      {...register("orden", {
+                        setValueAs: (v) => {
+                          const n = Number(v)
+                          return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0
+                        },
+                      })}
+                    />
+                  </Box>
+                </Field>
+              </HStack>
+
+              {Number((methods.watch("repetir_cada") ?? 0)) > 0 && (
+                <Text fontSize="xs" color="fg.muted">
+                  Se programará cada {methods.watch("repetir_cada")} días (hasta 1 año o fecha fin).
+                </Text>
+              )}
+
               <Checkbox
                 checked={!!activoServicio}
                 onCheckedChange={({ checked }) =>
@@ -711,7 +646,6 @@ function OpcionModal({
               >
                 Activo
               </Checkbox>
-
             </VStack>
           </DialogBody>
           <DialogFooter gap={2}>
@@ -753,9 +687,7 @@ function FestivoModal({
   const methods = useForm<FormFestivo>({
     defaultValues: {
       recurrente: !!festivo?.recurrente,
-      fecha:
-        festivo?.fecha ??
-        new Date().toISOString().slice(0, 10),
+      fecha: festivo?.fecha ?? new Date().toISOString().slice(0, 10),
       dia: festivo?.dia != null ? String(festivo.dia) : "",
       mes: festivo?.mes != null ? String(festivo.mes) : "",
       descripcion: festivo?.descripcion ?? "",
@@ -769,9 +701,7 @@ function FestivoModal({
   useEffect(() => {
     reset({
       recurrente: !!festivo?.recurrente,
-      fecha:
-        festivo?.fecha ??
-        new Date().toISOString().slice(0, 10),
+      fecha: festivo?.fecha ?? new Date().toISOString().slice(0, 10),
       dia: festivo?.dia != null ? String(festivo.dia) : "",
       mes: festivo?.mes != null ? String(festivo.mes) : "",
       descripcion: festivo?.descripcion ?? "",
@@ -784,24 +714,23 @@ function FestivoModal({
     const headers: Record<string, string> = { "Content-Type": "application/json" }
     const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
 
-    // Construcción de payload según recurrente vs fecha concreta
     const payload: any = values.recurrente
       ? {
-        recurrente: true,
-        dia: values.dia ? Number(values.dia) : null,
-        mes: values.mes ? Number(values.mes) : null,
-        fecha: null,
-        descripcion: values.descripcion ?? "",
-        zona_id: zonaId,
-      }
+          recurrente: true,
+          dia: values.dia ? Number(values.dia) : null,
+          mes: values.mes ? Number(values.mes) : null,
+          fecha: null,
+          descripcion: values.descripcion ?? "",
+          zona_id: zonaId,
+        }
       : {
-        recurrente: false,
-        fecha: values.fecha,
-        dia: null,
-        mes: null,
-        descripcion: values.descripcion ?? "",
-        zona_id: zonaId,
-      }
+          recurrente: false,
+          fecha: values.fecha,
+          dia: null,
+          mes: null,
+          descripcion: values.descripcion ?? "",
+          zona_id: zonaId,
+        }
 
     try {
       let resp: Response
@@ -851,22 +780,10 @@ function FestivoModal({
               ) : (
                 <HStack>
                   <Field label="Día" required>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={31}
-                      step={1}
-                      {...register("dia", { required: isRecurrente })}
-                    />
+                    <Input type="number" min={1} max={31} step={1} {...register("dia", { required: isRecurrente })} />
                   </Field>
                   <Field label="Mes" required>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={12}
-                      step={1}
-                      {...register("mes", { required: isRecurrente })}
-                    />
+                    <Input type="number" min={1} max={12} step={1} {...register("mes", { required: isRecurrente })} />
                   </Field>
                 </HStack>
               )}
@@ -923,7 +840,6 @@ function FestivosListModal({
       const resp = await fetch(url, { method: "DELETE", credentials: cred as RequestCredentials })
       if (!resp.ok) throw new Error(await resp.text())
       showSuccessToast("Festivo eliminado")
-      // actualiza tabla del modal y el resumen de la tabla principal
       qc.invalidateQueries({ queryKey: ["festivos-zona", zona.id] });
       qc.invalidateQueries({ queryKey: ["festivos-zona-resumen", zona.id] });
       refetch()
@@ -947,9 +863,7 @@ function FestivosListModal({
         </DialogHeader>
         <DialogBody>
           <Flex justify="end" mb={3}>
-            <Button
-              onClick={() => { setFestivoSel(null); setOpenFestivoModal(true) }}
-            >
+            <Button onClick={() => { setFestivoSel(null); setOpenFestivoModal(true) }}>
               <HStack gap={2}><FiPlus /><span>Nuevo festivo</span></HStack>
             </Button>
           </Flex>
@@ -973,20 +887,10 @@ function FestivosListModal({
                       <Table.Cell>{f.descripcion || "—"}</Table.Cell>
                       <Table.Cell>
                         <HStack justify="end" gap={2}>
-                          <IconButton
-                            aria-label="Editar"
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => { setFestivoSel(f); setOpenFestivoModal(true) }}
-                          >
+                          <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setFestivoSel(f); setOpenFestivoModal(true) }}>
                             <FiEdit2 />
                           </IconButton>
-                          <IconButton
-                            aria-label="Eliminar"
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => deleteFestivo(String(f.id))}
-                          >
+                          <IconButton aria-label="Eliminar" size="xs" variant="ghost" onClick={() => deleteFestivo(String(f.id))}>
                             <FiTrash2 />
                           </IconButton>
                         </HStack>
@@ -1006,7 +910,6 @@ function FestivosListModal({
           <Button variant="subtle" onClick={onClose}>Cerrar</Button>
         </DialogFooter>
 
-        {/* Modal alta/edición */}
         <FestivoModal
           isOpen={openFestivoModal}
           onClose={() => setOpenFestivoModal(false)}
@@ -1163,46 +1066,27 @@ export default function PlanningSettingsServicesPage() {
 
   const deleteZonaCascade = useMutation({
     mutationFn: async (id: string) => {
-      // 1) Intento directo (si el backend ya hace cascade, valdrá con esto)
       try {
         await ZonasGeograficasService.zonasGeograficasEliminarZona(id)
         return
-      } catch {
-        // seguimos al fallback
-      }
-
-      // 2) Fallback: eliminar festivos asociados a la zona
+      } catch {}
       try {
-        const festivosResp = await fetch(`${baseUrl}/festivos/?zona_id=${id}`, {
-          credentials: cred as RequestCredentials,
-        })
+        const festivosResp = await fetch(`${baseUrl}/festivos/?zona_id=${id}`, { credentials: cred as RequestCredentials })
         if (festivosResp.ok) {
           const festivos: Array<{ id: string }> = await festivosResp.json()
-          // Borra todos los festivos (no interrumpas si alguno falla)
           await Promise.allSettled(
             festivos.map((f) =>
-              fetch(`${baseUrl}/festivos/${f.id}`, {
-                method: "DELETE",
-                credentials: cred as RequestCredentials,
-              })
+              fetch(`${baseUrl}/festivos/${f.id}`, { method: "DELETE", credentials: cred as RequestCredentials })
             )
           )
         }
-      } catch {
-        // si no pudimos listar/ borrar festivos, igualmente reintentamos borrar la zona
-      }
-
-      // 3) Reintento de borrado de zona (vía fetch para evitar el error de red de axios)
-      const r = await fetch(`${baseUrl}/zonas-geograficas/${id}`, {
-        method: "DELETE",
-        credentials: cred as RequestCredentials,
-      })
+      } catch {}
+      const r = await fetch(`${baseUrl}/zonas-geograficas/${id}`, { method: "DELETE", credentials: cred as RequestCredentials })
       if (!r.ok) throw new Error(await r.text())
     },
     onSuccess: (_data, id) => {
-      showSuccessToast("Zona eliminada")
+      showSuccessToast("Zona eliminado")
       qc.invalidateQueries({ queryKey: ["zonas"] })
-      // refrescar resúmenes/ listas de festivos relacionadas
       qc.invalidateQueries({ queryKey: ["festivos-zona", id] })
       qc.invalidateQueries({ queryKey: ["festivos-zona-resumen", id] })
     },
@@ -1210,7 +1094,6 @@ export default function PlanningSettingsServicesPage() {
       showErrorToast(e?.message || "No se pudo eliminar la zona")
     },
   })
-
 
   // SERVICIOS
   const { data: servicios, isLoading: loadingServicios } = useQuery({
@@ -1223,7 +1106,6 @@ export default function PlanningSettingsServicesPage() {
   const [openServicioModal, setOpenServicioModal] = useState(false)
   const [openDeleteServicio, setOpenDeleteServicio] = useState(false)
   const [servicioDel, setServicioDel] = useState<ServicioOut | null>(null)
-
 
   const deleteServicio = useMutation({
     mutationFn: (id: string) => ServiciosService.serviciosEliminarServicio(id),
@@ -1250,14 +1132,12 @@ export default function PlanningSettingsServicesPage() {
   const [reqToDelete, setReqToDelete] = useState<OpcionRequisito | null>(null)
   const [openConfirmDeleteReq, setOpenConfirmDeleteReq] = useState(false)
 
-  // Opciones del servicio seleccionado
   const { data: opciones, isLoading: loadingOpciones } = useQuery({
     queryKey: ["opciones", servicioSel?.id],
     queryFn: () => OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(servicioSel!.id),
     staleTime: 60_000,
   })
 
-  // Requisitos de la opción seleccionada
   const { data: requisitosOpcion, isLoading: loadingReqsOpcion } = useQuery({
     queryKey: ["requisitos-opcion", opcionSel?.id],
     queryFn: () => RequisitosOpcionService.requisitosOpcionListarRequisitos(opcionSel!.id),
@@ -1321,10 +1201,7 @@ export default function PlanningSettingsServicesPage() {
                   </Table.Header>
                   <Table.Body>
                     {(zonas ?? []).map((z) => (
-                      <Table.Row
-                        key={z.id}
-                        _hover={{ bg: "gray.50" }}
-                      >
+                      <Table.Row key={z.id} _hover={{ bg: "gray.50" }}>
                         <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
                           <Text fontWeight="semibold">{z.nombre}</Text>
                         </Table.Cell>
@@ -1335,9 +1212,7 @@ export default function PlanningSettingsServicesPage() {
                         </Table.Cell>
                         <Table.Cell textAlign="right" onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
                           <VStack align="end" gap={0}>
-                            <Text fontSize="md">
-                              L-V: {apiToHHMM(z.jornada_inicio)} — {apiToHHMM(z.jornada_fin)}
-                            </Text>
+                            <Text fontSize="md">L-V: {apiToHHMM(z.jornada_inicio)} — {apiToHHMM(z.jornada_fin)}</Text>
                             <Text fontSize="medium" color="fg.muted">
                               Sáb: {(z as any)?.sabado_habil
                                 ? `${apiToHHMM((z as any)?.sabado_inicio)} — ${apiToHHMM((z as any)?.sabado_fin)}`
@@ -1353,7 +1228,6 @@ export default function PlanningSettingsServicesPage() {
                           </VStack>
                         </Table.Cell>
 
-                        {/* Festivos (gestión inline por zona) */}
                         <Table.Cell textAlign="right">
                           <FestivosResumenCell
                             zona={z}
@@ -1363,23 +1237,12 @@ export default function PlanningSettingsServicesPage() {
 
                         <Table.Cell>
                           <HStack justify="end" gap={2}>
-                            <IconButton
-                              aria-label="Editar"
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => { setZonaSel(z); setOpenZonaModal(true) }}
-                            >
+                            <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setZonaSel(z); setOpenZonaModal(true) }}>
                               <FiEdit2 />
                             </IconButton>
-                            <IconButton
-                              aria-label="Eliminar"
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => { setZonaToDelete(z); setOpenConfirmDeleteZona(true) }}
-                            >
+                            <IconButton aria-label="Eliminar" size="xs" variant="ghost" onClick={() => { setZonaToDelete(z); setOpenConfirmDeleteZona(true) }}>
                               <FiTrash2 />
                             </IconButton>
-
                           </HStack>
                         </Table.Cell>
                       </Table.Row>
@@ -1413,70 +1276,67 @@ export default function PlanningSettingsServicesPage() {
                 <Flex justify="center" py={8}><Spinner /></Flex>
               ) : (
                 <VStack align="stretch" gap={2}>
-                  {(servicios ?? []).map((s) => (
-                    <Box
-                      key={s.id}
-                      px={3}
-                      py={2}
-                      borderRadius="lg"
-                      bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
-                      _hover={{ bg: "gray.50", cursor: "pointer" }}
-                      onClick={() => { setServicioSel(s); setOpcionSel(null) }}
-                    >
-                      <HStack justify="space-between">
-                        <VStack align="start" gap={1}>
-                          <HStack gap={2}>
-                            <Text fontWeight="semibold">{s.nombre}</Text>
-                            <Badge size="sm" colorScheme={(s as any)?.activo ? "green" : "red"}>
-                              {(s as any)?.activo ? "Activo" : "Inactivo"}
-                            </Badge>
+                  {[...(servicios ?? [])] // ⬅️ orden por `orden`, fallback por nombre
+                    .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre))
+                    .map((s) => (
+                      <Box
+                        key={s.id}
+                        px={3}
+                        py={2}
+                        borderRadius="lg"
+                        bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
+                        _hover={{ bg: "gray.50", cursor: "pointer" }}
+                        onClick={() => { setServicioSel(s); setOpcionSel(null) }}
+                      >
+                        <HStack justify="space-between">
+                          <VStack align="start" gap={1}>
+                            <HStack gap={2}>
+                              <Text fontWeight="semibold">{s.nombre}</Text>
+                              <Badge size="sm" colorScheme={(s as any)?.activo ? "green" : "red"}>
+                                {(s as any)?.activo ? "Activo" : "Inactivo"}
+                              </Badge>
+                              {(s as any)?.orden != null && <Badge size="sm">#{(s as any).orden}</Badge>}
+                            </HStack>
+                            {(s as any)?.descripcion && (
+                              <Text fontSize="sm" color="gray.600">{(s as any).descripcion}</Text>
+                            )}
+                            {((s as any)?.fecha_inicio || (s as any)?.fecha_fin) && (
+                              <Text fontSize="xs" color="gray.600">
+                                Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
+                              </Text>
+                            )}
+                            {(s as any)?.restricciones_cobertura && (
+                              <Text fontSize="xs" color="gray.600">Restricciones: {(s as any).restricciones_cobertura}</Text>
+                            )}
+                            {(s as any)?.condiciones_especiales && (
+                              <Text fontSize="xs" color="gray.600">Condiciones: {(s as any).condiciones_especiales}</Text>
+                            )}
+                          </VStack>
+                          <HStack>
+                            <span title="Editar servicio">
+                              <IconButton
+                                aria-label="Editar"
+                                size="xs"
+                                onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
+                                variant="ghost"
+                              >
+                                <FiEdit2 />
+                              </IconButton>
+                            </span>
+                            <span title="Eliminar servicio">
+                              <IconButton
+                                aria-label="Eliminar"
+                                size="xs"
+                                onClick={(e) => { e.stopPropagation(); setServicioDel(s); setOpenDeleteServicio(true) }}
+                                variant="ghost"
+                              >
+                                <FiTrash2 />
+                              </IconButton>
+                            </span>
                           </HStack>
-                          {(s as any)?.descripcion && (
-                            <Text fontSize="sm" color="gray.600">
-                              {(s as any).descripcion}
-                            </Text>
-                          )}
-                          {((s as any)?.fecha_inicio || (s as any)?.fecha_fin) && (
-                            <Text fontSize="xs" color="gray.600">
-                              Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
-                            </Text>
-                          )}
-                          {(s as any)?.restricciones_cobertura && (
-                            <Text fontSize="xs" color="gray.600">
-                              Restricciones: {(s as any).restricciones_cobertura}
-                            </Text>
-                          )}
-                          {(s as any)?.condiciones_especiales && (
-                            <Text fontSize="xs" color="gray.600">
-                              Condiciones: {(s as any).condiciones_especiales}
-                            </Text>
-                          )}
-                        </VStack>
-                        <HStack>
-                          <span title="Editar servicio">
-                            <IconButton
-                              aria-label="Editar"
-                              size="xs"
-                              onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
-                              variant="ghost"
-                            >
-                              <FiEdit2 />
-                            </IconButton>
-                          </span>
-                          <span title="Eliminar servicio">
-                            <IconButton
-                              aria-label="Eliminar"
-                              size="xs"
-                              onClick={(e) => { e.stopPropagation(); setServicioDel(s); setOpenDeleteServicio(true) }}
-                              variant="ghost"
-                            >
-                              <FiTrash2 />
-                            </IconButton>
-                          </span>
                         </HStack>
-                      </HStack>
-                    </Box>
-                  ))}
+                      </Box>
+                    ))}
                   {(servicios ?? []).length === 0 && (
                     <Text color="gray.600">No hay servicios aún. Crea el primero.</Text>
                   )}
@@ -1499,48 +1359,42 @@ export default function PlanningSettingsServicesPage() {
                 <Flex justify="center" py={8}><Spinner /></Flex>
               ) : (
                 <VStack align="stretch" gap={2}>
-                  {(opciones ?? []).map((o) => (
-                    <Box
-                      key={o.id}
-                      px={3} py={2} borderRadius="lg"
-                      bg={opcionSel?.id === o.id ? "gray.100" : "transparent"}
-                      _hover={{ bg: "gray.50", cursor: "pointer" }}
-                      onClick={() => setOpcionSel(o)}
-                    >
-                      <HStack justify="space-between" align="start">
-                        <VStack align="start" gap={0}>
-                          <HStack gap={2}>
-                            <Text fontWeight="semibold">{o.descripcion}</Text>
-                            <Badge size="sm" colorScheme={o.activo ? "green" : "red"}>
-                              {o.activo ? "Activa" : "Inactiva"}
-                            </Badge>
+                  {[...(opciones ?? [])] // ⬅️ orden por `orden`, fallback por descripción
+                    .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.descripcion.localeCompare(b.descripcion))
+                    .map((o) => (
+                      <Box
+                        key={o.id}
+                        px={3} py={2} borderRadius="lg"
+                        bg={opcionSel?.id === o.id ? "gray.100" : "transparent"}
+                        _hover={{ bg: "gray.50", cursor: "pointer" }}
+                        onClick={() => setOpcionSel(o)}
+                      >
+                        <HStack justify="space-between" align="start">
+                          <VStack align="start" gap={0}>
+                            <HStack gap={2}>
+                              <Text fontWeight="semibold">{o.descripcion}</Text>
+                              <Badge size="sm" colorScheme={o.activo ? "green" : "red"}>{o.activo ? "Activa" : "Inactiva"}</Badge>
+                              {(o as any)?.orden != null && <Badge size="sm">#{(o as any).orden}</Badge>}
+                            </HStack>
+                            <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
+                            {Number((o as any)?.repetir_cada ?? 0) > 0 && (
+                              <Text fontSize="xs" color="gray.600">Repite: cada {(o as any).repetir_cada} día(s)</Text>
+                            )}
+                          </VStack>
+
+                          <HStack>
+                            <IconButton aria-label="Editar" size="xs" variant="ghost"
+                              onClick={(e) => { e.stopPropagation(); setOpcionSel(o); setOpenOpcionModal(true) }}>
+                              <FiEdit2 />
+                            </IconButton>
+                            <IconButton aria-label="Eliminar" size="xs" variant="ghost"
+                              onClick={(e) => { e.stopPropagation(); setOpcionToDelete(o); setOpenConfirmDeleteOpcion(true) }}>
+                              <FiTrash2 />
+                            </IconButton>
                           </HStack>
-                          <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
-                          {Number((o as any)?.repetir_cada ?? 0) > 0 && (
-                            <Text fontSize="xs" color="gray.600">
-                              Repite: cada {(o as any).repetir_cada} día(s)
-                            </Text>
-                          )}
-                        </VStack>
-
-                        <HStack>
-                          <IconButton
-                            aria-label="Editar" size="xs" variant="ghost"
-                            onClick={(e) => { e.stopPropagation(); setOpcionSel(o); setOpenOpcionModal(true) }}
-                          >
-                            <FiEdit2 />
-                          </IconButton>
-                          <IconButton
-                            aria-label="Eliminar" size="xs" variant="ghost"
-                            onClick={(e) => { e.stopPropagation(); setOpcionToDelete(o); setOpenConfirmDeleteOpcion(true) }}
-                          >
-                            <FiTrash2 />
-                          </IconButton>
-
                         </HStack>
-                      </HStack>
-                    </Box>
-                  ))}
+                      </Box>
+                    ))}
                   {(opciones ?? []).length === 0 && <Text color="gray.600">No hay opciones. Crea la primera.</Text>}
                 </VStack>
               )}
@@ -1563,7 +1417,6 @@ export default function PlanningSettingsServicesPage() {
                 <>
                   <Box overflowX="auto">
                     <Table.Root minW="300px">
-
                       <Table.Header>
                         <Table.Row>
                           <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
@@ -1585,12 +1438,8 @@ export default function PlanningSettingsServicesPage() {
                                 <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
                                   <FiEdit2 />
                                 </IconButton>
-                                <IconButton
-                                  aria-label="Eliminar"
-                                  size="xs"
-                                  variant="ghost"
-                                  onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}
-                                >
+                                <IconButton aria-label="Eliminar" size="xs" variant="ghost"
+                                  onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}>
                                   <FiTrash2 />
                                 </IconButton>
                               </HStack>
@@ -1627,7 +1476,6 @@ export default function PlanningSettingsServicesPage() {
         onSaved={() => { }}
       />
 
-      {/* Modal de gestión de festivos por zona (desde la columna "Festivos") */}
       {zonaFestivosSel && (
         <FestivosListModal
           isOpen={openFestivosList}
@@ -1657,7 +1505,6 @@ export default function PlanningSettingsServicesPage() {
         }}
       />
 
-
       {servicioSel && (
         <OpcionModal
           isOpen={openOpcionModal}
@@ -1668,21 +1515,16 @@ export default function PlanningSettingsServicesPage() {
         />
       )}
 
-      {/* Modal Requerimiento por opción */}
-      {opcionSel && (
-        <RequerimientoModal
-          isOpen={openReqModal}
-          onClose={() => setOpenReqModal(false)}
-          opcionServicioId={opcionSel.id}
-          req={reqSel}
-          onSaved={() => {
-            // refresca la lista de requisitos de esa opción
-            if (opcionSel?.id) qc.invalidateQueries({ queryKey: ["requisitos-opcion", opcionSel.id] })
-          }}
-        />
-      )}
+      <RequerimientoModal
+        isOpen={openReqModal}
+        onClose={() => setOpenReqModal(false)}
+        opcionServicioId={opcionSel?.id ?? ""}
+        req={reqSel}
+        onSaved={() => {
+          if (opcionSel?.id) qc.invalidateQueries({ queryKey: ["requisitos-opcion", opcionSel.id] })
+        }}
+      />
 
-      {/* Confirmar eliminación de opción (usa ConfirmDialog) */}
       <ConfirmDialog
         open={openConfirmDeleteOpcion}
         title="Eliminar opción"
@@ -1701,7 +1543,6 @@ export default function PlanningSettingsServicesPage() {
         onClose={() => { setOpenConfirmDeleteOpcion(false); setOpcionToDelete(null) }}
       />
 
-      {/* Confirmar eliminación de requerimiento (usa ConfirmDialog) */}
       <ConfirmDialog
         open={openConfirmDeleteReq}
         title="Eliminar requerimiento"
@@ -1720,7 +1561,6 @@ export default function PlanningSettingsServicesPage() {
         onClose={() => { setOpenConfirmDeleteReq(false); setReqToDelete(null) }}
       />
 
-      {/* Confirmación eliminar servicio (usa ConfirmDialog) */}
       <ConfirmDialog
         open={openDeleteServicio}
         title="Eliminar servicio"
@@ -1757,19 +1597,15 @@ function RequerimientoModal({
 }) {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
-  // Cargar recursos para obtener los tipos disponibles
+
   const { data: recursos, isLoading: loadingRecursos } = useQuery({
     queryKey: ["recursos-all"],
-    enabled: isOpen, // solo cuando el modal está abierto
+    enabled: isOpen,
     queryFn: async () => {
-      // 1) Intenta usar el cliente generado
       if ((RecursosService as any)?.recursosListarRecursos) {
         return await (RecursosService as any).recursosListarRecursos()
       }
-      // 2) Fallback a fetch directo
-      const res = await fetch(`${baseUrl}/recursos/`, {
-        credentials: cred as RequestCredentials,
-      })
+      const res = await fetch(`${baseUrl}/recursos/`, { credentials: cred as RequestCredentials })
       if (!res.ok) throw new Error(await res.text())
       return await res.json()
     },
@@ -1785,14 +1621,11 @@ function RequerimientoModal({
           .filter(Boolean)
       )
     ).sort()
-
-    // Si estás editando y el tipo actual no está en la lista, lo inyectamos para que aparezca seleccionado
     if (req?.tipo_recurso && !tipos.includes(req.tipo_recurso)) {
       tipos.unshift(req.tipo_recurso)
     }
     return tipos
   }, [recursos, req?.tipo_recurso])
-
 
   const methods = useForm<{ tipo_recurso: string; cantidad: number; duracion: number; buffer: number }>({
     defaultValues: {
@@ -1817,7 +1650,7 @@ function RequerimientoModal({
   const onSubmit = async (values: ReqForm) => {
     try {
       const payload = {
-        opcion_servicio_id: opcionServicioId,             // <- IMPORTANTE para el PUT
+        opcion_servicio_id: opcionServicioId,
         tipo_recurso: values.tipo_recurso,
         cantidad: Number(values.cantidad),
         duracion: Number(values.duracion),
@@ -1838,7 +1671,6 @@ function RequerimientoModal({
     } catch (err: any) {
       showErrorToast(err?.message || "No se pudo guardar el requerimiento")
     }
-
   }
 
   return (
@@ -1857,10 +1689,7 @@ function RequerimientoModal({
                   ) : (
                     <Box minW="240px">
                       <NativeSelect.Root size="md">
-                        <NativeSelect.Field
-                          {...register("tipo_recurso", { required: "Requerido" })}
-                          aria-required
-                        >
+                        <NativeSelect.Field {...register("tipo_recurso", { required: "Requerido" })} aria-required>
                           <option value="">Selecciona un tipo</option>
                           {(tiposRecurso ?? []).map((t: string) => (
                             <option key={t} value={t}>{t}</option>
@@ -1869,9 +1698,7 @@ function RequerimientoModal({
                         <NativeSelect.Indicator />
                       </NativeSelect.Root>
                       {(!tiposRecurso || tiposRecurso.length === 0) && (
-                        <Text mt={1} fontSize="xs" color="fg.muted">
-                          No hay tipos de recurso definidos aún.
-                        </Text>
+                        <Text mt={1} fontSize="xs" color="fg.muted">No hay tipos de recurso definidos aún.</Text>
                       )}
                     </Box>
                   )}
@@ -1891,9 +1718,7 @@ function RequerimientoModal({
             </DialogBody>
             <DialogFooter gap={2}>
               <Button variant="ghost" onClick={onClose} type="button">Cancelar</Button>
-              <Button type="submit" loading={isSubmitting}>
-                {req ? "Guardar" : "Crear"}
-              </Button>
+              <Button type="submit" loading={isSubmitting}>{req ? "Guardar" : "Crear"}</Button>
             </DialogFooter>
           </form>
         </FormProvider>

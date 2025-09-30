@@ -8,6 +8,8 @@ class OpcionServicioBase(BaseModel):
     regla_precio: Optional[str] = None
     repetir_cada: int | None = Field(default=None, ge=1, description="Frecuencia en días")
     activo: Optional[bool] = True
+    orden: int = 0
+
 
 class OpcionServicioCreate(OpcionServicioBase):
     servicio_id: UUID

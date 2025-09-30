@@ -10,6 +10,7 @@ export type ServicioOut = {
     fecha_inicio?: (string | null);
     fecha_fin?: (string | null);
     activo?: (boolean | null);
+    orden?: number;
     id: string;
     empresa_id: string;
 };

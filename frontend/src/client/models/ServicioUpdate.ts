@@ -10,5 +10,6 @@ export type ServicioUpdate = {
     fecha_inicio?: (string | null);
     fecha_fin?: (string | null);
     activo?: (boolean | null);
+    orden?: number;
 };
 

@@ -12,6 +12,7 @@ class ServicioBase(BaseModel):
     fecha_inicio: Optional[date] = None
     fecha_fin: Optional[date] = None
     activo: Optional[bool] = True
+    orden: int = 0
 
 class ServicioCreate(ServicioBase):
     pass

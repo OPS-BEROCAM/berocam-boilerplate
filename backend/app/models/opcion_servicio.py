@@ -22,6 +22,8 @@ class OpcionServicio(Base):
     descripcion: Mapped[str] = mapped_column(String(200), nullable=False)
     regla_precio: Mapped[Optional[str]] = mapped_column(Text)
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
 
     # Frecuencia en días (None o <=0 ⇒ sin recurrencia)
     repetir_cada: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

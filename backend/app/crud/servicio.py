@@ -9,13 +9,22 @@ class CRUDServicio:
     def get(self, db: Session, id: UUID) -> Optional[Servicio]:
         return db.query(Servicio).filter(Servicio.id == id).first()
 
-    # Listar todos los servicios de una empresa
+    # Listar todos los servicios de una empresa -> ORDENADOS
     def get_multi_by_empresa(self, db: Session, empresa_id: UUID) -> List[Servicio]:
-        return db.query(Servicio).filter(Servicio.empresa_id == empresa_id).all()
+        return (
+            db.query(Servicio)
+              .filter(Servicio.empresa_id == empresa_id)
+              .order_by(Servicio.orden.asc(), Servicio.nombre.asc())
+              .all()
+        )
 
-    # Crear nuevo servicio
+    # Crear nuevo servicio (asegurando orden=0 si no llega)
     def create(self, db: Session, obj_in: ServicioCreate, empresa_id: UUID) -> Servicio:
-        db_obj = Servicio(**obj_in.model_dump(), empresa_id=empresa_id)
+        data = obj_in.model_dump()
+        if data.get("orden") is None:
+            data["orden"] = 0
+
+        db_obj = Servicio(**data, empresa_id=empresa_id)
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)

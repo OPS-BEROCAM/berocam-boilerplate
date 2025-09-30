@@ -10,6 +10,7 @@ export type OpcionServicioRead = {
      */
     repetir_cada?: (number | null);
     activo?: (boolean | null);
+    orden?: number;
     id: string;
     servicio_id: string;
 };

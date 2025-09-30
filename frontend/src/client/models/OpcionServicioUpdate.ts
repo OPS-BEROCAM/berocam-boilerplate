@@ -10,5 +10,6 @@ export type OpcionServicioUpdate = {
      */
     repetir_cada?: (number | null);
     activo?: (boolean | null);
+    orden?: number;
 };
 

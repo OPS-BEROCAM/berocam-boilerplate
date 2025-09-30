@@ -33,6 +33,7 @@ class Servicio(Base):
     fecha_fin: Mapped[Optional[date]] = mapped_column(Date)     # Hasta cuándo está disponible
     
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     # 🔁 Relación con detalles de órdenes
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(

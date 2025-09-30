@@ -1,4 +1,3 @@
-# app/crud/opcion_servicio.py
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from uuid import UUID
@@ -9,8 +8,14 @@ class CRUDOpcionServicio:
     def get(self, db: Session, id: UUID) -> Optional[OpcionServicio]:
         return db.query(OpcionServicio).filter(OpcionServicio.id == id).first()
 
+    # Listar opciones del servicio -> ORDENADAS
     def get_multi_by_servicio(self, db: Session, servicio_id: UUID) -> List[OpcionServicio]:
-        return db.query(OpcionServicio).filter(OpcionServicio.servicio_id == servicio_id).all()
+        return (
+            db.query(OpcionServicio)
+              .filter(OpcionServicio.servicio_id == servicio_id)
+              .order_by(OpcionServicio.orden.asc(), OpcionServicio.descripcion.asc())
+              .all()
+        )
 
     def get_best_for_recurrencia(self, db: Session, servicio_id: UUID) -> Optional[OpcionServicio]:
         # Tomamos una opción ACTIVA del servicio con mayor repetir_cada (ignorando NULLs)
@@ -25,8 +30,13 @@ class CRUDOpcionServicio:
               .first()
         )
 
+    # Crear (asegurando orden=0 si no llega)
     def create(self, db: Session, obj_in: OpcionServicioCreate) -> OpcionServicio:
-        db_obj = OpcionServicio(**obj_in.model_dump())
+        data = obj_in.model_dump()
+        if data.get("orden") is None:
+            data["orden"] = 0
+
+        db_obj = OpcionServicio(**data)
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
