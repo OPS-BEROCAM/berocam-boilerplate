@@ -6,6 +6,8 @@ from typing import Optional
 
 class ZonaGeograficaBase(BaseModel):
     nombre: str
+    descripcion: Optional[str] = None
+    
     jornada_inicio: time
     jornada_fin: time
     

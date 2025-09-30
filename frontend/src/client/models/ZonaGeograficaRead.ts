@@ -4,6 +4,7 @@
 /* eslint-disable */
 export type ZonaGeograficaRead = {
     nombre: string;
+    descripcion?: (string | null);
     jornada_inicio: string;
     jornada_fin: string;
     sabado_habil?: boolean;

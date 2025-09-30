@@ -190,6 +190,7 @@ export const DominioPlanningSettingsRoute = createRoute({
 // --- Modal de Zona ---
 type ZonaForm = {
   nombre: string
+  descripcion?: string
   jornada_inicio: string // HH:mm
   jornada_fin: string // HH:mm
   sabado_habil?: boolean
@@ -220,6 +221,7 @@ function ZonaModal({
   const methods = useForm<ZonaForm>({
     defaultValues: {
       nombre: zona?.nombre ?? "",
+      descripcion: (zona as any)?.descripcion ?? "",
       jornada_inicio: apiToHHMM(zona?.jornada_inicio) || "08:00",
       jornada_fin: apiToHHMM(zona?.jornada_fin) || "18:00",
       sabado_habil: (zona as any)?.sabado_habil ?? false,
@@ -239,6 +241,7 @@ function ZonaModal({
   useEffect(() => {
     reset({
       nombre: zona?.nombre ?? "",
+      descripcion: (zona as any)?.descripcion ?? "",
       jornada_inicio: apiToHHMM(zona?.jornada_inicio) || "08:00",
       jornada_fin: apiToHHMM(zona?.jornada_fin) || "18:00",
       sabado_habil: (zona as any)?.sabado_habil ?? false,
@@ -257,6 +260,7 @@ function ZonaModal({
     mutationFn: (data: ZonaForm) =>
       ZonasGeograficasService.zonasGeograficasCrearZona({
         nombre: data.nombre,
+        descripcion: (data.descripcion ?? null) as any,
         jornada_inicio: hhmmToApi(data.jornada_inicio),
         jornada_fin: hhmmToApi(data.jornada_fin),
         sabado_habil: !!data.sabado_habil,
@@ -282,6 +286,7 @@ function ZonaModal({
     mutationFn: (data: ZonaForm) =>
       ZonasGeograficasService.zonasGeograficasActualizarZona(zona!.id, {
         nombre: data.nombre,
+        descripcion: (data.descripcion ?? null) as any,
         jornada_inicio: hhmmToApi(data.jornada_inicio),
         jornada_fin: hhmmToApi(data.jornada_fin),
         sabado_habil: !!data.sabado_habil,
@@ -325,6 +330,24 @@ function ZonaModal({
                 <Field label="Nombre" required>
                   <Input {...register("nombre", { required: "Requerido" })} />
                 </Field>
+                <Field label="Descripción (opcional)">
+                  <textarea
+                    {...register("descripcion")}
+                    rows={3}
+                    style={{
+                      width: "100%",
+                      padding: "8px",
+                      border: "1px solid var(--chakra-colors-gray-300)",
+                      borderRadius: "6px",
+                      resize: "vertical",
+                      fontFamily: "inherit",
+                      fontSize: "14px",
+                      lineHeight: 1.4,
+                    }}
+                    placeholder="Detalles de la zona, notas internas, etc."
+                  />
+                </Field>
+
                 <HStack>
                   {/* Jornada L-V */}
                   <Field label="Inicio de jornada" required>
@@ -1290,6 +1313,7 @@ export default function PlanningSettingsServicesPage() {
                   <Table.Header>
                     <Table.Row>
                       <Table.ColumnHeader>Nombre</Table.ColumnHeader>
+                      <Table.ColumnHeader>Descripción</Table.ColumnHeader>
                       <Table.ColumnHeader textAlign="right">Jornada</Table.ColumnHeader>
                       <Table.ColumnHeader textAlign="right">Festivos</Table.ColumnHeader>
                       <Table.ColumnHeader />
@@ -1303,6 +1327,11 @@ export default function PlanningSettingsServicesPage() {
                       >
                         <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
                           <Text fontWeight="semibold">{z.nombre}</Text>
+                        </Table.Cell>
+                        <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer", maxWidth: 420 }}>
+                          <Text title={(z as any)?.descripcion ?? ""}>
+                            {(z as any)?.descripcion ?? "—"}
+                          </Text>
                         </Table.Cell>
                         <Table.Cell textAlign="right" onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
                           <VStack align="end" gap={0}>

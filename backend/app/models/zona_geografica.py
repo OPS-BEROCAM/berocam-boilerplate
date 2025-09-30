@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Time, ForeignKey, Boolean, CheckConstraint
+from sqlalchemy import String, Time, ForeignKey, Boolean, CheckConstraint, Text
 from datetime import time
 from uuid import UUID, uuid4
 from app.models.base import Base
@@ -11,7 +11,8 @@ class ZonaGeografica(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     nombre: Mapped[str] = mapped_column(String(100), nullable=False)
-    
+    descripcion: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     # Jornada por defecto (L-V)
     jornada_inicio: Mapped[time] = mapped_column(Time)
     jornada_fin: Mapped[time] = mapped_column(Time)
