@@ -14,6 +14,7 @@ import {
   Table,
   Text,
   chakra,
+  VStack,
 } from "@chakra-ui/react"
 import { createRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -24,6 +25,7 @@ import {
   ZonasGeograficasService,
   type RecursoRead,
   type ZonaGeograficaRead,
+  OpenAPI,
 } from "@/client"
 import { Field } from "@/components/ui/field"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -83,6 +85,18 @@ const parseDateOnly = (yyyyMmDd: string) => {
   const [y, m, d] = yyyyMmDd.split("-").map(Number)
   return new Date(y, (m ?? 1) - 1, d ?? 1)
 }
+// --- Helpers horario (HH:mm <-> HH:mm:ss) ---
+const apiTimeToHHMM = (t?: string | null) => (t ? String(t).slice(0, 5) : "")
+const hhmmToApiTime = (t?: string) => (t && t.length === 5 ? `${t}:00` : t || null)
+
+// --- Base URL / credenciales ---
+const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+// Si OpenAPI.BASE no está definido o es "/", usa "/api" para que el proxy de Vite derive al backend
+const baseUrl = (() => {
+  const b = (OpenAPI as any)?.BASE
+  if (b && b !== "/") return String(b).replace(/\/$/, "")
+  return "/api"
+})()
 
 // end exclusivo para allDay en react-big-calendar (mostramos día final inclusive)
 const endExclusive = (yyyyMmDd: string) => {
@@ -119,6 +133,13 @@ type RecursoForm = {
   periodo_fin: string // date (YYYY-MM-DD)
 }
 
+type DispDiaForm = {
+  dia_semana: number   // 0=lun .. 6=dom
+  habil: boolean
+  hora_inicio: string  // HH:mm ('' si vacío)
+  hora_fin: string     // HH:mm ('' si vacío)
+}
+
 function RecursoModal({
   isOpen,
   onClose,
@@ -153,6 +174,75 @@ function RecursoModal({
     })
   }, [recurso])
 
+  // ---- Disponibilidad semanal ----
+  const emptyWeek: DispDiaForm[] = useMemo(
+    () => Array.from({ length: 7 }, (_, d) => ({ dia_semana: d, habil: false, hora_inicio: "", hora_fin: "" })),
+    []
+  )
+  const [disp, setDisp] = useState<DispDiaForm[]>(emptyWeek)
+
+  const { data: dispApi } = useQuery({
+    queryKey: ["recurso-disponibilidad", recurso?.id],
+    enabled: !!recurso?.id && isOpen,
+    queryFn: async () => {
+      const r = await fetch(`${baseUrl}/recursos/${recurso!.id}/disponibilidad`, {
+        credentials: cred as RequestCredentials,
+      })
+      if (!r.ok) throw new Error(await r.text())
+      return await r.json() as Array<{ dia_semana: number; habil: boolean; hora_inicio: string | null; hora_fin: string | null }>
+    },
+    staleTime: 60_000,
+  })
+
+  useEffect(() => {
+    if (!isOpen) return
+    if (dispApi && Array.isArray(dispApi)) {
+      const next = emptyWeek.map((row) => {
+        const src = dispApi.find((x) => x.dia_semana === row.dia_semana)
+        if (!src) return row
+        return {
+          dia_semana: src.dia_semana,
+          habil: !!src.habil,
+          hora_inicio: apiTimeToHHMM(src.hora_inicio),
+          hora_fin: apiTimeToHHMM(src.hora_fin),
+        }
+      })
+      setDisp(next)
+    } else {
+      setDisp(emptyWeek)
+    }
+  }, [dispApi, isOpen, emptyWeek])
+
+  const dias = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+
+  const validarDisponibilidad = () => {
+    for (const it of disp) {
+      if (it.habil) {
+        if (!it.hora_inicio || !it.hora_fin) return (showErrorToast(`Completa horas en ${dias[it.dia_semana]}`), false)
+        if (it.hora_fin <= it.hora_inicio) return (showErrorToast(`Rango inválido en ${dias[it.dia_semana]}`), false)
+      }
+    }
+    return true
+  }
+
+  async function guardarDisponibilidad(recursoId: string) {
+    const payload = {
+      items: disp.map((it) => ({
+        dia_semana: it.dia_semana,
+        habil: !!it.habil,
+        hora_inicio: it.habil ? hhmmToApiTime(it.hora_inicio) : null,
+        hora_fin: it.habil ? hhmmToApiTime(it.hora_fin) : null,
+      })),
+    }
+    const r = await fetch(`${baseUrl}/recursos/${recursoId}/disponibilidad`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: cred as RequestCredentials,
+      body: JSON.stringify(payload),
+    })
+    if (!r.ok) throw new Error(await r.text())
+  }
+
   const createMutation = useMutation({
     mutationFn: (data: RecursoForm) =>
       RecursosService.recursosCrearRecurso({
@@ -162,7 +252,13 @@ function RecursoModal({
         periodo_inicio: fromDateInput(data.periodo_inicio),
         periodo_fin: fromDateInput(data.periodo_fin),
       } as any),
-    onSuccess: () => {
+    onSuccess: async (created: RecursoRead) => {
+      try {
+        await guardarDisponibilidad(created.id)
+        qc.invalidateQueries({ queryKey: ["recurso-disponibilidad", created.id] })
+      } catch (e: any) {
+        showErrorToast(e?.message || "Recurso creado, pero falló guardar la disponibilidad")
+      }
       showSuccessToast("Recurso creado")
       qc.invalidateQueries({ queryKey: ["recursos"] })
       onSaved?.()
@@ -180,7 +276,13 @@ function RecursoModal({
         periodo_inicio: fromDateInput(data.periodo_inicio),
         periodo_fin: fromDateInput(data.periodo_fin),
       } as any),
-    onSuccess: () => {
+    onSuccess: async () => {
+      try {
+        await guardarDisponibilidad(recurso!.id)
+        qc.invalidateQueries({ queryKey: ["recurso-disponibilidad", recurso!.id] })
+      } catch (e: any) {
+        showErrorToast(e?.message || "Actualizado, pero falló guardar la disponibilidad")
+      }
       showSuccessToast("Recurso actualizado")
       qc.invalidateQueries({ queryKey: ["recursos"] })
       onSaved?.()
@@ -197,6 +299,7 @@ function RecursoModal({
       return showErrorToast("Indica el periodo completo")
     if (parseDateOnly(v.periodo_inicio) > parseDateOnly(v.periodo_fin))
       return showErrorToast("El inicio no puede ser mayor que el fin")
+    if (!validarDisponibilidad()) return
     if (recurso?.id) return updateMutation.mutate(v)
     return createMutation.mutate(v)
   }
@@ -260,6 +363,61 @@ function RecursoModal({
               />
             </Field>
           </HStack>
+
+          {/* --- DISPONIBILIDAD SEMANAL --- */}
+          <Box borderWidth="1px" borderRadius="lg" p={3} mt={2}>
+            <Heading size="sm" mb={2}>Disponibilidad semanal</Heading>
+            <VStack align="stretch" gap={3}>
+              {disp.map((d, idx) => (
+                <HStack key={d.dia_semana} justify="space-between" wrap="wrap" gap={3}>
+                  <HStack minW="180px">
+                    <input
+                      type="checkbox"
+                      checked={!!d.habil}
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        setDisp((rows) => rows.map((r, i) =>
+                          i === idx ? { ...r, habil: checked } : r
+                        ))
+                      }}
+                    />
+                    <Text>{dias[d.dia_semana]}</Text>
+                  </HStack>
+                  <HStack>
+                    <Field label="Inicio">
+                      <Input
+                        type="time"
+                        step={60}
+                        disabled={!d.habil}
+                        value={d.hora_inicio}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setDisp((rows) => rows.map((r, i) =>
+                            i === idx ? { ...r, hora_inicio: v } : r
+                          ))
+                        }}
+                      />
+                    </Field>
+                    <Field label="Fin">
+                      <Input
+                        type="time"
+                        step={60}
+                        disabled={!d.habil}
+                        value={d.hora_fin}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setDisp((rows) => rows.map((r, i) =>
+                            i === idx ? { ...r, hora_fin: v } : r
+                          ))
+                        }}
+                      />
+                    </Field>
+                  </HStack>
+                </HStack>
+              ))}
+            </VStack>
+          </Box>
+
         </DialogBody>
         <DialogFooter gap={2}>
           <Button variant="ghost" onClick={onClose} type="button">
@@ -269,7 +427,76 @@ function RecursoModal({
         </DialogFooter>
         <DialogCloseTrigger />
       </DialogContent>
-    </DialogRoot>
+    </DialogRoot >
+  )
+}
+
+/* ---- Subcomponente: resumen de disponibilidad para la tabla ---- */
+function RecursoDispCell({ recursoId }: { recursoId: string }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ["recurso-disponibilidad", recursoId],
+    queryFn: async () => {
+      const r = await fetch(`${baseUrl}/recursos/${recursoId}/disponibilidad`, {
+        credentials: cred as RequestCredentials,
+      })
+      if (!r.ok) throw new Error(await r.text())
+      return (await r.json()) as Array<{
+        dia_semana: number
+        habil: boolean
+        hora_inicio: string | null
+        hora_fin: string | null
+      }>
+    },
+    staleTime: 60_000,
+  })
+
+  const summary = useMemo(() => {
+    if (!data || data.length === 0) return ""
+    const dias = ["L", "M", "X", "J", "V", "S", "D"]
+    const by = (d: number) =>
+      data.find((x) => x.dia_semana === d) || { habil: false, hora_inicio: null, hora_fin: null }
+
+    const daySig = (d: number) => {
+      const it = by(d)
+      if (!it.habil) return "—"
+      return `${apiTimeToHHMM(it.hora_inicio)}–${apiTimeToHHMM(it.hora_fin)}`
+    }
+
+    const sig0 = daySig(0)
+    const allEqual = [1, 2, 3, 4, 5, 6].every(i => daySig(i) === sig0)
+    if (allEqual) {
+      return `L–D ${sig0}`
+    }
+
+    type Run = { start: number; end: number; sig: string }
+    const runs: Run[] = []
+    let cur: Run = { start: 0, end: 0, sig: sig0 }
+    for (let d = 1; d < 7; d++) {
+      const s = daySig(d)
+      if (s === cur.sig) {
+        cur.end = d
+      } else {
+        runs.push(cur)
+        cur = { start: d, end: d, sig: s }
+      }
+    }
+    runs.push(cur)
+
+    const fmtRun = (r: Run) => {
+      const label = r.start === r.end ? dias[r.start] : `${dias[r.start]}–${dias[r.end]}`
+      return `${label} ${r.sig}`
+    }
+
+    return runs.map(fmtRun).join(" · ")
+  }, [data])
+
+  if (isLoading) {
+    return <Text fontSize="xs" color="fg.muted">Cargando disponibilidad…</Text>
+  }
+  return (
+    <Text fontSize="xs" color="fg.muted" title={summary || "Sin disponibilidad configurada"}>
+      {summary || "—"}
+    </Text>
   )
 }
 
@@ -307,7 +534,7 @@ function PlanningResourcesPage() {
   // label zona/empresa
   const zoneLabel = useMemo(() => {
     const map = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id) : "")
   }, [zonas])
 
@@ -336,7 +563,7 @@ function PlanningResourcesPage() {
 
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
-    ;(recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
+      ; (recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
     {
       const arr = Array.from(set)
       arr.sort() // ordena la copia local, no toca nada externo
@@ -511,7 +738,7 @@ function PlanningResourcesPage() {
                   <Table.ColumnHeader>Nombre</Table.ColumnHeader>
                   <Table.ColumnHeader>Tipo</Table.ColumnHeader>
                   <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                  <Table.ColumnHeader>Periodo</Table.ColumnHeader>
+                  <Table.ColumnHeader>Periodo/Disponibilidad</Table.ColumnHeader>
                   <Table.ColumnHeader>Empresa</Table.ColumnHeader>
                   <Table.ColumnHeader />
                 </Table.Row>
@@ -525,10 +752,14 @@ function PlanningResourcesPage() {
                     <Table.Cell>{r.tipo_recurso}</Table.Cell>
                     <Table.Cell>{zoneLabel(r.zona_id)}</Table.Cell>
                     <Table.Cell>
-                      <Text fontSize="sm" color="fg.muted">
-                        {parseDateOnly(r.periodo_inicio).toLocaleDateString()} —{" "}
-                        {parseDateOnly(r.periodo_fin).toLocaleDateString()}
-                      </Text>
+                      <VStack align="start" gap={1}>
+                        <Text fontSize="sm" color="fg.muted">
+                          {parseDateOnly(r.periodo_inicio).toLocaleDateString()} —{" "}
+                          {parseDateOnly(r.periodo_fin).toLocaleDateString()}
+                        </Text>
+                        {/* Resumen de disponibilidad semanal */}
+                        <RecursoDispCell recursoId={r.id} />
+                      </VStack>
                     </Table.Cell>
                     <Table.Cell>
                       <Badge>{empresaLabel(r.empresa_id)}</Badge>
@@ -651,7 +882,7 @@ function PlanningResourcesPage() {
         onClose={() => setIsOpen(false)}
         zonas={(zonas ?? []) as ZonaGeograficaRead[]}
         recurso={selected}
-        onSaved={() => {}}
+        onSaved={() => { }}
       />
     </Container>
   )

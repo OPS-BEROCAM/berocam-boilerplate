@@ -35,6 +35,7 @@ from .servicio_asignado import crud_servicio_asignado
 from .tipo_servicio_recurso import crud_tipo_servicio_recurso
 from .zona_geografica import crud_zona_geografica  
 from .recurso import crud_recurso
+from .recurso_disponibilidad import crud_recurso_disponibilidad
 from .direccion_cliente import crud_direccion_cliente
 from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
@@ -64,6 +65,7 @@ __all__ = [
     "crud_tipo_servicio_recurso",
     "crud_zona_geografica",
     "crud_recurso",
+    "crud_recurso_disponibilidad",
     "crud_session_state",
     "crud_tool_execution",
     "crud_help_request",]

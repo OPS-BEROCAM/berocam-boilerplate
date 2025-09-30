@@ -3,6 +3,8 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { RecursoCreate } from '../models/RecursoCreate';
+import type { RecursoDisponibilidadRead } from '../models/RecursoDisponibilidadRead';
+import type { RecursoDisponibilidadUpsertRequest } from '../models/RecursoDisponibilidadUpsertRequest';
 import type { RecursoRead } from '../models/RecursoRead';
 import type { RecursoUpdate } from '../models/RecursoUpdate';
 import type { CancelablePromise } from '../core/CancelablePromise';
@@ -105,6 +107,52 @@ export class RecursosService {
             path: {
                 'recurso_id': recursoId,
             },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Listar Disponibilidad Recurso
+     * @param recursoId
+     * @returns RecursoDisponibilidadRead Successful Response
+     * @throws ApiError
+     */
+    public static recursosListarDisponibilidadRecurso(
+        recursoId: string,
+    ): CancelablePromise<Array<RecursoDisponibilidadRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/recursos/{recurso_id}/disponibilidad',
+            path: {
+                'recurso_id': recursoId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Upsert Disponibilidad Recurso
+     * @param recursoId
+     * @param requestBody
+     * @returns RecursoDisponibilidadRead Successful Response
+     * @throws ApiError
+     */
+    public static recursosUpsertDisponibilidadRecurso(
+        recursoId: string,
+        requestBody: RecursoDisponibilidadUpsertRequest,
+    ): CancelablePromise<Array<RecursoDisponibilidadRead>> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/recursos/{recurso_id}/disponibilidad',
+            path: {
+                'recurso_id': recursoId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
