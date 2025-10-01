@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import select, and_, func
+from sqlalchemy import select, and_, func, delete
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
 
@@ -7,6 +7,7 @@ from app.models.servicio_asignado import ServicioAsignado
 from app.models.opcion_servicio import OpcionServicio
 from app.models.tipo_servicio_recurso import TipoServicioRecurso
 from app.models.recurso import Recurso
+from app.models.recurso_disponibilidad import RecursoDisponibilidad
 from app.models.zona_geografica import ZonaGeografica
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
@@ -93,31 +94,29 @@ class CRUDServicioAsignado:
         ignore_asignacion_id: UUID | None = None,
     ) -> EstadoValidacion:
         """
-        Valida si la asignación cumple con el horario de la zona y la disponibilidad
-        de recursos para el tipo de servicio y zona.
+        Valida horario de zona + capacidad real de recursos:
 
-        - Excluye asignaciones de la misma ORDEN (si viene orden_id).
-        - En update, puedes pasar ignore_asignacion_id para excluirse a sí misma
+        - Horario de zona (laboral / sábado / domingo / festivo).
+        - Requisitos por opción (si viene opcion_servicio_id) o por servicio.
+        - Recursos candidatos por tipo (zona/periodo) + disponibilidad semanal que cubre la franja.
+        - Demanda concurrente de otras asignaciones solapadas (sumando cantidades del mismo tipo_recurso).
         """
 
-        # 0) Respetar horario de la zona (L-V / sábado / domingo / festivo)
+        # -------- 0) Horario de la ZONA + festivos --------
         fecha = asignacion.fecha
         zona = db.get(ZonaGeografica, asignacion.zona_id)
         if not zona:
             return EstadoValidacion.conflicto
-        
-        # Detectar festivo real (empresa/zona/fecha) como en /disponibilidad
+
         try:
             festivo_reg = crud.crud_festivo_zona.get_for_date(db, empresa_id, asignacion.zona_id, fecha)
             es_festivo = bool(festivo_reg)
         except Exception:
             es_festivo = False
-        
-        # Si es festivo y la zona NO es hábil en festivo, el día está cerrado
+
         if es_festivo and not bool(getattr(zona, "festivo_habil", False)):
             return EstadoValidacion.conflicto
-       
-        # Jornada según la fecha (considerando festivo)
+
         jornada = horario_para_fecha(zona, fecha, es_festivo=es_festivo)
         if not jornada:
             return EstadoValidacion.conflicto
@@ -126,23 +125,24 @@ class CRUDServicioAsignado:
         if not (j_ini < j_fin):
             return EstadoValidacion.conflicto
 
-        hora_inicio_dt = datetime.combine(fecha, asignacion.hora_inicio)
-        hora_fin_dt = hora_inicio_dt + timedelta(minutes=asignacion.duracion_total)
+        # ventana de la asignación solicitada
+        from datetime import datetime, timedelta
+        inicio_dt = datetime.combine(fecha, asignacion.hora_inicio)
+        fin_dt = inicio_dt + timedelta(minutes=asignacion.duracion_total)
 
-        # inicio y fin deben quedar dentro de la franja disponible del día
-        if not (asignacion.hora_inicio >= j_ini and hora_fin_dt.time() <= j_fin):
+        # Debe caer dentro del horario de la zona
+        if not (asignacion.hora_inicio >= j_ini and fin_dt.time() <= j_fin):
             return EstadoValidacion.conflicto
-         
-        # 1) Requerimientos
+
+        # -------- 1) Requisitos de recursos --------
         if getattr(asignacion, "opcion_servicio_id", None):
-            # Filtra por la opción concreta si viene
             requerimientos = db.execute(
                 select(TipoServicioRecurso).where(
                     TipoServicioRecurso.opcion_servicio_id == asignacion.opcion_servicio_id
                 )
             ).scalars().all()
         else:
-            # Si no, obtenlos por tipo de servicio uniendo con OpcionServicio
+            # por servicio (join con opciones)
             requerimientos = db.execute(
                 select(TipoServicioRecurso)
                 .join(OpcionServicio, TipoServicioRecurso.opcion_servicio_id == OpcionServicio.id)
@@ -150,67 +150,134 @@ class CRUDServicioAsignado:
             ).scalars().all()
 
         if not requerimientos:
-            # Sin requerimientos => no podemos garantizar recursos; devolvemos advertencia
+            # No hay requisitos parametrizados -> advertimos, pero no bloqueamos
             return EstadoValidacion.advertencia
 
-        # 2) Ventana de tiempo de la asignación a validar
+        # -------- 2) Otras asignaciones solapadas (mismo día/zona) --------
+        condiciones = [
+            ServicioAsignado.empresa_id == empresa_id,
+            ServicioAsignado.zona_id == asignacion.zona_id,
+            ServicioAsignado.fecha == fecha,
+        ]
+        if getattr(asignacion, "orden_id", None):
+            condiciones.append(ServicioAsignado.orden_id != asignacion.orden_id)
+        if ignore_asignacion_id is not None:
+            condiciones.append(ServicioAsignado.id != ignore_asignacion_id)
+
+        otras_asignaciones = db.execute(
+            select(ServicioAsignado).where(and_(*condiciones))
+        ).scalars().all()
+
+        # -------- Helpers locales --------
+        def asign_solapa(otra: ServicioAsignado) -> bool:
+            otra_ini = datetime.combine(otra.fecha, otra.hora_inicio)
+            otra_fin = otra_ini + timedelta(minutes=otra.duracion_total)
+            # solapa si NO (fin <= inicio) y NO (inicio >= fin)
+            return not (fin_dt <= otra_ini or inicio_dt >= otra_fin)
+
+        def requisitos_de(asig: ServicioAsignado):
+            """Devuelve TipoServicioRecurso[] de una asignación (por opción si existe; si no, por servicio)."""
+            if getattr(asig, "opcion_servicio_id", None):
+                return db.execute(
+                    select(TipoServicioRecurso).where(
+                        TipoServicioRecurso.opcion_servicio_id == asig.opcion_servicio_id
+                    )
+                ).scalars().all()
+            else:
+                return db.execute(
+                    select(TipoServicioRecurso)
+                    .join(OpcionServicio, TipoServicioRecurso.opcion_servicio_id == OpcionServicio.id)
+                    .where(OpcionServicio.servicio_id == asig.tipo_servicio_id)
+                ).scalars().all()
+
+        # -------- 3) Validar cada tipo_recurso requerido --------
         for req in requerimientos:
-            # 3) Recursos disponibles de ese tipo en zona y fecha
-            recursos_disponibles = db.execute(
+            tipo = req.tipo_recurso
+            cant_requerida = int(req.cantidad or 0)
+            if cant_requerida <= 0:
+                # nada que validar para este tipo
+                continue
+
+            # (Opcional) si se quiere respetar duración/buffer del requisito (en vez de la duracion_total de la asignación)
+            # ventana_req_fin_dt = inicio_dt + timedelta(minutes=(req.duracion or asignacion.duracion_total) + (req.buffer or 0))
+            ventana_fin = fin_dt
+
+            # --- Recursos candidatos por tipo + periodo ---
+            recursos_candidatos = db.execute(
                 select(Recurso).where(
                     Recurso.empresa_id == empresa_id,
                     Recurso.zona_id == asignacion.zona_id,
-                    Recurso.tipo_recurso == req.tipo_recurso,
+                    Recurso.tipo_recurso == tipo,
                     Recurso.periodo_inicio <= fecha,
                     Recurso.periodo_fin >= fecha,
                 )
             ).scalars().all()
 
-            if not recursos_disponibles:
+            if not recursos_candidatos:
                 return EstadoValidacion.conflicto
 
-            # 4) Otras asignaciones que puedan solaparse
-            condiciones = [
-                ServicioAsignado.empresa_id == empresa_id,
-                ServicioAsignado.zona_id == asignacion.zona_id,
-                ServicioAsignado.fecha == fecha,
-            ]
+            # --- Filtrar por disponibilidad semanal que cubre la ventana ---
+            dow = fecha.weekday()  # 0=lunes ... 6=domingo
+            # Traemos disponibilidades de todos los candidatos para ese día
+            if recursos_candidatos:
+                recurso_ids = [r.id for r in recursos_candidatos]
+                disponibilidades = db.execute(
+                    select(RecursoDisponibilidad).where(
+                        RecursoDisponibilidad.recurso_id.in_(recurso_ids),
+                        RecursoDisponibilidad.dia_semana == dow,
+                        RecursoDisponibilidad.habil == True,
+                    )
+                ).scalars().all()
+            else:
+                disponibilidades = []
 
-            # Excluir asignaciones de la MISMA ORDEN (si la hay)
-            if getattr(asignacion, "orden_id", None):
-                condiciones.append(ServicioAsignado.orden_id != asignacion.orden_id)
+            # index por recurso_id (1 a N por si llega más de un registro)
+            by_recurso = {}
+            for d in disponibilidades:
+                by_recurso.setdefault(d.recurso_id, []).append(d)
 
-            # Excluir la propia asignación en caso de update (si se pasa)
-            if ignore_asignacion_id is not None:
-                condiciones.append(ServicioAsignado.id != ignore_asignacion_id)
+            def cubre_ventana(d: RecursoDisponibilidad) -> bool:
+                # horas no nulas y rango contiene la ventana solicitada
+                if not d.hora_inicio or not d.hora_fin:
+                    return False
+                return (asignacion.hora_inicio >= d.hora_inicio) and (ventana_fin.time() <= d.hora_fin)
 
-            otras_asignaciones = db.execute(
-                select(ServicioAsignado).where(and_(*condiciones))
-            ).scalars().all()
+            # recursos disponibles por disponibilidad que cubre
+            recursos_disponibles_ids = []
+            for r in recursos_candidatos:
+                for d in by_recurso.get(r.id, []):
+                    if cubre_ventana(d):
+                        recursos_disponibles_ids.append(r.id)
+                        break  # uno válido basta
 
-            # 5) Contar recursos ocupados por solapes
-            recursos_ocupados = 0
-
-            for recurso in recursos_disponibles:
-                # ¿Este recurso estaría ocupado por alguna otra asignación solapada?
-                ocupado = False
-                for otra in otras_asignaciones:
-                    otra_inicio = datetime.combine(otra.fecha, otra.hora_inicio)
-                    otra_fin = otra_inicio + timedelta(minutes=otra.duracion_total)
-
-                    # Hay solapamiento si NO (fin <= inicio) y NO (inicio >= fin)
-                    if not (hora_fin_dt <= otra_inicio or hora_inicio_dt >= otra_fin):
-                        ocupado = True
-                        break
-                if ocupado:
-                    recursos_ocupados += 1
-
-            recursos_libres = len(recursos_disponibles) - recursos_ocupados
-
-            if recursos_libres < req.cantidad:
+            total_recursos_disponibles = len(recursos_disponibles_ids)
+            if total_recursos_disponibles <= 0:
                 return EstadoValidacion.conflicto
-            # elif recursos_libres == req.cantidad:
-            #     # Justo al límite -> advertencia
+
+            # --- Demanda concurrente del mismo tipo_recurso ---
+            demanda_concurrente = 0
+
+            for otra in otras_asignaciones:
+                if not asign_solapa(otra):
+                    continue
+
+                # requisitos de la otra asignación
+                reqs_otra = requisitos_de(otra)
+                if not reqs_otra:
+                    # si la otra no tiene requisitos definidos, no sabemos demandar -> conservador (no sumamos)
+                    continue
+
+                # Suma la cantidad del MISMO tipo_recurso en esa otra asignación
+                for ro in reqs_otra:
+                    if ro.tipo_recurso == tipo and (ro.cantidad or 0) > 0:
+                        demanda_concurrente += int(ro.cantidad)
+
+            # --- Capacidad disponible ---
+            recursos_libres = total_recursos_disponibles - demanda_concurrente
+            if recursos_libres < cant_requerida:
+                return EstadoValidacion.conflicto
+            # Si se quiere marcar “justo” como advertencia, descomenta:
+            # if recursos_libres == cant_requerida:
             #     return EstadoValidacion.advertencia
 
         return EstadoValidacion.valido

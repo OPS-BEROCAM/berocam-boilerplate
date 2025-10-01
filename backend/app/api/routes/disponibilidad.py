@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Any
 
 from pydantic import BaseModel
 
@@ -73,6 +73,35 @@ def _es_festivo(db: Session, empresa_id: UUID, zona_id: UUID, d: date) -> bool:
         return False
 
 
+def _rango_dt(fecha_: date, h_ini: time, h_fin: time) -> Tuple[datetime, datetime]:
+    """Convierte pares fecha/hora a datetimes para comparar solapes."""
+    dt_ini = datetime.combine(fecha_, h_ini)
+    dt_fin = datetime.combine(fecha_, h_fin)
+    return dt_ini, dt_fin
+
+
+def _rango_de_asignacion(a: Any) -> Tuple[datetime, datetime]:
+    """
+    Calcula dt_inicio/dt_fin de una asignación existente de forma tolerante
+    (acepta modelos con hora_fin o con duracion_total).
+    """
+    fecha_a: date = getattr(a, "fecha")
+    h_ini: time = getattr(a, "hora_inicio")
+    h_fin: Optional[time] = getattr(a, "hora_fin", None)
+    if h_fin is None:
+        dur = int(getattr(a, "duracion_total", 0)) or 0
+        dt_ini = datetime.combine(fecha_a, h_ini)
+        dt_fin = dt_ini + timedelta(minutes=dur)
+    else:
+        dt_ini, dt_fin = _rango_dt(fecha_a, h_ini, h_fin)
+    return dt_ini, dt_fin
+
+
+def _solapan(a_ini: datetime, a_fin: datetime, b_ini: datetime, b_fin: datetime) -> bool:
+    """Solape en rango [ini, fin) estilo '[)'."""
+    return a_ini < b_fin and b_ini < a_fin
+
+
 def _generar_slots_para_jornada(
     j_ini: time,
     j_fin: time,
@@ -81,6 +110,7 @@ def _generar_slots_para_jornada(
     step_min: int,
     prefer_hora: Optional[time],
     validar_cb,
+    limit: int = 0,  # <= NUEVO: 0 = sin límite
 ) -> List[Slot]:
     """Genera slots válidos dentro de la jornada [j_ini, j_fin)."""
     slots: List[Slot] = []
@@ -93,6 +123,7 @@ def _generar_slots_para_jornada(
     j_ini_dt = datetime.combine(fecha, j_ini)
     j_fin_dt = datetime.combine(fecha, j_fin)
 
+    # Punto de arranque por defecto
     current_time = j_ini_dt
 
     # Evitar horas pasadas si es hoy
@@ -101,6 +132,12 @@ def _generar_slots_para_jornada(
         now = datetime.now()
         if now < j_fin_dt:
             current_time = max(current_time, _ceil_to_step(now, step_min))
+
+    # <= NUEVO: si viene prefer_hora, arrancamos desde ahí (alineado al step)
+    if prefer_hora:
+        prefer_dt = _ceil_to_step(datetime.combine(fecha, prefer_hora), step_min)
+        if prefer_dt < j_fin_dt:
+            current_time = max(current_time, prefer_dt)
 
     while current_time + bloque <= j_fin_dt:
         h_ini = current_time.time()
@@ -116,6 +153,9 @@ def _generar_slots_para_jornada(
                     motivos=[] if estado == "valido" else [estado],
                 )
             )
+            # <= NUEVO: si hay límite y llegamos, cortamos
+            if limit and len(slots) >= limit:
+                break
 
         current_time += step
 
@@ -128,6 +168,8 @@ def consultar_disponibilidad(
     q: SolicitudDisponibilidad = Depends(),
     db: Session = Depends(get_db),
     empresa=Depends(get_empresa_actual),
+    # <= NUEVO: parámetros opcionales para acotar la respuesta sin romper compatibilidad
+    limit: int = 10,  # 0 = sin límite; p.ej. &limit=60 para 60 slots máx
 ):
     """
     - Requiere: zona_id y fecha.
@@ -183,14 +225,19 @@ def consultar_disponibilidad(
             if duraciones:
                 tipo_servicio_id_repr, duracion_total = max(duraciones, key=lambda t: t[1])
 
-    # --- NUEVO: soporte de opcion_servicio_id como representativo ---
+    # --- soporte de opcion_servicio_id como representativo ---
     opcion_id: Optional[UUID] = getattr(q, "opcion_servicio_id", None)
     if opcion_id:
         opcion = crud.crud_opcion_servicio.get(db, opcion_id)
-        if not opcion or opcion.empresa_id != empresa.id:
+        if not opcion:
             raise HTTPException(status_code=404, detail="Opción de servicio no válida")
 
-        # Si también vino tipo_servicio_id, debe coincidir
+        # Validar empresa vía el Servicio propietario de la opción
+        servicio_owner = crud.crud_servicio.get(db, opcion.servicio_id)
+        if not servicio_owner or servicio_owner.empresa_id != empresa.id:
+            raise HTTPException(status_code=404, detail="Opción de servicio no válida para esta empresa")
+
+        # Si también vino tipo_servicio_id, debe coincidir con el servicio de la opción
         if q.tipo_servicio_id and opcion.servicio_id != q.tipo_servicio_id:
             raise HTTPException(status_code=400, detail="La opción no pertenece al tipo de servicio indicado")
 
@@ -249,7 +296,7 @@ def consultar_disponibilidad(
     # ¿Es festivo ese día?
     es_festivo = _es_festivo(db, empresa.id, zona_id, q.fecha)
 
-# --- preparar avisos para el front ---
+    # --- preparar avisos para el front ---
     avisos_dia: list[str] = []
     dow = q.fecha.weekday()  # 0=Lunes ... 5=Sábado, 6=Domingo
     sabado = (dow == 5)
@@ -261,7 +308,7 @@ def consultar_disponibilidad(
         avisos_dia.append("sabado_no_habil")
     if domingo and not bool(getattr(zona, "domingo_habil", False)):
         avisos_dia.append("domingo_no_habil")
-        
+
     # Pide la jornada para esa fecha respetando sábado/domingo y festivo
     jornada: Optional[Tuple[time, time]] = horario_para_fecha(zona, q.fecha, es_festivo=es_festivo)
 
@@ -269,10 +316,41 @@ def consultar_disponibilidad(
     if es_festivo and not bool(getattr(zona, "festivo_habil", False)):
         jornada = None
 
-    # Callback de validación de solapes/capacidad
+    # === Precarga de asignaciones del día (optimización N+1) ===
+    asignaciones_del_dia: Optional[List[Any]] = None
+    try:
+        dt_ini = datetime.combine(q.fecha, time(0, 0, 0))
+        dt_fin = datetime.combine(q.fecha, time(23, 59, 59))
+        asignaciones_del_dia = crud.crud_servicio_asignado.listar_en_rango(
+            db=db,
+            empresa_id=empresa.id,
+            zona_id=zona_id,
+            dt_inicio=dt_ini,
+            dt_fin=dt_fin,
+        )
+    except Exception:
+        asignaciones_del_dia = None
+
+    # Callback de validación de solapes/capacidad (con fast-path sin DB)
     def _validar(h_ini: time, h_fin: time) -> str:
         if not tipo_servicio_id_repr:
             return "valido"
+
+        # Fast-path en memoria si tenemos precarga
+        if asignaciones_del_dia is not None:
+            slot_ini_dt, slot_fin_dt = _rango_dt(q.fecha, h_ini, h_fin)
+            hay_solape = False
+            for a in asignaciones_del_dia:
+                try:
+                    a_ini_dt, a_fin_dt = _rango_de_asignacion(a)
+                except Exception:
+                    continue
+                if _solapan(a_ini_dt, a_fin_dt, slot_ini_dt, slot_fin_dt):
+                    hay_solape = True
+                    break
+            if not hay_solape:
+                return "valido"
+
         asignacion_simulada = AsignacionParaValidar(
             zona_id=zona_id,
             tipo_servicio_id=tipo_servicio_id_repr,
@@ -299,8 +377,9 @@ def consultar_disponibilidad(
             fecha=q.fecha,
             duracion_total_min=bloque_duracion,
             step_min=step_min,
-            prefer_hora=q.prefer_hora,
+            prefer_hora=q.prefer_hora,   # <= ahora acota el arranque del bucle
             validar_cb=_validar,
+            limit=limit,                 # <= tope opcional de slots
         )
 
     # 6) Elegir “mejor alternativa” en el mismo día
@@ -349,6 +428,7 @@ def consultar_disponibilidad(
                     step_min=step_min,
                     prefer_hora=q.prefer_hora,
                     validar_cb=_validar_cand,
+                    limit=limit,  # respetamos también el límite aquí
                 )
                 mejor_cand = pick_best_slot(slots_cand, q.prefer_hora)
                 if mejor_cand is not None:

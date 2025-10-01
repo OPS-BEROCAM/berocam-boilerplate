@@ -249,7 +249,7 @@ function PlanningDashboardPage() {
           <HStack gap={2}>
             <Button onClick={() => navigate({ to: "/$dominio/planning/orders/new",
                params: { dominio: dominio! }, 
-               search: {zonaId: "", servicioId: "", fecha: "", hora: "" } })}>
+               search: {zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" } })}>
               Crear orden
             </Button>
             <Button variant="subtle" onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}>

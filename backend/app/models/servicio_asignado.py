@@ -22,6 +22,8 @@ class ServicioAsignado(Base):
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     zona_id: Mapped[UUID] = mapped_column(ForeignKey("zona_geografica.id"), nullable=False)
     tipo_servicio_id: Mapped[UUID] = mapped_column(ForeignKey("servicio.id"), nullable=False)
+    opcion_servicio_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("opciones_servicio.id", ondelete="SET NULL"),nullable=True)
     fecha: Mapped[Date] = mapped_column(Date)
     hora_inicio: Mapped[Time] = mapped_column(Time)
     duracion_total: Mapped[int] = mapped_column(Integer)

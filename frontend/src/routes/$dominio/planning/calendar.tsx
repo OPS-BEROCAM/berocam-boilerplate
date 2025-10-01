@@ -366,7 +366,7 @@ function PlanningCalendar() {
     navigate({
       to: "/$dominio/planning/orders/new",
       params: { dominio: dominio! },
-      search: { zonaId: "", servicioId: "", fecha: "", hora: "" },
+      search: { zonaId: "", servicioId: "", opcionId:"", fecha: "", hora: "" },
     })
 
   const openCreateAt = (_date: Date) => blockNoOrder()

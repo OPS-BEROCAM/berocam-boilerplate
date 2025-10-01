@@ -131,6 +131,7 @@ export const DominioPlanningOrdersNewRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({
     zonaId: (search.zonaId as string) ?? "",
     servicioId: (search.servicioId as string) ?? "",
+    opcionId: (search.opcionId as string) ?? "",
     fecha: (search.fecha as string) ?? "",
     hora: (search.hora as string) ?? "",
   }),
@@ -142,7 +143,7 @@ function OrderWizardPage() {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const preload = DominioPlanningOrdersNewRoute.useSearch() as {
-    zonaId?: string; servicioId?: string; fecha?: string; hora?: string
+    zonaId?: string; servicioId?: string; opcion_id?: string; fecha?: string; hora?: string
   }
   const preloadHora = (preload.hora || "").slice(0, 5)
 
@@ -258,6 +259,8 @@ function OrderWizardPage() {
   const [showPreloadedHint, setShowPreloadedHint] = useState(false)
 
   const [preloadedServicioId, setPreloadedServicioId] = useState<string>("")
+  const [preloadedOpcionId, setPreloadedOpcionId] = useState<string>("")
+
 
   // === Modal editar línea ===
   const [editIdx, setEditIdx] = useState<number | null>(null)
@@ -336,7 +339,10 @@ function OrderWizardPage() {
         setShowPreloadedHint(true)
       }
     }
-  }, [preload.servicioId, servicios, lineas.length])
+    if (preload.opcion_id) {
+      setPreloadedOpcionId(preload.opcion_id)
+    }
+  }, [preload.servicioId, preload.opcion_id, servicios, lineas.length])
 
   useEffect(() => {
     if (lineas.length === 0) {
@@ -686,11 +692,11 @@ function OrderWizardPage() {
               <Alert.Root status="info" mb={3}>
                 <Alert.Indicator />
                 <VStack align="start" gap={1}>
-                  <Alert.Title>Servicio precargado</Alert.Title>
+                  <Alert.Title>Servicio {preloadedOpcionId ? "y opción" : ""} precargado{preloadedOpcionId ? "s" : ""}</Alert.Title>
                   <Alert.Description>
-                    El servicio viene precargado desde la disponibilidad. Si este servicio tiene <b>opciones/tramos</b>,
-                    <u>debes seleccionar uno</u> en el selector de <b>opción/tramo</b> antes de pulsar <b>Añadir</b>.
-                    Luego revisa <b>Detalles</b>, <b>Cantidad</b> y <b>Unitario</b>.
+                    {preloadedOpcionId
+                      ? "Revisa Detalles, Cantidad y Unitario y pulsa Añadir."
+                      : "El servicio viene precargado. Si este servicio tiene opciones/tramos, selecciona uno antes de Añadir."}
                   </Alert.Description>
                   <Button
                     size="xs"
@@ -706,6 +712,7 @@ function OrderWizardPage() {
               servicios={serviciosActivos as any[]}
               onAdd={addLinea}
               initialServicioId={preloadedServicioId}
+              initialOpcionId={preloadedOpcionId}
             />
 
             <Table.Root mt={3}>
@@ -992,10 +999,12 @@ function LineaPicker({
   servicios,
   onAdd,
   initialServicioId,
+  initialOpcionId,
 }: {
   servicios: any[]
   onAdd: (l: Linea) => void
   initialServicioId?: string
+  initialOpcionId?: string
 }) {
   const [servicioId, setServicioId] = useState<string>("")
   const [opcionId, setOpcionId] = useState<string>("")
@@ -1032,13 +1041,20 @@ function LineaPicker({
         try {
           const data = await OpcionesServicioService
             .opcionesServicioListarOpcionesPorServicio(servicioId)
-          if (!cancel) setOpciones(Array.isArray(data) ? data : [])
+          const arr = Array.isArray(data) ? data : []
+
+          if (!cancel) {
+            setOpciones(arr)
+            if (initialOpcionId && arr.some((o: any) => String(o.id) === String(initialOpcionId))) {
+              setOpcionId(String(initialOpcionId))    // <-- preselección real
+            }
+          }
         } catch {
           if (!cancel) setOpciones([])
         }
       })()
     return () => { cancel = true }
-  }, [servicioId])
+  }, [servicioId, initialOpcionId])
 
   return (
     <Flex w="full" gap={3} align="end" wrap="nowrap">

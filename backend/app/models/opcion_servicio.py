@@ -16,8 +16,7 @@ class OpcionServicio(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     servicio_id: Mapped[UUID] = mapped_column(
-        ForeignKey("servicio.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+        ForeignKey("servicio.id", ondelete="CASCADE"), nullable=False)
 
     descripcion: Mapped[str] = mapped_column(String(200), nullable=False)
     regla_precio: Mapped[Optional[str]] = mapped_column(Text)

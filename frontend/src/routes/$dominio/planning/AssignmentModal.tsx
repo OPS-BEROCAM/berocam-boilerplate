@@ -16,6 +16,7 @@ import {
 import {
   AsignacionesService,
   ServiciosService,
+  OpcionesServicioService,
   ZonasGeograficasService,
   EstadoConfirmacion,
   EstadoValidacion,
@@ -39,6 +40,7 @@ import { ComboBox } from "@/components/ui/combobox"
 type FormValues = {
   zona_id: string
   tipo_servicio_id: string
+  opcion_servicio_id?: string | null
   fecha: string        // YYYY-MM-DD
   hora_inicio: string  // HH:mm
   duracion_total: number
@@ -116,6 +118,7 @@ export default function AssignmentModal({
     defaultValues: {
       zona_id: initialZonaId ?? "",
       tipo_servicio_id: initialTipoServicioId ?? "",
+      opcion_servicio_id: "",
       fecha: initialDate ?? "",
       hora_inicio: initialTime ?? "",
       duracion_total: 60,
@@ -137,9 +140,11 @@ export default function AssignmentModal({
   // Precarga en edición
   useEffect(() => {
     if (!asignacion) return
+    const optId = asignacion?.opcion_servicio_id ? String(asignacion.opcion_servicio_id) : ""
     reset({
       zona_id: String(asignacion.zona_id),
       tipo_servicio_id: String(asignacion.tipo_servicio_id),
+      opcion_servicio_id: optId,
       fecha: String(asignacion.fecha),
       hora_inicio: String(asignacion.hora_inicio).slice(0, 5),
       duracion_total: asignacion.duracion_total,
@@ -147,6 +152,7 @@ export default function AssignmentModal({
       estado_validacion: String(asignacion.estado_validacion).toLowerCase(),
       forzar: false,
     })
+    setPendingOpcionId(optId)
   }, [asignacion, reset])
 
   // ====== HORAS DISPONIBLES (endpoint /disponibilidad) ======
@@ -211,6 +217,65 @@ export default function AssignmentModal({
     () => (servicios ?? []).find((s: any) => String(s.id) === String(tipoServicioIdValue)),
     [servicios, tipoServicioIdValue]
   )
+
+  // catálogo de opciones del servicio seleccionado
+  const opcionServicioId = watch("opcion_servicio_id")
+  const [opcionesServicio, setOpcionesServicio] = useState<any[]>([])
+  const [loadingOpciones, setLoadingOpciones] = useState(false)
+  const [pendingOpcionId, setPendingOpcionId] = useState<string>("")
+
+  useEffect(() => {
+    let cancel = false
+    setOpcionesServicio([])
+    // si no hay servicio, limpia la opción
+    if (!tipoServicioId) {
+      methods.setValue("opcion_servicio_id", "")
+      return
+    }
+    (async () => {
+      setLoadingOpciones(true)
+      try {
+        const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(tipoServicioId)
+        if (cancel) return
+        const fetched = Array.isArray(data) ? data : []
+        // si la opción actual ya no existe en el nuevo catálogo, límpiala
+        const currentOpt = methods.getValues("opcion_servicio_id") || pendingOpcionId || ""
+        const exists = currentOpt
+          ? fetched.some((o: any) => String(o.id) === String(currentOpt))
+          : false
+
+        let finalList = fetched
+        if (currentOpt && !exists) {
+          finalList = [
+            {
+              id: currentOpt,
+              descripcion: "Opción asignada (no listada / inactiva)",
+              servicio_id: tipoServicioId,
+            },
+            ...fetched,
+          ]
+        }
+        setOpcionesServicio(finalList)
+        // Si había pendingOpcionId y no se había colocado aún, colócalo
+        if (pendingOpcionId && !methods.getValues("opcion_servicio_id")) {
+          methods.setValue("opcion_servicio_id", pendingOpcionId)
+        }
+
+        // Si cambia de servicio y la opción actual no existe en el nuevo catálogo y tampoco es la “inyectada”, límpiala
+        if (!currentOpt && fetched.length === 0) {
+          methods.setValue("opcion_servicio_id", "")
+        }
+      } catch (e) {
+        if (!cancel) {
+          setOpcionesServicio([])
+        }
+      } finally {
+        if (!cancel) setLoadingOpciones(false)
+      }
+    })()
+    return () => { cancel = true }
+  }, [tipoServicioId, methods, pendingOpcionId])
+
 
 
   const repetirCadaDias = useMemo(() => {
@@ -312,11 +377,15 @@ export default function AssignmentModal({
           params.set("zona_id", zonaId)
           params.set("fecha", fechaSel)
           if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
-          if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
+          const optId = methods.getValues("opcion_servicio_id")
+          if (optId) params.set("opcion_servicio_id", String(optId))
+          if (effectiveOrderId) params.set("orden_id", String(effectiveOrderId)) // ← antes del fetch
+
 
           const res = await fetch(`${endpoint}?${params.toString()}`, {
             credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
           })
+          if (effectiveOrderId) params.set("orden_id", effectiveOrderId)
 
           const ct = res.headers.get("content-type") || ""
           const bodyText = await res.text().catch(() => "")
@@ -362,7 +431,7 @@ export default function AssignmentModal({
     return () => {
       cancel = true
     }
-  }, [zonaId, tipoServicioId, fechaSel, effectiveOrderId, isZonaCerrada, methods])
+  }, [zonaId, tipoServicioId, fechaSel, effectiveOrderId, isZonaCerrada, methods, opcionServicioId])
   // ====== FIN HORAS DISPONIBLES ======
 
   // Opciones catálogos (con placeholder)
@@ -404,6 +473,7 @@ export default function AssignmentModal({
           orden_id: effectiveOrderId as any, // si viene, asignación ligada a orden
           zona_id: data.zona_id as any,
           tipo_servicio_id: data.tipo_servicio_id as any,
+          opcion_servicio_id: (data.opcion_servicio_id || null) as any,
           fecha: data.fecha as any,
           hora_inicio: (data.hora_inicio + ":00") as any, // "HH:mm"
           duracion_total: data.duracion_total,
@@ -429,6 +499,7 @@ export default function AssignmentModal({
       AsignacionesService.asignacionesActualizarAsignacion(asignacionId!, {
         zona_id: data.zona_id as any,
         tipo_servicio_id: data.tipo_servicio_id as any,
+        opcion_servicio_id: (data.opcion_servicio_id || null) as any,
         fecha: data.fecha as any,
         hora_inicio: (data.hora_inicio + ":00") as any,
         duracion_total: data.duracion_total,
@@ -543,6 +614,37 @@ export default function AssignmentModal({
                         </>
                       )}
                     </Field>
+                    {/* Opción del servicio (si el servicio tiene opciones) */}
+                    {(opcionesServicio ?? []).length > 0 && (
+                      <Field label="Opción / tramo (si aplica)">
+                        {loadingOpciones ? (
+                          <Flex justify="center"><Spinner /></Flex>
+                        ) : (
+                          <select
+                            {...register("opcion_servicio_id")}
+                            style={{ width: "100%", padding: 8, borderRadius: 6 }}
+                          >
+                            <option value="">— Seleccionar opción/tramo —</option>
+                            {opcionesServicio.map((o: any) => (
+                              <option key={o.id} value={o.id}>
+                                {o.descripcion ?? o.nombre ?? o.id}
+                                {o?.activo === false ? " · (inactiva)" : ""}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {/* Info de recurrencia por opción (si aporta) */}
+                        {(() => {
+                          const o = (opcionesServicio ?? []).find((x: any) => String(x.id) === String(opcionServicioId))
+                          const rep = Number(o?.repetir_cada ?? 0) || 0
+                          return rep > 0 ? (
+                            <Text fontSize="xs" color="fg.muted" mt={1}>
+                              Repite (opción): cada {rep} día(s)
+                            </Text>
+                          ) : null
+                        })()}
+                      </Field>
+                    )}
 
 
 
