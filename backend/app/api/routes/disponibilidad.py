@@ -56,6 +56,7 @@ class AsignacionParaValidar(BaseModel):
     estado_validacion: str
     estado_confirmacion: str
     orden_id: Optional[UUID] = None
+    opcion_servicio_id: Optional[UUID] = None
 
 
 def _es_festivo(db: Session, empresa_id: UUID, zona_id: UUID, d: date) -> bool:
@@ -360,6 +361,7 @@ def consultar_disponibilidad(
             estado_validacion="valido",
             estado_confirmacion="pendiente",
             orden_id=q.orden_id,
+            opcion_servicio_id=opcion_id,
         )
         return crud.crud_servicio_asignado.validar_asignacion(
             db=db,
