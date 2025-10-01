@@ -1,4 +1,3 @@
-// src/routes/$dominio/planning/resources.tsx
 import { useEffect, useMemo, useState } from "react"
 import {
   Badge,
@@ -74,13 +73,8 @@ export const DominioPlanningResourcesRoute = createRoute({
 })
 
 /* ------------------ Helpers de fecha (solo DATE) ------------------ */
-// Devuelve 'YYYY-MM-DD' a partir de un ISO o fecha
 const toDateInput = (iso?: string) => (iso ? String(iso).slice(0, 10) : "")
-
-// No modificamos nada: ya esperamos 'YYYY-MM-DD'
 const fromDateInput = (v: string) => v || ""
-
-// Construye Date sin problemas de zona horaria
 const parseDateOnly = (yyyyMmDd: string) => {
   const [y, m, d] = yyyyMmDd.split("-").map(Number)
   return new Date(y, (m ?? 1) - 1, d ?? 1)
@@ -89,14 +83,8 @@ const parseDateOnly = (yyyyMmDd: string) => {
 const apiTimeToHHMM = (t?: string | null) => (t ? String(t).slice(0, 5) : "")
 const hhmmToApiTime = (t?: string) => (t && t.length === 5 ? `${t}:00` : t || null)
 
-// --- Base URL / credenciales ---
+// --- Credenciales ---
 const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
-// Si OpenAPI.BASE no está definido o es "/", usa "/api" para que el proxy de Vite derive al backend
-const baseUrl = (() => {
-  const b = (OpenAPI as any)?.BASE
-  if (b && b !== "/") return String(b).replace(/\/$/, "")
-  return "/api"
-})()
 
 // end exclusivo para allDay en react-big-calendar (mostramos día final inclusive)
 const endExclusive = (yyyyMmDd: string) => {
@@ -116,7 +104,6 @@ const TIPO_COLORS = [
   "#fde68a", // ámbar claro
 ]
 
-// color estable por tipo (hash simple)
 const getTipoColor = (tipo?: string) => {
   if (!tipo) return "#e5e7eb"
   let h = 0
@@ -146,12 +133,14 @@ function RecursoModal({
   zonas,
   recurso,
   onSaved,
+  apiRoot,
 }: {
   isOpen: boolean
   onClose: () => void
   zonas: ZonaGeograficaRead[]
   recurso?: RecursoRead | null
   onSaved?: () => void
+  apiRoot: string
 }) {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
@@ -185,13 +174,15 @@ function RecursoModal({
     queryKey: ["recurso-disponibilidad", recurso?.id],
     enabled: !!recurso?.id && isOpen,
     queryFn: async () => {
-      const r = await fetch(`${baseUrl}/recursos/${recurso!.id}/disponibilidad`, {
+      const r = await fetch(`${apiRoot}/recursos/${recurso!.id}/disponibilidad`, {
         credentials: cred as RequestCredentials,
+        headers: { Accept: "application/json" },
       })
       if (!r.ok) throw new Error(await r.text())
       return await r.json() as Array<{ dia_semana: number; habil: boolean; hora_inicio: string | null; hora_fin: string | null }>
     },
     staleTime: 60_000,
+    retry: 1,
   })
 
   useEffect(() => {
@@ -234,9 +225,9 @@ function RecursoModal({
         hora_fin: it.habil ? hhmmToApiTime(it.hora_fin) : null,
       })),
     }
-    const r = await fetch(`${baseUrl}/recursos/${recursoId}/disponibilidad`, {
+    const r = await fetch(`${apiRoot}/recursos/${recursoId}/disponibilidad`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: cred as RequestCredentials,
       body: JSON.stringify(payload),
     })
@@ -432,12 +423,13 @@ function RecursoModal({
 }
 
 /* ---- Subcomponente: resumen de disponibilidad para la tabla ---- */
-function RecursoDispCell({ recursoId }: { recursoId: string }) {
-  const { data, isLoading } = useQuery({
+function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: string }) {
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["recurso-disponibilidad", recursoId],
     queryFn: async () => {
-      const r = await fetch(`${baseUrl}/recursos/${recursoId}/disponibilidad`, {
+      const r = await fetch(`${apiRoot}/recursos/${recursoId}/disponibilidad`, {
         credentials: cred as RequestCredentials,
+        headers: { Accept: "application/json" },
       })
       if (!r.ok) throw new Error(await r.text())
       return (await r.json()) as Array<{
@@ -448,8 +440,10 @@ function RecursoDispCell({ recursoId }: { recursoId: string }) {
       }>
     },
     staleTime: 60_000,
+    retry: 1,
   })
 
+  // 🔧 Este hook debe ejecutarse SIEMPRE, independientemente del estado.
   const summary = useMemo(() => {
     if (!data || data.length === 0) return ""
     const dias = ["L", "M", "X", "J", "V", "S", "D"]
@@ -464,21 +458,15 @@ function RecursoDispCell({ recursoId }: { recursoId: string }) {
 
     const sig0 = daySig(0)
     const allEqual = [1, 2, 3, 4, 5, 6].every(i => daySig(i) === sig0)
-    if (allEqual) {
-      return `L–D ${sig0}`
-    }
+    if (allEqual) return `L–D ${sig0}`
 
     type Run = { start: number; end: number; sig: string }
     const runs: Run[] = []
     let cur: Run = { start: 0, end: 0, sig: sig0 }
     for (let d = 1; d < 7; d++) {
       const s = daySig(d)
-      if (s === cur.sig) {
-        cur.end = d
-      } else {
-        runs.push(cur)
-        cur = { start: d, end: d, sig: s }
-      }
+      if (s === cur.sig) cur.end = d
+      else { runs.push(cur); cur = { start: d, end: d, sig: s } }
     }
     runs.push(cur)
 
@@ -490,9 +478,9 @@ function RecursoDispCell({ recursoId }: { recursoId: string }) {
     return runs.map(fmtRun).join(" · ")
   }, [data])
 
-  if (isLoading) {
-    return <Text fontSize="xs" color="fg.muted">Cargando disponibilidad…</Text>
-  }
+  if (isLoading) return <Text fontSize="xs" color="fg.muted">Cargando disponibilidad…</Text>
+  if (isError)   return <Text fontSize="xs" color="fg.muted">—</Text>
+
   return (
     <Text fontSize="xs" color="fg.muted" title={summary || "Sin disponibilidad configurada"}>
       {summary || "—"}
@@ -500,9 +488,15 @@ function RecursoDispCell({ recursoId }: { recursoId: string }) {
   )
 }
 
+
 /* ------------------ Página ------------------ */
 function PlanningResourcesPage() {
-  const dominio = useDominio()
+  const dominio = useDominio() // (no lo usamos para construir apiRoot)
+  const apiRoot = useMemo(() => {
+    // MUY IMPORTANTE: OpenAPI.BASE ya viene con /api/v1/{dominio}
+    const base = (OpenAPI as any)?.BASE || ""
+    return String(base).replace(/\/$/, "")
+  }, [])
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
@@ -534,7 +528,7 @@ function PlanningResourcesPage() {
   // label zona/empresa
   const zoneLabel = useMemo(() => {
     const map = new Map<string, string>()
-      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
+    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id) : "")
   }, [zonas])
 
@@ -551,7 +545,7 @@ function PlanningResourcesPage() {
       if (idEmpresaActual && String(id) === idEmpresaActual) {
         return nombreEmpresaActual || "—"
       }
-      return String(id).slice(0, 8) // fallback si es otra empresa/no cargó
+      return String(id).slice(0, 8)
     }
   }, [empresaActual])
 
@@ -563,12 +557,10 @@ function PlanningResourcesPage() {
 
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
-      ; (recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
-    {
-      const arr = Array.from(set)
-      arr.sort() // ordena la copia local, no toca nada externo
-      return ["__all__", ...arr]
-    }
+    ;(recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
+    const arr = Array.from(set)
+    arr.sort()
+    return ["__all__", ...arr]
   }, [recursos])
 
   const recursosFiltrados = useMemo(() => {
@@ -601,18 +593,6 @@ function PlanningResourcesPage() {
     onError: () => showErrorToast("No se pudo eliminar el recurso"),
   })
 
-  // calendario: eventos (solo fechas / allDay)
-  const events = useMemo(() => {
-    return (recursosFiltrados ?? []).map((r) => ({
-      id: r.id,
-      title: r.nombre,
-      start: parseDateOnly(r.periodo_inicio),
-      end: endExclusive(r.periodo_fin), // exclusivo +1 día
-      resource: r,
-      allDay: true,
-    }))
-  }, [recursosFiltrados])
-
   // navegación mes calendario
   const [currentDate, setCurrentDate] = useState<Date>(new Date())
   const onPrev = () =>
@@ -625,7 +605,7 @@ function PlanningResourcesPage() {
         Recursos
       </Heading>
 
-      {/* Fila 1: buscador + filtros (buscador primero) */}
+      {/* Filtros */}
       <Box mb={3} overflowX="auto">
         <Flex gap={3} wrap="wrap" align="center">
           <Box
@@ -758,7 +738,7 @@ function PlanningResourcesPage() {
                           {parseDateOnly(r.periodo_fin).toLocaleDateString()}
                         </Text>
                         {/* Resumen de disponibilidad semanal */}
-                        <RecursoDispCell recursoId={r.id} />
+                        <RecursoDispCell recursoId={r.id} apiRoot={apiRoot} />
                       </VStack>
                     </Table.Cell>
                     <Table.Cell>
@@ -829,10 +809,17 @@ function PlanningResourcesPage() {
           <DnDCalendar
             culture="es"
             localizer={localizer}
-            toolbar={false}                // sin barra: más alto el grid
-            views={["month"]}              // solo mes (sin horas)
+            toolbar={false}
+            views={["month"]}
             popup
-            events={events}                // allDay y fin exclusivo
+            events={(recursosFiltrados ?? []).map((r) => ({
+              id: r.id,
+              title: r.nombre,
+              start: parseDateOnly(r.periodo_inicio),
+              end: endExclusive(r.periodo_fin),
+              resource: r,
+              allDay: true,
+            }))}
             startAccessor="start"
             endAccessor="end"
             date={currentDate}
@@ -883,6 +870,7 @@ function PlanningResourcesPage() {
         zonas={(zonas ?? []) as ZonaGeograficaRead[]}
         recurso={selected}
         onSaved={() => { }}
+        apiRoot={apiRoot}
       />
     </Container>
   )
