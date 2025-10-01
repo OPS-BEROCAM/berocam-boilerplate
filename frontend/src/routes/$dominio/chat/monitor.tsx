@@ -13,11 +13,6 @@ import { DominioLayoutRoute } from "../_layout"
 
 /* ---------- BASE URL (fallback /api) ---------- */
 const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
-const baseUrl = (() => {
-    const b = (OpenAPI as any)?.BASE
-    if (b && b !== "/") return String(b).replace(/\/$/, "")
-    return "/api"
-})()
 const HtmlSelect = chakra("select")
 
 // Helper para construir URL absolutas (evita "Invalid URL")
