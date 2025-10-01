@@ -10,7 +10,7 @@ export function useDisponibilidad(params: { zonaId?: string; tipoServicioId?: st
       DisponibilidadService.disponibilidadConsultarDisponibilidad(
         params.zonaId!,
         params.tipoServicioId!,
-        params.fecha!
+        Number(params.fecha!)
       ),
   });
 }
