@@ -38,7 +38,19 @@ class UpdateOrdenTools:
         db: Session = self.ctx["db"]
         empresa_id: UUID = self.ctx["empresa_id"]
 
+        if "kwargs" in kw and isinstance(kw["kwargs"], dict):
+            kw = kw["kwargs"]
         args = UpdateOrdenArgs(**kw)
+        # --- NUEVO: exigir orden_id real ---
+        if not getattr(args, "orden_id", None):
+            return {
+                "status": "need_more_data",
+                "missing": ["orden_id"],
+                "ask_spec": [
+                    {"field": "orden_id", "label": "Orden Id", "ask": "¿Orden Id?", "format": "uuid"}
+                ],
+                "message": "Necesito el ID de la orden a actualizar.",
+            }
 
         # 1) Cargar la orden existente
         orden_exist = crud_orden_servicio.get_by_id(db, args.orden_id, empresa_id)

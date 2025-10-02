@@ -108,7 +108,7 @@ class UpdateOrdenArgs(BaseModel):
     - Observaciones opcional.
     No pide confirmación y no usa drafts/refs.
     """
-    orden_id: UUID
+    orden_id: Optional[UUID] = None
     # Servicios NUEVOS (reemplazan a los anteriores). Si no envías, se mantienen.
     servicios: List[DetalleServicioIn] = Field(default_factory=list)
 
@@ -117,3 +117,25 @@ class UpdateOrdenArgs(BaseModel):
     hora_inicio: Optional[Union[time, str]] = None
     zona: Optional[Union[UUID, str]] = None  # acepta nombre o UUID
     observaciones: Optional[str] = None
+    
+    @field_validator("orden_id", mode="before")
+    @classmethod
+    def _coerce_orden_id(cls, v):
+        """
+        Acepta placeholders tipo '<orden_id>' sin romper la validación.
+        - Si viene None o '', deja None.
+        - Si viene con '<' o '>' (placeholder), devuelve None.
+        - Si es string UUID válido, lo deja; si no, permite que Pydantic lance el error normal.
+        """
+        if v is None:
+            return None
+        if isinstance(v, UUID):
+            return v
+        if isinstance(v, str):
+            s = v.strip()
+            if not s:
+                return None
+            # placeholder del grafo
+            if s.startswith("<") or s.endswith(">") or s.lower() in {"<orden_id>", "orden_id"}:
+                return None
+        return v
