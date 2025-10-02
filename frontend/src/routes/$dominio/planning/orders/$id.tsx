@@ -759,6 +759,7 @@ function OrderDetailPage() {
                             search: {
                               zonaId: prefillAvailability.zonaId,
                               servicioId: prefillAvailability.servicioId,
+                              opcionId: "",
                               fecha: prefillAvailability.fecha,
                               orderId: String(orden.id),
                               preferHora: "",

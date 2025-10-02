@@ -14,6 +14,7 @@ export class DisponibilidadService {
      * - Si viene orden_id, la duración es la del servicio más largo de la orden (duración + buffer).
      * @param zonaId
      * @param fecha
+     * @param limit
      * @param tipoServicioId
      * @param opcionServicioId
      * @param duracionMinutos
@@ -26,6 +27,7 @@ export class DisponibilidadService {
     public static disponibilidadConsultarDisponibilidad(
         zonaId: string,
         fecha: string,
+        limit: number = 10,
         tipoServicioId?: (string | null),
         opcionServicioId?: (string | null),
         duracionMinutos?: (number | null),
@@ -37,6 +39,7 @@ export class DisponibilidadService {
             method: 'GET',
             url: '/disponibilidad/',
             query: {
+                'limit': limit,
                 'zona_id': zonaId,
                 'fecha': fecha,
                 'tipo_servicio_id': tipoServicioId,

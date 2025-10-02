@@ -20,6 +20,7 @@ class EstadoConfirmacion(str, Enum):
 class ServicioAsignadoBase(BaseModel):
     zona_id: UUID
     tipo_servicio_id: UUID
+    opcion_servicio_id: Optional[UUID] = None
     fecha: date
     hora_inicio: time
     duracion_total: int

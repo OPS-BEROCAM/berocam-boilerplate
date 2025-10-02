@@ -7,6 +7,7 @@ import type { EstadoValidacion } from './EstadoValidacion';
 export type ServicioAsignadoRead = {
     zona_id: string;
     tipo_servicio_id: string;
+    opcion_servicio_id?: (string | null);
     fecha: string;
     hora_inicio: string;
     duracion_total: number;

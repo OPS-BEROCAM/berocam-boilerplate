@@ -1,6 +1,11 @@
 from __future__ import annotations
+<<<<<<< HEAD
 from typing import List, Optional, Union, Literal
 from pydantic import BaseModel, Field, field_validator
+=======
+from typing import List, Optional, Union
+from pydantic import BaseModel, Field, field_validator, model_validator
+>>>>>>> 9897b1e7da81d4ed7788626fd341f37b8e408a77
 from uuid import UUID
 from datetime import date, time, datetime
 
@@ -37,13 +42,29 @@ class DireccionDraft(BaseModel):
     codigo_postal: Optional[str] = Field(default=None, description="Código postal o ZIP.")
 
 class DetalleServicioDraft(BaseModel):
-    servicio_id: Union[UUID, str] = Field(..., description="Identificador del servicio (UUID) o nombre exacto del catálogo.")
+    servicio_id: Optional[Union[UUID, str]] = Field(default=None, description="UUID del servicio (también puede venir como str).")
+    nombre: Optional[str] = Field(default=None, description="Nombre de catálogo del servicio.")
     cantidad: int = Field(1, description="Cantidad/unidades del servicio. Por defecto 1.")
     descripcion: Optional[str] = Field(default=None, description="Detalles de tarificación del servicio (nº de habitaciones, m2, ...)")
     precio_unitario: Optional[float] = Field(0.0, description="Precio unitario del servicio (opcional).")
     total: Optional[float] = Field(0.0, description="Importe total del renglón (opcional; puede calcularse como cantidad × precio_unitario).")
 
-
+    @model_validator(mode="before")
+    def _coerce_from_primitive(cls, v):
+        """
+        Permite que un ítem del array 'servicios' sea:
+        - un string: se convierte a {"nombre": "<string>"}
+        - un dict: mapea 'precio' -> 'precio_unitario' si falta
+        """
+        if isinstance(v, str):
+            s = v.strip()
+            return {"nombre": s} if s else {}
+        if isinstance(v, dict):
+            d = dict(v)
+            if "precio_unitario" not in d and "precio" in d and d.get("precio") is not None:
+                d["precio_unitario"] = d["precio"]
+            return d
+        return v
 
 class OrdenDraft(BaseModel):
     observaciones: Optional[str] = Field(default=None, description="Notas u observaciones generales de la orden.")

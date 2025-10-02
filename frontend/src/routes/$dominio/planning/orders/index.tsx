@@ -142,7 +142,7 @@ function OrdersListPage() {
                 to: "/$dominio/planning/orders/new",
                 params: { dominio: dominio! },
                 // search requerido por validateSearch del wizard
-                search: { zonaId: "", servicioId: "", fecha: "", hora: "" },
+                search: { zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" },
               })
             }
           >

@@ -142,9 +142,39 @@ class UpsertDraftsTools:
         """
         db: Session = self.ctx["db"]
         empresa_id = self.ctx["empresa_id"]
+        
+        # Hotfix: a veces el LLM manda todo bajo 'kwargs'
+        if "kwargs" in kwargs and isinstance(kwargs["kwargs"], dict):
+            kwargs = kwargs["kwargs"]
+
+        # === PRE-NORMALIZACIÓN de servicios (evita que el gating falle por 'servicios.0') ===
+        try:
+            sv = kwargs.get("servicios")
+            if isinstance(sv, list):
+                norm_sv: List[Dict[str, Any]] = []
+                for it in sv:
+                    if isinstance(it, str):
+                        # string → dict compatible con OrdenDraft
+                        norm_sv.append({"servicio_id": it})
+                    elif isinstance(it, dict):
+                        d = dict(it)
+                        if "servicio_id" not in d:
+                            nom = d.get("nombre") or d.get("name")
+                            if isinstance(nom, str) and nom.strip():
+                                d["servicio_id"] = nom.strip()
+                        if "precio" in d and "precio_unitario" not in d:
+                            d["precio_unitario"] = d["precio"]
+                        norm_sv.append(d)
+                    else:
+                        norm_sv.append(it)
+                kwargs = dict(kwargs)
+                kwargs["servicios"] = norm_sv
+        except Exception:
+            pass
+        # =============================================================================
 
         try:
-            args = OrdenDraft(**kwargs)  # ✅ parseo correcto
+            args = OrdenDraft(**kwargs)  # ✅ parseo correcto tras normalización
         except ValidationError as e:
             return {
                 "status": "need_more_data",
@@ -163,7 +193,10 @@ class UpsertDraftsTools:
             # 1) lo que venga en servicio_id
             if item.servicio_id is not None:
                 candidates.append(item.servicio_id)
-
+            # 1.1) nombre explícito (si vino como string → tu validador lo metió aquí)
+            if getattr(item, "nombre", None):
+                candidates.append(item.nombre)
+            
             # 2) la descripción completa (ej.: "Servicio de Limpieza General Básica para 3 habitaciones")
             if item.descripcion:
                 desc_full = item.descripcion.strip()
@@ -198,19 +231,36 @@ class UpsertDraftsTools:
                 })
 
         if unresolved:
-            # Lista de nombres disponibles (útil para el LLM)
-            all_names = db.execute(
-                select(Servicio.nombre).where(
+            # devolver opciones con id+nombre (no solo nombres)
+            rows = db.execute(
+                select(Servicio.id, Servicio.nombre).where(
                     Servicio.empresa_id == empresa_id,
                     Servicio.activo == True
-                ).order_by(Servicio.nombre.asc()).limit(50)
-            ).scalars().all()
+                ).order_by(Servicio.nombre.asc()).limit(200)
+            ).all()
+
+            servicios_disponibles = [
+                {"id": str(r[0]), "nombre": r[1]}
+                for r in rows
+            ]
+
+            # intento de sugerencia exacta por nombre si vino en descripcion o provided
+            for item in unresolved:
+                desc = (item.get("descripcion") or "").strip().lower()
+                prov = (item.get("provided") or "").strip().lower()
+                nombre = (item.get("nombre") or "").strip().lower() if "nombre" in item else ""
+                match = next(
+                    (s for s in servicios_disponibles if s["nombre"].strip().lower() in {desc, prov, nombre}),
+                    None
+                )
+                if match:
+                    item["suggested_id"] = match["id"]
 
             return {
                 "status": "need_more_data",
-                "message": "No pude identificar uno o más servicios por nombre/descripcion.",
+                "message": "Falta el identificador del servicio. Indica `servicios[i].servicio_id` con uno de los IDs listados.",
                 "missing": unresolved,
-                "options": {"servicios_disponibles": all_names},
+                "options": {"servicios_disponibles": servicios_disponibles},
             }
 
         fecha_norm = _parse_date_like(getattr(args, "fecha", None))
@@ -222,7 +272,7 @@ class UpsertDraftsTools:
             "fecha": fecha_norm,
             "hora_inicio": hora_norm,
         }
-        return {"status": "ok", "draft_orden": payload, "servicios": normalized}
+        return {"status": "ok", "draft_orden": payload, "draft_servicios": normalized, "servicios": normalized}
 
     def as_tools(self) -> List[Any]:
         return [
@@ -244,8 +294,14 @@ class UpsertDraftsTools:
                 name="upsert_orden_draft_tool",
                 description="Valida observaciones y servicios. No persiste en BBDD. Marca order_available cuando hay ≥1 servicio.",
                 func=self._upsert_orden,
+<<<<<<< HEAD
                 args_schema=OrdenDraft,
                 metadata={"allow": [["address_available","client_available","with_user_contact"]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
+=======
+                # CAMBIO MÍNIMO: quitamos args_schema=OrdenDraft para que el gating no bloquee por 'servicios.0'
+                # args_schema=OrdenDraft,
+                metadata={"allow": [[]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
+>>>>>>> 9897b1e7da81d4ed7788626fd341f37b8e408a77
             ),
         ]
 

@@ -19,7 +19,7 @@ import {
 import { createRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
-import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService } from "@/client"
+import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService, OpcionesServicioService } from "@/client"
 import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
@@ -29,6 +29,7 @@ import "moment/locale/es"
 type FiltroValues = {
   zona_id: string
   tipo_servicio_id: string
+  opcion_servicio_id?: string
   fecha: string // YYYY-MM-DD
 }
 type Festivo = {
@@ -51,6 +52,7 @@ export const DominioPlanningAvailabilityRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({
     zonaId: (search.zonaId as string) ?? "",
     servicioId: (search.servicioId as string) ?? "",
+    opcionId: (search.opcionId as string) ?? "",
     fecha: (search.fecha as string) ?? "",
     orderId: (search.orderId as string) ?? "",
     preferHora: (search.preferHora as string) ?? "",
@@ -64,6 +66,7 @@ function PantallaDisponibilidad() {
   const search = DominioPlanningAvailabilityRoute.useSearch() as {
     zonaId?: string
     servicioId?: string
+    opcionId?: string
     fecha?: string
     orderId?: string
     preferHora?: string
@@ -75,6 +78,7 @@ function PantallaDisponibilidad() {
     defaultValues: {
       zona_id: "",
       tipo_servicio_id: "",
+      opcion_servicio_id: "",
       fecha: new Date().toISOString().slice(0, 10),
     },
   })
@@ -86,8 +90,43 @@ function PantallaDisponibilidad() {
   useEffect(() => {
     if (search.zonaId) setValue("zona_id", search.zonaId)
     if (search.servicioId) setValue("tipo_servicio_id", search.servicioId)
+    if (search.opcionId) setValue("opcion_servicio_id", search.opcionId)
     if (search.fecha) setValue("fecha", search.fecha)
   }, [search.zonaId, search.servicioId, search.fecha, setValue])
+
+  const opcionServicioId = watch("opcion_servicio_id")
+  const [opcionesServicio, setOpcionesServicio] = useState<any[]>([])
+  const [loadingOpciones, setLoadingOpciones] = useState(false)
+
+  useEffect(() => {
+    let cancel = false
+    setOpcionesServicio([])
+    // limpiar opción si cambia el servicio
+    setValue("opcion_servicio_id", "")
+
+    if (!tipoServicioId) return
+
+    ;(async () => {
+      setLoadingOpciones(true)
+      try {
+        const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(tipoServicioId)
+        if (!cancel) {
+          const arr = Array.isArray(data) ? data : []
+          setOpcionesServicio(arr)
+          // si venía precargada y existe en el catálogo, respétala
+          if (search.opcionId && arr.some(o => String(o.id) === String(search.opcionId))) {
+            setValue("opcion_servicio_id", String(search.opcionId))
+          }
+        }
+      } catch {
+        if (!cancel) setOpcionesServicio([])
+      } finally {
+        if (!cancel) setLoadingOpciones(false)
+      }
+    })()
+
+    return () => { cancel = true }
+  }, [tipoServicioId, setValue])
 
   const { data: zonas, isLoading: loadingZonas } = useQuery({
     queryKey: ["zonas"],
@@ -169,9 +208,10 @@ function PantallaDisponibilidad() {
   const calculoHint = useMemo(() => {
     if (search.orderId && !tipoServicioId) return "Usando duración de la orden (servicio más largo + buffer)"
     if (search.orderId && tipoServicioId) return "Usando orden + tipo de servicio; se prioriza la orden al calcular"
+    if (!search.orderId && tipoServicioId && opcionServicioId) return "Usando requisitos de la opción del servicio"
     if (!search.orderId && tipoServicioId) return "Usando duración del tipo de servicio"
     return ""
-  }, [search.orderId, tipoServicioId])
+  }, [search.orderId, tipoServicioId, opcionServicioId])
 
   const toHHmm = (t: any) => {
     if (typeof t === "string") return t.slice(0, 5)
@@ -199,37 +239,27 @@ function PantallaDisponibilidad() {
     return []
   }
 
-  // const getMejorAlternativa = (data: any) => {
-  //   if (!data?.mejor_alternativa) return null
-  //   const alt = data.mejor_alternativa
-  //   const altFecha =
-  //     data?.mejor_alternativa_fecha ||
-  //     data?.fecha_alternativa ||
-  //     alt?.fecha ||
-  //     data?.mejor_fecha ||
-  //     null
-  //   return {
-  //     hora_inicio: toHHmm(alt?.hora_inicio),
-  //     hora_fin: toHHmm(alt?.hora_fin),
-  //     fecha: altFecha as string | null,
-  //   }
-  // }
-
   // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
-  const enabled = Boolean(zonaId && fecha && (tipoServicioId || search.orderId) && !isZonaCerrada)
+  const enabled = Boolean(zonaId && fecha && (tipoServicioId || opcionServicioId || search.orderId) && !isZonaCerrada)
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: [
       "disponibilidad",
       zonaId,
       tipoServicioId,
+      opcionServicioId || undefined,
       fecha,
       search.orderId || undefined,
       search.preferHora || undefined,
       search.ignoreAsignacionId || undefined,
     ],
     enabled,
-    queryFn: async () => {
+    // keepPreviousData: true, // Removed because it's not a valid option
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    // ⚠️ cambio mínimo: usamos la señal de React Query
+    queryFn: async ({ signal }) => {
       const base: string = (OpenAPI as any)?.BASE || ""
       const endpoint = `${base?.replace(/\/$/, "")}/disponibilidad/`
 
@@ -237,19 +267,27 @@ function PantallaDisponibilidad() {
       params.set("zona_id", zonaId)
       params.set("fecha", fecha)
       if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
+      if (opcionServicioId) params.set("opcion_servicio_id", opcionServicioId)
       if (search.orderId) params.set("orden_id", search.orderId)
       if (search.preferHora) params.set("prefer_hora", search.preferHora)
       if (search.ignoreAsignacionId) params.set("ignore_asignacion_id", search.ignoreAsignacionId)
 
       const res = await fetch(`${endpoint}?${params.toString()}`, {
         credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+        signal, // ← importante
       })
 
       const ct = res.headers.get("content-type") || ""
       const bodyText = await res.text().catch(() => "")
       if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
-      if (!ct.includes("application/json")) throw new Error(bodyText || `Respuesta no JSON (Content-Type: ${ct})`)
-      try { return JSON.parse(bodyText) } catch { throw new Error("No se pudo parsear la respuesta JSON de disponibilidad") }
+      try {
+        return JSON.parse(bodyText)
+      } catch {
+        if (!ct.includes("application/json")) {
+          throw new Error(`Respuesta no JSON (Content-Type: ${ct})`)
+        }
+        throw new Error("No se pudo parsear la respuesta JSON de disponibilidad")
+      }
     },
   })
 
@@ -257,8 +295,7 @@ function PantallaDisponibilidad() {
   const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
     useMemo(() => (isZonaCerrada ? [] : normalizeResponse(data)), [data, isZonaCerrada])
 
-  // const mejorAlternativa = useMemo(() => (isZonaCerrada ? null : getMejorAlternativa(data)), [data, isZonaCerrada])
-
+  // Contadores
   const [visibleCount, setVisibleCount] = useState(10)
   useEffect(() => { setVisibleCount(10) }, [zonaId, tipoServicioId, fecha, search.orderId])
   const visibleSlots = useMemo(() => slots.slice(0, visibleCount), [slots, visibleCount])
@@ -270,13 +307,7 @@ function PantallaDisponibilidad() {
 
   const cols = useBreakpointValue({ base: 2, sm: 3, md: 4, lg: 6, xl: 8 }) ?? 4
 
-  // const estadoColors: Record<string, string> = {
-  //   valido: "#10b981",
-  //   advertencia: "#f59e0b",
-  //   otro: "#d1d5db",
-  // }
-
-  // ✅ Si NO hay orderId, navegar al wizard de nueva orden
+  // Si NO hay orderId, navegar al wizard de nueva orden
   const openCreateAt = (horaHHmm: string, fechaOverride?: string) => {
     if (search?.orderId) {
       navigate({
@@ -287,6 +318,7 @@ function PantallaDisponibilidad() {
           hora: horaHHmm,
           zonaId: zonaId,
           tipoServicioId: tipoServicioId || undefined,
+          opcionId: opcionServicioId || undefined,
           orderId: search.orderId,
         },
       })
@@ -297,6 +329,7 @@ function PantallaDisponibilidad() {
         search: {
           zonaId: zonaId,
           servicioId: tipoServicioId || "",
+          opcionId: opcionServicioId || "",
           fecha: fechaOverride || fecha,
           hora: horaHHmm,
         },
@@ -309,6 +342,22 @@ function PantallaDisponibilidad() {
     methods.setValue("tipo_servicio_id", "")
     methods.setValue("fecha", new Date().toISOString().slice(0, 10))
   }
+
+  // ⚠️ no mostrar error si es una cancelación
+  const isAbortError =
+    (error as any)?.name === "AbortError" ||
+    /aborted/i.test(String((error as any)?.message || ""))
+
+  // Etiquetas legibles para avisos del día
+  const avisosDiaTexto = useMemo(() => {
+    const map: Record<string, string> = {
+      sabado_no_habil: "Sábado no habilitado",
+      domingo_no_habil: "Domingo no habilitado",
+      festivo_no_habil: "Festivo no habilitado",
+    }
+    const keys: string[] = Array.isArray((data as any)?.avisos_dia) ? (data as any).avisos_dia : []
+    return keys.map(k => map[k] || k).join(" • ")
+  }, [data])
 
   return (
     <Container maxW="full" py={6}>
@@ -399,6 +448,43 @@ function PantallaDisponibilidad() {
               )}
             </Field>
 
+            {/* Opción del servicio (si el servicio tiene opciones) */}
+            {(opcionesServicio ?? []).length > 0 && (
+              <Field label="Opción / tramo (si aplica)">
+                {loadingOpciones ? (
+                  <Flex justify="center" minW="260px"><Spinner /></Flex>
+                ) : (
+                  <Box minW="260px">
+                    <NativeSelect.Root size="md">
+                      <NativeSelect.Field
+                        value={opcionServicioId ?? ""}
+                        onChange={(e) => setValue("opcion_servicio_id", e.target.value)}
+                      >
+                        <option value="">— Seleccionar opción/tramo —</option>
+                        {opcionesServicio.map((o: any) => (
+                          <option key={o.id} value={o.id}>
+                            {o.descripcion ?? o.nombre ?? o.id}{o?.activo === false ? " · (inactiva)" : ""}
+                          </option>
+                        ))}
+                      </NativeSelect.Field>
+                      <NativeSelect.Indicator />
+                    </NativeSelect.Root>
+                  </Box>
+                )}
+
+                {/* Texto de ayuda de recurrencia por opción */}
+                {(() => {
+                  const o = (opcionesServicio ?? []).find((x: any) => String(x.id) === String(opcionServicioId))
+                  const rep = Number(o?.repetir_cada ?? 0) || 0
+                  return rep > 0 ? (
+                    <Text fontSize="xs" color="fg.muted" mt={1}>
+                      Repite (opción): cada {rep} día(s)
+                    </Text>
+                  ) : null
+                })()}
+              </Field>
+            )}
+
             <Field required label="Fecha">
               <Box minW="180px">
                 <input
@@ -445,6 +531,13 @@ function PantallaDisponibilidad() {
       </HStack>
 
       <Grid templateColumns={{ base: "repeat(1, 1fr)", sm: "repeat(3, 1fr)" }} gap={4} mb={4}>
+        {avisosDiaTexto && avisosDiaTexto.length > 0 && (
+          <Box p={3} mb={3} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
+            <Text fontWeight="semibold" mb={1}>Avisos para el día</Text>
+            <Text fontSize="sm" color="gray.800">{avisosDiaTexto}</Text>
+          </Box>
+        )}
+
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
           <Stat.Label>Total slots</Stat.Label>
           {/* ⛔ Cuando la zona está cerrada, mostramos "-" y no el valor previo */}
@@ -463,7 +556,7 @@ function PantallaDisponibilidad() {
         </Stat.Root>
       </Grid>
 
-      {!Boolean(zonaId && fecha && (tipoServicioId || search.orderId)) ? (
+      {!Boolean(zonaId && fecha && (tipoServicioId || search.orderId || opcionServicioId)) ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
           Selecciona zona y fecha, y añade tipo de servicio u orden para ver la disponibilidad.
         </Box>
@@ -473,7 +566,7 @@ function PantallaDisponibilidad() {
         </Box>
       ) : isLoading ? (
         <Flex justify="center" py={10}><Spinner size="lg" /></Flex>
-      ) : error ? (
+      ) : error && !isAbortError ? (
         <Box border="1px solid var(--chakra-colors-red-200)" p={4} borderRadius="lg" bg="red.50">
           <Text fontWeight="bold" mb={1}>Error obteniendo disponibilidad</Text>
           <Text fontSize="sm">{(error as any)?.message ?? "Intenta de nuevo más tarde."}</Text>
