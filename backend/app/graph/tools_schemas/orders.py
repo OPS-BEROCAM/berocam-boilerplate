@@ -99,3 +99,21 @@ class CreateOrdenArgs(BaseModel):
             raise ValueError("Debes indicar al menos un servicio para la orden.")
         return v
 
+class UpdateOrdenArgs(BaseModel):
+    """
+    Actualiza una orden existente y su asignación:
+    - Reemplaza servicios si se envían.
+    - Reprograma (fecha/hora) si se envían.
+    - Cambia zona (por id o nombre) si se envía.
+    - Observaciones opcional.
+    No pide confirmación y no usa drafts/refs.
+    """
+    orden_id: UUID
+    # Servicios NUEVOS (reemplazan a los anteriores). Si no envías, se mantienen.
+    servicios: List[DetalleServicioIn] = Field(default_factory=list)
+
+    # Reprogramación / zona (opcionales)
+    fecha: Optional[Union[date, str]] = None
+    hora_inicio: Optional[Union[time, str]] = None
+    zona: Optional[Union[UUID, str]] = None  # acepta nombre o UUID
+    observaciones: Optional[str] = None

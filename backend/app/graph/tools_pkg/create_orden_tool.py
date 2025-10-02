@@ -1,4 +1,3 @@
-# app/graph/tools_pkg/create_orden_tool.py
 from __future__ import annotations
 from typing import Any, Dict, List, Optional, Union, Tuple
 from uuid import UUID
@@ -162,6 +161,10 @@ def _resolve_servicios_to_detalles(
                     )
                 if hit:
                     sid_uuid = hit.id
+
+        # DEBUG opcional
+        # if getattr(self, "log", None):
+        #     self.log.info("servicio raw=%r -> sid=%s", raw_sid, str(sid_uuid) if sid_uuid else "NO-RESUELTO")
 
         if not sid_uuid:
             missing.append(
@@ -425,8 +428,35 @@ class CreateOrdenTools:
             kw["cliente"] = refs["draft_cliente"]
         if not kw.get("direccion") and refs.get("draft_direccion"):
             kw["direccion"] = refs["draft_direccion"]
-        if not kw.get("servicios") and refs.get("draft_servicios"):
-            kw["servicios"] = refs["draft_servicios"]
+        # --- servicios desde drafts ---
+        if not kw.get("servicios"):
+            _norm = []
+            # 1) si alguien guardó draft_servicios aparte
+            if refs.get("draft_servicios"):
+                _draft_srv = refs["draft_servicios"] or []
+            else:
+                # 2) si solo existen en draft_orden.servicios
+                _draft_srv = ((refs.get("draft_orden") or {}).get("servicios")) or []
+
+            for it in _draft_srv:
+                d = it.model_dump() if hasattr(it, "model_dump") else dict(it)
+                sid = d.get("servicio_id") or d.get("nombre")   # <- acepta nombre
+                if not sid:
+                    continue
+                _norm.append({
+                    "servicio_id": sid,                          # nombre o UUID; se resuelve después
+                    "cantidad": d.get("cantidad") or 1,
+                    "descripcion": d.get("descripcion"),
+                    "precio_unitario": (
+                        d.get("precio_unitario")
+                        if d.get("precio_unitario") is not None
+                        else d.get("precio")
+                    ),
+                    "total": d.get("total"),
+                })
+            if _norm:
+                kw["servicios"] = _norm
+
         if "orden" not in kw:
             # respetar observaciones y FECHA/HORA de draft_orden si están
             d_orden = refs.get("draft_orden") or {}
@@ -781,7 +811,6 @@ class CreateOrdenTools:
                 poblacion=args.direccion.poblacion,
                 provincia=args.direccion.provincia,
                 codigo_postal=args.direccion.codigo_postal,
-                cliente_id=cliente.id,
                 empresa_id=empresa_id,
             )
             try:
