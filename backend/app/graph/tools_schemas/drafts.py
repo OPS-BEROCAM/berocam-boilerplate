@@ -1,12 +1,17 @@
 from __future__ import annotations
-from typing import List, Optional, Union
+from typing import List, Optional, Union, Literal
 from pydantic import BaseModel, Field, field_validator
 from uuid import UUID
 from datetime import date, time, datetime
 
     
 class ClienteDraft(BaseModel):
-    nombre: str = Field(..., description="Nombre del cliente en la cuenta de facturación (obligatorio).")
+
+     # Discriminador: obliga a que esta tool se use para 'billing_account'
+    entity: Literal["billing_account"] = Field(
+        description="Discriminador obligatorio. Debe ser 'billing_account'."
+    )
+    nombre: str = Field(..., description="Nombre  en la cuenta de facturación (obligatorio). ")
     apellido_1: Optional[str] = Field(default=None, description="Primer apellido del cliente en la cuenta de facturación.")
     apellido_2: Optional[str] = Field(default=None, description="Segundo apellido del cliente en la cuenta de facturación.")
     email: Optional[str] = Field(default=None, description="Correo electrónico de contacto de la cuenta de facturación (formato libre, valida tu lógica).")
