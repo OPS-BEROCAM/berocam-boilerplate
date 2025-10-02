@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
 from langchain_core.tools import StructuredTool
 
-from app.graph.tools_schemas.orders import UpdateOrdenArgs
+from app.graph.tools_schemas.orders import (
+    UpdateOrdenArgs,
+)
 from app.schemas.detalle_orden_servicio import DetalleOrdenServicioCreate
 from app.schemas.orden_servicio import OrdenServicioUpdate
 from app.schemas.servicio_asignado import (
@@ -18,27 +20,12 @@ from app.schemas.servicio_asignado import (
 from app.crud.orden_servicio import crud_orden_servicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 
-# Helpers compartidos con la tool de creación
+# Helpers compartidos
 from app.graph.tools_pkg.create_orden_tool import (
     _resolve_servicios_to_detalles,
     _resolve_zona_id,
     _compute_duracion_total,
 )
-
-
-def _ensure_detalle_obj(d: Any) -> DetalleOrdenServicioCreate:
-    """Convierte dicts/objetos sueltos a DetalleOrdenServicioCreate."""
-    if isinstance(d, DetalleOrdenServicioCreate):
-        return d
-    if isinstance(d, dict):
-        return DetalleOrdenServicioCreate(**d)
-    return DetalleOrdenServicioCreate(
-        servicio_id=getattr(d, "servicio_id"),
-        cantidad=getattr(d, "cantidad", 1),
-        descripcion=getattr(d, "descripcion", None),
-        precio_unitario=getattr(d, "precio_unitario", None),
-        total=getattr(d, "total", None),
-    )
 
 
 class UpdateOrdenTools:
@@ -48,11 +35,11 @@ class UpdateOrdenTools:
 
     def _update_orden(self, **kw) -> Dict[str, Any]:
         """
-        Actualiza una orden EXISTENTE: reemplaza servicios si vienen y/o reprograma la asignación (fecha/hora/zona).
-
-        - commit/refresh explícitos
-        - reintento ante OperationalError (desconexión)
-        - fallback si el CRUD de orden rompe por detalles tipo dict (AttributeError)
+        Actualiza una orden EXISTENTE:
+        - Si llegan servicios NO VACÍOS, reemplaza los detalles.
+        - Si no llegan servicios o llegan VACÍOS, no toca los detalles.
+        - Reprograma/crea la asignación (fecha/hora/zona) sin depender de detalles.
+        - Commit/refresh explícitos y reintento ante OperationalError.
         """
         db: Session = self.ctx["db"]
         empresa_id: UUID = self.ctx["empresa_id"]
@@ -74,64 +61,59 @@ class UpdateOrdenTools:
                 "message": "Necesito el ID de la orden a actualizar.",
             }
 
-        # Helper: realizar la actualización con una sesión dada
         def _do_update(session: Session) -> Dict[str, Any]:
             # 1) Cargar la orden existente
             orden_exist = crud_orden_servicio.get_by_id(session, args.orden_id, empresa_id)
             if not orden_exist:
                 return {"status": "error", "message": "La orden indicada no existe para esta empresa."}
 
-            # 2) Resolver servicios -> detalles (si vinieron)
-            detalles: List[DetalleOrdenServicioCreate] = []
+            # 2) Resolver servicios -> detalles (SOLO si args.servicios es una lista NO VACÍA)
+            detalles: Optional[List[DetalleOrdenServicioCreate]] = None
             if args.servicios:
                 raw = [s.model_dump() for s in args.servicios]
-                resolved = _resolve_servicios_to_detalles(session, empresa_id, raw)
-                if not resolved.get("ok"):
-                    return {
-                        "status": resolved.get("status", "need_more_data"),
-                        "missing": resolved.get("missing", []),
-                        "message": resolved.get("message"),
-                        "options": resolved.get("options", []),
-                    }
-                detalles = resolved["detalles"]
+                if len(raw) > 0:
+                    resolved = _resolve_servicios_to_detalles(session, empresa_id, raw)
+                    if not resolved.get("ok"):
+                        return {
+                            "status": resolved.get("status", "need_more_data"),
+                            "missing": resolved.get("missing", []),
+                            "message": resolved.get("message"),
+                            "options": resolved.get("options", []),
+                        }
+                    detalles = resolved["detalles"]  # lista NO vacía
+                else:
+                    # Si llega [], NO tocar detalles
+                    detalles = None
 
-            # Saneador: asegurar objetos (por si el CRUD no tolera dicts)
-            if detalles:
-                detalles = [_ensure_detalle_obj(d) for d in detalles]
-
-            # 3) Update de la ORDEN (detalles + observaciones)
-            try:
-                if detalles:
+            # 3) Update de la orden
+            #    - Si detalles es None -> no tocar detalles (evita borrados accidentales)
+            #    - Si detalles tiene elementos -> reemplazar detalles
+            need_update_order = (args.observaciones is not None) or (detalles is not None and len(detalles) > 0)
+            if need_update_order:
+                if detalles is not None and len(detalles) > 0:
                     ord_up = OrdenServicioUpdate(detalles=detalles, observaciones=args.observaciones)
+                    if self.log:
+                        self.log.info("update_orden_tool: aplicando reemplazo de detalles (%d) + observaciones",
+                                      len(detalles))
                 else:
                     ord_up = OrdenServicioUpdate(observaciones=args.observaciones)
-
+                    if self.log:
+                        self.log.info("update_orden_tool: aplicando solo observaciones (detalles intactos)")
                 crud_orden_servicio.update(
                     db=session,
                     obj_in=ord_up,
                     orden_id=orden_exist.id,
                     empresa_id=empresa_id,
                 )
-            except AttributeError as e:
-                # Fallback: repetir update sin detalles para no bloquear la reprogramación
+            else:
                 if self.log:
-                    self.log.warning(
-                        "update_orden_tool: AttributeError en CRUD al aplicar detalles (%s). Reintento sin detalles.",
-                        e,
-                    )
-                ord_up = OrdenServicioUpdate(observaciones=args.observaciones)
-                crud_orden_servicio.update(
-                    db=session,
-                    obj_in=ord_up,
-                    orden_id=orden_exist.id,
-                    empresa_id=empresa_id,
-                )
+                    self.log.info("update_orden_tool: sin cambios en orden (ni observaciones ni detalles)")
 
             # 4) Asignación: actualizar o crear si no existe
             asignacion = crud_servicio_asignado.get_by_orden(session, orden_id=orden_exist.id)
 
             # Zona (acepta nombre o UUID). Si no se envía, mantenemos la actual si existe.
-            zona_id_for_asig: Optional[UUID] = None
+            zona_id_for_asig = None
             if args.zona is not None:
                 zres = _resolve_zona_id(session, empresa_id, args.zona)
                 if not zres.get("ok"):
@@ -147,17 +129,20 @@ class UpdateOrdenTools:
 
             # Fecha y hora: si no llegan y existe asignación, se mantienen
             fecha_new = args.fecha or (getattr(asignacion, "fecha", None) if asignacion else None)
-            hora_new  = args.hora_inicio or (getattr(asignacion, "hora_inicio", None) if asignacion else None)
+            hora_new = args.hora_inicio or (getattr(asignacion, "hora_inicio", None) if asignacion else None)
 
-            # Duración y tipo de servicio
-            if detalles:
+            # Duración y tipo de servicio:
+            # - Si actualizamos detalles, recalculamos duración y primer tipo.
+            # - Si no, usamos lo de la asignación existente (o default).
+            if detalles is not None and len(detalles) > 0:
                 duracion_total = _compute_duracion_total(
                     session, empresa_id, detalles, default_min=int(self.ctx.get("duracion_total_default", 120))
                 )
                 tipo_servicio_id = detalles[0].servicio_id
             else:
                 duracion_total = (
-                    getattr(asignacion, "duracion_total", None) if asignacion else int(self.ctx.get("duracion_total_default", 120))
+                    getattr(asignacion, "duracion_total", None) if asignacion
+                    else int(self.ctx.get("duracion_total_default", 120))
                 )
                 tipo_servicio_id = getattr(asignacion, "tipo_servicio_id", None)
 
@@ -170,9 +155,7 @@ class UpdateOrdenTools:
                 }
 
             if asignacion:
-                # Mantener estado_confirmacion si existe; si no, poner "pendiente"
-                estado_confirmacion_actual = getattr(asignacion, "estado_confirmacion", None) or "pendiente"
-
+                # Construyo “tmp” para validar, y actualizo preservando estado_confirmacion si el esquema lo requiere
                 tmp = ServicioAsignadoCreate(
                     zona_id=zona_id_for_asig or asignacion.zona_id,
                     tipo_servicio_id=tipo_servicio_id or asignacion.tipo_servicio_id,
@@ -181,7 +164,7 @@ class UpdateOrdenTools:
                     hora_inicio=hora_new or asignacion.hora_inicio,
                     duracion_total=int(duracion_total),
                     estado_validacion=getattr(asignacion, "estado_validacion", EstadoValidacion.valido),
-                    estado_confirmacion=estado_confirmacion_actual,
+                    estado_confirmacion=getattr(asignacion, "estado_confirmacion", "pendiente"),
                     orden_id=orden_exist.id,
                 )
                 estado_val = crud_servicio_asignado.validar_asignacion(
@@ -194,8 +177,8 @@ class UpdateOrdenTools:
                     hora_inicio=tmp.hora_inicio,
                     duracion_total=int(duracion_total),
                     estado_validacion=estado_val,
-                    # >>> FIX: requerido por el esquema
-                    estado_confirmacion=estado_confirmacion_actual,
+                    # IMPORTANTE: algunos esquemas exigen este campo también en update
+                    estado_confirmacion=getattr(asignacion, "estado_confirmacion", "pendiente"),
                 )
                 asignacion = crud_servicio_asignado.update(db=session, db_obj=asignacion, obj_in=sa_update)
             else:
@@ -211,10 +194,12 @@ class UpdateOrdenTools:
                 )
                 estado_val = crud_servicio_asignado.validar_asignacion(db=session, empresa_id=empresa_id, asignacion=tmp)
                 asignacion = crud_servicio_asignado.create(
-                    db=session, obj_in=tmp.model_copy(update={"estado_validacion": estado_val}), empresa_id=empresa_id
+                    db=session,
+                    obj_in=tmp.model_copy(update={"estado_validacion": estado_val}),
+                    empresa_id=empresa_id,
                 )
 
-            # commit/refresh explícitos
+            # Confirmación explícita
             session.commit()
             try:
                 session.refresh(asignacion)
@@ -224,7 +209,9 @@ class UpdateOrdenTools:
             asignacion_echo = {
                 "id": str(asignacion.id),
                 "zona_id": str(asignacion.zona_id),
-                "tipo_servicio_id": str(asignacion.tipo_servicio_id) if getattr(asignacion, "tipo_servicio_id", None) else None,
+                "tipo_servicio_id": (
+                    str(asignacion.tipo_servicio_id) if getattr(asignacion, "tipo_servicio_id", None) else None
+                ),
                 "fecha": str(asignacion.fecha),
                 "hora_inicio": str(asignacion.hora_inicio),
                 "duracion_total": int(asignacion.duracion_total),
@@ -247,10 +234,12 @@ class UpdateOrdenTools:
 
             if self.log:
                 self.log.info(
-                    "update_orden_tool: orden=%s asignacion=%s servicios=%d",
+                    "update_orden_tool: orden=%s asignacion=%s servicios=%d (detalles %s, observaciones=%s)",
                     echo["orden"]["id"],
                     asignacion_echo["id"],
                     len(detalles or []),
+                    "actualizados" if (detalles is not None and len(detalles) > 0) else "NO tocados",
+                    "set" if args.observaciones is not None else "no",
                 )
 
             return {
@@ -260,12 +249,11 @@ class UpdateOrdenTools:
                 "echo": echo,
             }
 
-        # ==== ejecución con 1 reintento por caída de conexión (OperationalError) ====
+        # ==== ejecución con 1 reintento por caída de conexión ====
         for attempt in range(2):
             try:
                 return _do_update(db)
             except OperationalError as e:
-                # Primer fallo → rollback/reciclado y reintento único
                 if attempt == 0:
                     if self.log:
                         self.log.warning("update_orden_tool: OperationalError, reintentando una vez… %s", e)
@@ -280,7 +268,6 @@ class UpdateOrdenTools:
                     except Exception:
                         pass
                     continue
-                # Segundo fallo → error legible para la UI
                 return {
                     "status": "error",
                     "message": "Conexión a BD perdida al actualizar la reserva. Inténtalo de nuevo.",
@@ -291,9 +278,8 @@ class UpdateOrdenTools:
             StructuredTool.from_function(
                 name="update_orden_tool",
                 description=(
-                    "Actualiza una orden EXISTENTE: reemplaza servicios si vienen y/o reprograma la asignación (fecha/hora/zona). "
-                    "Incluye commit/refresh explícitos y reintento automático si la conexión a BD se corta. "
-                    "Si el CRUD rechaza los detalles por dicts, se reintenta sin detalles para no bloquear la reprogramación."
+                    "Actualiza una orden EXISTENTE: reemplaza servicios si vienen (y no están vacíos) y/o reprograma la asignación "
+                    "(fecha/hora/zona). Incluye commit/refresh explícitos y reintento por desconexión."
                 ),
                 func=self._update_orden,
                 args_schema=UpdateOrdenArgs,
