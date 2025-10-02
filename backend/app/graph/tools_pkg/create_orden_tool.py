@@ -13,6 +13,7 @@ import re
 from app.utils import send_email, generate_new_service_email
 
 from app.graph.tools_schemas.orders import CreateOrdenArgs
+# Política: si llega cliente.id o direccion.id, NO insertamos cliente ni dirección.
 
 # CRUD y esquemas de negocio
 from app.schemas.cliente import ClienteConContactoCreate
@@ -497,6 +498,19 @@ class CreateOrdenTools:
 
         # ------ Validación suave cliente ------
         c = args.cliente
+        # --- Regla de IDs explícitos ---
+        provided_cliente_id = getattr(getattr(args, "cliente", None), "id", None)
+        provided_direccion_id = getattr(getattr(args, "direccion", None), "id", None)
+
+        # Si viene cliente.id, lo cargamos y prohibimos crear cliente/dirección nuevos
+        forbid_inserts = False
+        cliente = None
+        if provided_cliente_id:
+            cliente = db.get(Cliente, provided_cliente_id)
+            if not cliente or getattr(cliente, "empresa_id", None) != empresa_id:
+                return {"status": "error", "message": "Cliente indicado no existe o no pertenece a la empresa."}
+            forbid_inserts = True
+
         tipo_cliente = getattr(c, "tipo_cliente", None) or getattr(c, "tipo", None)
 
         required_missing: List[str] = []
@@ -588,6 +602,12 @@ class CreateOrdenTools:
 
         # 2) si no hay coincidencias → crear
         if not cliente:
+            if forbid_inserts:
+                return {
+                    "status": "need_more_data",
+                    "missing": ["cliente.id"],
+                    "message": "Se indicó cliente.id o dirección.id; no se permite crear cliente nuevo. Proporciona un cliente existente."
+                }
             cli_in = ClienteConContactoCreate(**cli_payload)
             try:
                 cliente = crud_cliente.create(db, cliente_in=cli_in, empresa_id=empresa_id)
@@ -739,8 +759,20 @@ class CreateOrdenTools:
             provincia=getattr(args.direccion, "provincia", None),
             codigo_postal=getattr(args.direccion, "codigo_postal", None),
         )
+        if provided_direccion_id:
+            direccion = db.get(DireccionCliente, provided_direccion_id)
+            if not direccion or getattr(direccion, "cliente_id", None) != getattr(cliente, "id", None):
+                return {"status": "error", "message": "La dirección indicada no existe o no pertenece al cliente."}
+            forbid_inserts = True # refuerzo de la política
         if not direccion:
+            if forbid_inserts:
+                return {
+                    "status": "need_more_data",
+                    "missing": ["direccion.id"],
+                    "message": "Se indicó cliente.id o dirección.id; no se permite crear dirección nueva. Selecciona una dirección existente."
+                }
             dir_in = DireccionClienteCreate(
+                cliente_id=cliente.id,
                 etiqueta=etiqueta_dir,
                 calle=args.direccion.calle,
                 numero_calle=args.direccion.numero_calle,

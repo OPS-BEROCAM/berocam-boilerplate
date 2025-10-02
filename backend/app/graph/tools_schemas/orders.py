@@ -10,6 +10,7 @@ from datetime import date, time, datetime
 
 class ClienteIn(BaseModel):
     """Datos mínimos para crear el cliente (cuenta)."""
+    id: Optional[UUID] = None
     nombre: str
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
@@ -31,6 +32,7 @@ class ClienteIn(BaseModel):
         return v.strip() if isinstance(v, str) else v
 
 class DireccionIn(BaseModel):
+    id: Optional[UUID] = None
     etiqueta: Optional[str] = None
     calle: Optional[str] = None
     numero_calle: Optional[int] = None
