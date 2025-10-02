@@ -15,7 +15,6 @@ TOOLS_PACKAGE = "app.graph.tools_pkg"
 
 # ---------------- Descubrimiento de módulos ----------------
 
-# ---------------- Descubrimiento de módulos ----------------
 
 def _iter_modules(pkg_name: str):
     """

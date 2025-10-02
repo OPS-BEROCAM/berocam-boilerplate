@@ -58,6 +58,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             return {"messages": []}
 
         ai: AIMessage = msgs[-1]
+        write_seen = False
+        ignored_writes: list[dict] = []
 
         # 1) Tools permitidas *en este punto* del grafo ( get_tools_from_state llama a make_tools)
         allowed_tools, _, _ = get_tools_from_state(state)
@@ -86,7 +88,11 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             return {"messages": [new_ai] }
 
         # 3) Aplicar gating WRITE/READ con validación unificada
-        pending = get_pending(state)
+        
+        pending = get_pending(state) or {}
+        if pending.get("stage") in {"confirm","collecting"}:
+            write_seen = True
+
         gated: List[Dict] = []  # solo READ pasarán
 
         # Trabajaremos sobre copias de refs/flags y devolveremos delta
@@ -109,6 +115,9 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
         def _set_pending_confirm(name: str, args: Dict[str, Any], summary: str | None = None):
             set_pending_confirm({"refs": new_refs, "flags": new_flags}, name, args, summary=summary)
+        
+        def _decision(tc):
+            return ((tc.get("args") or {}).get("decision") or "").lower()
 
         for call in filtered_by_name:
             name = call.get("name")
@@ -118,15 +127,36 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 continue
 
             # READ → pasa tal cual (normaliza args por consistencia)
+
+
             if not is_write_tool(tool):
                 log.info(f"TOOL READ detectada: {name} con args={raw_args}")
-                gated.append({
-                    "id": call.get("id") or f"call_{uuid4().hex}",
-                    "name": name,
-                    "args": canon(raw_args),
-                })
-            
+                if pending.get("stage") in {"confirm","collecting"}:
+                    if name == "confirm_tool":
+                        d = _decision(call)
+                        if pending.get("stage")=="collecting" and d == "yes":
+                            continue
+                        gated.append({
+                            "id": call.get("id") or f"call_{uuid4().hex}",
+                            "name": name,
+                            "args": canon(raw_args),
+                        })
+                else:
+                    gated.append({
+                        "id": call.get("id") or f"call_{uuid4().hex}",
+                        "name": name,
+                        "args": canon(raw_args),
+                    })                    
+                
                 continue
+
+            # WRITE → solo la primera del turno
+
+            if write_seen:
+                ignored_writes.append({"tool": name, "args": canon(raw_args)})
+                log.info(f"WRITE ignorada por política 1-por-turno: {name}")
+                continue
+            write_seen = True
 
             # WRITE → NUNCA pasa directamente desde el LLM.
             log.info(f"TOOL WRITE detectada: {name} con args={raw_args}")

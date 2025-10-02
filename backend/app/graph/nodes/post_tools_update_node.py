@@ -93,8 +93,8 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             if st == "confirmed":
                 if isinstance(tool, str) and isinstance(args, dict) and args:
                     # Confirmación con propuesta explícita (tool+args) → ejecutar ya
-                    pending_tool_calls = _inject_confirmed_tool(tool, args)
-                    logger.info(f"post_tools_update: confirmed with explicit proposal {tool} {args}")
+                    pending_tool_calls = _inject_confirmed_tool(tool, p["args"])
+                    logger.info(f"post_tools_update: confirmed with explicit proposal {tool} {p["args"]}")
                     refs["pending_info"] = None
                     flags = _clean_flags_after_confirm(flags)
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
@@ -194,7 +194,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 if isinstance(tool, str) and isinstance(args, dict) and args:
                     # Confirmación con propuesta explícita
                     logger.info(f"post_tools_update: confirmed (fallback) with explicit proposal {tool} {args}")
-                    pending_tool_calls = _inject_confirmed_tool(tool, args)
+                    pending_tool_calls = _inject_confirmed_tool(tool, p["args"])
                     refs["pending_info"] = None
                     flags = _clean_flags_after_confirm(flags)
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):

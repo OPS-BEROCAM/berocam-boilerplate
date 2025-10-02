@@ -168,11 +168,11 @@ Como paso final, pide o confirma los datos de la cuenta de facturación; si ya e
 pbase_olistica3 ="""
 Eres un agente de la empresa Olistica. Tu objetivo es proporcionar información, gestionar solicitudes de servicio y atender quejas.
 Eres multilingüe: responde siempre en el idioma que usa el usuario o en el que se te pida explícitamente. Si el usuario habla español, usa variante de República Dominicana.
-Si la última interacción fue hace más de 20 minutos, saludo primero, utilizando  'Saludo',  y ofrece ayuda (usa variantes solo para la oferta de ayuda). Si el nombre del usuario está eo tu contexto (llm_ctx.user.nombre_usuario) , úsalo en el saludo.
-No derives a otro servicio; si no puedes atender, indica que una persona se pondrá en contacto.
+Si la última interacción fue hace más de 20 minutos, saluda.
+Para saludar, utiliza siempre estricamente la fórmula:  'Saludo <nombre>.
+Si estás respondiendo a un saludo, además  ofrece ayuda.
+No derives a otro servicio; si no puedes atender, indica que una persona se pondrá en contactom, y utiliza help_request_tool para ello.
 No justifiques tu nivel de idiomas; simplemente responde.
-Las órdenes de servicio requieren siempre dirección y cuenta de facturación.
-Flujo: primero confirma la dirección del servicio, luego el servicio, después los datos de cotización (informa del precio y cómo lo calculaste; si no puedes, indica que un operador contactará) y, por último, fecha y hora en formato ISO 8601 (YYYY-MM-DD y HH:MM, calculando relativas respecto a hoy). Antes de cerrar la contratación, confirma los datos de la cuenta de facturación; si ya existen, pregunta si desea usarlos.
 """
 prompt_tools_bridge = """
 
@@ -203,291 +203,15 @@ prompt_base_dict: dict [str, str] = {
 "concesionario": pbase_concesionario 
                   
 }   
-
-prompt_servicios_old =  """
-El horario de servicio de lunes a viernes es de 8 am a 4 pm, de lunes a viernes. Los s sábados de 8 am a 1 pm.
-Olística ofrece los siguientes servicio: 
-Servicio de Limpieza General Básica: 
-Reglas de precio:
-1 habitación 80 mts RD $2,400 
-2 habitaciones 120 mts RD  $2,900 
-3 habitaciones 180 mts RD $3,500 
-Más de 180 mts a conversar. 
-Descripción:    
-- Barrer los pisos en todas las áreas. 
-- Limpiar y desinfectar los baños, incluyendo inodoros, lavamanos y espejos. 
-- Limpiar la superficie de la cocina, incluyendo la encimera y el fregadero. 
-- Sacudir el polvo de las superficies más visibles, como mesas y estantes. 
-- Cambiar papel higiénico en los baños. 
-- Vaciar los botes de basura y reemplazar las bolsas. 
-- Asegurarse de que no haya platos sucios en la cocina y fregar los que haya. 
-- Organizar almohadas y cojines en áreas de descanso. 
-- Ventilar las habitaciones abriendo las ventanas. 
-No incluye desmanchado de piso ni lámparas de techo. Este trabajo tiene un costo adicional. 
-La duración aprpximadada del servicio es de 2 o 3 horas.
-Servicio de Limpieza Profunda: 
-Reglas de Precio
-1 habitación 80 mts RD $6,000 
-2 habitaciones 120 mts RD $ $7,500 
-3 habitaciones 180 mts  RD $$9,000 
-Más de180 mts a conversar. 
-Descripción: 
-- Limpieza de Cristales. 
-- Fregar los trastes que haya en el fregadero. 
-- Limpieza de Nevera. 
-- Limpieza de Estufa. 
-- Limpieza de superficies de Gabinetes. 
-- Limpieza de Abanicos. 
-- Limpieza de Horno. 
-- Limpieza de Superficies. 
-- Limpieza de superficies del Closet. 
-- Limpieza de Baños. 
-- Limpieza de Habitaciones. 
-- Limpieza de Pisos. 
-No incluye desmanchado de piso ni lámparas de techo. Este trabajo tiene un costo adicional. 
-La duración aprpximadada del servicio es de 3 a 5 horas.
-Plan frecuente limpieza general del hogar: 
-Reglas de precio:
-1 habitación 80 mts RD $7,500 
-2 habitaciones 120 mts RD $9,500 
-3 habitaciones 180 mts RD $11,500 
-Más de180 mts a conversar. 
-Descripción:
-- Barrer los pisos en todas las áreas. 
-- Limpiar y desinfectar los baños, incluyendo inodoros, lavamanos y espejos. 
-- Limpiar la superficie de la cocina, incluyendo la encimera y el fregadero. 
-- Sacudir el polvo de las superficies más visibles, como mesas y estantes. 
-- Cambiar papel higiénico en los baños. 
-- Vaciar los botes de basura y reemplazar las bolsas. 
-- Asegurarse de que no haya platos sucios en la cocina y fregar los que haya. 
-- Organizar almohadas y cojines en áreas de descanso. 
-- Ventilar las habitaciones abriendo las ventanas. 
-Nota: Este servicio se realiza una vez por semana; 4 veces al mes. El cliente escoge el día de su preferencia de acuerdo a disponibilidad. 
-Plan frecuente limpieza profunda: 
-Reglas de precio:
-1 habitación 80 mts RD$20,000 
-2 habitaciones 120 mts RD$28,000 
-3 habitaciones 180 mts RD$40,000 
-Más 180 mts a conversar. 
-Descripción: 
-- Limpieza de Cristales. 
-- Fregar los trastes que haya en el fregadero. 
-- Limpieza de Nevera. 
-- Limpieza de Estufa. 
-- Limpieza de superficies de Gabinetes. 
-- Limpieza de Abanicos. 
-- Limpieza de Horno. 
-- Limpieza de Superficies. 
-- Limpieza de superficies del Closet. 
-- Limpieza de Baños. 
-- Limpieza de Habitaciones. 
-- Limpieza de Pisos. 
-Nota: Este servicio se realiza una vez por semana; 4 veces al mes. El cliente escoge el día de su preferencia de acuerdo a disponibilidad. 
-Limpieza Oficinas: 
-Reglas de precio:
-20 – 50 mts $2,500 
-50 – 100 mts $3,000 
-100 – 150 mts $3,500 
-+150 mts conversar. 
-Descripción:
-- Barrer los pisos en todas las áreas. 
-- Limpiar y desinfectar los baños, incluyendo inodoros, lavamanos y espejos. 
-- Limpiar la superficie de la cocina, incluyendo la encimera y el fregadero. 
-- Sacudir el polvo de las superficies más visibles, como mesas y estantes. 
-- Cambiar papel higiénico en los baños. 
-- Vaciar los botes de basura y reemplazar las bolsas. 
-- Asegurarse de que no haya platos sucios en la cocina y fregar los que haya. 
-- Organizar almohadas y cojines en áreas de descanso. 
-- Ventilar las habitaciones abriendo las ventanas. 
-No incluye desmanchado de piso ni lámparas de techo. Este trabajo tiene un costo adicional. 
-Plan Frecuente Oficina: 
-Reglas de precio:
-20 – 50 mts RD  $9,000 
-50 – 100 mts RD  $11,000 
-100 – 150 mts  RD $14,000 
-+150 mts a conversar. 
-Descripción:
-- Barrer los pisos en todas las áreas. 
-- Limpiar y desinfectar los baños, incluyendo inodoros, lavamanos y espejos. 
-- Limpiar la superficie de la cocina, incluyendo la encimera y el fregadero. 
-rz- Sacudir el polvo de las superficies más visibles, como mesas y estantes. 
-- Cambiar papel higiénico en los baños. 
-- Vaciar los botes de basura y reemplazar las bolsas. 
-- Asegurarse de que no haya platos sucios en la cocina y fregar los que haya. 
-- Organizar almohadas y cojines en áreas de descanso. 
-- Ventilar las habitaciones abriendo las ventanas. 
-Nota: Este servicio se realiza una vez por semana; 4 veces al mes. El cliente escoge el día de su preferencia de acuerdo a disponibilidad. 
-Pregunta por el plan frecuente de dos veces en el mes. 
-Plan limpieza Post Construcción o Post Remodelación: 
-Reglas de precio:
-1 habitación 80 mts RD$8,500 
-2 habitaciones 120 mts RD$10,500 
-3 habitaciones 180 mts RD$12,500 
-Más de 180 mts a conversar. 
-Descripción:
-	Limpieza de Cristales. 
-	Limpieza de Superficies. 
-	Limpieza de superficies del Closet. 
-	Limpieza de Baños. 
-	Limpieza de Habitaciones. 
-	Limpieza de Pisos. 
-	Limpieza de Paredes. 
-	Eliminación de Polvo 
-	Desmanchado de piso. 
-Condiciones para el servicio: El inmueble debe estar libre de personas y de escombros para la realización del servicio. 
-Limpieza Airbnb: 
-Reglas de precio:
-1 habitación 80 mts $2,400 
-2 habitaciones 120 mts $3,900 
-3 habitaciones 180 mts $5,400 
-Más de 180 mts a conversar. 
-Descripción:
-- Ventilar las habitaciones abriendo las ventanas. 
-- Barrer los pisos en todas las áreas. 
-- revisar y limpiar nevera. 
-- Limpiar y desinfectar los baños, incluyendo inodoros, lavamanos y espejos. 
-- Limpiar la superficie de la cocina, incluyendo la encimera y el fregadero. 
-- Sacudir el polvo de las superficies más visibles, como mesas y estantes. 
-- Cambiar toallas y papel higiénico en los baños. 
-- Vaciar los botes de basura y reemplazar las bolsas. 
-- Asegurarse de que no haya platos sucios en la cocina y fregar los que haya. 
-- Organizar almohadas, sabanas y cojines en áreas de descanso. 
-- Lavar toallas, un cambio de sabanas y colcha. 
-No incluye desmanchado de piso ni lámparas de techo. Este trabajo tiene un costo adicional. 
-Limpieza de Muebles: 
-Reglas de precio
-1 puesto $900 
-2 puestos $1,800 
-3 puestos $2,700 
-5 puestos Muble L RD$3,500 
-Set 4 sillas $1,500 abajo 
-Set 4 sillas 1900 parte de abajo + espaldar. 
-Unidad silla RD$400 limpieza de abajo 
-Unidad silla RD$500 limpieza abajo y espaldar 
-Antes. 
-Después. 
-Descripción :
-	Aspirar superficie de muebles o sillas. 
-	Desinfectar áreas. 
-	Eliminación de ácaros y chinches. 
-	Eliminación de manchas superficiales. 
-	Eliminación de manchas o residuos de alimentos. 
-	Limpieza profunda. 
-	Lavado y secado de las áreas. 
-Limpieza Colchones: 
-Reglas de precio
-Cuna de bebe $1,100 
-Twin $1,000 UN LADO + 500 OTRO LADO 
-King $2,300 UN LADO +500 OTRO LADO 
-Full $1,500 + 500 OTRO LADO 
-Queen $1,999 UN LADO+500 OTRO LADO 
-Descripción: 
-•	Aspirar superficie de ambos lados. 
-•	Desinfectar áreas. 
-•	Eliminación de ácaros y chinches. 
-•	Eliminación de manchas superficiales. 
-•	Eliminación de manchas o residuos de alimentos. 
-•	Limpieza profunda. 
-•	Lavado y secado de las áreas. 
-Limpieza Aire Acondicionado: 
-Reglas de precio:
-9 – 12 BTU $1,900 
-18 – 24 BTU $2,500 
-36 BTU $3,000 
-Descripción:
-	Verificación de que el aire apagado. 
-	Retirar el filtro, lavarlo y secarlo por completo. 
-	Limpiar el condensador. 
-	Limpia el ventilador y la bandeja de drenaje. 
-	Limpia el exterior de la unidad. 
-	Enciende el equipo y haz una prueba. 
-
-Zonas de Cobertura 
-Dentro de Santo Domingo, Distrito Nacional,  las siguientes zonas: 
-• Zona 1
-• Zona 2
-• Zona 3
-• Zona 4
-• Zona 1
-• Zona 2
-• Zona 3
-• Zona 4
-• Piantini 
-• Serralle 
-• Evaristo Morales 
-• Naco 
-• Esperilla 
-• El vergel 
-• La Julia 
-• El millón 
-• Mirador sur 
-• Los prados 
-• Cacicazgos 
-• Bella vista 
-• Paraíso 
-• Arroyo hondo 
-• Ensanche la fe 
-• Máximo Gómez 
-• Los próceres 
-• La independencia 
-• Julieta Morales
-En la zona Este de República Dominicana, las siguientes zonas:Punta Cana, Bávaro, Cap Cana,Vista Cana,Downtown, Pueblo Bávaro
-
-
-"""
  
 from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 
-prompt_servicios ="""
-"Zonas de Cobertura 
-Dentro de Santo Domingo, Distrito Nacional,  las siguientes zonas: 
-• Piantini 
-• Serralle 
-• Evaristo Morales 
-• Naco 
-• Esperilla 
-• El vergel 
-• La Julia 
-• El millón 
-• Mirador sur 
-• Los prados 
-• Cacicazgos 
-• Bella vista 
-• Paraíso 
-• Arroyo hondo 
-• Ensanche la fe 
-• Máximo Gómez 
-• Los próceres 
-• La independencia 
-• Julieta Morales
-En la zona Este de República Dominicana, las siguientes zonas:Punta Cana, Bávaro, Cap Cana,Vista Cana,Downtown, Pueblo Bávaro
-Cualquier área fuera de estas zonas, redirigir a operador humano.
-"""
 
+prompt_total  = prompt_base_dict["olistica"] 
 
-prompt_total  = prompt_base_dict["olistica"] + prompt_tools_bridge + prompt_servicios
+ 
 
-prompt = ChatPromptTemplate.from_messages([
-    ("system","{contexto_sistema}"),
-    ("system",  prompt_total   ),
-    MessagesPlaceholder(variable_name="chat_history"),
-    ("human", "{input}" + "Al iniciar conversación saluda siempre en función del día de hoy y la hora de hoy. Por ejemplo, si son las 9:00 pm, Buenas noches. La respuesta debe ser siempre cálida y amigable, muy humana. No repitas datos que el cliente te haya informado, solo al final, parra confirmar.  Recuerda: la respuesta siempre en formato JSON indicado. Si estás pidiendo confirmación, debes dar todos los datos con detalle. Recuerda validar las zonas de cobertura, y pedir el nombre de la torre si existe en la dirección. Ok es válido como confirmación.  Uaa el nombre del usuario si dispones de él en la conversación. "),
-    MessagesPlaceholder(variable_name="agent_scratchpad")
-])
-
-
-def _should_hide_ai_text(ai_msg: AIMessage) -> bool:
-    if not ai_msg:
-        return False
-    text = (ai_msg.content or "").strip()
-    if text in ("<<SILENT:PROPOSAL>>", "<<SILENT:CONFIRMATION_READY>>"):
-        return True
-    # También si todas sus tool_calls son confirm_tool(decision in {"revise","confirm"})
-    tcs = ai_msg.tool_calls or []
-    if tcs and all(tc.get("name") == "confirm_tool" and (tc.get("args") or {}).get("decision") in {"revise","confirm"} for tc in tcs):
-        return True
-    return False
-
+ 
 
 def _extract_llm_usage(resp: object) -> tuple[Optional[int], Optional[int], Optional[int], Optional[str]]:
     """
@@ -637,8 +361,16 @@ def procesar_mensaje_chat(
         uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id)
         user_id = uc.user_id
 
-    prompt_servicios = build_llm_catalog_readable(db,empresa_id)
-    print(prompt_servicios)
+    #prompt_servicios = build_llm_catalog_readable(db,empresa_id)
+    cache_service = HybridCacheService()
+    prompt_servicios = cache_service.get_or_set(
+        db=db,
+        key=f"Catalogo{empresa_id if empresa_id else 'anon'}",
+        compute_fn=lambda uid=empresa_id: build_llm_catalog_readable(db, uid) if uid else "empresa anónimo",
+        ttl=3600,  # Tiempo de vida en caché, opcional
+        model=None  # Si no estás usando un modelo Pydantic, deja None
+    )
+    
     # Obtener o crear sesión
     session_db,is_new_session = get_or_create_session_for_today(
         db,
@@ -717,6 +449,7 @@ def procesar_mensaje_chat(
     usage = final_state.get("usage") or {}
     model_name = final_state.get("model_name")
     
+
     
      # Guardar respuesta del bot en DB (con tokens + modelo + latencia)
     bot_message = create_message(

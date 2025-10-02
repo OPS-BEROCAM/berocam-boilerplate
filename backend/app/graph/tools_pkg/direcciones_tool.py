@@ -7,6 +7,12 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict
 from langchain_core.tools import StructuredTool
 
+from app.graph.tools_schemas.direcciones import (ListDireccionesArgs,
+                                                 SelectDireccionArgs,
+                                                 CreateDireccionArgs,
+                                                 UpdateDireccionArgs
+                                                 )
+
 # Modelos (OK importar aquí)
 from app.models import Contacto, DireccionCliente
 from app.schemas.direccion_cliente import (
@@ -16,51 +22,7 @@ from app.schemas.direccion_cliente import (
 )
 from app.graph.flags import VALID_FLAGS as f
 
-
-# =========================
-#   Schemas de entrada (tools)
-# =========================
-
-class ListDireccionesArgs(BaseModel):
-    """Lista las direcciones de TODOS los clientes asociados al usuario."""
-    model_config = ConfigDict(extra="ignore")
-
-
-class SelectDireccionArgs(BaseModel):
-    """Selecciona (valida y devuelve) una dirección del usuario (cualquiera de sus clientes)."""
-    direccion_id: UUID = Field(..., description="id del item cuyo text selecciona el usuario")
-
-
-class CreateDireccionArgs(BaseModel):
-    """Crea una dirección en el PRIMER cliente del usuario (prioriza principal si existe)."""
-    etiqueta: Optional[str] = Field(None, max_length=120, description = "Contiene datos como la Torre y el Apartamento")
-    calle: Optional[str] = Field(None, max_length=128)
-    numero_calle: Optional[int] = None
-    referencia: Optional[str] = Field(None, max_length=128, description ="Se usa para identificar la posición del edificio en la calle")
-    sector: Optional[str] = Field(None, max_length=128)
-    poblacion: Optional[str] = Field(None, max_length=128)
-    provincia: Optional[str] = Field(None, max_length=128)
-    codigo_postal: Optional[str] = Field(None, max_length=20)
-
-
-class UpdateDireccionArgs(BaseModel):
-    """Actualiza parcialmente una dirección; puede moverla a otro cliente del usuario."""
-    direccion_id: UUID = Field (..., description="id del item cuyo text selecciona el usuario para actualizar")
-    # nuevos datos de la dirección
-    etiqueta: Optional[str] = Field(None, max_length=120)
-    calle: Optional[str] = Field(None, max_length=128)
-    numero_calle: Optional[int] = None
-    referencia: Optional[str] = Field(None, max_length=128)
-    sector: Optional[str] = Field(None, max_length=128)
-    poblacion: Optional[str] = Field(None, max_length=128)
-    provincia: Optional[str] = Field(None, max_length=128)
-    codigo_postal: Optional[str] = Field(None, max_length=20)
-    # mover a otro cliente del usuario
-    new_cliente_id: Optional[UUID] = Field(
-        None, description="Si se indica, la dirección pasará a este cliente (debe pertenecer al usuario)."
-    )
-
-
+ 
 # =========================
 #        Tools
 # =========================
@@ -390,7 +352,9 @@ class AddressTools:
 
         select_tool = StructuredTool.from_function(
             name="tool_select_address",
-            description="Selecciona una dirección de la address_list del usuario para modificarla  o contratar servicios. Requiere el campo 'id' del la dirección a seleccionar.",
+            description="Es necesario invocarla, cuando el usuario lo hace específicamente o la escoge como dirección para contratar." \
+            "Debes identificar dentro de llm_ctx.views.address, el elemento de la lista address_list  al que el usuario hace referencia y pasar como parámetro id "
+            ,
             func=self._select_address,
             args_schema=SelectDireccionArgs,
             tags=["address", "read"],
@@ -405,7 +369,7 @@ class AddressTools:
                     "cooldown_seconds": 0,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_NOT_SELECTED,], ["required_by_user"]],
+                "allow": [[f.USR_HAS_DATA_CONTACT]],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
                 "policy":[[f.ADDR_NOT_SELECTED]],
                 
@@ -430,7 +394,9 @@ class AddressTools:
 
         update_tool = StructuredTool.from_function(
             name="tool_update_address",
-            description="Actualiza parcialmente la dirección seleccionada selected_addres_id y puede moverla a otro cuenta de facturación del usuario. La dirección se identifica por su id",
+            description="Permiete actualizar loss datos una dirección previamente registrada. Debes seleccionar como argumento  direccion_id" \
+            "al campo id del  llm_ctx.views.address.address_list que el cliente haya seleccionado.",
+
             func=self._update_address,
             args_schema=UpdateDireccionArgs,
             tags=["address", "write"],

@@ -1,6 +1,6 @@
 
 from __future__ import annotations
-from typing import Optional
+from typing import Optional, Literal
 from pydantic import BaseModel, EmailStr, field_validator, model_validator, Field   
 
 class UpdateUserArgs(BaseModel):
@@ -9,6 +9,11 @@ class UpdateUserArgs(BaseModel):
     - Incluye validaciones ligeras y normalización.
     - No es el modelo de negocio (ese es UserUpdate). Aquí sólo definimos la 'interfaz' de la tool.
     """
+
+     # Discriminador: obliga a que esta tool se use para 'user'
+    entity: Literal["user"] = Field(
+        description="Discriminador obligatorio. Debe ser 'user'."
+    )
 
     nombre: str = Field(
         ...,
@@ -20,12 +25,12 @@ class UpdateUserArgs(BaseModel):
         label = "Primer apellido",
         description="Primer apellido del usuario."
     )
-    apellido_2: str = Field(
+    apellido_2: Optional[str] = Field(
         default=None,
         label = "Segundo apellido",
         description="Segundo apellido del usuario, si aplica."
     )
-    email: EmailStr = Field(
+    email: Optional[EmailStr] = Field(
         ...,
         description="Correo electrónico válido del usuario.",
         label = "email",

@@ -228,24 +228,24 @@ class UpsertDraftsTools:
         return [
             StructuredTool.from_function(
                 name="upsert_cliente_draft_tool",
-                description="Valida y guarda en memoria los datos de la cuenta de facturación del usuario especificado.  No invvocar si se desea actualizar los datos de usuario.",
+                description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado. ",
                 func=self._upsert_cliente,
                 args_schema=ClienteDraft,
-                metadata={"allow": [[]], "forbid": [["client_available"]], "policies": [], "dedupe": True,"write" : True},
+                metadata={"allow": [["with_user_contact"],["address_available"]], "forbid": [["client_available"]], "policies": [], "dedupe": True,"write" : True},
             ),
             StructuredTool.from_function(
                 name="upsert_direccion_draft_tool",
                 description="Valida y guarda en memoria los datos de dirección. No persiste en BBDD. Marca address_available.",
                 func=self._upsert_direccion,
                 args_schema=DireccionDraft,
-                metadata={"allow": [[]], "forbid": [["address_available"]], "policies": [], "dedupe": True ,"write" : True},
+                metadata={"allow": [["with_user_contact"]], "forbid": [["address_available"]], "policies": [], "dedupe": True ,"write" : True},
             ),
             StructuredTool.from_function(
                 name="upsert_orden_draft_tool",
                 description="Valida observaciones y servicios. No persiste en BBDD. Marca order_available cuando hay ≥1 servicio.",
                 func=self._upsert_orden,
                 args_schema=OrdenDraft,
-                metadata={"allow": [[]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
+                metadata={"allow": [["address_available","client_available","with_user_contact"]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
             ),
         ]
 

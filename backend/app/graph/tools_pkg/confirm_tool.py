@@ -69,6 +69,9 @@ def _confirm_tool_impl(
         if isinstance(args, dict) and args:
             out["args"] = canon(args)
         return out
+    
+    if  d== "confirm":
+        print ("AQUI ESTA EL PROBLEMA")
 
     return {"status": "error", "reason": "unknown_decision"}
 

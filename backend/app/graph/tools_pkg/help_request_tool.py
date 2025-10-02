@@ -80,7 +80,7 @@ class HelpRequestTools:
         request_help_tool = StructuredTool.from_function(
             name="request_help_tool",
             description=(
-                "Registra una solicitud de ayuda cuando el usuario lo exige o el bot no puede completar una acción. "
+                "Registra una solicitud de contacto con una persona cuando el usuario lo exige no puedes completar una acción. "
                 "Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional). "
                 "session_id y empresa_id se toman del contexto."
             ),

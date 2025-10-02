@@ -2,7 +2,7 @@
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List, Optional
-
+import datetime
 from app.models.cliente import Cliente
 from app.models.contacto import Contacto
 from app.schemas.cliente import ClienteCreate, ClienteUpdate

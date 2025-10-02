@@ -110,8 +110,8 @@ class UserTools:
         """
         update_user_tool = StructuredTool.from_function(
             name="tool_update_user",                         # ← nombre que verá el LLM
-            description="Crea o actualiza los datos de contacto del usuario (nombre, apellidos, email) " \
-            "Cuando el usuario se refiere a su nombre, apellidos etc, siempre se refiere esta tool",
+            description="Utiliza esta tool para crear o actualizar los datos  de contacto del usuario (nombre, apellidos, email) " \
+            "Cuando el usuario hbla de su nombre, apellidoss etc, siempre se refiere esta tool",
             func=self._update_user,                         # ← método que acepta **kw
             args_schema=UpdateUserArgs,                     # ← validación Pydantic
             tags=["user", "write"],

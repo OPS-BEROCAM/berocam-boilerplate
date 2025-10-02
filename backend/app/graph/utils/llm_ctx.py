@@ -180,7 +180,7 @@ def build_llm_ctx(state: Dict) -> Dict:
     """
     p = get_pending(state)
     if p:
-        allowed = {"stage", "tool", "args", "missing", "ask_spec", "summary", "note"}
+        allowed = {"stage", "tool", "args", "missing", "ask_spec",  "note"}
         pending_info = _sanitize({k: p.get(k) for k in allowed if k in p})
     else:
         pending_info = None

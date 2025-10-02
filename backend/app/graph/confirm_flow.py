@@ -130,18 +130,18 @@ def autofill_args_from_meta(tool_obj: Any, args: Dict[str, Any], state: Dict) ->
     No sobrescribe valores ya presentes.
     """
     out = {**(args or {})}
-    schema_cls = tool_args_schema(tool_obj)
-    fields = extract_field_meta(schema_cls)
-    for fname, info in fields.items():
-        if fname == "_model": 
-            continue
-        if fname in out and out[fname] is not None:
-            continue
-        autofill_path = info["extras"].get("autofill")
-        if autofill_path:
-            val = _get_by_path(state, autofill_path)
-            if val is not None:
-                out[fname] = val
+    # schema_cls = tool_args_schema(tool_obj)
+    # fields = extract_field_meta(schema_cls)
+    # for fname, info in fields.items():
+    #     if fname == "_model": 
+    #         continue
+    #     if fname in out and out[fname] is not None:
+    #         continue
+    #     autofill_path = info["extras"].get("autofill")
+    #     if autofill_path:
+    #         val = _get_by_path(state, autofill_path)
+    #         if val is not None:
+    #             out[fname] = val
     return canon(out)
 
 # ========== Validación unificada (incluye reglas de negocio) ==========

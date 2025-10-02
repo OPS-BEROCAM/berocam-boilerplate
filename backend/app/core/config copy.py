@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     SQLSERVER_USER: str
     SQLSERVER_PASSWORD: str = ""
     SQLSERVER_DATABASE: str = ""
-A
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def SQLALCHEMY_DATABASE_URI(self) -> str:

@@ -18,6 +18,35 @@ from typing import Any, List, Sequence
 from app.graph.utils.debug import debug_dump_messages,log_tail_messages
 
 
+def _coerce_policies(raw: Any) -> List[List[str]]:
+    """
+    Normaliza 'policies' a List[List[str]].
+    Acepta:
+      - [["rule1", "rule2"], ["ruleA"]]
+      - ["rule1", "rule2"]           -> [["rule1"], ["rule2"]]
+      - "rule1"                      -> [["rule1"]]
+      - listas mixtas; filtra no-str.
+    """
+    if raw is None:
+        return []
+    # str -> [[str]]
+    if isinstance(raw, str):
+        return [[raw]]
+    if isinstance(raw, list):
+        out: List[List[str]] = []
+        for item in raw:
+            if item is None:
+                continue
+            if isinstance(item, str):
+                out.append([item])  # cada str aislado es una policy-line
+            elif isinstance(item, (list, tuple)):
+                line = [x for x in item if isinstance(x, str)]
+                if line:
+                    out.append(line)
+        return out
+    # cualquier otra cosa -> vacío
+    return []
+
 def build_write_tool_catalog(allowed_tools) -> str:
     catalog = []
     for t in allowed_tools:
@@ -25,6 +54,8 @@ def build_write_tool_catalog(allowed_tools) -> str:
         if not meta.get("write", False):
             continue
         # intenta sacar schema Pydantic si existe
+         #--- extrae y normaliza policies ---
+        policies = _coerce_policies(meta.get("policies"))
         schema = {}
         try:
             schema_model: BaseModel = getattr(t, "args_schema", None)
@@ -49,6 +80,7 @@ def build_write_tool_catalog(allowed_tools) -> str:
         catalog.append({
             "name": getattr(t, "name", ""),
             "purpose": getattr(t, "description", "")[:240],
+            'policies' : policies,
             "schema": schema,
             "example_confirm_revise": {
                 "decision": "revise",
@@ -131,6 +163,7 @@ def llm_node_factory(get_tools_from_state: Callable[[Dict[str, Any]], Any],allow
         log.info("BOUND TOOLS: %s", ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
         log.info("TOOLS IN CATALOG:%s",nombres_wt)
         write_catalog_json = build_write_tool_catalog(write_tools)
+        log.info(f"TOOLS IN CATALOG:{write_catalog_json}")
          
         sys_catalog = SystemMessage(
             content="<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
@@ -160,9 +193,12 @@ def llm_node_factory(get_tools_from_state: Callable[[Dict[str, Any]], Any],allow
        # 4) LLM_CTX con pending_info/flags/etc.
 
         llm_ctx = build_llm_ctx(state)  # {"pending_info": None|{...}, "views": {...}|None, "known_user_fields": {...}|None}
+        llm_ctx["flags"]=state["flags"] or []
+        llm_ctx["pending_calls"]=state["pending_tool_calls"] or []
         sys_llmctx = SystemMessage(
             content=f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
         )
+        print(sys_llmctx)
         msgs = _upsert_dynamic_system(msgs, sys_llmctx, log,tag = "dyn_llmctx_v1")  
 
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
