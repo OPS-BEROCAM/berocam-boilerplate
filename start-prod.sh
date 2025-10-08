@@ -7,9 +7,9 @@ echo "📦 Construyendo React (npm run build)..."
 cd frontend
  
 if grep -q "^VITE_API_URL=" .env.production; then
-  sed -i.bak 's|^VITE_API_URL=.*|VITE_API_URL=https://chatbot-berocam.azurewebsites.net|' .env.production
+  sed -i.bak 's|^VITE_API_URL=.*|VITE_API_URL=https://nestor-berocam.azurewebsites.net|' .env.production
 else
-  echo "VITE_API_URL=https://chatbot-berocam.azurewebsites.net" >> .env.production
+  echo "VITE_API_URL=https://nestor-berocam.azurewebsites.net" >> .env.production
 fi
 npm install
 npm run build

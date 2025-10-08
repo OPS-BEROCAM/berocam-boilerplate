@@ -17,7 +17,7 @@ from app.schemas import ChatMessageRead, ChatSessionRead, ChatRequest
 from app.models import User, Item, Empresa, ChatSession
 from app.services.meta_service import send_meta_message
 from fastapi.responses import PlainTextResponse
-
+from app.services.whatsapp_dedupe import dedupe_service
 router = APIRouter(prefix="/chat", tags=["chat"])
 # Requiere get_empresa_actual con dominio como parámetro de ruta
 
@@ -44,6 +44,8 @@ def send_question(
     if not canal_id:
         raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos") 
     
+
+
     """
     Envía un mensaje desde el canal web.
     - Si el usuario está logueado, usa su email como canal_id.
@@ -145,6 +147,7 @@ VERIFY_TOKEN = "CHBOTBEROCAMTOKEN202508"  # Debe coincidir con el configurado en
 
 @router.get("/meta/webhook")
 async def verify_meta_webhook(request: Request):
+    print("Verificando webhook de Meta...")
     mode = request.query_params.get("hub.mode")
     token = request.query_params.get("hub.verify_token")
     challenge = request.query_params.get("hub.challenge")   
@@ -168,6 +171,7 @@ async def meta_webhook(
     - Devuelve una respuesta automática con 'send_meta_message'.
     """
     try:
+        print("Verificando webhook de Meta...")
         data = await request.json()
         entries = data.get("entry", [])
         if not entries:
@@ -181,6 +185,7 @@ async def meta_webhook(
 
                 if canal not in ["whatsapp", "messenger", "instagram"]:
                     continue  # Ignorar otros productos Meta
+                
 
                 messages = value.get("messages", [])
                 if not messages:
@@ -192,6 +197,13 @@ async def meta_webhook(
 
                     if not canal_id or not text:
                         continue
+                    print(f"Nuevo mensaje en {canal} de {canal_id}: {text}")
+                    # Dedupe de mensajes WhatsApp   
+                    if canal == "whatsapp":
+                        wamid = msg.get("id")
+                        if not wamid or not dedupe_service.is_new_message(wamid):
+                            print(f"Mensaje duplicado WhatsApp ignorado: {wamid}")
+                            continue
 
                     # Procesar el mensaje con el motor de chat
                     respuesta = procesar_mensaje_chat(

@@ -294,14 +294,9 @@ class UpsertDraftsTools:
                 name="upsert_orden_draft_tool",
                 description="Valida observaciones y servicios. No persiste en BBDD. Marca order_available cuando hay ≥1 servicio.",
                 func=self._upsert_orden,
-<<<<<<< HEAD
-                args_schema=OrdenDraft,
-                metadata={"allow": [["address_available","client_available","with_user_contact"]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
-=======
                 # CAMBIO MÍNIMO: quitamos args_schema=OrdenDraft para que el gating no bloquee por 'servicios.0'
                 # args_schema=OrdenDraft,
                 metadata={"allow": [[]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
->>>>>>> 9897b1e7da81d4ed7788626fd341f37b8e408a77
             ),
         ]
 

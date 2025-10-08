@@ -1,11 +1,6 @@
 from __future__ import annotations
-<<<<<<< HEAD
 from typing import List, Optional, Union, Literal
-from pydantic import BaseModel, Field, field_validator
-=======
-from typing import List, Optional, Union
 from pydantic import BaseModel, Field, field_validator, model_validator
->>>>>>> 9897b1e7da81d4ed7788626fd341f37b8e408a77
 from uuid import UUID
 from datetime import date, time, datetime
 

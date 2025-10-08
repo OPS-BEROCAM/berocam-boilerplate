@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # CONFIGURACIÓN
-RESOURCE_GROUP="berocam-rg"
+RESOURCE_GROUP="berocam-rg2"
 LOCATION="westus"
 ACR_NAME="berocamregistry"
 APP_NAME="chatbot-berocam"

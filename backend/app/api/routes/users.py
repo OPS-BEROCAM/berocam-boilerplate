@@ -129,7 +129,7 @@ def create_user(
     if user:
         raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
      
-    db_obj = crud_create_user(session=session,create_user=user_in,empresa_id=empresa.id)
+    db_obj = crud_create_user(session=session,user_create=user_in,empresa_id=empresa.id)
     #session.add(db_obj)
     session.commit()
     session.refresh(db_obj)

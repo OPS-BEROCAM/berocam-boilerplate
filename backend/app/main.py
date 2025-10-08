@@ -1,8 +1,8 @@
 import os
 import sentry_sdk
-from fastapi import FastAPI
-from fastapi.routing import APIRoute,Request
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, Request
+from fastapi.routing import APIRoute    
+from fastapi.staticfiles import StaticFiles 
 from starlette.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 from app.core.config import settings
@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.openapi.docs import get_swagger_ui_html
 from uuid import uuid4      
 from colorlog import ColoredFormatter
+import re
 
 import logging
 import sys
@@ -191,7 +192,8 @@ else:
 # SERVIR FRONTEND REACT SPA CONDICIONALMENTE
 if settings.USE_REACT_BUILD:
 
-     
+    API_PREFIX_RE = re.compile(r"^/api(?:/|$)", re.IGNORECASE)  
+
     current_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_path = os.path.abspath(os.path.join(current_dir, "..", "..", "frontend", "dist"))
     assets_path = os.path.join(frontend_path, "assets")

@@ -10,32 +10,19 @@ import { useQuery } from "@tanstack/react-query"
 import { OpenAPI } from "@/client"
 import { FiRefreshCw, FiSearch } from "react-icons/fi"
 import { DominioLayoutRoute } from "../_layout"
-
+import { obtenerDominio } from "../../../utils"
 /* ---------- BASE URL (fallback /api) ---------- */
 const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
 const HtmlSelect = chakra("select")
 
 // Helper para construir URL absolutas (evita "Invalid URL")
 function makeAbsoluteUrl(path: string) {
-    const b = (OpenAPI as any)?.BASE as string | undefined
-
-    // BASE absoluta -> usar como origen
-    if (b && /^https?:\/\//i.test(b)) {
-        const baseAbs = b.replace(/\/$/, "")
-        return new URL(path.replace(/^\//, ""), baseAbs + "/")
-    }
-
-    // BASE como path -> usar window.location.origin
-    const origin =
-        typeof window !== "undefined" ? window.location.origin : "http://localhost"
-    const basePath =
-        b && b !== "/"
-            ? "/" + String(b).replace(/^\/|\/$/g, "")
-            : "/api"
-
-    return new URL(basePath + (path.startsWith("/") ? path : `/${path}`), origin)
+   
+    const basePath2 =`${import.meta.env.VITE_API_URL}/api/v1/${obtenerDominio()}${path}`
+    //return new URL(basePath + (path.startsWith("/") ? path : `/${path}`), origin) 
+    console.log("basePath2",basePath2 )
+    return new URL( basePath2 )      
 }
-
 // Helper fetch con Authorization de OpenAPI
 async function fetchJson(url: string | URL, init: RequestInit = {}) {
     const token =
@@ -57,7 +44,7 @@ async function fetchJson(url: string | URL, init: RequestInit = {}) {
 }
 
 // Ruta hija del layout
-export const DominioChatMonitorRoute = createRoute({
+export const DominioChatMonitorRoute = createRoute ({
     path: "/chat/monitor",
     getParentRoute: () => DominioLayoutRoute,
     component: ChatMonitorPage,
@@ -113,7 +100,7 @@ function pickSessionDate(s: SesionLite) {
 /* ---------- Hooks de datos ---------- */
 function useUsers(skip = 0, limit = 50) {
     return useQuery<UsersResponse, Error>({
-        queryKey: ["users", { skip, limit }],
+        queryKey: ["users/", { skip, limit }],
         queryFn: async () => {
             const u = makeAbsoluteUrl("/users")
             u.searchParams.set("skip", String(skip))
@@ -164,7 +151,7 @@ function useMensajesSesion(sesionId?: string, refetchInterval?: number) {
         queryKey: ["chat-mensajes", sesionId],
         enabled: !!sesionId,
         queryFn: async () => {
-            const raw = await fetchJson(makeAbsoluteUrl(`/chat/sesiones/${sesionId}/mensajes`))
+            const raw = await fetchJson(makeAbsoluteUrl(`/chat/sesiones/${sesionId}/mensajes/`))
             const arr = Array.isArray(raw) ? raw : []
             return arr.map((m: any) => {
                 const autor: Mensaje["autor"] =

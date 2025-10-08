@@ -34,6 +34,8 @@ interface UserCreateForm extends UserCreate {
   nombre: string
   apellido_1: string
   apellido_2: string
+  // Asegúrate de que role_id sea string | "" para casar con tu ComboBox
+  role_id?: string
 }
 
 const AddUser = () => {
@@ -57,8 +59,10 @@ const AddUser = () => {
   }, [])
 
   const methods = useForm<UserCreateForm>({
-    mode: "onBlur",
+    mode: "onChange",            // antes: "onBlur"
+    reValidateMode: "onChange",
     criteriaMode: "all",
+    shouldUnregister: true,
     defaultValues: {
       email: "",
       password: "",
@@ -66,7 +70,7 @@ const AddUser = () => {
       nombre: "",
       apellido_1: "",
       apellido_2: "",
-      role_id: undefined,
+      role_id: "",               // coherente con tu ComboBox (string vacío)
       is_active: false,
     },
   })
@@ -77,8 +81,42 @@ const AddUser = () => {
     handleSubmit,
     reset,
     getValues,
+    watch,
+    trigger,
     formState: { errors, isValid, isSubmitting },
   } = methods
+
+  // Revalida confirm_password cuando cambia password (sin necesidad de tabular)
+  const password = watch("password")
+  useEffect(() => {
+    if (password !== undefined) {
+      void trigger("confirm_password")
+    }
+  }, [password, trigger])
+
+  // Abre siempre con formulario limpio
+  useEffect(() => {
+    if (isOpen) {
+      reset(
+        {
+          email: "",
+          password: "",
+          confirm_password: "",
+          nombre: "",
+          apellido_1: "",
+          apellido_2: "",
+          role_id: "",
+          is_active: false,
+        },
+        {
+          keepDirty: false,
+          keepTouched: false,
+          keepErrors: false,
+          keepIsValid: false,
+        }
+      )
+    }
+  }, [isOpen, reset])
 
   const mutation = useMutation({
     mutationFn: (data: UserCreateForm) =>
@@ -88,7 +126,7 @@ const AddUser = () => {
         nombre: data.nombre,
         apellido_1: data.apellido_1,
         apellido_2: data.apellido_2,
-        role_id: data.role_id,
+        role_id: data.role_id,          // tu ComboBox pone el id como string
         is_active: data.is_active,
       }),
     onSuccess: () => {
@@ -118,12 +156,14 @@ const AddUser = () => {
       <DialogTrigger asChild>
         <Button value="add-user" my={4}>Añade Usuario</Button>
       </DialogTrigger>
+
       <DialogContent>
         <FormProvider {...methods}>
           <form onSubmit={handleSubmit(onSubmit)}>
             <DialogHeader>
               <DialogTitle>Añade Usuario</DialogTitle>
             </DialogHeader>
+
             <DialogBody>
               <Text mb={4}>Completa la información del nuevo usuario.</Text>
               <VStack gap={4}>
@@ -148,7 +188,12 @@ const AddUser = () => {
                   />
                 </Field>
 
-                <Field required invalid={!!errors.apellido_1} errorText={errors.apellido_1?.message} label="Primer apellido">
+                <Field
+                  required
+                  invalid={!!errors.apellido_1}
+                  errorText={errors.apellido_1?.message}
+                  label="Primer apellido"
+                >
                   <Input
                     id="apellido_1"
                     {...register("apellido_1", { required: "Primer apellido es obligatorio" })}
@@ -157,10 +202,10 @@ const AddUser = () => {
                   />
                 </Field>
 
-                <Field required invalid={!!errors.apellido_2} errorText={errors.apellido_2?.message} label="Segundo apellido">
+                <Field label="Segundo apellido">
                   <Input
                     id="apellido_2"
-                    {...register("apellido_2", { required: "Segundo apellido es obligatorio" })}
+                    {...register("apellido_2")}
                     placeholder="Segundo apellido"
                     type="text"
                   />
@@ -206,6 +251,7 @@ const AddUser = () => {
                     label="Rol"
                     options={optionsRoles}
                     isRequired
+                    defaultValue=""     // explícito (coherente con defaultValues.role_id)
                   />
                 )}
 
@@ -232,7 +278,12 @@ const AddUser = () => {
                   Cancelar
                 </Button>
               </DialogActionTrigger>
-              <Button variant="solid" type="submit" disabled={!isValid} loading={isSubmitting}>
+              <Button
+                variant="solid"
+                type="submit"
+                disabled={!isValid || isSubmitting}
+                loading={isSubmitting}   // Chakra: prop correcta
+              >
                 Guardar
               </Button>
             </DialogFooter>
@@ -245,4 +296,5 @@ const AddUser = () => {
 }
 
 export default AddUser
+
 
