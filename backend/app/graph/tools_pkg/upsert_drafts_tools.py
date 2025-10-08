@@ -281,7 +281,7 @@ class UpsertDraftsTools:
                 description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado. ",
                 func=self._upsert_cliente,
                 args_schema=ClienteDraft,
-                metadata={"allow": [["with_user_contact"],["address_available"]], "forbid": [["client_available"]], "policies": [], "dedupe": True,"write" : True},
+                metadata={"allow": [["with_user_contact"],["address_available"]], "forbid": [["client_available"]], "policies": ["ADDR_SELECTED"], "dedupe": True,"write" : True},
             ),
             StructuredTool.from_function(
                 name="upsert_direccion_draft_tool",

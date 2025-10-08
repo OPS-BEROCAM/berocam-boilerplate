@@ -58,7 +58,7 @@ class UpdateOrdenTools:
                 "ask_spec": [
                     {"field": "orden_id", "label": "Orden Id", "ask": "¿Orden Id?", "format": "uuid"}
                 ],
-                "message": "Necesito el ID de la orden a actualizar.",
+                "message": "Necesito el ID de la orden a actualizar. Para una reserva nueva, usa create_orden_tool.",
             }
 
         def _do_update(session: Session) -> Dict[str, Any]:
@@ -279,13 +279,20 @@ class UpdateOrdenTools:
                 name="update_orden_tool",
                 description=(
                     "Actualiza una orden EXISTENTE: reemplaza servicios si vienen (y no están vacíos) y/o reprograma la asignación "
-                    "(fecha/hora/zona). Incluye commit/refresh explícitos y reintento por desconexión."
+                    "(fecha/hora/zona). Incluye commit/refresh explícitos y reintento por desconexión. "
+                    "NO usar para crear una reserva nueva (si no tienes orden_id, usa create_orden_tool)."
                 ),
                 func=self._update_orden,
                 args_schema=UpdateOrdenArgs,
                 metadata={
                     "write": True,
                     "dedupe": True,
+                    "policies": [["require_orden_id"]],  # guía para el gating/policías si las usas
+                    "example_confirm_revise": {
+                        "decision": "revise",
+                        "tool": "update_orden_tool",
+                        "args": {"orden_id": "<uuid>", "fecha": "2025-10-08", "hora_inicio": "09:00"}
+                    },
                     "returns": {
                         "status": "ok|need_more_data|error",
                         "orden_id": "UUID",

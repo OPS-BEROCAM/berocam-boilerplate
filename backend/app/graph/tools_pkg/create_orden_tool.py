@@ -36,6 +36,8 @@ from app.models.cliente import Cliente
 from app.models.direccion_cliente import DireccionCliente
 
 
+# ========================= Helpers generales =========================
+
 def _normalize_phone(s: Optional[str]) -> Optional[str]:
     if not s:
         return None
@@ -298,6 +300,148 @@ def _to_uuid(v: Union[str, UUID]) -> Optional[UUID]:
         return None
 
 
+# ========================= Normalización de entradas flexibles =========================
+
+def _best_match_address_id_from_views(ctx: Dict[str, Any], raw: str) -> Optional[str]:
+    """Intenta mapear un texto tipo 'Calle Adelfas 12' al id en views.address.address_list."""
+    try:
+        if not raw or not raw.strip():
+            return None
+        query = _normalize_str(raw) or ""
+        address_view = (ctx.get("views") or {}).get("address") or {}
+        items = address_view.get("address_list") or []
+        best_id = None
+        best_score = 0
+        for it in items:
+            text = _normalize_str(it.get("text") or "") or ""
+            if not text:
+                continue
+            # Puntuación simple: longitud del overlapping
+            if query in text:
+                score = len(query)
+            elif text in query:
+                score = len(text)
+            else:
+                # coincidencia parcial por palabras
+                common = sum(1 for w in query.split() if w and w in text)
+                score = common
+            if score > best_score:
+                best_score = score
+                best_id = it.get("id")
+        return best_id
+    except Exception:
+        return None
+
+
+def _parse_street_and_number(raw: str) -> Tuple[Optional[str], Optional[int]]:
+    """
+    Extrae (calle, numero) de strings como:
+    - 'Calle Adelfas 12'
+    - 'Adelfas, 12'
+    - 'C/ Lirios, 48'
+    """
+    if not isinstance(raw, str):
+        return None, None
+    s = raw.strip()
+    # 1) Callee + coma + número  -> "Adelfas, 12"
+    m = re.match(r"^\s*([^\d,]+?)[, ]+\s*(\d{1,5})\s*$", s)
+    if m:
+        street = m.group(1).strip()
+        num = int(m.group(2))
+        return street, num
+    # 2) ... número al final -> "Calle Adelfas 12"
+    m = re.match(r"^\s*([^\d]+?)\s+(\d{1,5})\s*$", s)
+    if m:
+        street = m.group(1).strip().strip(",")
+        num = int(m.group(2))
+        return street, num
+    return None, None
+
+
+def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Acepta formas "blandas" desde el LLLM y las convierte a lo que espera CreateOrdenArgs:
+      - cliente: str -> {"nombre": ...}
+      - direccion: str -> {"id": <match>} o parse "calle"/"numero_calle"
+      - servicios: str | [str] -> [{"servicio_id": name, "cantidad": 1}]
+      - mapeo de campos sueltos top-level -> orden.{fecha,hora_inicio,zona}
+      - direccion_id top-level -> direccion.id
+    """
+    data = dict(kw or {})
+
+    # direccion_id top-level
+    if "direccion_id" in data and data.get("direccion_id"):
+        data["direccion"] = {"id": data["direccion_id"]}
+        data.pop("direccion_id", None)
+
+    # cliente
+    c = data.get("cliente")
+    if isinstance(c, str) and c.strip():
+        data["cliente"] = {"nombre": c.strip()}
+
+    # direccion
+    d = data.get("direccion")
+    if isinstance(d, str) and d.strip():
+        raw = d.strip()
+        # 1) intenta resolver contra views.address
+        match_id = _best_match_address_id_from_views(ctx, raw)
+        if match_id:
+            data["direccion"] = {"id": match_id}
+        else:
+            # 2) intenta parsear calle/numero
+            calle, numero = _parse_street_and_number(raw)
+            payload: Dict[str, Any] = {}
+            if calle:
+                payload["calle"] = calle
+            if numero is not None:
+                payload["numero_calle"] = numero
+            if payload:
+                data["direccion"] = payload
+            else:
+                # última opción: etiqueta
+                data["direccion"] = {"etiqueta": raw}
+
+    # servicios
+    srv = data.get("servicios")
+    if isinstance(srv, str) and srv.strip():
+        data["servicios"] = [{"servicio_id": srv.strip(), "cantidad": 1}]
+    elif isinstance(srv, list):
+        norm = []
+        for it in srv:
+            if isinstance(it, str):
+                norm.append({"servicio_id": it.strip(), "cantidad": 1})
+            elif isinstance(it, dict):
+                # mínimo cambio: respetar dicts entrantes
+                norm.append(it)
+        if norm:
+            data["servicios"] = norm
+
+    # orden (acepta strings como observaciones; mapea top-level fecha/hora/zona)
+    o = data.get("orden")
+    if isinstance(o, str) and o.strip():
+        data["orden"] = {"observaciones": o.strip()}
+    if "fecha" in data or "hora_inicio" in data or "zona" in data or "zona_id" in data or "zona_nombre" in data:
+        data.setdefault("orden", {})
+        if data.get("fecha"):
+            data["orden"]["fecha"] = data["fecha"]
+            data.pop("fecha", None)
+        if data.get("hora_inicio"):
+            data["orden"]["hora_inicio"] = data["hora_inicio"]
+            data.pop("hora_inicio", None)
+        # soporta zona por nombre, id o nombre explícito
+        if data.get("zona_id") or data.get("zona"):
+            data["orden"]["zona"] = data.get("zona_id") or data.get("zona")
+            data.pop("zona_id", None)
+            data.pop("zona", None)
+        if data.get("zona_nombre"):
+            data["orden"]["zona"] = data["zona_nombre"]
+            data.pop("zona_nombre", None)
+
+    return data
+
+
+# ========================= Servicios y zona =========================
+
 def _resolve_servicios_to_detalles(
     db: Session, empresa_id: UUID, raw_servicios: List[Dict[str, Any]]
 ) -> Dict[str, Any]:
@@ -313,7 +457,7 @@ def _resolve_servicios_to_detalles(
     missing: List[Dict[str, Any]] = []
 
     for i, item in enumerate(raw_servicios):
-        raw_sid = item.get("servicio_id")
+        raw_sid = item.get("servicio_id") or item.get("id")  # <- mínimo cambio: aceptar 'id'
         sid_uuid: Optional[UUID] = None
 
         if _is_uuid_like(raw_sid):
@@ -358,7 +502,7 @@ def _resolve_servicios_to_detalles(
                 servicio_id=sid_uuid,
                 cantidad=int(item.get("cantidad") or item.get("habitaciones") or 1),
                 descripcion=item.get("descripcion"),
-                precio_unitario=item.get("precio_unitario"),
+                precio_unitario=item.get("precio_unitario") if item.get("precio_unitario") is not None else item.get("precio"),
                 total=item.get("total"),
             )
         )
@@ -535,7 +679,7 @@ def _compute_duracion_total(
         total += per_service_min
     return int(total) if total > 0 else default_min
 
-# -------------------------------------------------------------------
+# ========================= Herramienta principal =========================
 
 
 class CreateOrdenTools:
@@ -608,9 +752,13 @@ class CreateOrdenTools:
 
     def _create_orden(self, **kw) -> Dict[str, Any]:
         db: Session = self.ctx["db"]
-        # tolera la forma anidada que a veces manda el modelo
+
+        # tolera la forma {"kwargs": {...}}
         if "kwargs" in kw and isinstance(kw["kwargs"], dict):
             kw = kw["kwargs"]
+
+        # NORMALIZACIÓN PREVIA (acepta formas blandas desde el LLM)
+        kw = _pre_normalize_incoming(kw, self.ctx)
 
         empresa_id: UUID = self.ctx["empresa_id"]
         user_id: Optional[UUID] = self.ctx.get("user_id")
@@ -631,7 +779,7 @@ class CreateOrdenTools:
                 _draft_srv = ((refs.get("draft_orden") or {}).get("servicios")) or []
             for it in _draft_srv:
                 d = it.model_dump() if hasattr(it, "model_dump") else dict(it)
-                sid = d.get("servicio_id") or d.get("nombre")
+                sid = d.get("servicio_id") or d.get("nombre") or d.get("id")  # <- mínimo cambio: aceptar 'id'
                 if not sid:
                     continue
                 _norm.append(
@@ -651,7 +799,7 @@ class CreateOrdenTools:
             norm_incoming: List[Dict[str, Any]] = []
             for it in kw["servicios"]:
                 d = it.model_dump() if hasattr(it, "model_dump") else dict(it)
-                sid = d.get("servicio_id") or d.get("nombre")
+                sid = d.get("servicio_id") or d.get("nombre") or d.get("id")  # <- mínimo cambio: aceptar 'id'
                 norm_incoming.append(
                     {
                         "servicio_id": sid,
@@ -1228,17 +1376,30 @@ class CreateOrdenTools:
                     "Crea una orden completa (cliente → dirección → orden con servicios). "
                     "Además crea la asignación programada (servicio_asignado) con la fecha/hora del usuario. "
                     "Para persistir se requiere cliente, dirección y confirmado=True. "
-                    "En fase previa ofrece clientes/direcciones existentes para elegir."
+                    "En fase previa ofrece clientes/direcciones existentes para elegir. "
+                    "Usa SIEMPRE esta herramienta para una **nueva reserva** (NO uses update_orden_tool si no hay orden_id)."
                 ),
                 func=self._create_orden,
                 args_schema=CreateOrdenArgs,
                 metadata={
-                    "allow": [["address_available", "order_available"]],
+                    #"allow": [["address_available", "order_available"]],
+                    "allow": [["ADDR_HAS_SELECTED"], ["ADDR_HAS_ANY"], []],
                     "write": True,
                     "dedupe": True,
-                    "policies": [["todo_reunido_y_confirmado"]],
+                    #"policies": [["todo_reunido_y_confirmado"]],
                     "needs_confirmation": True,
                     "accepts_service_name": True,
+                    "example_confirm_revise": {
+                        "decision": "revise",
+                        "tool": "create_orden_tool",
+                        "args": {
+                            "cliente": {"nombre": "<nombre>", "email": "<email>"},
+                            "direccion": {"id": "<direccion_id|opcional>", "calle": "<calle>", "numero_calle": 12, "poblacion": "<ciudad>", "provincia": "<provincia>"},
+                            "orden": {"fecha": "2025-10-08", "hora_inicio": "09:00", "zona": "<zona|opcional>"},
+                            "servicios": [{"servicio_id": "Limpieza General Básica", "cantidad": 1}],
+                            "confirmado": False
+                        }
+                    },
                     "returns": {
                         "status": "ok|require_confirmation|need_more_data|error",
                         "cliente_id": "UUID",
