@@ -281,7 +281,7 @@ class UpsertDraftsTools:
                 description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado. ",
                 func=self._upsert_cliente,
                 args_schema=ClienteDraft,
-                metadata={"allow": [["with_user_contact"],["address_available"]], "forbid": [["client_available"]], "policies": [], "dedupe": True,"write" : True},
+                metadata={"allow": [["with_user_contact"],["address_available"]], "forbid": [["client_available"]], "policies": ["ADDR_SELECTED"], "dedupe": True,"write" : True},
             ),
             StructuredTool.from_function(
                 name="upsert_direccion_draft_tool",
@@ -294,9 +294,8 @@ class UpsertDraftsTools:
                 name="upsert_orden_draft_tool",
                 description="Valida observaciones y servicios. No persiste en BBDD. Marca order_available cuando hay ≥1 servicio.",
                 func=self._upsert_orden,
-                # CAMBIO MÍNIMO: quitamos args_schema=OrdenDraft para que el gating no bloquee por 'servicios.0'
-                # args_schema=OrdenDraft,
-                metadata={"allow": [[]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
+                args_schema=OrdenDraft,
+                metadata={"allow": [["address_available","client_available","with_user_contact"]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
             ),
         ]
 

@@ -15,10 +15,6 @@ TOOLS_PACKAGE = "app.graph.tools_pkg"
 
 # ---------------- Descubrimiento de módulos ----------------
 
-
-
-
-
 def _iter_modules(pkg_name: str):
     """
     Devuelve los nombres completos de los submódulos (archivos .py) dentro de pkg_name.
