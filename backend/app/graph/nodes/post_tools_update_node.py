@@ -47,9 +47,40 @@ from app.graph.confirm_flow import get_pending, canon
 
 logger = logging.getLogger(__name__)
 
+def _normalize_create_orden_args(args: Dict[str, Any]) -> Dict[str, Any]:
+    """Compat: si llega 'orden.servicio', lo convierte en 'orden.servicios' (array)."""
+    try:
+        orden = dict((args or {}).get("orden") or {})
+    except Exception:
+        return args
+
+    if "servicios" not in orden and "servicio" in orden:
+        svc = orden.get("servicio")
+        servicios = []
+        if isinstance(svc, list):
+            for s in svc:
+                if isinstance(s, dict):
+                    servicios.append(s)
+                else:
+                    servicios.append({"nombre": str(s)})
+        elif isinstance(svc, dict):
+            servicios = [svc]
+        elif svc is not None:
+            servicios = [{"nombre": str(svc)}]
+
+        orden.pop("servicio", None)
+        orden["servicios"] = servicios
+
+    args["orden"] = orden
+    return args
+
 
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Construye el bloque de pending_tool_calls para ejecutar inmediatamente una WRITE confirmada."""
+    # Normalización mínima para create_orden_tool
+    if tool == "create_orden_tool" and isinstance(args, dict):
+        args = _normalize_create_orden_args(dict(args))
+    
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
         "type": "tool_call",
@@ -93,8 +124,8 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             if st == "confirmed":
                 if isinstance(tool, str) and isinstance(args, dict) and args:
                     # Confirmación con propuesta explícita (tool+args) → ejecutar ya
-                    pending_tool_calls = _inject_confirmed_tool(tool, p["args"])
-                    logger.info(f"post_tools_update: confirmed with explicit proposal {tool} {p["args"]}")
+                    pending_tool_calls = _inject_confirmed_tool(tool, args)
+                    logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
                     refs["pending_info"] = None
                     flags = _clean_flags_after_confirm(flags)
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
@@ -114,6 +145,8 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             elif st == "revised":
                 # El LLM propone tool+args pero NO ejecuta. Deja pending en stage=confirm
                 if isinstance(tool, str) and isinstance(args, dict):
+                    if tool == "create_orden_tool":
+                        args = _normalize_create_orden_args(dict(args))
                     refs["pending_info"] = {
                         "stage": "confirm",
                         "tool": tool,
@@ -144,10 +177,10 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 except Exception as e:
                     logger.exception("[post_tools_update][fast] handler error for %s: %s", name, e)
 
-        delta: Dict[str, Any] = {"flags": flags, "refs": refs,"meta":{"last_tool":{}}}
+        delta: Dict[str, Any] = {"flags": flags, "refs": refs, "meta": {"last_tool": {}}}
 
         if pending_tool_calls:
-           delta["pending_tool_calls"] = pending_tool_calls
+            delta["pending_tool_calls"] = pending_tool_calls
         logger.info(
             "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
             delta["flags"], list(delta["refs"].keys()), len(pending_tool_calls)
@@ -193,8 +226,8 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             if st == "confirmed":
                 if isinstance(tool, str) and isinstance(args, dict) and args:
                     # Confirmación con propuesta explícita
-                    logger.info(f"post_tools_update: confirmed (fallback) with explicit proposal {tool} {args}")
-                    pending_tool_calls = _inject_confirmed_tool(tool, p["args"])
+                    logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
+                    pending_tool_calls = _inject_confirmed_tool(tool, args)
                     refs["pending_info"] = None
                     flags = _clean_flags_after_confirm(flags)
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
@@ -243,7 +276,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             logger.exception("[post_tools_update][scan] handler error for %s: %s", name, e)
 
     # Salida final del fallback
-    delta: Dict[str, Any] = {"flags": flags, "refs": refs,  }
+    delta: Dict[str, Any] = {"flags": flags, "refs": refs}
     if pending_tool_calls:
         delta["pending_tool_calls"] = pending_tool_calls
     

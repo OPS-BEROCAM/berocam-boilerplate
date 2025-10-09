@@ -401,7 +401,7 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                 # última opción: etiqueta
                 data["direccion"] = {"etiqueta": raw}
 
-    # servicios
+    # servicios (top-level)
     srv = data.get("servicios")
     if isinstance(srv, str) and srv.strip():
         data["servicios"] = [{"servicio_id": srv.strip(), "cantidad": 1}]
@@ -436,6 +436,33 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
         if data.get("zona_nombre"):
             data["orden"]["zona"] = data["zona_nombre"]
             data.pop("zona_nombre", None)
+
+    # Alias: aceptar "hora" como "hora_inicio" (top-level y dentro de orden)
+    if data.get("hora") and not data.get("hora_inicio"):
+        data.setdefault("orden", {})
+        data["orden"]["hora_inicio"] = data.pop("hora")
+
+    if isinstance(data.get("orden"), dict):
+        o = data["orden"]
+        if o.get("hora") and not o.get("hora_inicio"):
+            o["hora_inicio"] = o.pop("hora")
+
+
+    # >>> CAMBIO MÍNIMO: elevar servicios desde orden.servicio / orden.servicios si no hay top-level <<<
+    if isinstance(data.get("orden"), dict) and not data.get("servicios"):
+        o = data["orden"]
+        if "servicios" in o and o["servicios"] is not None:
+            data["servicios"] = o["servicios"]
+        elif "servicio" in o and o["servicio"] is not None:
+            svc = o["servicio"]
+            if isinstance(svc, list):
+                data["servicios"] = svc
+            elif isinstance(svc, dict):
+                data["servicios"] = [svc]
+            else:
+                data["servicios"] = [{"servicio_id": str(svc), "cantidad": 1}]
+            o.pop("servicio", None)
+    # <<< FIN CAMBIO MÍNIMO >>>
 
     return data
 
@@ -794,6 +821,42 @@ class CreateOrdenTools:
             if _norm:
                 kw["servicios"] = _norm
 
+             # >>>>> CAMBIO MÍNIMO: recuperar servicios desde pending_info si siguen faltando <<<<<
+        if not kw.get("servicios"):
+            pi = refs.get("pending_info") or {}
+            p_args = (pi.get("args") or {})
+            srv_candidates = []
+            # 1) top-level servicios
+            if isinstance(p_args.get("servicios"), list) and p_args["servicios"]:
+                srv_candidates = p_args["servicios"]
+            # 2) orden.servicios / orden.servicio (singular)
+            elif isinstance(p_args.get("orden"), dict):
+                o = p_args["orden"]
+                if isinstance(o.get("servicios"), list) and o["servicios"]:
+                    srv_candidates = o["servicios"]
+                elif "servicio" in o and o["servicio"] is not None:
+                    s = o["servicio"]
+                    srv_candidates = s if isinstance(s, list) else [s]
+
+            if srv_candidates:
+                norm = []
+                for it in srv_candidates:
+                    dd = it.model_dump() if hasattr(it, "model_dump") else dict(it) if isinstance(it, dict) else {"servicio_id": it}
+                    sid = dd.get("servicio_id") or dd.get("id") or dd.get("nombre")
+                    if not sid:
+                        continue
+                    norm.append({
+                        "servicio_id": sid,
+                        "cantidad": dd.get("cantidad") or dd.get("habitaciones") or 1,
+                        "descripcion": dd.get("descripcion"),
+                        "precio_unitario": (dd.get("precio_unitario") if dd.get("precio_unitario") is not None else dd.get("precio")),
+                        "total": dd.get("total") if dd.get("total") is not None else dd.get("costo"),
+                    })
+                if norm:
+                    kw["servicios"] = norm
+        # <<<<< FIN CAMBIO MÍNIMO >>>>>
+
+
         # --- NORMALIZACIÓN de servicios ---
         if kw.get("servicios"):
             norm_incoming: List[Dict[str, Any]] = []
@@ -957,7 +1020,7 @@ class CreateOrdenTools:
             raw_orden_any = kw.get("orden") or {}
             raw_orden = _as_dict(raw_orden_any)
             _fecha_in = getattr(args.orden, "fecha", None) or raw_orden.get("fecha") or d_orden.get("fecha")
-            _hora_in = getattr(args.orden, "hora_inicio", None) or raw_orden.get("hora_inicio") or d_orden.get("hora_inicio")
+            _hora_in = getattr(args.orden, "hora_inicio", None) or raw_orden.get("hora_inicio") or raw_orden.get("hora") or d_orden.get("hora_inicio") or d_orden.get("hora")
             fecha_prog = _coerce_date(_fecha_in)
             hora_prog = _coerce_time(_hora_in)
             if not (fecha_prog and hora_prog):
@@ -1175,7 +1238,7 @@ class CreateOrdenTools:
         raw_orden_any = kw.get("orden") or {}
         raw_orden = _as_dict(raw_orden_any)
         _fecha_in = getattr(args.orden, "fecha", None) or raw_orden.get("fecha") or d_orden.get("fecha")
-        _hora_in = getattr(args.orden, "hora_inicio", None) or raw_orden.get("hora_inicio") or d_orden.get("hora_inicio")
+        _hora_in = getattr(args.orden, "hora_inicio", None) or raw_orden.get("hora_inicio") or raw_orden.get("hora") or d_orden.get("hora_inicio") or d_orden.get("hora")
         fecha_prog = _coerce_date(_fecha_in)
         hora_prog = _coerce_time(_hora_in)
         if not (fecha_prog and hora_prog):
