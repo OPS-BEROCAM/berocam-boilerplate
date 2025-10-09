@@ -394,7 +394,7 @@ class AddressTools:
 
         update_tool = StructuredTool.from_function(
             name="tool_update_address",
-            description="Permiete actualizar loss datos una dirección previamente registrada. Debes seleccionar como argumento  direccion_id" \
+            description="Permite actualizar loss datos una dirección previamente registrada. Debes seleccionar como argumento  direccion_id" \
             "al campo id del  llm_ctx.views.address.address_list que el cliente haya seleccionado.",
 
             func=self._update_address,
@@ -404,6 +404,7 @@ class AddressTools:
                 "version": "v1",
                 "domain": "address",
                 "write": True,
+                "auto_confirm": True,
                 "dedupe": {
                     "enabled": True,
                     "strategy": "address_update_v1",
@@ -416,7 +417,7 @@ class AddressTools:
             },
         )
 
-        return [list_tool, select_tool, create_tool, update_tool]
+        return [ select_tool, create_tool, update_tool]
 
 
 # Punto de entrada para autoload desde make_tools(...)

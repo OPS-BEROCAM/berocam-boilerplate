@@ -1,9 +1,16 @@
 from __future__ import annotations
-from typing import TypedDict, Annotated, Optional, Dict, Any, List
+from typing import TypedDict, Annotated, Optional, Dict, Any, List, Set, Tuple, Iterable
 from uuid import UUID
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 import operator
+# Rutas cuya rama debe REEMPLAZARSE por completo (no deep-merge)
+DEFAULT_REPLACE_PATHS: Set[Tuple[str, ...]] = {
+    ("addres_ctx", "user_ctx"),
+    # añade aquí otras vistas volátiles si quieres:
+    # ("views", "orders"),
+    # ("views", "accounts"),
+}
 
 def deep_merge(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(a)
@@ -19,31 +26,36 @@ def replace_flags(_old: Optional[List[str]], new: Optional[List[str]]) -> List[s
     # Sobrescribe por completo las flags si el nodo devuelve nuevas
     return list(new or [])
 
-def merge_refs(old: Optional[Dict[str, Any]], new: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def merge_refs(
+    old: Optional[Dict[str, Any]],
+    new: Optional[Dict[str, Any]],
+    *,
+    replace_paths: Iterable[Tuple[str, ...]] = DEFAULT_REPLACE_PATHS,
+    _path: Tuple[str, ...] = (),
+) -> Dict[str, Any]:
     """
-    Fusión profunda (deep merge) de referencias de estado (`refs`).
-
-    - Si una clave de `new` no existe en `old`, se añade al resultado.
-    - Si una clave de `new` ya existe en `old`:
-      * Si ambos valores son diccionarios, se fusionan recursivamente.
-      * En caso contrario, el valor de `new` sustituye al de `old`.
-    - No modifica los diccionarios de entrada; siempre devuelve un nuevo dict.
-
-    Ejemplo:
-    --------
-    old = {"address_ctx": {"address_list": [1, 2], "selected_address_id": "1"}}
-    new = {"address_ctx": {"address_list": []}}
-
-    merge_refs(old, new) =>
-    {"address_ctx": {"address_list": [], "selected_address_id": "1"}}
+    Deep-merge con REEMPLAZO TOTAL para ciertas rutas (por ejemplo views.address).
+    - Si path ∈ replace_paths -> res[path] = new[path] (sustitución completa).
+    - Si ambos valores son dict -> merge recursivo.
+    - En el resto de casos -> new sobreescribe old.
     """
+    if not new:
+        return dict(old or {})
 
     res: Dict[str, Any] = dict(old or {})
-    for k, v in (new or {}).items():
-        if k in res and isinstance(res[k], dict) and isinstance(v, dict):
-            res[k] = merge_refs(res[k], v)  # recursivo
+    replace_set = set(replace_paths)
+
+    for k, v in new.items():
+        path = _path + (k,)
+        if path in replace_set:
+            res[k] = v                      # <-- REPLACE total de la rama
+            continue
+
+        ov = res.get(k)
+        if isinstance(ov, dict) and isinstance(v, dict):
+            res[k] = merge_refs(ov, v, replace_paths=replace_set, _path=path)
         else:
-            res[k] = v
+            res[k] = v                      # listas y escalares se reemplazan
     return res
 
 def replace_list(_old: Optional[List[Any]], new: Optional[List[Any]]) -> List[Any]:

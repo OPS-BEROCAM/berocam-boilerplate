@@ -11,7 +11,7 @@ from app.services.llm_usage_collector import UsageTokenCollector  # <-- nuestro 
 from app.schemas.session_state import SessionStateCreate
 from langchain.callbacks import StdOutCallbackHandler
 
-from app.graph.nodes.llm_node import llm_node_factory2
+from app.graph.nodes.llm_node import llm_node_tools_factory_true,llm_node_tools_factory_false
 from app.graph.nodes.post_tools_update_node import post_tools_update_node
 from app.graph.nodes.persist_node import persist_node_factory
 from app.graph.nodes.strip_toolcalls_node import strip_toolcalls_node_factory
@@ -150,8 +150,8 @@ from pydantic import BaseModel
 
 def build_graph( ):
     g = StateGraph(LGState)  # o tu TypedState
-    g.add_node("llm", llm_node_factory2(get_tools_from_state),allow_tools=True )
-    g.add_node("llm_after_tools", llm_node_factory2(get_tools_from_state),allow_tools=False )
+    g.add_node("llm", llm_node_tools_factory_true(get_tools_from_state),allow_tools=True )
+    g.add_node("llm_after_tools", llm_node_tools_factory_false(get_tools_from_state),allow_tools=False )
     g.add_node("strip", strip_toolcalls_node_factory(get_tools_from_state))
     g.add_node("tools", safe_tools_node_factory(get_tools_from_state))
     g.add_node("post_tools_update", post_tools_update_node)

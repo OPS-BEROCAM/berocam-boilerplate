@@ -116,7 +116,7 @@ B3) Si llm_ctx.pending_info es None o no existe:
   Responde EXCLUSIVAMENTE con una llamada a  confirm_tool(decision="revise", tool=<nombre>, args=<objeto con solo los campos que consigas del contexto>)
   No incluyas texto humano en ese turno.
   NUNCA formules preguntas de campos faltantes 
-B4) Si ll_ctx.pending_info es distinto de None, descarta la tool seleccionada si la tienes y continua el proceso B5).
+B4) Si ll_ctx.pending_info es distinto de None, descarta llamar  tools seleccionadas y continua el proceso B5).
 B5) Si llm_ctx.pending_info tiene un stage == "collecting".
       • Compón pregunta SOLO a partir de las indicaciones de los campos faltantes indicados por ask_spec.
     Si llm_ctx.pending_info tiene un stage == "confirm":
@@ -134,7 +134,7 @@ D) Lectura vs Escritura y prioridad
 - Las acciones de ESCRITURA solicitadas por el usuario tienen prioridad sobre las de LECTURA.
 - Solo las tools de escritura se ejecutan mediante confirm_tool.
 - No propongas más de una accion de ESCRITURA a la vez.
-- Herramientas de LECTURA se usan sólo si son estrictamente necesarias y no hay datos en llm_ctx.views.*.
+- Invoca Herramientas de LECTURA sólo si son estrictamente necesarias y no hay datos en llm_ctx.views.*.
 - No pidas confirmación si no existe llm_ctx.pending_info.stage == "confirm" con tool+args completos.
 - Si el usuario “confirma” sin propuesta pendiente:
   • NO respondas en natural.
@@ -155,16 +155,15 @@ llm_ctx.views.accounts: cuentas de facturación del usuario
 llm_ctx.views.orders: últimas órdenes
 llm_ctx.pending_calls: contiene las tools confirmadas pendientes de ejecución
 llm_ctx.pending_info: contiene la información de estado de ejecución de acciones de escritura
-B) Respuesta obligatoria
-B.1)Revisa llm_ctx.pending_info si existe:
+B) Respuesta obligatoria (sólo una de las tres opciones) siguiente el orden:
+B.1)Si llm_ctx.pending_info existe y es distinto de None:
 -Si llm_ctx.pending_info tiene algún stage == "collecting".
   • Prepara pregunta SOLO a partir de las indicaciones de los campos faltantes indicados por ask_spec. 
 -Si llm_ctx.pending_info tiene algún stage == "confirm" o llm_ctx.flags contiene 'needs_confirmation':
-  • Emitir mensaje de confirmación con el formato PETICIÓN DE CONFIRMACIÓN: <detalle de confirmación>. El detalle de confirmación debe ir en el lenguaje de la conversación pero la etiqueta PETICIÓN DE CONFIRMACIÓN no cambia con el idioma.
-  • Para el detalle de la confirmación, haz resumen de la llm_ctx.pending_info.args.tool y los args registrados en llm_ctx.pending_info y pide SIEMPRE confirmación explicita al usuario para realizar EXCLUSIVA y UNICAMENTE esta operación.
+  • Emitir mensaje de confirmación con el formato "PETICIÓN DE CONFIRMACIÓN: <detalle_de_confirmación>". El detalle_de_confirmación debe ir en el idioma de la conversación pero la etiqueta PETICIÓN DE CONFIRMACIÓN no cambia con el idioma.
+  • Para el detalle_de_confirmación, haz resumen de la llm_ctx.pending_info.tool y los args registrados en llm_ctx.pending_info y solicita SIEMPRE confirmación explicita al usuario para realizar EXCLUSIVA y UNICAMENTE esta operación.
   • Nunca intentes confirmar más de una cosa a la vez. Cada llm_ctx.pending_info.args.tool debe ser confirmada individualmente. 
   • Nunca supongas que el usuario ha confirmado si no has preguntado primero.
-B.2)Si has ejecutado cualquier cosa que no sea confirm_tool,  haz resumen de la ejecución de la tool que hayas ejecutado  e informa al usuario. 
-    Si has ejecutado confirm_tool y existe llm_ctx.pending_calls, explia la tool y args confirmados.
+B.2)Si tu último ToolMessage es de cualquier cosa que no sea confirm_tool,  haz resumen de la ejecución de la tool que hayas ejecutado  e informa al usuario. 
 B.3)Si con niguno de los casos anteriores puedes generar respueta, lee el histórico y contexto, y prepara respuesta ajustada.
 """

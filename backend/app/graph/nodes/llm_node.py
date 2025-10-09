@@ -1,12 +1,11 @@
 from typing import List,Dict,Callable
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMessage
 from app.graph.state_types import LGState
 from app.services.llm import llm
 from app.graph.utils.logger import log_messages_types
 from app.services.llm_usage_collector import UsageTokenCollector
-from langchain_core.messages import BaseMessage
 from typing import List,Union
-from langchain_core.messages import BaseMessage, SystemMessage
+ 
 import json,logging
 from app.graph.utils.llm_ctx import build_llm_ctx
 from app.graph.utils.llm_policy import POLICY_CONFIRMATION , POLICY_CONFIRMATION_POST_TOOLS
@@ -64,7 +63,58 @@ def _coerce_policies(raw: Any) -> List[List[str]]:
         return out
     # cualquier otra cosa -> vacío
     return []
- 
+
+
+def _select_mode(state) -> str:
+    ctx = build_llm_ctx(state)              # ya lo usas
+    p = (ctx.get("pending_info") or {})
+    flags = state.get("flags") or []
+
+    if p and p.get("stage") == "collecting":
+        return "ask_missing_fields"         # B.1.collecting
+    if (p and p.get("stage") in {"confirm","confirm_asked"}) or ("needs_confirmation" in flags):
+        return "ask_confirmation"           # B.1.confirm
+    # B.2 si la última tool no fue confirm_tool
+    last_tool = next((m for m in reversed(state.get("messages") or []) if getattr(m,"type","")=="tool"), None)
+    if last_tool and getattr(last_tool, "name", None) != "confirm_tool":
+        return "summarize_last_tool"
+    return "general_reply"        
+
+def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
+    # devuelve (system, human)
+    if mode == "ask_confirmation":
+        p = ctx.get("pending_info") or {}
+        tool = p.get("tool", "operación")
+        args = p.get("args") or {}
+        detalle = ""  # opcional: enriquecer con views (dirección, etc.)
+        sys = (
+          'No llames herramientas. Responde con UNA sola oración que comience EXACTAMENTE con '
+          '"PETICIÓN DE CONFIRMACIÓN: ". Resume qué se ejecutará y pide confirmación explícita (sí/no). '
+          'No inventes datos. Idioma: el de la conversación.'
+        )
+        human = f"Confirmar ejecución de {tool} con {json.dumps(args, ensure_ascii=False)}.{detalle}"
+        return sys, human
+
+    if mode == "ask_missing_fields":
+        p = ctx.get("pending_info") or {}
+        ask = (p.get("ask_spec") or {}).get("missing_fields") or []
+        sys = "No llames herramientas. Pide SOLO los campos faltantes, en una o dos frases, idioma de la conversación."
+        human = f"Campos faltantes: {', '.join(map(str, ask)) or 'desconocidos'}"
+        return sys, human
+
+    if mode == "summarize_last_tool":
+        last_tool = next((m for m in reversed(state.get("messages") or []) if getattr(m,"type","")=="tool"), None)
+        name = getattr(last_tool, "name", "tool")
+        raw  = (getattr(last_tool, "content", "") or "")
+        sys = "No llames herramientas. Resume en una frase clara para usuario no técnico. Idioma de la conversación."
+        human = f"Resumen humano de la ejecución de {name}: {raw}"
+        return sys, human
+
+    # general_reply
+    sys = "No llames herramientas. Responde breve y útil usando el objeto LLM_CTX. Idioma de la conversación."
+    human = f"<<LLM_CTX>>{json.dumps(ctx, ensure_ascii=False)}<</LLM_CTX>>"
+    return sys, human
+
 def build_write_tool_catalog(allowed_tools) -> str:
     catalog = []
     for t in allowed_tools:
@@ -186,7 +236,7 @@ def post_invoke_handle_confirmation(
 ) -> Tuple[AIMessage, Dict[str, Any]]:
     """
     Si ai_msg contiene 'PETICIÓN DE CONFIRMACIÓN:', limpia el texto
-    y actualiza state: pending_info.stage, flags (-need_confirmation +decision_analisys).
+    y actualiza state: pending_info.stage, flags (-needs_confirmation +decision_analisys).
     Devuelve (ai_msg_modificado, state_modificado).
     """
     text = _content_get_text(ai_msg.content) or ""
@@ -197,16 +247,16 @@ def post_invoke_handle_confirmation(
     # 1) Limpia etiqueta del contenido
     cleaned_text = CONFIRM_TAG_RE.sub("", text, count=1).strip()
     new_content = _content_set_text(ai_msg.content, cleaned_text)
-    logging.log.info("LLM pidió confirmación; limpiando texto y actualizando estado.")
+    logging.getLogger(__name__).info("LLM pidió confirmación; limpiando texto y actualizando estado.")
 
 
     # 2) Actualiza flags
-    flags = [f for f in (state.get("flags") or []) if f != "need_confirmation"]
+    flags = [f for f in (state.get("flags") or []) if f != "needs_confirmation"]
     if "decision_analisys" not in flags:
         flags.append("decision_analisys")
 
     # 3) Actualiza pending_info.stage
-    pending = deepcopy(state.get("refs", {}).get("pending_info", "{}"))
+    pending = deepcopy(state.get("refs", {}).get("pending_info", {}))
     pending["stage"] = "confirm_asked"
 
     # 4) Construye nuevo AIMessage preservando metadatos
@@ -274,10 +324,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                # 2) Política de confirmación (siempre)
         if allow_tools:
             sys_policy = SystemMessage(content=POLICY_CONFIRMATION)
-        else:
-            sys_policy = SystemMessage(content=POLICY_CONFIRMATION_POST_TOOLS)
-        msgs = _upsert_dynamic_system(msgs, sys_policy, log, tag="dyn_policy_v1")
- 
+            msgs = _upsert_dynamic_system(msgs, sys_policy, log, tag="dyn_policy_v1")
+        
+
+
+
  
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
         ctx_txt = _render_context(state.get("context", {}))
@@ -299,13 +350,23 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         sys_llmctx = SystemMessage(
             content=f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
         )
-        print(sys_llmctx)
+        log.info("[LLM_CTX]:%s",sys_llmctx)
         msgs = _upsert_dynamic_system(msgs, sys_llmctx, log,tag = "dyn_llmctx_v1")  
- 
+
+        if not allow_tools:
+            mode = _select_mode(state)
+            log.info(f"LLM POST TOOLS: - MODO SELECCIONADO: {mode}")
+            sys, human = _build_scaffold(mode, state, llm_ctx)
+            msgs = _upsert_dynamic_system(msgs, sys, log, tag="dyn_order_v1")
+            msgs = msgs + [HumanMessage(content=human)]
+
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
- 
-        model = llm.bind_tools(tools_for_llm) if (allow_tools and tools_for_llm) else llm
- 
+         
+        if allow_tools and tools_for_llm:
+            model = llm.bind_tools(tools_for_llm) 
+        else:
+            model = llm.bind_tools([]).with_config({"tool_choice": "none"})
+
         if len(state["messages"]) == 0:
             log.debug("[llm_node] No messages to process, returning empty AIMessage")
         else:
@@ -319,6 +380,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         log.info("FLOW >> FLAGS=[%s] PENDING=%s", _flags_str(flags), _pending_str(pi))
  
         # Lista rápida de WRITE tools elegibles según policies y flags
+        
         elig_lines = []
         for wt in write_tools:
             meta = getattr(wt, "metadata", {}) or {}
@@ -335,14 +397,20 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
      
         #log_tail_messages(log, msgs, n=3, level=logging.INFO  )
         debug_dump_messages(msgs, log, per_msg_limit=3000, total_limit=20000,level=logging.DEBUG)
-       
+        log.info("LLM - MODEL: %s", getattr(model, "model_name", None) or getattr(model, "deployment_name", None) or "<unknown>"        )
         # 6.  Ejecuta el LLM
+        if allow_tools:
+            ai_msg = model.invoke(msgs, config={"callbacks": [collector]})
+        else:
+            log.info("LLM POST TOOLS: Invocando LLM sin tools")
+            ai_msg = model.invoke(msgs, config={"callbacks": [collector],"tools":[], "tool_choice":"none"})  
          
-        ai_msg = model.invoke(msgs, config={"callbacks": [collector]})        
+                        
+        # 7. Post-proceso de confirmación (si aplica)           
         ai_msg, state = post_invoke_handle_confirmation(ai_msg, state)
         
 
-                # --- RESULTADOS DEL LLM ------------------------------------------------------
+        # --- RESULTADOS DEL LLM ------------------------------------------------------
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
         try:
             log.info("LLM RAW TEXT: %s", (ai_msg.content or "").strip()[:500])
