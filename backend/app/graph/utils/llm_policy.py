@@ -102,7 +102,7 @@ B1) Si la intención actual del usuario implica completar/cambiar/crear/seleccio
  B1a) La intención puede ser resuelta con algunas tools de las que aparecen descritas dentro de <<WRITE_TOOLS_CATALOG>> ....  <</WRITE_TOOLS_CATALOG>>. 
  Si tienes dudas sobre la tool a escoger, solicita la información que te ayude a decidir. Por ejemplo, si el usuario quiere cambiar o corregir su nombre, y no estás seguro de si el usuario quiere corregir su nombre, necesitas saber si se refiere al 
  nombre registrado para el usuario o al nombre registrado en la cuenta de facturación asociada. Si la decisión ya está clara ir al paso B1).
- B1b) Si por el contrario no dispones de tools para atender la inteción del usuario, invoca la tool help_request_tool. Solo debes solictar esta tool en este caso, o en el caso de que el usuario te solicite explíctamente contacto con una persona.
+ B1b) Si por el contrario no dispones de tools para atender la inteción del usuario, invoca la tool help_request_tool. Solo debes solicitar esta tool en este caso, o en el caso de que el usuario te solicite explíctamente contacto con una persona.
 
  B2)Activación por políticas usando llm_ctx.flags
  definiciones
