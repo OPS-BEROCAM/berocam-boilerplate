@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional, Tuple, Sequence
 from uuid import UUID
 from datetime import date
 
@@ -58,15 +58,48 @@ def _validar_contexto_orden(
             raise HTTPException(status_code=400, detail=f"Servicio {sid} inválido para esta empresa")
 
 
-def _calcular_duracion_orden(db: Session, servicio_ids: List[UUID]) -> int:
-    dur_max = 0
-    for sid in servicio_ids:
-        reqs = crud_tipo_servicio_recurso.get_by_servicio(db, sid)
-        if not reqs:
-            continue
-        local_max = max(r.duracion + r.buffer for r in reqs)
-        dur_max = max(dur_max, local_max)
-    return max(dur_max, 0)
+def _calcular_duracion_orden_por_opcion_o_servicio(
+    db: Session,
+    detalles: Sequence[object],
+) -> Tuple[int, Optional[UUID], Optional[UUID]]:
+    """
+    Calcula la duración total (duración + buffer) tomando, para cada línea,
+    los requisitos de la **opción** elegida (si existe), y si no, los del **tipo de servicio**.
+    Devuelve (max_duracion, servicio_id_que_manda, opcion_id_que_manda).
+    """
+    max_duracion = 0
+    base_servicio_id: Optional[UUID] = None
+    base_opcion_id: Optional[UUID] = None
+
+    get_by_opcion = getattr(crud_tipo_servicio_recurso, "get_by_opcion", None)
+
+    for det in detalles or []:
+        servicio_id: Optional[UUID] = getattr(det, "servicio_id", None)
+        opcion_id: Optional[UUID] = getattr(det, "opcion_servicio_id", None)
+
+        reqs = []
+        if opcion_id and callable(get_by_opcion):
+            # Preferir requisitos por opción, si el CRUD lo soporta
+            reqs = get_by_opcion(db, opcion_id)
+
+        if not reqs and servicio_id:
+            # Fallback: requisitos por tipo de servicio
+            reqs = crud_tipo_servicio_recurso.get_by_servicio(db, servicio_id)
+
+        dur_local = 0
+        for r in reqs or []:
+            d = int(getattr(r, "duracion", 0) or 0)
+            b = int(getattr(r, "buffer", 0) or 0)
+            if d + b > dur_local:
+                dur_local = d + b
+
+        if dur_local > max_duracion:
+            max_duracion = dur_local
+            base_servicio_id = servicio_id
+            base_opcion_id = opcion_id
+
+    return max(max_duracion, 0), base_servicio_id, base_opcion_id
+
 
 def _obtener_recurrencia_desde_opcion(
     db: Session,
@@ -84,12 +117,12 @@ def _obtener_recurrencia_desde_opcion(
     repetir_cada = 0
     if opcion_id:
         op = crud_opcion_servicio.get(db, opcion_id)
-        if op and op.servicio_id == servicio_id and op.activo:
-            repetir_cada = int(op.repetir_cada or 0)
+        if op and op.servicio_id == servicio_id and getattr(op, "activo", True):
+            repetir_cada = int(getattr(op, "repetir_cada", 0) or 0)
     else:
         op = crud_opcion_servicio.get_best_for_recurrencia(db, servicio_id)
         if op:
-            repetir_cada = int(op.repetir_cada or 0)
+            repetir_cada = int(getattr(op, "repetir_cada", 0) or 0)
 
     return repetir_cada, fecha_fin_servicio
 
@@ -123,12 +156,18 @@ def crear_orden_servicio(
     if not servicio_ids:
         return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
 
-    duracion_total = _calcular_duracion_orden(db, servicio_ids)
+    # >>> NUEVO: calcular duración por opción/servicio y usar el "base" coherente
+    duracion_total, base_servicio_id, base_opcion_id = _calcular_duracion_orden_por_opcion_o_servicio(
+        db, getattr(orden_in, "detalles", [])
+    )
 
     if getattr(orden_in, "zona_id", None) and getattr(orden_in, "fecha", None) and getattr(orden_in, "hora_inicio", None):
         asignacion_simulada = ServicioAsignadoCreate(
             zona_id=orden_in.zona_id,
-            tipo_servicio_id=servicio_ids[0],
+            # usar el servicio que determinó la duración; si no, cae al primero
+            tipo_servicio_id=base_servicio_id or (servicio_ids[0] if servicio_ids else None),
+            # >>> NUEVO: pasar también la opción para validar con los requisitos correctos
+            opcion_servicio_id=base_opcion_id,
             fecha=orden_in.fecha,
             hora_inicio=orden_in.hora_inicio,
             duracion_total=duracion_total,
@@ -163,7 +202,7 @@ def crear_orden_servicio(
 
         repetir_cada, fecha_fin_servicio = _obtener_recurrencia_desde_opcion(
             db=db,
-            servicio_id=servicio_ids[0],
+            servicio_id=(base_servicio_id or servicio_ids[0]),
             opcion_id=opcion_id,
         )
 
@@ -270,12 +309,17 @@ def cambiar_estado_orden(
             raise HTTPException(status_code=400, detail="Para reagendar debes enviar zona_id, fecha y hora_inicio")
 
         servicio_ids = [d.servicio_id for d in orden.detalles]
-        duracion_total = _calcular_duracion_orden(db, servicio_ids)
+
+        # >>> NUEVO: coherente con creación: calcular por opción/servicio y usar base
+        duracion_total, base_servicio_id, base_opcion_id = _calcular_duracion_orden_por_opcion_o_servicio(
+            db, orden.detalles
+        )
 
         if not getattr(orden, "asignacion", None):
             asignacion_simulada = ServicioAsignadoCreate(
                 zona_id=cambio.zona_id,
-                tipo_servicio_id=servicio_ids[0] if servicio_ids else None,
+                tipo_servicio_id=base_servicio_id or (servicio_ids[0] if servicio_ids else None),
+                opcion_servicio_id=base_opcion_id,
                 fecha=cambio.fecha,
                 hora_inicio=cambio.hora_inicio,
                 duracion_total=duracion_total,
@@ -299,7 +343,7 @@ def cambiar_estado_orden(
 
             repetir_cada, fecha_fin_servicio = _obtener_recurrencia_desde_opcion(
                 db=db,
-                servicio_id=servicio_ids[0] if servicio_ids else None,
+                servicio_id=(base_servicio_id or (servicio_ids[0] if servicio_ids else None)),
                 opcion_id=opcion_id,
             )
 
@@ -314,9 +358,18 @@ def cambiar_estado_orden(
                 )
         
         else:
+            # Mantener el tipo de servicio de la asignación existente,
+            # pero pasar la opción que corresponda a ese servicio (si existe en detalles)
+            opcion_para_asignacion = None
+            for d in orden.detalles:
+                if d.servicio_id == orden.asignacion.tipo_servicio_id:
+                    opcion_para_asignacion = getattr(d, "opcion_servicio_id", None)
+                    break
+
             actualizar = ServicioAsignadoCreate(
                 zona_id=cambio.zona_id,
                 tipo_servicio_id=orden.asignacion.tipo_servicio_id,
+                opcion_servicio_id=opcion_para_asignacion,
                 fecha=cambio.fecha,
                 hora_inicio=cambio.hora_inicio,
                 duracion_total=duracion_total,

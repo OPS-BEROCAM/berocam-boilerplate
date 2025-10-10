@@ -84,11 +84,47 @@ const opcionRepText = (o?: any) => {
   return rep > 0 ? `Repite: cada ${rep} día(s)` : ""
 }
 
+/** Normaliza cualquier representación de duración a minutos.
+ * Acepta:
+ *  - número minutos (90)
+ *  - string "H:MM" o "HH:MM"
+ *  - "HHmm" (por ej. "1015" -> 10*60+15). Para números, también si n<2400 y n%100<60.
+ */
+const toMinutes = (v: any): number => {
+  if (v == null) return 0
+  if (typeof v === "number" && isFinite(v)) {
+    const n = Math.round(v)
+    if (n >= 100 && n < 2400 && n % 100 < 60) {
+      const hh = Math.floor(n / 100)
+      const mm = n % 100
+      return hh * 60 + mm
+    }
+    return Math.max(0, n)
+  }
+  const s = String(v).trim()
+  if (!s) return 0
+  if (/^\d{1,2}:\d{2}$/.test(s)) {
+    const [h, m] = s.split(":").map(n => parseInt(n, 10))
+    return (h || 0) * 60 + (m || 0)
+  }
+  if (/^\d{3,4}$/.test(s)) {
+    const hh = s.length === 3 ? parseInt(s.slice(0, 1), 10) : parseInt(s.slice(0, 2), 10)
+    const mm = parseInt(s.slice(-2), 10)
+    if (mm < 60) return (hh || 0) * 60 + (mm || 0)
+  }
+  const n = parseFloat(s)
+  return isFinite(n) ? Math.max(0, Math.round(n)) : 0
+}
 
 type Linea = {
   servicio_id: string
   opcion_servicio_id?: string | null
-  opcion_meta?: { id: string; descripcion?: string | null; repetir_cada?: number | null }
+  opcion_meta?: {
+    id: string
+    descripcion?: string | null
+    repetir_cada?: number | null
+    duracion_minutos?: number | null
+  }
   cantidad: number
   descripcion?: string
   precio_unitario: number
@@ -143,9 +179,10 @@ function OrderWizardPage() {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const preload = DominioPlanningOrdersNewRoute.useSearch() as {
-    zonaId?: string; servicioId?: string; opcion_id?: string; fecha?: string; hora?: string
+    zonaId?: string; servicioId?: string; opcionId?: string; fecha?: string; hora?: string
   }
   const preloadHora = (preload.hora || "").slice(0, 5)
+  const cameFromDisponibilidad = !!preloadHora // para forzar en 409 si procede
 
   // -------------------
   // PASO 1: USUARIO
@@ -261,7 +298,6 @@ function OrderWizardPage() {
   const [preloadedServicioId, setPreloadedServicioId] = useState<string>("")
   const [preloadedOpcionId, setPreloadedOpcionId] = useState<string>("")
 
-
   // === Modal editar línea ===
   const [editIdx, setEditIdx] = useState<number | null>(null)
   const [editDraft, setEditDraft] = useState<Linea | null>(null)
@@ -339,10 +375,10 @@ function OrderWizardPage() {
         setShowPreloadedHint(true)
       }
     }
-    if (preload.opcion_id) {
-      setPreloadedOpcionId(preload.opcion_id)
+    if (preload.opcionId) {
+      setPreloadedOpcionId(preload.opcionId)
     }
-  }, [preload.servicioId, preload.opcion_id, servicios, lineas.length])
+  }, [preload.servicioId, preload.opcionId, servicios, lineas.length])
 
   useEffect(() => {
     if (lineas.length === 0) {
@@ -426,6 +462,20 @@ function OrderWizardPage() {
         params.set("fecha", fecha)
         params.set("tipo_servicio_id", servicioBaseId)
 
+        // (opcional) si la línea base tiene opción, enviarla para más precisión
+        const lineaBase = lineas.find(l => l.servicio_id === servicioBaseId)
+        if (lineaBase?.opcion_servicio_id) {
+          params.set("opcion_servicio_id", String(lineaBase.opcion_servicio_id))
+        }
+
+        // 👉 cantidad de la línea base
+        const cantidadBase = Math.max(1, Number(lineaBase?.cantidad ?? 1))
+        params.set("cantidad", String(cantidadBase))
+
+        // (opcional) preferencia por la hora precargada/seleccionada
+        const prefer = (hora || preloadHora || "").slice(0, 5)
+        if (prefer) params.set("prefer_hora", prefer)
+
         const res = await fetch(`${endpoint}?${params.toString()}`, {
           credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
         })
@@ -464,9 +514,9 @@ function OrderWizardPage() {
       }
     })()
     return () => { cancel = true }
-  }, [zonaId, servicioBaseId, fecha, festivoSeleccionado, preloadHora])
+  }, [zonaId, servicioBaseId, fecha, festivoSeleccionado, preloadHora, lineas, selectedZona, base, hora])
 
-  // 🔧 cambio mínimo extra: si hay hora precargada y ya tenemos opciones, seleccionarla
+  // 🔧 si hay hora precargada y ya tenemos opciones, seleccionarla
   useEffect(() => {
     if (!preloadHora) return
     if (hora) return
@@ -476,7 +526,24 @@ function OrderWizardPage() {
   }, [horaOptions, preloadHora, hora])
 
   // -------------------
-  // Crear orden
+  // Helpers: duración segura
+  // -------------------
+  const getDuracionMinutos = (l: Linea, catalogoServicios: any[]): number => {
+    const fromOpcion = toMinutes(l.opcion_meta?.duracion_minutos ?? 0)
+    if (fromOpcion > 0) return fromOpcion
+    const s = (catalogoServicios || []).find(x => String(x.id) === l.servicio_id)
+    return toMinutes(
+      s?.duracion_total ??
+      s?.duracion ??
+      s?.duracion_minutos ??
+      s?.minutos ??
+      s?.tiempo_estimado ??
+      s?.tiempo ?? 0
+    )
+  }
+
+  // -------------------
+  // Crear orden (con reintento forzado si vienes de Disponibilidad y hay 409)
   // -------------------
   const crearOrden = useMutation({
     mutationFn: async () => {
@@ -488,16 +555,32 @@ function OrderWizardPage() {
         fecha,
         hora_inicio: horaISO as any,
         zona_id: zonaId as UUID,
-        detalles: lineas.map((l) => ({
-          servicio_id: l.servicio_id as UUID,
-          opcion_servicio_id: l.opcion_servicio_id ?? null,
-          cantidad: l.cantidad,
-          descripcion: l.descripcion ?? null,
-          precio_unitario: l.precio_unitario ?? 0,
-          total: +((l.cantidad || 0) * (l.precio_unitario || 0)).toFixed(2),
-        })) as any,
+        detalles: lineas.map((l) => {
+          const det: any = {
+            servicio_id: l.servicio_id as UUID,
+            opcion_servicio_id: l.opcion_servicio_id ?? null,
+            cantidad: l.cantidad,
+            descripcion: l.descripcion ?? null,
+            precio_unitario: l.precio_unitario ?? 0,
+            total: +((l.cantidad || 0) * (l.precio_unitario || 0)).toFixed(2),
+          }
+          const dmin = getDuracionMinutos(l, servicios as any[])
+          if (dmin > 0) det.duracion_minutos = dmin
+          return det
+        }) as any,
       }
-      return OrdenServicioService.ordenServicioCrearOrdenServicio(payload, false)
+
+      try {
+        // primer intento normal
+        return await OrdenServicioService.ordenServicioCrearOrdenServicio(payload, false)
+      } catch (e: any) {
+        // si venimos de Disponibilidad y el slot es el mismo, reintentar forzando
+        const sameSlot = cameFromDisponibilidad && hora.slice(0, 5) === preloadHora
+        if (e?.status === 409 && sameSlot) {
+          return await OrdenServicioService.ordenServicioCrearOrdenServicio(payload, true)
+        }
+        throw e
+      }
     },
     onSuccess: (o: any) => {
       showSuccessToast("Orden creada")
@@ -762,7 +845,6 @@ function OrderWizardPage() {
                         </VStack>
                       </Table.Cell>
 
-
                       <Table.Cell>{l.descripcion ?? "—"}</Table.Cell>
                       <Table.Cell textAlign="right">{l.cantidad}</Table.Cell>
                       <Table.Cell textAlign="right">{money(l.precio_unitario)}</Table.Cell>
@@ -835,20 +917,35 @@ function OrderWizardPage() {
                     </option>
                   ))}
                 </CSelect>
+
+                {/* ⬇️ NUEVO: mostrar opción seleccionada (si la hay) + duración */}
                 {(() => {
                   const lineaBase = lineas.find(l => l.servicio_id === servicioBaseId)
-                  if ((lineaBase?.opcion_meta?.repetir_cada ?? 0) > 0) {
-                    return (
-                      <Text fontSize="xs" color="fg.muted" mt={1}>
-                        Repite (opción): cada {lineaBase!.opcion_meta!.repetir_cada} día(s)
-                      </Text>
-                    )
-                  }
-                  return servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? (
-                    <Text fontSize="xs" color="fg.muted" mt={1}>
-                      {servicioRepText(servicioBaseSeleccionado)}
-                    </Text>
-                  ) : null
+                  return (
+                    <>
+                      {lineaBase?.opcion_servicio_id && (
+                        <Text fontSize="xs" color="fg.muted" mt={1}>
+                          Opción seleccionada: {lineaBase.opcion_meta?.descripcion ?? String(lineaBase.opcion_servicio_id).slice(0, 6)}
+                          {typeof lineaBase.opcion_meta?.duracion_minutos === "number" && lineaBase.opcion_meta.duracion_minutos > 0
+                            ? ` · Duración: ${lineaBase.opcion_meta.duracion_minutos} min`
+                            : ""}
+                          {typeof lineaBase.cantidad === "number" && lineaBase.cantidad > 1
+                            ? ` · Cant.: ${lineaBase.cantidad}`
+                            : ""}
+                        </Text>
+                      )}
+
+                      {(lineaBase?.opcion_meta?.repetir_cada ?? 0) > 0 ? (
+                        <Text fontSize="xs" color="fg.muted" mt={1}>
+                          Repite (opción): cada {lineaBase!.opcion_meta!.repetir_cada} día(s)
+                        </Text>
+                      ) : (servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? (
+                        <Text fontSize="xs" color="fg.muted" mt={1}>
+                          {servicioRepText(servicioBaseSeleccionado)}
+                        </Text>
+                      ) : null)}
+                    </>
+                  )
                 })()}
               </Field>
 
@@ -935,7 +1032,6 @@ function OrderWizardPage() {
         </Dialog.Positioner>
       </Dialog.Root>
 
-
       {/* Modal editar línea */}
       {editDraft && (
         <Dialog.Root
@@ -1019,7 +1115,6 @@ function LineaPicker({
     }
   }, [initialServicioId, servicioId])
 
-
   const total = calcTotal(cantidad, precioUnitario)
 
   const servicioSeleccionado = useMemo(
@@ -1037,22 +1132,22 @@ function LineaPicker({
     setOpcionId("")
     setOpciones([])
     if (!servicioId) return
-      ; (async () => {
-        try {
-          const data = await OpcionesServicioService
-            .opcionesServicioListarOpcionesPorServicio(servicioId)
-          const arr = Array.isArray(data) ? data : []
+    ; (async () => {
+      try {
+        const data = await OpcionesServicioService
+          .opcionesServicioListarOpcionesPorServicio(servicioId)
+        const arr = Array.isArray(data) ? data : []
 
-          if (!cancel) {
-            setOpciones(arr)
-            if (initialOpcionId && arr.some((o: any) => String(o.id) === String(initialOpcionId))) {
-              setOpcionId(String(initialOpcionId))    // <-- preselección real
-            }
+        if (!cancel) {
+          setOpciones(arr)
+          if (initialOpcionId && arr.some((o: any) => String(o.id) === String(initialOpcionId))) {
+            setOpcionId(String(initialOpcionId))    // <-- preselección real
           }
-        } catch {
-          if (!cancel) setOpciones([])
         }
-      })()
+      } catch {
+        if (!cancel) setOpciones([])
+      }
+    })()
     return () => { cancel = true }
   }, [servicioId, initialOpcionId])
 
@@ -1109,7 +1204,6 @@ function LineaPicker({
           )}
         </VStack>
 
-
         <Input
           placeholder="Detalles (m², habitaciones, BTU, etc.)"
           value={descripcion}
@@ -1152,6 +1246,15 @@ function LineaPicker({
             if (!servicioId) return
             // Si el servicio TIENE opciones, exigimos elegir una
             if (opciones.length > 0 && !opcionId) return
+
+            // calcular duración de la opción seleccionada (si existe) y guardarla normalizada
+            const dmin = toMinutes(
+              opcionSeleccionada?.duracion_total ??
+              opcionSeleccionada?.duracion_minutos ??
+              opcionSeleccionada?.minutos ??
+              opcionSeleccionada?.tiempo ?? 0
+            )
+
             onAdd({
               servicio_id: servicioId,
               opcion_servicio_id: opcionId || null, // guarda la opción elegida
@@ -1160,6 +1263,7 @@ function LineaPicker({
                   id: opcionSeleccionada.id,
                   descripcion: opcionSeleccionada.descripcion ?? opcionSeleccionada.nombre ?? null,
                   repetir_cada: Number(opcionSeleccionada.repetir_cada ?? 0) || null,
+                  duracion_minutos: dmin > 0 ? dmin : null,
                 }
                 : undefined,
               cantidad,
