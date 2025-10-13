@@ -66,19 +66,23 @@ def _coerce_policies(raw: Any) -> List[List[str]]:
 
 
 def _select_mode(state) -> str:
-    ctx = build_llm_ctx(state)              # ya lo usas
+    ctx = build_llm_ctx(state)
     p = (ctx.get("pending_info") or {})
     flags = state.get("flags") or []
 
     if p and p.get("stage") == "collecting":
-        return "ask_missing_fields"         # B.1.collecting
+        return "ask_missing_fields"
     if (p and p.get("stage") in {"confirm","confirm_asked"}) or ("needs_confirmation" in flags):
-        return "ask_confirmation"           # B.1.confirm
-    # B.2 si la última tool no fue confirm_tool
+        return "ask_confirmation"
+
+    # si la tool pidió más datos vía flags
+    if "awaiting_user_input" in flags:
+        return "ask_missing_fields"
+
     last_tool = next((m for m in reversed(state.get("messages") or []) if getattr(m,"type","")=="tool"), None)
     if last_tool and getattr(last_tool, "name", None) != "confirm_tool":
         return "summarize_last_tool"
-    return "general_reply"        
+    return "general_reply"
 
 def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
     # devuelve (system, human)
@@ -355,6 +359,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         msgs = _upsert_dynamic_system(msgs, sys_llmctx, log,tag = "dyn_llmctx_v1")  
 
         if not allow_tools:
+            # === Policy específica para la rama POST-TOOLS ===
+            post_sys = SystemMessage(content=POLICY_CONFIRMATION_POST_TOOLS)
+            
+            # Scaffold de la respuesta post-tools (confirmación, collecting, resumen…)
+            msgs = _upsert_dynamic_system(msgs, post_sys, log, tag="dyn_policy_post_v1")
             mode = _select_mode(state)
             log.info(f"LLM POST TOOLS: - MODO SELECCIONADO: {mode}")
             sys, human = _build_scaffold(mode, state, llm_ctx)
