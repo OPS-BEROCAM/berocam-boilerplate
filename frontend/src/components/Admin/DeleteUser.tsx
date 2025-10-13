@@ -59,19 +59,19 @@ const DeleteUser = ({ id }: { id: string }) => {
       <DialogTrigger asChild>
         <Button variant="ghost" size="sm" colorPalette="red">
           <FiTrash2 fontSize="16px" />
-          Delete User
+          Eliminación de usuario
         </Button>
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={handleSubmit(onSubmit)}>
           <DialogHeader>
-            <DialogTitle>Delete User</DialogTitle>
+            <DialogTitle>Eliminación de usuario</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <Text mb={4}>
-              All items associated with this user will also be{" "}
-              <strong>permanently deleted.</strong> Are you sure? You will not
-              be able to undo this action.
+              Esta acción no tiene vuelta atrás Todos los objetos del usuario serán{" "}
+              <strong>permanentemente borrados.</strong> ¿Está seguro de que desea
+              continuar?
             </Text>
           </DialogBody>
 
@@ -82,16 +82,17 @@ const DeleteUser = ({ id }: { id: string }) => {
                 colorPalette="gray"
                 disabled={isSubmitting}
               >
-                Cancel
+                Cancelar
               </Button>
             </DialogActionTrigger>
             <Button
               variant="solid"
               colorPalette="red"
               type="submit"
-              loading={isSubmitting}
+              loading={isSubmitting || mutation.isPending}
+              disabled={isSubmitting || mutation.isPending}
             >
-              Delete
+              Eliminar
             </Button>
           </DialogFooter>
           <DialogCloseTrigger />

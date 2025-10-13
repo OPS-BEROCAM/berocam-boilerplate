@@ -220,11 +220,12 @@ def register_user(
     if user:
         raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
      
-    
+    user_in.role_id = get_default_role(session) if get_default_role(session) else None
     db_obj= crud_create_user(session = session, user_create=user_in, empresa_id=empresa.id)
     #session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
+
     if settings.emails_enabled and user_in.email:
         email_data = generate_new_account_email(
             email_to=user_in.email, username=user_in.email, password=user_in.password,

@@ -281,9 +281,9 @@ const AddUser = () => {
               <Button
                 variant="solid"
                 type="submit"
-                disabled={!isValid || isSubmitting}
-                loading={isSubmitting}   // Chakra: prop correcta
-              >
+                disabled={!isValid || isSubmitting || mutation.isPending}
+                loading={isSubmitting || mutation.isPending}>
+  
                 Guardar
               </Button>
             </DialogFooter>
