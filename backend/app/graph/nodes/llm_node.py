@@ -294,7 +294,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(tools, dict) and all(isinstance(k, str) for k in tools)) else list(vals)
        
         if allow_tools:
-            log.info(f"LLM - FLAGS:{state.get("flags")}")
+            log.info(f"LLM - FLAGS:{state.get('flags')}")
             #log.info("LLM - TO : %s", ", ".join(nombres))
         else:
             log.info("LLM - AFTER TOOLS: %s", ", ".join(nombres) if nombres else "<none>")
@@ -311,14 +311,15 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools] if not (isinstance(write_tools, dict) and all(isinstance(k, str) for k in write_tools)) else list(write_tools)
         if allow_tools:
             log.info("BOUND TOOLS: %s", ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
-            log.info("TOOLS IN CATALOG:%s",nombres_wt)
-           
-        write_catalog_json = build_write_tool_catalog(write_tools)
-        #log.info(f"TOOLS IN CATALOG:{write_catalog_json}")
-         
-        sys_catalog = SystemMessage(
-            content="<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
-        )
+            log.info("TOOLS IN CATALOG:%s", nombres_wt)
+            # Construye el catálogo SOLO cuando se permiten tools
+            write_catalog_json = build_write_tool_catalog(write_tools)
+            sys_catalog = SystemMessage(
+                content="<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
+            )
+        else:
+            # No construimos catálogo ni lo inyectamos cuando no se permiten tools
+            sys_catalog = None
         msgs: List[BaseMessage] = state["messages"]
  
                # 2) Política de confirmación (siempre)
@@ -339,7 +340,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
  
  
         # 3) Inserta el catálogo (para que “conozca” las WRITE pero no pueda llamarlas)
-        if allow_tools:
+        if allow_tools and sys_catalog is not None:
             msgs = _upsert_dynamic_system(msgs, sys_catalog, log, tag="dyn_write_catalog_v1")
  
        # 4) LLM_CTX con pending_info/flags/etc.
@@ -365,7 +366,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if allow_tools and tools_for_llm:
             model = llm.bind_tools(tools_for_llm) 
         else:
-            model = llm.bind_tools([]).with_config({"tool_choice": "none"})
+            # SIN herramientas vinculadas cuando no se permiten
+            model = llm
+
 
         if len(state["messages"]) == 0:
             log.debug("[llm_node] No messages to process, returning empty AIMessage")
@@ -403,8 +406,21 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             ai_msg = model.invoke(msgs, config={"callbacks": [collector]})
         else:
             log.info("LLM POST TOOLS: Invocando LLM sin tools")
-            ai_msg = model.invoke(msgs, config={"callbacks": [collector],"tools":[], "tool_choice":"none"})  
-         
+            # ATENCIÓN: no mandamos la clave 'tools' ni 'tool_choice'
+            ai_msg = model.invoke(msgs, config={"callbacks": [collector]})
+           
+            # # Fallback: si en confirmación viene sin texto, generamos la petición
+            # txt_post = (_content_get_text(ai_msg.content) or "").strip()
+            # pi2 = (state.get("refs", {}) or {}).get("pending_info") or {}
+            # if (pi2.get("stage") in {"confirm", "confirm_asked"}) and not txt_post:
+            #     tool = pi2.get("tool", "operación")
+            #     args = pi2.get("args") or {}
+            #     fallback = (
+            #         f"PETICIÓN DE CONFIRMACIÓN: ¿Confirmo ejecutar {tool} con "
+            #         f"{json.dumps(args, ensure_ascii=False)}? Responde “sí” para confirmar o “no” para cancelar."
+            #     )
+            #     ai_msg.content = _content_set_text(ai_msg.content, fallback)
+            #     log.warning("Fallback de confirmación activado: LLM devolvió texto vacío en confirmación.")
                         
         # 7. Post-proceso de confirmación (si aplica)           
         ai_msg, state = post_invoke_handle_confirmation(ai_msg, state)
@@ -475,4 +491,3 @@ def llm_node_tools_factory_true(get_tools_from_state: Callable[[Dict[str, Any]],
 
 def llm_node_tools_factory_false(get_tools_from_state: Callable[[Dict[str, Any]], Any]) -> Callable[[LGState], dict]:
     return llm_node_factory2(get_tools_from_state,allow_tools=False)
- 
