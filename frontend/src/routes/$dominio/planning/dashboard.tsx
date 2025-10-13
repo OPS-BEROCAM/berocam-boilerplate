@@ -207,7 +207,7 @@ function PlanningDashboardPage() {
   }, [asignacionesFiltradas, zonaName])
 
   return (
-    <Container maxW="full" py={6}>
+    <Container maxW="full"  pb ={6}> 
       <Heading size="lg" mb={1}>Dashboard</Heading>
       <Text mb={4} color="fg.muted">Resumen para <b>{fecha}</b></Text>
 

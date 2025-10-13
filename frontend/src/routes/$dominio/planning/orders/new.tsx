@@ -1,5 +1,5 @@
 // =============================
-// src/routes/$dominio/planning/orders/new.tsx
+// src/routes/$dominio/flanning/orders/new.tsx
 // Wizard: Usuario → Cliente → Dirección → Servicios → Agenda (+ modal asignación)
 // =============================
 
@@ -535,7 +535,7 @@ function OrderWizardPage() {
     !!hora
 
   return (
-    <Container maxW="full" py={6}>
+    <Container maxW="full" pb={6}>
       <Heading size="lg" mb={2}>Nueva Orden</Heading>
       <Text mb={4}>Usuario → Cliente → Dirección → Servicios → Agenda.</Text>
 

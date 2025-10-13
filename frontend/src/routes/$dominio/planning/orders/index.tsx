@@ -113,7 +113,7 @@ function OrdersListPage() {
   // })
 
   return (
-    <Container maxW="full" py={6}>
+    <Container maxW="full" pb={6}>
       <Heading size="lg" mb={2}>Órdenes</Heading>
       <Text mb={4}>Busca, filtra y gestiona órdenes. Desde aquí puedes ir al detalle y solicitar asignación.</Text>
 

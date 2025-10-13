@@ -2,36 +2,52 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { HelpRequestClose } from '../models/HelpRequestClose';
 import type { HelpRequestCreate } from '../models/HelpRequestCreate';
 import type { HelpRequestOut } from '../models/HelpRequestOut';
+import type { HelpRequestsOut } from '../models/HelpRequestsOut';
 import type { HelpRequestUpdate } from '../models/HelpRequestUpdate';
-import type { HelpRequestUpdateStatus } from '../models/HelpRequestUpdateStatus';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
 export class HelpRequestsService {
     /**
-     * Listar Help Requests
-     * @param status
-     * @param kind
+     * List Help Requests
+     * Listado único con filtros opcionales.
+     *
+     * Devuelve:
+     * - `data`: lista de `HelpRequestOut`.
+     * - `count`: total de filas sin paginar.
+     * @param sessionId Filtrar por sesión
+     * @param status pending | in_progress | closed
+     * @param kind Tipo/categoría
+     * @param notClosed Si es True, devuelve solo estados != 'closed'
+     * @param orderBy
+     * @param orderDir
      * @param limit
      * @param offset
-     * @returns HelpRequestOut Successful Response
+     * @returns HelpRequestsOut Successful Response
      * @throws ApiError
      */
-    public static helpRequestsListarHelpRequests(
+    public static helpRequestsListHelpRequests(
+        sessionId?: (string | null),
         status?: (string | null),
         kind?: (string | null),
+        notClosed: boolean = false,
+        orderBy: string = 'created_at',
+        orderDir: string = 'desc',
         limit: number = 100,
         offset?: number,
-    ): CancelablePromise<Array<HelpRequestOut>> {
+    ): CancelablePromise<HelpRequestsOut> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/help-requests/',
             query: {
-                'status_': status,
+                'session_id': sessionId,
+                'status': status,
                 'kind': kind,
+                'not_closed': notClosed,
+                'order_by': orderBy,
+                'order_dir': orderDir,
                 'limit': limit,
                 'offset': offset,
             },
@@ -42,12 +58,13 @@ export class HelpRequestsService {
         });
     }
     /**
-     * Crear Help Request
+     * Create Help Request
+     * Crea una `HelpRequest`. `empresa_id` se fuerza desde el contexto actual.
      * @param requestBody
      * @returns HelpRequestOut Successful Response
      * @throws ApiError
      */
-    public static helpRequestsCrearHelpRequest(
+    public static helpRequestsCreateHelpRequest(
         requestBody: HelpRequestCreate,
     ): CancelablePromise<HelpRequestOut> {
         return __request(OpenAPI, {
@@ -62,62 +79,13 @@ export class HelpRequestsService {
         });
     }
     /**
-     * Listar Por Sesion
-     * @param sessionId
-     * @param limit
-     * @param offset
-     * @returns HelpRequestOut Successful Response
-     * @throws ApiError
-     */
-    public static helpRequestsListarPorSesion(
-        sessionId: string,
-        limit: number = 100,
-        offset?: number,
-    ): CancelablePromise<Array<HelpRequestOut>> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/help-requests/session/{session_id}',
-            path: {
-                'session_id': sessionId,
-            },
-            query: {
-                'limit': limit,
-                'offset': offset,
-            },
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
-     * Listar Pendientes
-     * @param limit
-     * @returns HelpRequestOut Successful Response
-     * @throws ApiError
-     */
-    public static helpRequestsListarPendientes(
-        limit: number = 100,
-    ): CancelablePromise<Array<HelpRequestOut>> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/help-requests/pending',
-            query: {
-                'limit': limit,
-            },
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
-     * Obtener Help Request
+     * Get Help Request
+     * Obtiene una `HelpRequest` por ID validando empresa.
      * @param helpRequestId
      * @returns HelpRequestOut Successful Response
      * @throws ApiError
      */
-    public static helpRequestsObtenerHelpRequest(
+    public static helpRequestsGetHelpRequest(
         helpRequestId: string,
     ): CancelablePromise<HelpRequestOut> {
         return __request(OpenAPI, {
@@ -133,21 +101,33 @@ export class HelpRequestsService {
         });
     }
     /**
-     * Actualizar Help Request
+     * Update Help Request
+     * Actualiza una `HelpRequest`. Si en el body llega `status`:
+     * - `closed`: aplica cierre (y usa `closed_by_id`/`closed_at` si se pasan).
+     * - `pending` o `in_progress`: limpia marcas de cierre.
+     * Si no llega `status`, actualiza solo los campos generales.
      * @param helpRequestId
      * @param requestBody
+     * @param closedById Quien cierra (opcional, sólo si status='closed')
+     * @param closedAt Momento de cierre en UTC (opcional, sólo si status='closed')
      * @returns HelpRequestOut Successful Response
      * @throws ApiError
      */
-    public static helpRequestsActualizarHelpRequest(
+    public static helpRequestsUpdateHelpRequest(
         helpRequestId: string,
         requestBody: HelpRequestUpdate,
+        closedById?: (string | null),
+        closedAt?: (string | null),
     ): CancelablePromise<HelpRequestOut> {
         return __request(OpenAPI, {
             method: 'PUT',
             url: '/help-requests/{help_request_id}',
             path: {
                 'help_request_id': helpRequestId,
+            },
+            query: {
+                'closed_by_id': closedById,
+                'closed_at': closedAt,
             },
             body: requestBody,
             mediaType: 'application/json',
@@ -158,12 +138,13 @@ export class HelpRequestsService {
         });
     }
     /**
-     * Eliminar Help Request
+     * Delete Help Request
+     * Elimina una `HelpRequest` por ID validando empresa.
      * @param helpRequestId
      * @returns void
      * @throws ApiError
      */
-    public static helpRequestsEliminarHelpRequest(
+    public static helpRequestsDeleteHelpRequest(
         helpRequestId: string,
     ): CancelablePromise<void> {
         return __request(OpenAPI, {
@@ -172,82 +153,6 @@ export class HelpRequestsService {
             path: {
                 'help_request_id': helpRequestId,
             },
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
-     * Actualizar Estado
-     * @param helpRequestId
-     * @param requestBody
-     * @returns HelpRequestOut Successful Response
-     * @throws ApiError
-     */
-    public static helpRequestsActualizarEstado(
-        helpRequestId: string,
-        requestBody: HelpRequestUpdateStatus,
-    ): CancelablePromise<HelpRequestOut> {
-        return __request(OpenAPI, {
-            method: 'PATCH',
-            url: '/help-requests/{help_request_id}/status',
-            path: {
-                'help_request_id': helpRequestId,
-            },
-            body: requestBody,
-            mediaType: 'application/json',
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
-     * Marcar En Progreso
-     * @param helpRequestId
-     * @param byUserId
-     * @returns HelpRequestOut Successful Response
-     * @throws ApiError
-     */
-    public static helpRequestsMarcarEnProgreso(
-        helpRequestId: string,
-        byUserId?: (string | null),
-    ): CancelablePromise<HelpRequestOut> {
-        return __request(OpenAPI, {
-            method: 'POST',
-            url: '/help-requests/{help_request_id}/in-progress',
-            path: {
-                'help_request_id': helpRequestId,
-            },
-            query: {
-                'by_user_id': byUserId,
-            },
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
-     * Cerrar Help Request
-     * @param helpRequestId
-     * @param requestBody
-     * @returns HelpRequestOut Successful Response
-     * @throws ApiError
-     */
-    public static helpRequestsCerrarHelpRequest(
-        helpRequestId: string,
-        requestBody: HelpRequestClose,
-    ): CancelablePromise<HelpRequestOut> {
-        return __request(OpenAPI, {
-            method: 'POST',
-            url: '/help-requests/{help_request_id}/close',
-            path: {
-                'help_request_id': helpRequestId,
-            },
-            body: requestBody,
-            mediaType: 'application/json',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,

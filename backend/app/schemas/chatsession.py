@@ -109,3 +109,33 @@ class ChatSessionRead(BaseModel):
     # Evita lista mutable por defecto
     messages: List[ChatMessageRead] = Field(default_factory=list)
 
+ 
+
+from typing import List, Optional
+from pydantic import BaseModel
+from uuid import UUID
+
+
+class UnifiedSessionItem(BaseModel):
+    """
+    Elemento de la lista unificada de sesiones para monitorización y búsqueda.
+
+    Los campos temporales se entregan en hora local de la empresa, con offset
+    explícito en formato ISO 8601. La conversión de UTC a hora local se realiza
+    en el servicio de negocio.
+    """
+    sesion_id: UUID
+    user_id: Optional[UUID] = None
+    user_full_name: Optional[str] = None
+    canal: Optional[str] = None
+    canal_id: Optional[str] = None
+    created_at_iso: Optional[str] = None
+    last_activity_iso: Optional[str] = None
+
+
+class UnifiedSessionResponse(BaseModel):
+    """
+    Respuesta paginada para la lista unificada de sesiones.
+    """
+    items: List[UnifiedSessionItem]
+    count: int

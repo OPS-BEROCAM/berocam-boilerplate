@@ -600,7 +600,7 @@ function PlanningResourcesPage() {
   const onNext = () => setCurrentDate((d) => moment(d).add(1, "month").toDate())
 
   return (
-    <Container maxW="full" py={6}>
+    <Container maxW="full" pb={6}>
       <Heading size="lg" mb={2}>
         Recursos
       </Heading>

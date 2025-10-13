@@ -8,11 +8,12 @@ export type HelpRequestOut = {
     empresa_id: string;
     user_id?: (string | null);
     summary: string;
+    comments?: (string | null);
     kind: HelpRequestOut.kind;
     status: HelpRequestOut.status;
     created_at: string;
-    closed_at?: (string | null);
-    closed_by_id?: (string | null);
+    last_updatet_at?: (string | null);
+    updated_by_id?: (string | null);
 };
 export namespace HelpRequestOut {
     export enum kind {

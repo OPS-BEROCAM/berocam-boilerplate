@@ -12,6 +12,7 @@ import enum
 if TYPE_CHECKING:
     from .empresa import Empresa
     from .direccion_cliente import DireccionCliente
+    from .contacto import Contacto
 
 class TipoCliente(str, enum.Enum):
     persona = "persona"

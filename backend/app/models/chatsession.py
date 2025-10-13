@@ -6,10 +6,13 @@ from uuid import UUID, uuid4
 from app.models.base import Base
 
 from sqlalchemy import DateTime, ForeignKey, String, Integer, Text, Index
-from typing import Optional
+from typing import Optional,TYPE_CHECKING
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-
+if TYPE_CHECKING:
+    from app.models.empresa import Empresa
+    from app.models.user import User
+     
 
 class ChatSession(Base):
     __tablename__ = "chatsession"
@@ -38,6 +41,24 @@ class ChatSession(Base):
         back_populates="session",
         cascade="all, delete-orphan",
         order_by="(ChatMessage.turn_index, ChatMessage.message_seq, ChatMessage.created_at)"
+    )
+
+    __table_args__ = (
+           
+            # Filtro base por empresa.
+            Index("ix_chat_session_empresa", "empresa_id"),
+            # Filtro compuesto por empresa+canal, incluyendo columnas de lectura frecuente en SQL Server.
+            Index(
+                "ix_chat_session_empresa_canal",
+                "empresa_id",
+                "canal",
+                mssql_include=["created_at", "user_id", "canal_id"],
+            ),
+            # Búsquedas y joins frecuentes.
+            Index("ix_chat_session_user", "user_id"),
+            Index("ix_chat_session_canal_id", "canal_id"),
+            Index("IX_chatsession_empresa_createdat", "empresa_id", "created_at") ,
+            # el índice único filtrado para idempotencia lo creamos en la migración (ver abajo) 
     )
 
 class ChatMessage(Base):
@@ -74,6 +95,20 @@ class ChatMessage(Base):
     meta_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
-            Index("ix_chatmessage_session_turn_seq", "session_id", "turn_index", "message_seq"),
-            # el índice único filtrado para idempotencia lo creamos en la migración (ver abajo)
-        )
+        Index(
+            "ix_chat_message_session_created_desc",
+            "id",
+            # SQLAlchemy permite dirección de ordenación en índices
+            # para SQL Server: se utiliza la expresión .desc()
+            # y el dialecto genera el índice correspondiente.
+            # En algunas versiones, puede ser necesario un índice ASC y usar TOP(1) DESC con seek.
+            # Si el motor/versión no soporta DESC en índice, mantener igualmente el compuesto.
+            created_at.desc(),
+        ),
+        Index("ix_chatmessage_session_turn_seq", "session_id", "turn_index", "message_seq"),
+            # el índice único filtrado para idempotencia lo creamos en la migración (ver abajo),
+        Index("IX_chatmessage_session_createdat", "session_id", "created_at" ),
+            # el índice único filtrado para idempotencia lo creamos en la migración (ver abajo)            
+     
+    )
+        

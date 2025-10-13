@@ -17,7 +17,12 @@ from .chatsession import (
     ChatSessionRead,
     ChatMessageCreate,
     ChatMessageRead,
-    ChatRequest
+    ChatRequest,
+    UnifiedSessionItem,
+    UnifiedSessionResponse,
+    
+
+    
 ) 
 
 from .item import(
@@ -53,6 +58,7 @@ from .help_request import (
     HelpRequestUpdateStatus,
     HelpRequestClose,
     HelpRequestOut,
+    HelpRequestsOut
 )
 
 __all__ = [
@@ -119,5 +125,8 @@ __all__ = [
     "HelpRequestUpdateStatus",
     "HelpRequestClose",
     "HelpRequestOut",
+    "UnifiedSessionItem",
+    "UnifiedSessionResponse",
+    "HelpRequestsOut",
 
 ]

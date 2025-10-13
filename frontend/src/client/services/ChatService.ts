@@ -5,6 +5,7 @@
 import type { Body_chat_send_question } from '../models/Body_chat_send_question';
 import type { ChatMessageRead } from '../models/ChatMessageRead';
 import type { ChatSessionRead } from '../models/ChatSessionRead';
+import type { UnifiedSessionResponse } from '../models/UnifiedSessionResponse';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -147,6 +148,47 @@ export class ChatService {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/chat/meta/webhook',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Listar Sesiones Unificadas
+     * Endpoint de monitorización de sesiones unificadas.
+     * Gestiona parámetros de consulta y delega la operación de negocio en el servicio.
+     * @param userQ nombre/apellidos/canal_id/user_id/sesion_id
+     * @param canal web/whatsapp/voz/email/...; 'all' para todos
+     * @param from
+     * @param to
+     * @param skip
+     * @param limit
+     * @param order
+     * @returns UnifiedSessionResponse Successful Response
+     * @throws ApiError
+     */
+    public static chatListarSesionesUnificadas(
+        userQ?: (string | null),
+        canal?: (string | null),
+        from?: (string | null),
+        to?: (string | null),
+        skip?: number,
+        limit: number = 50,
+        order: 'asc' | 'desc' = 'desc',
+    ): CancelablePromise<UnifiedSessionResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/chat/sesiones/unificadas',
+            query: {
+                'user_q': userQ,
+                'canal': canal,
+                'from': from,
+                'to': to,
+                'skip': skip,
+                'limit': limit,
+                'order': order,
+            },
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,

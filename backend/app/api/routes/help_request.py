@@ -1,80 +1,103 @@
 # app/api/routes/help_request.py
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import SQLAlchemyError
-from uuid import UUID
-from typing import List, Optional
+"""
+Rutas unificadas para `HelpRequest`.
 
-from app.api.deps import get_empresa_actual, get_db
+Características
+---------------
+- Listado único con filtros opcionales y paginación. Devuelve siempre `data` y `count`.
+- Filtro adicional `not_closed` para traer únicamente estados distintos de 'closed'.
+- Un único endpoint de actualización (PUT) que también permite cambiar `status`.
+  Si `status='closed'`, admite `closed_by_id` y `closed_at` (UTC) como query params.
+- Operaciones estándar: obtener por id, crear y eliminar.
+- Contexto multi-tenant: `empresa_id` se valida/fija con `get_empresa_actual`.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_db, get_empresa_actual
 from app.models.empresa import Empresa
 from app.crud.help_request import crud_help_request
 from app.schemas.help_request import (
     HelpRequestOut,
-    HelpRequestCreate,       # session_id, empresa_id (lo fijamos aquí), user_id|None, summary, kind
-    HelpRequestUpdate,       # summary?, kind?, status? (si lo permites aquí)
-    HelpRequestUpdateStatus, # status in ['pending','in_progress','closed'] (+ opcionales closed_* si lo incluyes)
-    HelpRequestClose,        # closed_by_id?: UUID, closed_at?: datetime
+    HelpRequestsOut,        # { data: List[HelpRequestOut], count: int }
+    HelpRequestCreate,
+    HelpRequestUpdate,      # incluye status? -> se gestiona dentro del PUT
 )
 
 router = APIRouter(prefix="/help-requests", tags=["help-requests"])
 
 
-@router.get("/", response_model=List[HelpRequestOut])
-def listar_help_requests(
-    status_: Optional[str] = None,
-    kind: Optional[str] = None,
-    limit: int = 100,
-    offset: int = 0,
+# --------------------------------------------------------------------------- LIST
+@router.get("/", response_model=HelpRequestsOut)
+def list_help_requests(
+    # --- filtros opcionales ---
+    session_id: Optional[UUID] = Query(None, description="Filtrar por sesión"),
+    status_: Optional[str] = Query(None, alias="status", description="pending | in_progress | closed"),
+    kind: Optional[str] = Query(None, description="Tipo/categoría"),
+    not_closed: bool = Query(False, description="Si es True, devuelve solo estados != 'closed'"),
+    # --- orden y paginación ---
+    order_by: str = Query("created_at", pattern="^(created_at|updated_at)$"),
+    order_dir: str = Query("desc", pattern="^(asc|desc)$"),
+    limit: int = Query(100, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
+    # --- dependencias ---
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    return crud_help_request.list_by_empresa(
-        db, empresa_id=empresa.id, status=status_, kind=kind, limit=limit, offset=offset
+    """
+    Listado único con filtros opcionales.
+
+    Devuelve:
+      - `data`: lista de `HelpRequestOut`.
+      - `count`: total de filas sin paginar.
+    """
+    items, total = crud_help_request.list(
+        db,
+        empresa_id=empresa.id,
+        session_id=session_id,
+        status=status_,
+        kind=kind,
+        exclude_closed=not_closed and status_ is None,  # si ya se pasó `status`, prima la igualdad exacta
+        order_by=order_by,
+        order_dir=order_dir,
+        limit=limit,
+        offset=offset,
+        with_count=True,
     )
+    return HelpRequestsOut(data=items, count=total)
 
 
-@router.get("/session/{session_id}", response_model=List[HelpRequestOut])
-def listar_por_sesion(
-    session_id: UUID,
-    limit: int = 100,
-    offset: int = 0,
-    empresa: Empresa = Depends(get_empresa_actual),
-    db: Session = Depends(get_db),
-):
-    return crud_help_request.list_by_session(
-        db, empresa_id=empresa.id, session_id=session_id, limit=limit, offset=offset
-    )
-
-
-@router.get("/pending", response_model=List[HelpRequestOut])
-def listar_pendientes(
-    limit: int = 100,
-    empresa: Empresa = Depends(get_empresa_actual),
-    db: Session = Depends(get_db),
-):
-    return crud_help_request.list_pending_by_empresa(db, empresa_id=empresa.id, limit=limit)
-
-
+# ----------------------------------------------------------------------------- GET
 @router.get("/{help_request_id}", response_model=HelpRequestOut)
-def obtener_help_request(
+def get_help_request(
     help_request_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
+    """Obtiene una `HelpRequest` por ID validando empresa."""
     obj = crud_help_request.get(db, help_request_id)
     if not obj or obj.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
     return obj
 
 
+# --------------------------------------------------------------------------- CREATE
 @router.post("/", response_model=HelpRequestOut, status_code=status.HTTP_201_CREATED)
-def crear_help_request(
+def create_help_request(
     data: HelpRequestCreate,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
+    """Crea una `HelpRequest`. `empresa_id` se fuerza desde el contexto actual."""
     try:
-        # Forzamos empresa_id desde el contexto multi-tenant
         payload = data.model_dump()
         payload["empresa_id"] = empresa.id
         created = crud_help_request.create(db, obj=HelpRequestCreate(**payload))
@@ -84,89 +107,70 @@ def crear_help_request(
         raise HTTPException(status_code=500, detail=f"Error al crear HelpRequest: {e}")
 
 
+# ---------------------------------------------------------------------------- UPDATE
 @router.put("/{help_request_id}", response_model=HelpRequestOut)
-def actualizar_help_request(
+def update_help_request(
     help_request_id: UUID,
-    data: HelpRequestUpdate,
+    data: HelpRequestUpdate,   # summary?, kind?, status?
+    # Metadatos de cierre opcionales, sólo si se cierra en esta llamada:
+    closed_by_id: Optional[UUID] = Query(
+        None, description="Quien cierra (opcional, sólo si status='closed')"
+    ),
+    closed_at: Optional[datetime] = Query(
+        None, description="Momento de cierre en UTC (opcional, sólo si status='closed')"
+    ),
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
+    """
+    Actualiza una `HelpRequest`. Si en el body llega `status`:
+      - `closed`: aplica cierre (y usa `closed_by_id`/`closed_at` si se pasan).
+      - `pending` o `in_progress`: limpia marcas de cierre.
+    Si no llega `status`, actualiza solo los campos generales.
+    """
     obj = crud_help_request.get(db, help_request_id)
     if not obj or obj.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
+
     try:
+        payload = data.model_dump(exclude_unset=True)
+        status_in_body = payload.get("status", None)
+
+        if status_in_body is not None:
+            # aplicar campos no-status primero (si hay)
+            fields_without_status = {k: v for k, v in payload.items() if k != "status"}
+            if fields_without_status:
+                from app.schemas.help_request import HelpRequestUpdate as _Update
+                obj = crud_help_request.update(db, help_request_id, _Update(**fields_without_status))
+
+            # ahora el estado con la lógica de cierre/reapertura
+            from app.schemas.help_request import HelpRequestUpdateStatus as _UpdateStatus
+            updated = crud_help_request.update_status(
+                db,
+                help_request_id,
+                _UpdateStatus(status=status_in_body),
+                closed_by_id=closed_by_id,
+                closed_at_utc=closed_at,
+            )
+            return updated
+
+        # sin status: update normal
         updated = crud_help_request.update(db, help_request_id, data)
         return updated
+
     except SQLAlchemyError as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Error al actualizar HelpRequest: {e}")
 
 
-@router.patch("/{help_request_id}/status", response_model=HelpRequestOut)
-def actualizar_estado(
-    help_request_id: UUID,
-    data: HelpRequestUpdateStatus,  # status: Literal['pending','in_progress','closed'] (+ opcionales)
-    empresa: Empresa = Depends(get_empresa_actual),
-    db: Session = Depends(get_db),
-):
-    obj = crud_help_request.get(db, help_request_id)
-    if not obj or obj.empresa_id != empresa.id:
-        raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
-    try:
-        updated = crud_help_request.set_status(db, help_request_id, data)
-        return updated
-    except SQLAlchemyError as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Error al actualizar estado: {e}")
-
-
-@router.post("/{help_request_id}/in-progress", response_model=HelpRequestOut)
-def marcar_en_progreso(
-    help_request_id: UUID,
-    by_user_id: Optional[UUID] = None,  # si quieres registrar quién lo toma
-    empresa: Empresa = Depends(get_empresa_actual),
-    db: Session = Depends(get_db),
-):
-    obj = crud_help_request.get(db, help_request_id)
-    if not obj or obj.empresa_id != empresa.id:
-        raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
-    try:
-        updated = crud_help_request.mark_in_progress(db, help_request_id, by_user_id=by_user_id)
-        return updated
-    except SQLAlchemyError as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"No se pudo marcar en progreso: {e}")
-
-
-@router.post("/{help_request_id}/close", response_model=HelpRequestOut)
-def cerrar_help_request(
-    help_request_id: UUID,
-    data: HelpRequestClose,  # closed_by_id?: UUID, closed_at?: datetime
-    empresa: Empresa = Depends(get_empresa_actual),
-    db: Session = Depends(get_db),
-):
-    obj = crud_help_request.get(db, help_request_id)
-    if not obj or obj.empresa_id != empresa.id:
-        raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
-    try:
-        updated = crud_help_request.close(
-            db,
-            help_request_id=help_request_id,
-            closed_by_id=data.closed_by_id,
-            closed_at_utc=data.closed_at,
-        )
-        return updated
-    except SQLAlchemyError as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"No se pudo cerrar: {e}")
-
-
+# ----------------------------------------------------------------------------- DELETE
 @router.delete("/{help_request_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar_help_request(
+def delete_help_request(
     help_request_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
+    """Elimina una `HelpRequest` por ID validando empresa."""
     obj = crud_help_request.get(db, help_request_id)
     if not obj or obj.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="HelpRequest no encontrado")

@@ -1,3 +1,5 @@
+from typing import Optional, Literal
+from datetime import date
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path, Request, Query
 from typing import List, Optional
 from sqlalchemy.orm import Session
@@ -13,11 +15,14 @@ from app.crud import (
     get_current_session_messages,
     get_session_messages,
 )
-from app.schemas import ChatMessageRead, ChatSessionRead, ChatRequest
+from app.schemas import ChatMessageRead, ChatSessionRead, UnifiedSessionResponse
 from app.models import User, Item, Empresa, ChatSession
 from app.services.meta_service import send_meta_message
 from fastapi.responses import PlainTextResponse
 from app.services.whatsapp_dedupe import dedupe_service
+from app.services.chatsession import listar_sesiones_unificadas_srv
+
+
 router = APIRouter(prefix="/chat", tags=["chat"])
 # Requiere get_empresa_actual con dominio como parámetro de ruta
 
@@ -209,7 +214,7 @@ async def meta_webhook(
                     respuesta = procesar_mensaje_chat(
                         db=db,
                         empresa_id=empresa.id,
-                        canal=CanalAcceso(canal),
+                        canal=canal ,
                         canal_id=canal_id,
                         mensaje=text
                     )
@@ -228,3 +233,32 @@ async def meta_webhook(
         print(f"Error en webhook Meta: {e}")
         raise HTTPException(status_code=500, detail=f"Error en webhook Meta: {e}")
 
+@router.get("/sesiones/unificadas", response_model=UnifiedSessionResponse)
+def listar_sesiones_unificadas(
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+    current_user: User = Depends(get_current_user),
+    user_q: Optional[str] = Query(None, description="nombre/apellidos/canal_id/user_id/sesion_id"),
+    canal: Optional[str] = Query(None, description="web/whatsapp/voz/email/...; 'all' para todos"),
+    from_: Optional[date] = Query(None, alias="from"),
+    to: Optional[date] = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    order: Literal["asc", "desc"] = Query("desc"),
+):
+    """
+    Endpoint de monitorización de sesiones unificadas.
+    Gestiona parámetros de consulta y delega la operación de negocio en el servicio.
+    """
+    # Validación de permisos específica del dominio de negocio pendiente de imponer aquí si aplica.
+    return listar_sesiones_unificadas_srv(
+        db=db,
+        empresa=empresa,
+        user_q=user_q,
+        canal=canal,
+        from_date=from_,
+        to_date=to,
+        skip=skip,
+        limit=limit,
+        order=order,
+    )

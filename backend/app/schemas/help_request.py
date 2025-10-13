@@ -2,14 +2,14 @@ from __future__ import annotations
 from typing import Optional, Literal
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict 
 
 Status = Literal["pending", "in_progress", "closed"]
 Kind = Literal["user_request", "bot_issue"]
 
 
 class HelpRequestBase(BaseModel):
-    session_id: UUID
+    session_id: Optional[UUID] = None
     user_id: Optional[UUID] = None
     summary: str
     kind: Kind
@@ -21,35 +21,45 @@ class HelpRequestCreate(HelpRequestBase):
 
 class HelpRequestUpdate(BaseModel):
     summary: Optional[str] = None
+    comments: Optional[str] = None
     kind: Optional[Kind] = None
     status: Optional[Status] = None
     user_id: Optional[UUID] = None
-    closed_by_id: Optional[UUID] = None
-    closed_at: Optional[datetime] = None
+    updated_by_id: Optional[UUID] = None
+    last_updated_at: Optional[datetime] = None
 
 
 class HelpRequestUpdateStatus(BaseModel):
     status: Status
-    closed_by_id: Optional[UUID] = None
-    closed_at: Optional[datetime] = None
+    updated_by_id: Optional[UUID] = None
+    last_updated_at: Optional[datetime] = None
 
 
 class HelpRequestClose(BaseModel):
-    closed_by_id: Optional[UUID] = None
-    closed_at: Optional[datetime] = None
+    updated_by_id: Optional[UUID] = None
+    last_updated_at: Optional[datetime] = None
 
 
 class HelpRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)  # <- sustituye a orm_mode
+
     id: UUID
     session_id: UUID
     empresa_id: UUID
     user_id: Optional[UUID] = None
     summary: str
+    comments: Optional[str] = None
     kind: Kind
     status: Status
     created_at: datetime
-    closed_at: Optional[datetime] = None
-    closed_by_id: Optional[UUID] = None
+    last_updatet_at: Optional[datetime] = None
+    updated_by_id: Optional[UUID] = None
 
-    class Config:
-        from_attributes = True
+# Properties to return via API, id is always required
+
+class HelpRequestsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    data: list[HelpRequestOut]
+    count: int
+
+ 

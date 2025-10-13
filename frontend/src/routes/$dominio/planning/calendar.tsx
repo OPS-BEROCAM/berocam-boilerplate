@@ -590,7 +590,7 @@ function PlanningCalendar() {
   }
 
   return (
-    <Container maxW="full" py={6}>
+    <Container maxW="full" pb={6}>
       <Heading size="lg" mb={4}>Calendario de asignaciones</Heading>
 
       {/* Filtros + CTA */}

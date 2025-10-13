@@ -3,7 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export type HelpRequestCreate = {
-    session_id: string;
+    session_id?: (string | null);
     user_id?: (string | null);
     summary: string;
     kind: HelpRequestCreate.kind;

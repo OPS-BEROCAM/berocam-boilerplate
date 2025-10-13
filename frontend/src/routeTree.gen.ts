@@ -19,6 +19,7 @@ import { Route as DominioResetPasswordImport } from './routes/$dominio/reset-pas
 import { Route as DominioRecoverPasswordImport } from './routes/$dominio/recover-password'
 import { Route as DominioLoginImport } from './routes/$dominio/login'
 import { Route as DominioItemsImport } from './routes/$dominio/items'
+import { Route as DominioHelprequestImport } from './routes/$dominio/help_request'
 import { Route as DominioAdminImport } from './routes/$dominio/admin'
 import { Route as DominioLayoutImport } from './routes/$dominio/_layout'
 import { Route as DominioPlanningSettingsImport } from './routes/$dominio/planning/settings'
@@ -72,6 +73,11 @@ const DominioLoginRoute = DominioLoginImport.update({
 
 const DominioItemsRoute = DominioItemsImport.update({
   path: '/$dominio/items',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioHelprequestRoute = DominioHelprequestImport.update({
+  path: '/$dominio/help_request',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -154,6 +160,10 @@ declare module '@tanstack/react-router' {
     }
     '/$dominio/admin': {
       preLoaderRoute: typeof DominioAdminImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/help_request': {
+      preLoaderRoute: typeof DominioHelprequestImport
       parentRoute: typeof rootRoute
     }
     '/$dominio/items': {
@@ -240,6 +250,7 @@ declare module '@tanstack/react-router' {
 export const routeTree = rootRoute.addChildren([
   DominioLayoutRoute,
   DominioAdminRoute,
+  DominioHelprequestRoute,
   DominioItemsRoute,
   DominioLoginRoute,
   DominioRecoverPasswordRoute,

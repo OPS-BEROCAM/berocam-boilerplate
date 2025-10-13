@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, Text, DateTime, ForeignKey, CheckConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models import Base
+ 
 
 if TYPE_CHECKING:
     from .user import User
@@ -16,6 +17,7 @@ class HelpRequest(Base):
     __table_args__ = (
         CheckConstraint("status IN ('pending','in_progress','closed')", name="ck_help_request_status"),
     )
+    
 
     # 🔑 Identificador
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -35,20 +37,22 @@ class HelpRequest(Base):
     )
 
     # 👤 Usuario que cierra (opcional)
-    closed_by_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("user.id"), nullable=True, index=True)
-    closed_by: Mapped[Optional["User"]] = relationship(
+    updated_by_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("user.id"), nullable=True, index=True)
+    updated_by: Mapped[Optional["User"]] = relationship(
         "User",
-        foreign_keys=[closed_by_id],
-        back_populates="help_requests_closed",
+        foreign_keys=[updated_by_id],
+        back_populates="help_requests_updated",
     )
 
     # 📄 Datos
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    comments: Mapped[str] = mapped_column(Text, nullable=True, default=None)
     kind: Mapped[str] = mapped_column(String(20), nullable=False)   # 'user_request' | 'bot_issue'
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
 
     # ⏱️ Trazas
     created_at: Mapped[str] = mapped_column(DateTime, nullable=False, server_default=text("SYSUTCDATETIME()"))
-    closed_at: Mapped[Optional[str]] = mapped_column(DateTime, nullable=True)
+    last_updated_at: Mapped[Optional[str]] = mapped_column(DateTime, nullable=True)
+
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 import uuid
 from uuid import UUID
 import enum
@@ -7,8 +8,13 @@ import enum
 from sqlalchemy import String, Enum, ForeignKey, UniqueConstraint, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime
+
 from app.models import Base
 
+# Solo para el analizador estático (no afecta a runtime)
+if TYPE_CHECKING:
+    from .user import User
+    from .empresa import Empresa
 
 class CanalAcceso(str, enum.Enum):
     whatsapp = "whatsapp"

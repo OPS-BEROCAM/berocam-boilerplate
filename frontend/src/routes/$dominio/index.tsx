@@ -3,7 +3,11 @@ import { Box, Container, Text } from "@chakra-ui/react";
 import { createRoute } from "@tanstack/react-router";
 import Chatbot from "@/components/chat/Chatbot";
 import useAuth from "@/hooks/useAuth";
+// Removed duplicate import of isCliente2
 import { DominioLayoutRoute } from "./_layout";
+import { isLoggedIn } from "@/hooks/useAuth";
+import { redirect  } from "@tanstack/react-router";
+import { isCliente2} from "@/hooks/useAuth";
 
 function Dashboard() {
   const { user: currentUser } = useAuth();
@@ -45,7 +49,7 @@ function Dashboard() {
       {/* --- ZONA CHAT (ocupa el resto, sin scroll del padre) --- */}
       <Box
         px={4}
-        py={4}
+        pb={4}
         h="100%"           // la fila 2 es 1fr, aquí llenamos el 100% de esa fila
         overflow="hidden"  // el scroll NO se escapa al padre
       >
@@ -62,4 +66,16 @@ export const DominioIndexRoute = createRoute({
   path: "/",
   component: Dashboard,
   getParentRoute: () => DominioLayoutRoute,
+   beforeLoad: async ({ params }) => {  
+    const { dominio } = params
+    if (!dominio) {
+      throw new Error("Falta el parámetro dominio en la URL")
+    }
+    if (isLoggedIn()) {
+        if (!isCliente2()){
+              throw redirect({to: "/$dominio/planning/dashboard", params: { dominio },})
+       }
+    }   
+    // si NO está logado, se queda en la página de login
+  },
 });

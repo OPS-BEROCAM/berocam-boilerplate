@@ -14,33 +14,44 @@ import { Field } from "@/components/ui/field"
 import { InputGroup } from "@/components/ui/input-group"
 import { PasswordInput } from "@/components/ui/password-input"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
+import { isCliente } from "@/utils/authz"
 import {useDominio} from "@/hooks/useDominio"
 import { useEmpresaPublica } from "@/hooks/useEmpresaPublica" 
 import LogoSrc from "/assets/images/logoChatbot.svg"
 
 import { emailPattern, passwordRules } from "@/utils"
 import { rootRoute } from "../__root" // Asegúrate de que el path es correcto
+ 
+
 
  
+ 
 export const DominioLoginRoute = createRoute({
-  
-  path: "/$dominio/login",
   getParentRoute: () => rootRoute,
+  path: "/$dominio/login",
   component: Login,
-  beforeLoad: async ({params}) => {
+  beforeLoad: async ({ params }) => {
     const { dominio } = params
-    if (!dominio) throw new Error("Falta el parámetro dominio en la URL")
-    if (isLoggedIn()) {
-       
-      throw redirect({
-        to: "/$dominio", params: { dominio },
-      })
-    } else {
-       
+    if (!dominio) {
+      throw new Error("Falta el parámetro dominio en la URL")
     }
+
+    if (isLoggedIn()) {
+      if (isCliente()){
+        throw redirect({
+          to: "/$dominio",
+          params: { dominio },
+        })
+      } else {
+        throw redirect({
+          to: "/$dominio/planning/dashboard",
+          params: { dominio },
+        })
+      }
+    }
+    // si NO está logado, se queda en la página de login
   },
 })
-
  
 
 function Login() {

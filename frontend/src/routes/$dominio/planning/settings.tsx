@@ -20,7 +20,8 @@ import {
   Separator,
   Tabs,
   Badge,
-  NativeSelect
+  NativeSelect,
+  useBreakpointValue,
 } from "@chakra-ui/react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FiEdit2, FiPlus, FiTrash2, FiCalendar } from "react-icons/fi"
@@ -50,7 +51,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-// ---------- Helpers generales ----------
 const apiToHHMM = (t?: string | null) => (t ? t.slice(0, 5) : "")
 const hhmmToApi = (t: string) => (t?.length === 5 ? `${t}:00` : t || "")
 const pad2 = (n?: number | null) => (n == null ? "" : String(n).padStart(2, "0"))
@@ -65,7 +65,6 @@ type OpcionRequisito = {
   buffer: number
 }
 
-// ------- Helpers API -------
 const apiBase = (OpenAPI as any)?.BASE || ""
 const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
 const baseUrl = String(apiBase).replace(/\/$/, "")
@@ -78,7 +77,6 @@ async function eliminarRequisito(requisitoId: string) {
   if (!r.ok) throw new Error(await r.text())
 }
 
-// ---------- Tipos locales Festivos ----------
 type Festivo = {
   id: string
   zona_id: string | null
@@ -90,16 +88,15 @@ type Festivo = {
   activo?: boolean | null
 }
 
-// ---------- Modales ----------
 type ServicioForm = {
   nombre: string
   descripcion?: string | null
   restricciones_cobertura?: string | null
   condiciones_especiales?: string | null
-  fecha_inicio?: string | null   // YYYY-MM-DD
-  fecha_fin?: string | null      // YYYY-MM-DD
+  fecha_inicio?: string | null
+  fecha_fin?: string | null
   activo?: boolean | null
-  orden?: number | null          // ⬅️ nuevo
+  orden?: number | null
 }
 
 export const DominioPlanningSettingsRoute = createRoute({
@@ -108,21 +105,20 @@ export const DominioPlanningSettingsRoute = createRoute({
   component: PlanningSettingsServicesPage,
 })
 
-// --- Modal de Zona ---
 type ZonaForm = {
   nombre: string
   descripcion?: string
-  jornada_inicio: string // HH:mm
-  jornada_fin: string // HH:mm
+  jornada_inicio: string
+  jornada_fin: string
   sabado_habil?: boolean
-  sabado_inicio?: string // HH:mm
-  sabado_fin?: string // HH:mm
+  sabado_inicio?: string
+  sabado_fin?: string
   domingo_habil?: boolean
-  domingo_inicio?: string // HH:mm
-  domingo_fin?: string // HH:mm
+  domingo_inicio?: string
+  domingo_fin?: string
   festivo_habil?: boolean
-  festivo_inicio?: string // HH:mm
-  festivo_fin?: string // HH:mm
+  festivo_inicio?: string
+  festivo_fin?: string
 }
 
 function ZonaModal({
@@ -345,7 +341,6 @@ function ZonaModal({
   )
 }
 
-// --- Modal de Servicio ---
 function ServicioModal({
   isOpen,
   onClose,
@@ -401,7 +396,7 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
-        orden: (data.orden ?? 0) as any,      
+        orden: (data.orden ?? 0) as any,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio creado")
@@ -422,7 +417,7 @@ function ServicioModal({
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
-        orden: (data.orden ?? 0) as any,      // ⬅️
+        orden: (data.orden ?? 0) as any,
       }),
     onSuccess: () => {
       showSuccessToast("Servicio actualizado")
@@ -508,7 +503,6 @@ function ServicioModal({
   )
 }
 
-// --- Modal de opción de servicio ---
 function OpcionModal({
   isOpen,
   onClose,
@@ -530,14 +524,14 @@ function OpcionModal({
     regla_precio?: string | null
     activo: boolean
     repetir_cada?: number | null
-    orden?: number | null          // ⬅️ nuevo
+    orden?: number | null
   }>({
     defaultValues: {
       descripcion: opcion?.descripcion ?? "",
       regla_precio: opcion?.regla_precio ?? "",
       activo: Boolean(opcion?.activo),
       repetir_cada: (opcion as any)?.repetir_cada ?? null,
-      orden: (opcion as any)?.orden ?? 0,   // ⬅️
+      orden: (opcion as any)?.orden ?? 0,
     },
     mode: "onBlur",
   })
@@ -549,7 +543,7 @@ function OpcionModal({
       regla_precio: opcion?.regla_precio ?? "",
       activo: Boolean(opcion?.activo),
       repetir_cada: (opcion as any)?.repetir_cada ?? null,
-      orden: (opcion as any)?.orden ?? 0,   // ⬅️
+      orden: (opcion as any)?.orden ?? 0,
     })
   }, [opcion, reset])
 
@@ -566,7 +560,7 @@ function OpcionModal({
         regla_precio: values.regla_precio ?? null,
         activo: Boolean(values.activo),
         repetir_cada: values.repetir_cada ?? null,
-        orden: values.orden ?? 0,            // ⬅️
+        orden: values.orden ?? 0,
       }
       if (opcion?.id) {
         await OpcionesServicioService.opcionesServicioActualizarOpcion(opcion.id, payload)
@@ -632,12 +626,6 @@ function OpcionModal({
                 </Field>
               </HStack>
 
-              {Number((methods.watch("repetir_cada") ?? 0)) > 0 && (
-                <Text fontSize="xs" color="fg.muted">
-                  Se programará cada {methods.watch("repetir_cada")} días (hasta 1 año o fecha fin).
-                </Text>
-              )}
-
               <Checkbox
                 checked={!!activoServicio}
                 onCheckedChange={({ checked }) =>
@@ -659,7 +647,6 @@ function OpcionModal({
   )
 }
 
-// --- Modal de Festivo (alta/edición) ---
 function FestivoModal({
   isOpen,
   onClose,
@@ -804,7 +791,6 @@ function FestivoModal({
   )
 }
 
-// --- Modal listado/gestión de festivos por zona ---
 function FestivosListModal({
   isOpen,
   onClose,
@@ -953,7 +939,7 @@ function FestivosResumenCell({
       return new Date(yy, mm - 1, dd)
     }
 
-    const próximos = (festivosZona ?? [])
+    const proximos = (festivosZona ?? [])
       .map((f) => {
         if (f.recurrente) {
           if (f.mes == null || f.dia == null) return null
@@ -968,7 +954,7 @@ function FestivosResumenCell({
       .sort((a, b) => a.getTime() - b.getTime())
       .map((d) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`)
 
-    return próximos
+    return proximos
   }, [festivosZona])
 
   return (
@@ -983,7 +969,6 @@ function FestivosResumenCell({
   )
 }
 
-// ---------- Helpers "panel" ----------
 function Panel({
   title,
   right,
@@ -994,19 +979,37 @@ function Panel({
   children: React.ReactNode
 }) {
   return (
-    <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" flex="1 1 0">
-      <Box px={4} py={3} borderBottomWidth="1px">
-        <HStack justify="space-between">
+    <Box
+      borderWidth="1px"
+      borderRadius="lg"
+      bg="white"
+      h="full"
+      flex="1 1 0"
+      minW={0}
+      minH={0}
+      display="flex"
+      flexDirection="column"
+      overflow="hidden"
+    >
+      <Box px={4} py={3} borderBottomWidth="1px" flexShrink={0}>
+        <HStack justify="space-between" align="center">
           {typeof title === "string" ? <Heading size="md">{title}</Heading> : title}
           {right}
         </HStack>
       </Box>
-      <Box p={4}>{children}</Box>
+      <Box
+        p={4}
+        flex="1 1 auto"
+        minH={0}
+        overflowY="auto"
+        style={{ WebkitOverflowScrolling: "touch" }}
+      >
+        {children}
+      </Box>
     </Box>
   )
 }
 
-/** ===== ConfirmDialog reutilizable ===== */
 function ConfirmDialog({
   open,
   title,
@@ -1043,12 +1046,10 @@ function ConfirmDialog({
   )
 }
 
-// ---------- Página ----------
 export default function PlanningSettingsServicesPage() {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
-  // ZONAS
   const { data: zonas, isLoading: loadingZonas } = useQuery({
     queryKey: ["zonas"],
     queryFn: () => ZonasGeograficasService.zonasGeograficasListarZonas(),
@@ -1060,7 +1061,6 @@ export default function PlanningSettingsServicesPage() {
   const [openConfirmDeleteZona, setOpenConfirmDeleteZona] = useState(false)
   const [zonaToDelete, setZonaToDelete] = useState<ZonaGeograficaRead | null>(null)
 
-  // Festivos: modal de gestión por zona
   const [openFestivosList, setOpenFestivosList] = useState(false)
   const [zonaFestivosSel, setZonaFestivosSel] = useState<ZonaGeograficaRead | null>(null)
 
@@ -1095,7 +1095,6 @@ export default function PlanningSettingsServicesPage() {
     },
   })
 
-  // SERVICIOS
   const { data: servicios, isLoading: loadingServicios } = useQuery({
     queryKey: ["servicios"],
     queryFn: () => ServiciosService.serviciosListarServicios(),
@@ -1122,7 +1121,6 @@ export default function PlanningSettingsServicesPage() {
     onError: () => showErrorToast("No se pudo eliminar el servicio"),
   })
 
-  // === OPCIONES & REQUERIMIENTOS POR OPCIÓN ===
   const [opcionSel, setOpcionSel] = useState<OpcionServicioRead | null>(null);
   const [openOpcionModal, setOpenOpcionModal] = useState(false)
   const [openReqModal, setOpenReqModal] = useState(false)
@@ -1136,12 +1134,14 @@ export default function PlanningSettingsServicesPage() {
     queryKey: ["opciones", servicioSel?.id],
     queryFn: () => OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(servicioSel!.id),
     staleTime: 60_000,
+    enabled: !!servicioSel?.id,
   })
 
   const { data: requisitosOpcion, isLoading: loadingReqsOpcion } = useQuery({
     queryKey: ["requisitos-opcion", opcionSel?.id],
     queryFn: () => RequisitosOpcionService.requisitosOpcionListarRequisitos(opcionSel!.id),
     staleTime: 60_000,
+    enabled: !!opcionSel?.id,
   })
 
   const deleteOpcion = useMutation({
@@ -1163,305 +1163,532 @@ export default function PlanningSettingsServicesPage() {
     onError: () => showErrorToast("No se pudo eliminar el requerimiento"),
   })
 
+  const isMobile = useBreakpointValue({ base: true, lg: false }) ?? false
+  const [mobilePane, setMobilePane] = useState<'tipos' | 'opciones' | 'reqs'>('tipos')
+
+  useEffect(() => {
+    if (!servicioSel && mobilePane !== 'tipos') setMobilePane('tipos')
+  }, [servicioSel, mobilePane])
+  useEffect(() => {
+    if (!opcionSel && mobilePane === 'reqs') setMobilePane(servicioSel ? 'opciones' : 'tipos')
+  }, [opcionSel, servicioSel, mobilePane])
+
   return (
-    <Container maxW="full">
-      <Heading size="lg" textAlign={{ base: "center", md: "left" }} py={12}>
-        Configuración · Jornada por zona, Tipos de servicio & Requerimientos
-      </Heading>
+    <Flex direction="column" h="100dvh" overflow="hidden">
+      <Container
+        maxW="full"
+        flex="1"
+        display="flex"
+        flexDirection="column"
+        minH={0}
+        overflow="hidden"
+        px={{ base: 3, md: 6 }}
+      >
+        <Heading
+          size="lg"
+          textAlign={{ base: "center", md: "left" }}
+          
+          pb={{ base: 2, md: 4 }}
+          flexShrink={0}
+        >
+          Configuración · Jornada por zona, Tipos de servicio & Requerimientos
+        </Heading>
 
-      <Tabs.Root defaultValue="zonas" variant="subtle">
-        <Tabs.List>
-          <Tabs.Trigger value="zonas">Jornada por zona</Tabs.Trigger>
-          <Tabs.Trigger value="servicios">Tipos de servicios y requerimientos</Tabs.Trigger>
-        </Tabs.List>
+        <Box flex="1" minH={0} overflow="hidden">
+          <Tabs.Root defaultValue="zonas" variant="subtle" display="flex" flexDirection="column" h="full" minH={0}>
+            <Tabs.List overflowX="auto" flexWrap="nowrap" flexShrink={0}>
+              <Tabs.Trigger value="zonas">Jornada por zona</Tabs.Trigger>
+              <Tabs.Trigger value="servicios">Tipos de servicios y requerimientos</Tabs.Trigger>
+            </Tabs.List>
 
-        {/* --- TAB 1: ZONAS --- */}
-        <Tabs.Content value="zonas">
-          <Panel
-            title="Zonas geográficas & jornada"
-            right={
-              <Button onClick={() => { setZonaSel(null); setOpenZonaModal(true) }}>
-                <HStack gap={2}><FiPlus /><span>Nueva zona</span></HStack>
-              </Button>
-            }
-          >
-            {loadingZonas ? (
-              <Flex justify="center" py={8}><Spinner /></Flex>
-            ) : (
-              <>
-                <Table.Root>
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.ColumnHeader>Nombre</Table.ColumnHeader>
-                      <Table.ColumnHeader>Descripción</Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="right">Jornada</Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="right">Festivos</Table.ColumnHeader>
-                      <Table.ColumnHeader />
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {(zonas ?? []).map((z) => (
-                      <Table.Row key={z.id} _hover={{ bg: "gray.50" }}>
-                        <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
-                          <Text fontWeight="semibold">{z.nombre}</Text>
-                        </Table.Cell>
-                        <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer", maxWidth: 420 }}>
-                          <Text title={(z as any)?.descripcion ?? ""}>
-                            {(z as any)?.descripcion ?? "—"}
-                          </Text>
-                        </Table.Cell>
-                        <Table.Cell textAlign="right" onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
-                          <VStack align="end" gap={0}>
-                            <Text fontSize="md">L-V: {apiToHHMM(z.jornada_inicio)} — {apiToHHMM(z.jornada_fin)}</Text>
-                            <Text fontSize="medium" color="fg.muted">
-                              Sáb: {(z as any)?.sabado_habil
-                                ? `${apiToHHMM((z as any)?.sabado_inicio)} — ${apiToHHMM((z as any)?.sabado_fin)}`
-                                : "cerrado"}
-                            </Text>
-                            <Text fontSize="medium" color="fg.muted">
-                              Dom: {(z as any)?.domingo_habil
-                                ? `${apiToHHMM((z as any)?.domingo_inicio)} — ${apiToHHMM((z as any)?.domingo_fin)}`
-                                : "cerrado"} · Festivo: {(z as any)?.festivo_habil
-                                  ? `${apiToHHMM((z as any)?.festivo_inicio)} — ${apiToHHMM((z as any)?.festivo_fin)}`
-                                  : "cerrado"}
-                            </Text>
-                          </VStack>
-                        </Table.Cell>
-
-                        <Table.Cell textAlign="right">
-                          <FestivosResumenCell
-                            zona={z}
-                            onGestionar={() => { setZonaFestivosSel(z); setOpenFestivosList(true) }}
-                          />
-                        </Table.Cell>
-
-                        <Table.Cell>
-                          <HStack justify="end" gap={2}>
-                            <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setZonaSel(z); setOpenZonaModal(true) }}>
-                              <FiEdit2 />
-                            </IconButton>
-                            <IconButton aria-label="Eliminar" size="xs" variant="ghost" onClick={() => { setZonaToDelete(z); setOpenConfirmDeleteZona(true) }}>
-                              <FiTrash2 />
-                            </IconButton>
-                          </HStack>
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Root>
-
-                {(zonas ?? []).length === 0 && (
-                  <Text color="gray.600" mt={3}>
-                    No hay zonas aún. Crea la primera para definir su jornada.
-                  </Text>
-                )}
-              </>
-            )}
-          </Panel>
-        </Tabs.Content>
-
-        {/* --- TAB 2: SERVICIOS → OPCIONES → REQS POR OPCIÓN --- */}
-        <Tabs.Content value="servicios">
-          <Flex gap={6} direction={{ base: "column", lg: "row" }}>
-            {/* === Panel TIPOS DE SERVICIO === */}
-            <Panel
-              title="Tipos de servicio"
-              right={
-                <Button onClick={() => { setServicioSel(null); setOpenServicioModal(true) }}>
-                  <HStack gap={2}><FiPlus /><span>Nuevo</span></HStack>
-                </Button>
-              }
-            >
-              {loadingServicios ? (
-                <Flex justify="center" py={8}><Spinner /></Flex>
-              ) : (
-                <VStack align="stretch" gap={2}>
-                  {[...(servicios ?? [])] // ⬅️ orden por `orden`, fallback por nombre
-                    .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre))
-                    .map((s) => (
-                      <Box
-                        key={s.id}
-                        px={3}
-                        py={2}
-                        borderRadius="lg"
-                        bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
-                        _hover={{ bg: "gray.50", cursor: "pointer" }}
-                        onClick={() => { setServicioSel(s); setOpcionSel(null) }}
-                      >
-                        <HStack justify="space-between">
-                          <VStack align="start" gap={1}>
-                            <HStack gap={2}>
-                              <Text fontWeight="semibold">{s.nombre}</Text>
-                              <Badge size="sm" colorScheme={(s as any)?.activo ? "green" : "red"}>
-                                {(s as any)?.activo ? "Activo" : "Inactivo"}
-                              </Badge>
-                              {(s as any)?.orden != null && <Badge size="sm">#{(s as any).orden}</Badge>}
-                            </HStack>
-                            {(s as any)?.descripcion && (
-                              <Text fontSize="sm" color="gray.600">{(s as any).descripcion}</Text>
-                            )}
-                            {((s as any)?.fecha_inicio || (s as any)?.fecha_fin) && (
-                              <Text fontSize="xs" color="gray.600">
-                                Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
-                              </Text>
-                            )}
-                            {(s as any)?.restricciones_cobertura && (
-                              <Text fontSize="xs" color="gray.600">Restricciones: {(s as any).restricciones_cobertura}</Text>
-                            )}
-                            {(s as any)?.condiciones_especiales && (
-                              <Text fontSize="xs" color="gray.600">Condiciones: {(s as any).condiciones_especiales}</Text>
-                            )}
-                          </VStack>
-                          <HStack>
-                            <span title="Editar servicio">
-                              <IconButton
-                                aria-label="Editar"
-                                size="xs"
-                                onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
-                                variant="ghost"
-                              >
-                                <FiEdit2 />
-                              </IconButton>
-                            </span>
-                            <span title="Eliminar servicio">
-                              <IconButton
-                                aria-label="Eliminar"
-                                size="xs"
-                                onClick={(e) => { e.stopPropagation(); setServicioDel(s); setOpenDeleteServicio(true) }}
-                                variant="ghost"
-                              >
-                                <FiTrash2 />
-                              </IconButton>
-                            </span>
-                          </HStack>
-                        </HStack>
-                      </Box>
-                    ))}
-                  {(servicios ?? []).length === 0 && (
-                    <Text color="gray.600">No hay servicios aún. Crea el primero.</Text>
-                  )}
-                </VStack>
-              )}
-            </Panel>
-
-            {/* === Panel OPCIONES DEL SERVICIO === */}
-            <Panel
-              title={<Heading size="md">Opciones {servicioSel ? `· ${servicioSel.nombre}` : ""}</Heading>}
-              right={
-                <Button onClick={() => servicioSel && (setOpenOpcionModal(true), setOpcionSel(null))} disabled={!servicioSel}>
-                  <HStack gap={2}><FiPlus /><span>Nueva opción</span></HStack>
-                </Button>
-              }
-            >
-              {!servicioSel ? (
-                <Text color="gray.600">Selecciona un servicio.</Text>
-              ) : loadingOpciones ? (
-                <Flex justify="center" py={8}><Spinner /></Flex>
-              ) : (
-                <VStack align="stretch" gap={2}>
-                  {[...(opciones ?? [])] // ⬅️ orden por `orden`, fallback por descripción
-                    .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.descripcion.localeCompare(b.descripcion))
-                    .map((o) => (
-                      <Box
-                        key={o.id}
-                        px={3} py={2} borderRadius="lg"
-                        bg={opcionSel?.id === o.id ? "gray.100" : "transparent"}
-                        _hover={{ bg: "gray.50", cursor: "pointer" }}
-                        onClick={() => setOpcionSel(o)}
-                      >
-                        <HStack justify="space-between" align="start">
-                          <VStack align="start" gap={0}>
-                            <HStack gap={2}>
-                              <Text fontWeight="semibold">{o.descripcion}</Text>
-                              <Badge size="sm" colorScheme={o.activo ? "green" : "red"}>{o.activo ? "Activa" : "Inactiva"}</Badge>
-                              {(o as any)?.orden != null && <Badge size="sm">#{(o as any).orden}</Badge>}
-                            </HStack>
-                            <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
-                            {Number((o as any)?.repetir_cada ?? 0) > 0 && (
-                              <Text fontSize="xs" color="gray.600">Repite: cada {(o as any).repetir_cada} día(s)</Text>
-                            )}
-                          </VStack>
-
-                          <HStack>
-                            <IconButton aria-label="Editar" size="xs" variant="ghost"
-                              onClick={(e) => { e.stopPropagation(); setOpcionSel(o); setOpenOpcionModal(true) }}>
-                              <FiEdit2 />
-                            </IconButton>
-                            <IconButton aria-label="Eliminar" size="xs" variant="ghost"
-                              onClick={(e) => { e.stopPropagation(); setOpcionToDelete(o); setOpenConfirmDeleteOpcion(true) }}>
-                              <FiTrash2 />
-                            </IconButton>
-                          </HStack>
-                        </HStack>
-                      </Box>
-                    ))}
-                  {(opciones ?? []).length === 0 && <Text color="gray.600">No hay opciones. Crea la primera.</Text>}
-                </VStack>
-              )}
-            </Panel>
-
-            {/* === Panel REQUERIMIENTOS DE LA OPCIÓN === */}
-            <Panel
-              title={<Heading size="md">Requerimientos {opcionSel ? `· ${opcionSel.descripcion}` : ""}</Heading>}
-              right={
-                <Button onClick={() => opcionSel && (setReqSel(null), setOpenReqModal(true))} disabled={!opcionSel}>
-                  <HStack gap={2}><FiPlus /><span>Añadir req.</span></HStack>
-                </Button>
-              }
-            >
-              {!opcionSel ? (
-                <Text color="gray.600">Selecciona una opción.</Text>
-              ) : loadingReqsOpcion ? (
-                <Flex justify="center" py={8}><Spinner /></Flex>
-              ) : (
-                <>
-                  <Box overflowX="auto">
-                    <Table.Root minW="300px">
-                      <Table.Header>
-                        <Table.Row>
-                          <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
-                          <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                          <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
-                          <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
-                          <Table.ColumnHeader />
-                        </Table.Row>
-                      </Table.Header>
-                      <Table.Body>
-                        {(requisitosOpcion ?? []).map((r) => (
-                          <Table.Row key={r.id}>
-                            <Table.Cell>{r.tipo_recurso}</Table.Cell>
-                            <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
-                            <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
-                            <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
-                            <Table.Cell>
-                              <HStack justify="end" gap={2}>
-                                <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
-                                  <FiEdit2 />
-                                </IconButton>
-                                <IconButton aria-label="Eliminar" size="xs" variant="ghost"
-                                  onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}>
-                                  <FiTrash2 />
-                                </IconButton>
-                              </HStack>
-                            </Table.Cell>
+            <Tabs.Content value="zonas" display="flex" h="full" minH={0}>
+              <Panel
+                title="Zonas geográficas & jornada"
+                right={
+                  <Button onClick={() => { setZonaSel(null); setOpenZonaModal(true) }}>
+                    <HStack gap={2}><FiPlus /><span>Nueva zona</span></HStack>
+                  </Button>
+                }
+              >
+                {loadingZonas ? (
+                  <Flex justify="center" py={8}><Spinner /></Flex>
+                ) : (
+                  <>
+                    <Box overflow="auto" maxW="100%" minH={0}>
+                      <Table.Root minW="900px">
+                        <Table.Header>
+                          <Table.Row>
+                            <Table.ColumnHeader>Nombre</Table.ColumnHeader>
+                            <Table.ColumnHeader>Descripción</Table.ColumnHeader>
+                            <Table.ColumnHeader textAlign="right">Jornada</Table.ColumnHeader>
+                            <Table.ColumnHeader textAlign="right">Festivos</Table.ColumnHeader>
+                            <Table.ColumnHeader />
                           </Table.Row>
-                        ))}
-                      </Table.Body>
-                    </Table.Root>
-                  </Box>
-                  <Separator my={4} />
-                  <Text fontSize="sm" color="gray.600">
-                    <b>Duración total estimada:</b>{" "}
-                    {Math.max(0, ...(requisitosOpcion ?? []).map(r => r.duracion + r.buffer))} min.
-                  </Text>
-                </>
-              )}
-            </Panel>
-          </Flex>
-        </Tabs.Content>
-      </Tabs.Root>
+                        </Table.Header>
+                        <Table.Body>
+                          {(zonas ?? []).map((z) => (
+                            <Table.Row key={z.id} _hover={{ bg: "gray.50" }}>
+                              <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
+                                <Text fontWeight="semibold">{z.nombre}</Text>
+                              </Table.Cell>
+                              <Table.Cell onClick={() => setZonaSel(z)} style={{ cursor: "pointer", maxWidth: 420 }}>
+                                <Text title={(z as any)?.descripcion ?? ""}>
+                                  {(z as any)?.descripcion ?? "—"}
+                                </Text>
+                              </Table.Cell>
+                              <Table.Cell textAlign="right" onClick={() => setZonaSel(z)} style={{ cursor: "pointer" }}>
+                                <VStack align="end" gap={0}>
+                                  <Text fontSize="md">L-V: {apiToHHMM(z.jornada_inicio)} — {apiToHHMM(z.jornada_fin)}</Text>
+                                  <Text fontSize="medium" color="fg.muted">
+                                    Sáb: {(z as any)?.sabado_habil
+                                      ? `${apiToHHMM((z as any)?.sabado_inicio)} — ${apiToHHMM((z as any)?.sabado_fin)}`
+                                      : "cerrado"}
+                                  </Text>
+                                  <Text fontSize="medium" color="fg.muted">
+                                    Dom: {(z as any)?.domingo_habil
+                                      ? `${apiToHHMM((z as any)?.domingo_inicio)} — ${apiToHHMM((z as any)?.domingo_fin)}`
+                                      : "cerrado"} · Festivo: {(z as any)?.festivo_habil
+                                        ? `${apiToHHMM((z as any)?.festivo_inicio)} — ${apiToHHMM((z as any)?.festivo_fin)}`
+                                        : "cerrado"}
+                                  </Text>
+                                </VStack>
+                              </Table.Cell>
 
-      {/* Modales */}
+                              <Table.Cell textAlign="right">
+                                <FestivosResumenCell
+                                  zona={z}
+                                  onGestionar={() => { setZonaFestivosSel(z); setOpenFestivosList(true) }}
+                                />
+                              </Table.Cell>
+
+                              <Table.Cell>
+                                <HStack justify="end" gap={2}>
+                                  <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setZonaSel(z); setOpenZonaModal(true) }}>
+                                    <FiEdit2 />
+                                  </IconButton>
+                                  <IconButton aria-label="Eliminar" size="xs" variant="ghost" onClick={() => { setZonaToDelete(z); setOpenConfirmDeleteZona(true) }}>
+                                    <FiTrash2 />
+                                  </IconButton>
+                                </HStack>
+                              </Table.Cell>
+                            </Table.Row>
+                          ))}
+                        </Table.Body>
+                      </Table.Root>
+                    </Box>
+
+                    {(zonas ?? []).length === 0 && (
+                      <Text color="gray.600" mt={3}>
+                        No hay zonas aún. Crea la primera para definir su jornada.
+                      </Text>
+                    )}
+                  </>
+                )}
+              </Panel>
+            </Tabs.Content>
+
+            <Tabs.Content value="servicios" display="flex" h="full" minH={0}>
+              {isMobile ? (
+                <Flex direction="column" gap={3} minH={0} flex="1" overflow="hidden">
+                  <Tabs.Root value={mobilePane} variant="enclosed" size="sm">
+                    <Tabs.List>
+                      <Tabs.Trigger value="tipos" onClick={() => setMobilePane('tipos')}>Tipos</Tabs.Trigger>
+                      <Tabs.Trigger value="opciones" onClick={() => servicioSel && setMobilePane('opciones')} disabled={!servicioSel}>Opciones</Tabs.Trigger>
+                      <Tabs.Trigger value="reqs" onClick={() => opcionSel && setMobilePane('reqs')} disabled={!opcionSel}>Requerimientos</Tabs.Trigger>
+                    </Tabs.List>
+                  </Tabs.Root>
+
+                  <Box flex="1" minH={0} overflow="hidden">
+                    {mobilePane === 'tipos' && (
+                      <Panel
+                        title="Tipos de servicio"
+                        right={
+                          <Button onClick={() => { setServicioSel(null); setOpenServicioModal(true) }}>
+                            <HStack gap={2}><FiPlus /><span>Nuevo</span></HStack>
+                          </Button>
+                        }
+                      >
+                        {loadingServicios ? (
+                          <Flex justify="center" py={8}><Spinner /></Flex>
+                        ) : (
+                          <VStack align="stretch" gap={2}>
+                            {[...(servicios ?? [])]
+                              .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre))
+                              .map((s) => (
+                                <Box
+                                  key={s.id}
+                                  px={3}
+                                  py={2}
+                                  borderRadius="lg"
+                                  bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
+                                  _hover={{ bg: "gray.50", cursor: "pointer" }}
+                                  onClick={() => {
+                                    setServicioSel(s)
+                                    setOpcionSel(null)
+                                    setMobilePane('opciones')
+                                  }}
+                                >
+                                  <HStack justify="space-between" align="start">
+                                    <VStack align="start" gap={1}>
+                                      <HStack gap={2} flexWrap="wrap">
+                                        <Text fontWeight="semibold">{s.nombre}</Text>
+                                        <Badge size="sm" colorScheme={(s as any)?.activo ? "green" : "red"}>
+                                          {(s as any)?.activo ? "Activo" : "Inactivo"}
+                                        </Badge>
+                                        {(s as any)?.orden != null && <Badge size="sm">#{(s as any).orden}</Badge>}
+                                      </HStack>
+                                      {(s as any)?.descripcion && (
+                                        <Text fontSize="sm" color="gray.600">{(s as any).descripcion}</Text>
+                                      )}
+                                    </VStack>
+                                    <HStack>
+                                      <IconButton
+                                        aria-label="Editar"
+                                        size="xs"
+                                        onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
+                                        variant="ghost"
+                                      >
+                                        <FiEdit2 />
+                                      </IconButton>
+                                      <IconButton
+                                        aria-label="Eliminar"
+                                        size="xs"
+                                        onClick={(e) => { e.stopPropagation(); setServicioDel(s); setOpenDeleteServicio(true) }}
+                                        variant="ghost"
+                                      >
+                                        <FiTrash2 />
+                                      </IconButton>
+                                    </HStack>
+                                  </HStack>
+                                </Box>
+                              ))}
+                            {(servicios ?? []).length === 0 && (
+                              <Text color="gray.600">No hay servicios aún. Crea el primero.</Text>
+                            )}
+                          </VStack>
+                        )}
+                      </Panel>
+                    )}
+
+                    {mobilePane === 'opciones' && (
+                      <Panel
+                        title={<Heading size="md">Opciones {servicioSel ? `· ${servicioSel.nombre}` : ""}</Heading>}
+                        right={
+                          <Button onClick={() => servicioSel && (setOpenOpcionModal(true), setOpcionSel(null))} disabled={!servicioSel}>
+                            <HStack gap={2}><FiPlus /><span>Nueva opción</span></HStack>
+                          </Button>
+                        }
+                      >
+                        {!servicioSel ? (
+                          <Text color="gray.600">Selecciona un servicio.</Text>
+                        ) : loadingOpciones ? (
+                          <Flex justify="center" py={8}><Spinner /></Flex>
+                        ) : (
+                          <VStack align="stretch" gap={2}>
+                            {[...(opciones ?? [])]
+                              .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.descripcion.localeCompare(b.descripcion))
+                              .map((o) => (
+                                <Box
+                                  key={o.id}
+                                  px={3} py={2} borderRadius="lg"
+                                  bg={opcionSel?.id === o.id ? "gray.100" : "transparent"}
+                                  _hover={{ bg: "gray.50", cursor: "pointer" }}
+                                  onClick={() => {
+                                    setOpcionSel(o)
+                                    setMobilePane('reqs')
+                                  }}
+                                >
+                                  <HStack justify="space-between" align="start">
+                                    <VStack align="start" gap={0}>
+                                      <HStack gap={2} flexWrap="wrap">
+                                        <Text fontWeight="semibold">{o.descripcion}</Text>
+                                        <Badge size="sm" colorScheme={o.activo ? "green" : "red"}>{o.activo ? "Activa" : "Inactiva"}</Badge>
+                                        {(o as any)?.orden != null && <Badge size="sm">#{(o as any).orden}</Badge>}
+                                      </HStack>
+                                      <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
+                                    </VStack>
+
+                                    <HStack>
+                                      <IconButton aria-label="Editar" size="xs" variant="ghost"
+                                        onClick={(e) => { e.stopPropagation(); setOpcionSel(o); setOpenOpcionModal(true) }}>
+                                        <FiEdit2 />
+                                      </IconButton>
+                                      <IconButton aria-label="Eliminar" size="xs" variant="ghost"
+                                        onClick={(e) => { e.stopPropagation(); setOpcionToDelete(o); setOpenConfirmDeleteOpcion(true) }}>
+                                        <FiTrash2 />
+                                      </IconButton>
+                                    </HStack>
+                                  </HStack>
+                                </Box>
+                              ))}
+                            {(opciones ?? []).length === 0 && <Text color="gray.600">No hay opciones. Crea la primera.</Text>}
+                          </VStack>
+                        )}
+                      </Panel>
+                    )}
+
+                    {mobilePane === 'reqs' && (
+                      <Panel
+                        title={<Heading size="md">Requerimientos {opcionSel ? `· ${opcionSel.descripcion}` : ""}</Heading>}
+                        right={
+                          <Button onClick={() => opcionSel && (setReqSel(null), setOpenReqModal(true))} disabled={!opcionSel}>
+                            <HStack gap={2}><FiPlus /><span>Añadir req.</span></HStack>
+                          </Button>
+                        }
+                      >
+                        {!opcionSel ? (
+                          <Text color="gray.600">Selecciona una opción.</Text>
+                        ) : loadingReqsOpcion ? (
+                          <Flex justify="center" py={8}><Spinner /></Flex>
+                        ) : (
+                          <>
+                            <Box overflowX="auto">
+                              <Table.Root minW="300px">
+                                <Table.Header>
+                                  <Table.Row>
+                                    <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
+                                    <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                                    <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
+                                    <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
+                                    <Table.ColumnHeader />
+                                  </Table.Row>
+                                </Table.Header>
+                                <Table.Body>
+                                  {(requisitosOpcion ?? []).map((r) => (
+                                    <Table.Row key={r.id}>
+                                      <Table.Cell>{r.tipo_recurso}</Table.Cell>
+                                      <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
+                                      <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
+                                      <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
+                                      <Table.Cell>
+                                        <HStack justify="end" gap={2}>
+                                          <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
+                                            <FiEdit2 />
+                                          </IconButton>
+                                          <IconButton aria-label="Eliminar" size="xs" variant="ghost"
+                                            onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}>
+                                            <FiTrash2 />
+                                          </IconButton>
+                                        </HStack>
+                                      </Table.Cell>
+                                    </Table.Row>
+                                  ))}
+                                </Table.Body>
+                              </Table.Root>
+                            </Box>
+                            <Separator my={4} />
+                            <Text fontSize="sm" color="gray.600">
+                              <b>Duración total estimada:</b>{" "}
+                              {Math.max(0, ...(requisitosOpcion ?? []).map(r => r.duracion + r.buffer))} min.
+                            </Text>
+                          </>
+                        )}
+                      </Panel>
+                    )}
+                  </Box>
+                </Flex>
+              ) : (
+                <Flex
+                  gap={{ base: 3, lg: 6 }}
+                  direction={{ base: "column", lg: "row" }}
+                  minH={0}
+                  overflow="hidden"
+                  flex="1"
+                >
+                  <Panel
+                    title="Tipos de servicio"
+                    right={
+                      <Button onClick={() => { setServicioSel(null); setOpenServicioModal(true) }}>
+                        <HStack gap={2}><FiPlus /><span>Nuevo</span></HStack>
+                      </Button>
+                    }
+                  >
+                    {loadingServicios ? (
+                      <Flex justify="center" py={8}><Spinner /></Flex>
+                    ) : (
+                      <VStack align="stretch" gap={2}>
+                        {[...(servicios ?? [])]
+                          .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.nombre.localeCompare(b.nombre))
+                          .map((s) => (
+                            <Box
+                              key={s.id}
+                              px={3}
+                              py={2}
+                              borderRadius="lg"
+                              bg={servicioSel?.id === s.id ? "gray.100" : "transparent"}
+                              _hover={{ bg: "gray.50", cursor: "pointer" }}
+                              onClick={() => { setServicioSel(s); setOpcionSel(null) }}
+                            >
+                              <HStack justify="space-between" align="start">
+                                <VStack align="start" gap={1}>
+                                  <HStack gap={2} flexWrap="wrap">
+                                    <Text fontWeight="semibold">{s.nombre}</Text>
+                                    <Badge size="sm" colorScheme={(s as any)?.activo ? "green" : "red"}>
+                                      {(s as any)?.activo ? "Activo" : "Inactivo"}
+                                    </Badge>
+                                    {(s as any)?.orden != null && <Badge size="sm">#{(s as any).orden}</Badge>}
+                                  </HStack>
+                                  {(s as any)?.descripcion && (
+                                    <Text fontSize="sm" color="gray.600">{(s as any).descripcion}</Text>
+                                  )}
+                                  {((s as any)?.fecha_inicio || (s as any)?.fecha_fin) && (
+                                    <Text fontSize="xs" color="gray.600">
+                                      Fechas: {dateYMD((s as any)?.fecha_inicio)} — {dateYMD((s as any)?.fecha_fin)}
+                                    </Text>
+                                  )}
+                                  {(s as any)?.restricciones_cobertura && (
+                                    <Text fontSize="xs" color="gray.600">Restricciones: {(s as any).restricciones_cobertura}</Text>
+                                  )}
+                                  {(s as any)?.condiciones_especiales && (
+                                    <Text fontSize="xs" color="gray.600">Condiciones: {(s as any).condiciones_especiales}</Text>
+                                  )}
+                                </VStack>
+                                <HStack>
+                                  <IconButton
+                                    aria-label="Editar"
+                                    size="xs"
+                                    onClick={(e) => { e.stopPropagation(); setServicioSel(s); setOpenServicioModal(true) }}
+                                    variant="ghost"
+                                  >
+                                    <FiEdit2 />
+                                  </IconButton>
+                                  <IconButton
+                                    aria-label="Eliminar"
+                                    size="xs"
+                                    onClick={(e) => { e.stopPropagation(); setServicioDel(s); setOpenDeleteServicio(true) }}
+                                    variant="ghost"
+                                  >
+                                    <FiTrash2 />
+                                  </IconButton>
+                                </HStack>
+                              </HStack>
+                            </Box>
+                          ))}
+                        {(servicios ?? []).length === 0 && (
+                          <Text color="gray.600">No hay servicios aún. Crea el primero.</Text>
+                        )}
+                      </VStack>
+                    )}
+                  </Panel>
+
+                  <Panel
+                    title={<Heading size="md">Opciones {servicioSel ? `· ${servicioSel.nombre}` : ""}</Heading>}
+                    right={
+                      <Button onClick={() => servicioSel && (setOpenOpcionModal(true), setOpcionSel(null))} disabled={!servicioSel}>
+                        <HStack gap={2}><FiPlus /><span>Nueva opción</span></HStack>
+                      </Button>
+                    }
+                  >
+                    {!servicioSel ? (
+                      <Text color="gray.600">Selecciona un servicio.</Text>
+                    ) : loadingOpciones ? (
+                      <Flex justify="center" py={8}><Spinner /></Flex>
+                    ) : (
+                      <VStack align="stretch" gap={2}>
+                        {[...(opciones ?? [])]
+                          .sort((a: any, b: any) => (a.orden ?? 0) - (b.orden ?? 0) || a.descripcion.localeCompare(b.descripcion))
+                          .map((o) => (
+                            <Box
+                              key={o.id}
+                              px={3} py={2} borderRadius="lg"
+                              bg={opcionSel?.id === o.id ? "gray.100" : "transparent"}
+                              _hover={{ bg: "gray.50", cursor: "pointer" }}
+                              onClick={() => setOpcionSel(o)}
+                            >
+                              <HStack justify="space-between" align="start">
+                                <VStack align="start" gap={0}>
+                                  <HStack gap={2} flexWrap="wrap">
+                                    <Text fontWeight="semibold">{o.descripcion}</Text>
+                                    <Badge size="sm" colorScheme={o.activo ? "green" : "red"}>{o.activo ? "Activa" : "Inactiva"}</Badge>
+                                    {(o as any)?.orden != null && <Badge size="sm">#{(o as any).orden}</Badge>}
+                                  </HStack>
+                                  <Text fontSize="sm" color="gray.600">{o.regla_precio || "—"}</Text>
+                                  {Number((o as any)?.repetir_cada ?? 0) > 0 && (
+                                    <Text fontSize="xs" color="gray.600">Repite: cada {(o as any).repetir_cada} día(s)</Text>
+                                  )}
+                                </VStack>
+
+                                <HStack>
+                                  <IconButton aria-label="Editar" size="xs" variant="ghost"
+                                    onClick={(e) => { e.stopPropagation(); setOpcionSel(o); setOpenOpcionModal(true) }}>
+                                    <FiEdit2 />
+                                  </IconButton>
+                                  <IconButton aria-label="Eliminar" size="xs" variant="ghost"
+                                    onClick={(e) => { e.stopPropagation(); setOpcionToDelete(o); setOpenConfirmDeleteOpcion(true) }}>
+                                    <FiTrash2 />
+                                  </IconButton>
+                                </HStack>
+                              </HStack>
+                            </Box>
+                          ))}
+                        {(opciones ?? []).length === 0 && <Text color="gray.600">No hay opciones. Crea la primera.</Text>}
+                      </VStack>
+                    )}
+                  </Panel>
+
+                  <Panel
+                    title={<Heading size="md">Requerimientos {opcionSel ? `· ${opcionSel.descripcion}` : ""}</Heading>}
+                    right={
+                      <Button onClick={() => opcionSel && (setReqSel(null), setOpenReqModal(true))} disabled={!opcionSel}>
+                        <HStack gap={2}><FiPlus /><span>Añadir req.</span></HStack>
+                      </Button>
+                    }
+                  >
+                    {!opcionSel ? (
+                      <Text color="gray.600">Selecciona una opción.</Text>
+                    ) : loadingReqsOpcion ? (
+                      <Flex justify="center" py={8}><Spinner /></Flex>
+                    ) : (
+                      <>
+                        <Box overflowX="auto">
+                          <Table.Root minW="300px">
+                            <Table.Header>
+                              <Table.Row>
+                                <Table.ColumnHeader>Tipo recurso</Table.ColumnHeader>
+                                <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
+                                <Table.ColumnHeader textAlign="right">Duración (min)</Table.ColumnHeader>
+                                <Table.ColumnHeader textAlign="right">Buffer (min)</Table.ColumnHeader>
+                                <Table.ColumnHeader />
+                              </Table.Row>
+                            </Table.Header>
+                            <Table.Body>
+                              {(requisitosOpcion ?? []).map((r) => (
+                                <Table.Row key={r.id}>
+                                  <Table.Cell>{r.tipo_recurso}</Table.Cell>
+                                  <Table.Cell textAlign="right">{r.cantidad}</Table.Cell>
+                                  <Table.Cell textAlign="right">{r.duracion}</Table.Cell>
+                                  <Table.Cell textAlign="right">{r.buffer}</Table.Cell>
+                                  <Table.Cell>
+                                    <HStack justify="end" gap={2}>
+                                      <IconButton aria-label="Editar" size="xs" variant="ghost" onClick={() => { setReqSel(r as any); setOpenReqModal(true) }}>
+                                        <FiEdit2 />
+                                      </IconButton>
+                                      <IconButton aria-label="Eliminar" size="xs" variant="ghost"
+                                        onClick={() => { setReqToDelete(r as any); setOpenConfirmDeleteReq(true) }}>
+                                        <FiTrash2 />
+                                      </IconButton>
+                                    </HStack>
+                                  </Table.Cell>
+                                </Table.Row>
+                              ))}
+                            </Table.Body>
+                          </Table.Root>
+                        </Box>
+                        <Separator my={4} />
+                        <Text fontSize="sm" color="gray.600">
+                          <b>Duración total estimada:</b>{" "}
+                          {Math.max(0, ...(requisitosOpcion ?? []).map(r => r.duracion + r.buffer))} min.
+                        </Text>
+                      </>
+                    )}
+                  </Panel>
+                </Flex>
+              )}
+            </Tabs.Content>
+          </Tabs.Root>
+        </Box>
+      </Container>
+
       <ServicioModal
         isOpen={openServicioModal}
         onClose={() => setOpenServicioModal(false)}
@@ -1570,11 +1797,10 @@ export default function PlanningSettingsServicesPage() {
         onConfirm={() => { if (servicioDel) deleteServicio.mutate(servicioDel.id) }}
         onClose={() => setOpenDeleteServicio(false)}
       />
-    </Container>
+    </Flex>
   )
 }
 
-// --- Modal de Requerimiento ---
 type ReqForm = {
   tipo_recurso: string
   cantidad: number
@@ -1727,3 +1953,4 @@ function RequerimientoModal({
     </DialogRoot>
   )
 }
+

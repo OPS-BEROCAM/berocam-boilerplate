@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, List
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Boolean, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Boolean, ForeignKey, UniqueConstraint, Index, text
 from uuid import UUID, uuid4
 from pydantic import EmailStr
 from app.models.base import Base
@@ -58,10 +58,10 @@ class User(Base):
         foreign_keys="HelpRequest.user_id",
         back_populates="user",
     )
-    help_requests_closed: Mapped[list["HelpRequest"]] = relationship(
+    help_requests_updated: Mapped[list["HelpRequest"]] = relationship(
         "HelpRequest",
-        foreign_keys="HelpRequest.closed_by_id",
-        back_populates="closed_by",
+        foreign_keys="HelpRequest.updated_by_id",
+        back_populates="updated_by",
 ) 
 
 
@@ -72,6 +72,17 @@ class User(Base):
         return " ".join(filter(None, [self.nombre, self.apellido_1, self.apellido_2]))
     
     __table_args__ = (
-        UniqueConstraint("empresa_id", "email", name="uq_empresa_email"),
+        Index(  # único filtrado: permite múltiples NULL y evita duplicados de email por empresa
+            "ux_user_empresa_email",
+            "empresa_id",
+            "email",
+            unique=True,
+            mssql_where=text("email IS NOT NULL"),
+        ),
+        # Accesos y búsquedas filtrando por empresa.
+        Index("ix_user_empresa", "empresa_id"),
+        # Opcional: acelerar listados de usuarios activos por empresa.
+        Index("ix_user_empresa_active", "empresa_id", "is_active")
+        # Opcional: si se busca por nombre/apellidos dentro de empresa con frecuencia.
+        # Index("ix_user_empresa_nombre_apellidos", "empresa_id", "nombre", "apellido_1", "apellido_2"),
     )
-

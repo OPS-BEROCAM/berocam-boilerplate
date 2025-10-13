@@ -360,7 +360,7 @@ function PantallaDisponibilidad() {
   }, [data])
 
   return (
-    <Container maxW="full" py={6}>
+    <Container maxW="full" pb={6}>
       <Flex align="center" justify="space-between" mb={2}>
         <Heading size="lg">Disponibilidad</Heading>
         {calculoHint && (
