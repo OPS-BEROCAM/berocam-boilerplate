@@ -1,6 +1,6 @@
 # app/graph/nodes/safe_tools_node.py
 from __future__ import annotations
-from app.graph.utils.logger import log_messages_types   
+from app.graph.utils.logger import log_messages_types
 from uuid import uuid4
 
 """
@@ -17,7 +17,7 @@ Nodo de ejecución de tools con idempotencia y dedupe semántico.
 import json
 import logging
 import uuid
-import re  # 
+import re
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,7 +34,6 @@ def _to_tool_content(obj: Any) -> str:
     if isinstance(obj, str):
         return obj
     try:
-        import json
         return json.dumps(obj, ensure_ascii=False, default=str)
     except Exception:
         return str(obj)
@@ -73,7 +72,7 @@ def _call_tool(tool: Any, args: Dict[str, Any]) -> Any:
 def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
     md = getattr(tool_obj, "metadata", {}) or {}
     dd = md.get("dedupe")
-    #Si el único metadata es un booleano
+    # Si el único metadata es un booleano
     if dd is True:
         return {
             "enabled": True,
@@ -82,7 +81,7 @@ def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
             "cooldown_seconds": 0,
             "success_statuses": ["ok", "already_current"],
         }
-     #Si es un dict
+    # Si es un dict
     if isinstance(dd, dict):
         return {
             "enabled": bool(dd.get("enabled", True)),
@@ -93,6 +92,35 @@ def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
         }
     return {"enabled": False}
 
+# --- gating de políticas (DNF: lista de listas) -----------------------
+
+def _policies_met(tool_obj: Any, flags: List[str]) -> tuple[bool, List[str]]:
+    """
+    Evalúa si se cumplen las políticas definidas en tool.metadata.policies.
+    policies es DNF: [[a,b], [c]] => basta cumplir TODA una sublista.
+    Si no hay policies, se permite ejecutar.
+    Devuelve (ok, missing_flags_de_la_conjunción_más_cercana).
+    """
+    md = getattr(tool_obj, "metadata", {}) or {}
+    P = md.get("policies") or []
+    if not isinstance(P, list) or not P:
+        return True, []
+    F = set(flags or [])
+
+    # ¿alguna conjunción totalmente satisfecha?
+    for conj in P:
+        conj = list(conj or [])
+        if all(f in F for f in conj):
+            return True, []
+
+    # calcular "faltantes" de la conjunción más cercana (heurística)
+    best_missing: List[str] = []
+    for conj in P:
+        conj_list = list(conj or [])
+        missing = [f for f in conj_list if f not in F]
+        if not best_missing or len(missing) < len(best_missing):
+            best_missing = missing
+    return False, best_missing
 
 # --- detección simple de afirmaciones del usuario ---------------------
 AFFIRM_RE = re.compile(
@@ -114,6 +142,7 @@ def _looks_like_affirmation(text: Optional[str]) -> bool:
         return False
     return bool(AFFIRM_RE.search(t))
 
+# ----------------------------------------------------------------------
 
 def safe_tools_node_factory(get_tools_from_state):
     def _node(state) -> Dict[str, Any]:
@@ -131,7 +160,7 @@ def safe_tools_node_factory(get_tools_from_state):
         ai: Optional[AIMessage] = None
         tool_calls_source: List[Dict[str, Any]] = []
 
-        if pending_tool_calls:  
+        if pending_tool_calls:
             # Caso A: post_tools_update inyectó una WRITE confirmada (o varias)
             # Creamos un AIMessage sintético SOLO para alimentar este nodo.
             ai = AIMessage(content="", tool_calls=pending_tool_calls, id=f"synthetic_ai_{uuid4().hex[:8]}",)
@@ -145,25 +174,9 @@ def safe_tools_node_factory(get_tools_from_state):
             ai = msgs[-1]
             tool_calls_source = ai.tool_calls or []
 
- 
-        
-       
         db = state["runnable"]["db"]
         tools, _, _ = get_tools_from_state(state)
         tools_by_name = _tools_by_name(tools)
-
-        # Último texto del usuario antes de este AIMessage (para autoconfirmación)
-        
-        # last_user_text: Optional[str] = None
-        # for m in reversed(msgs[:-1]):
-        #     if isinstance(m, HumanMessage):
-        #         # content normalmente es str; si no, lo forzamos
-        #         try:
-        #             last_user_text = m.content if isinstance(m.content, str) else str(m.content)
-        #         except Exception:
-        #             last_user_text = None
-        #         break
-        #     # si encontramos otro AIMessage/ToolMessage seguimos buscando atrás
 
         # tool_calls ya ejecutadas (por id)
         already: set[str] = set()
@@ -174,7 +187,6 @@ def safe_tools_node_factory(get_tools_from_state):
             elif isinstance(m, AIMessage):
                 break
 
-        
         any_emitted = False
         last_tool_name = ""
         last_tool_payload: Any = None
@@ -212,6 +224,45 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_payload = payload
                 last_tool_status = payload.get("status", "")
                 continue
+
+            # Gating de políticas: bloquea si no se cumplen (excepto confirm_tool)
+            if name != "confirm_tool":
+                flags_state: List[str] = state.get("flags") or []
+                ok, missing = _policies_met(tool, flags_state)
+                if not ok:
+                    # Respuesta estandarizada para que post_tools_update capture 'message'
+                    payload = {
+                        "status": "policy_blocked",
+                        "message": (
+                            f"No puedo ejecutar '{name}' todavía. "
+                            f"Faltan precondiciones/flags: {missing or ['requisitos previos']}."
+                        ),
+                        "missing_flags": missing,
+                        # Guía al LLM para que proponga lo que falta
+                        "set_flags": ["needs_proposal"],
+                    }
+                    # Sugerencia concreta si es create_orden_tool
+                    if name == "create_orden_tool":
+                        payload["hint"] = (
+                            "Antes de crear la orden, propone upsert_orden_draft_tool "
+                            "para registrar servicios, fecha y hora."
+                        )
+                        payload["suggest_tool"] = "upsert_orden_draft_tool"
+
+                    out.append(
+                        ToolMessage(
+                            tool_call_id=tid,
+                            name=name,
+                            content=_to_tool_content(payload),
+                            additional_kwargs={"name": name},
+                        )
+                    )
+                    any_emitted = True
+                    last_tool_name = name
+                    last_tool_payload = payload
+                    last_tool_status = payload.get("status", "")
+                    # No ejecutar la tool
+                    continue
 
             dd = _dedupe_meta(tool)
             # ¿dedupe activado y ya hecho?
@@ -260,7 +311,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     last_tool_status = payload.get("status", "")
                     continue
 
-            # No hay dedupe o no estaba hecho → reservar y ejecutar                     
+            # No hay dedupe o no estaba hecho → reservar y ejecutar
             rec, _ = crud.reserve_or_get(
                 db,
                 session_id=session_id,
@@ -287,6 +338,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_payload = reused
                 last_tool_status = (reused.get("status") if isinstance(reused, dict) else "") or ""
                 continue
+
             # Ejecutar la tool
             try:
                 log.info("[tools] Ejecutando tool=%s tid=%s args=%s", name, tid, args)
@@ -308,12 +360,14 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_payload = payload
                 last_tool_status = payload.get("status", "")
                 continue
+
             # Guardar resultado (con fingerprint si aplica)
             if dd.get("enabled"):
                 fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
                 crud.finish(db, rec=rec, result=result, status="ok", fingerprint=fp, user_id=user_id)
             else:
                 crud.finish(db, rec=rec, result=result, status="ok", user_id=user_id)
+
             # Inyectar ToolMessage con el resultado
             out.append(
                 ToolMessage(
@@ -327,10 +381,10 @@ def safe_tools_node_factory(get_tools_from_state):
             last_tool_name = name
             last_tool_payload = result
             last_tool_status = (result.get("status") if isinstance(result, dict) else "") or ""
-             
+
         return {
             "messages": out,
-            "pending_tool_calls":[],
+            "pending_tool_calls": [],
             "meta": {
                 "last_tool": {
                     "had_tool_messages": bool(any_emitted),

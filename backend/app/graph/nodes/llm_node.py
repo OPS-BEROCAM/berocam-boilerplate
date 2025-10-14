@@ -274,6 +274,7 @@ def post_invoke_handle_confirmation(
 
     new_state = dict(state)
     new_state["flags"] = flags
+    new_state.setdefault("refs", {})  
     new_state["refs"]["pending_info"] = pending
     
     return new_ai, new_state
@@ -304,14 +305,24 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             log.info("LLM - AFTER TOOLS: %s", ", ".join(nombres) if nombres else "<none>")
  
         # 1) SOLO exponer tools “invocables” al LLM (READ/SYSTEM). Excluye WRITE.
-        tools_for_llm = [
-            t for t in vals
-            if not getattr(t, "metadata", {}).get("write", False)
-        ]
-        write_tools =[
-            t for t in vals
-            if  getattr(t, "metadata", {}).get("write", False)
-        ]
+        # Whitelist de tools "write" que SÍ queremos exponer al LLM
+        ALWAYS_BOUND = {"tool_select_address",
+                        "upsert_orden_draft_tool",
+                        "upsert_cliente_draft_tool",
+                        "upsert_direccion_draft_tool",
+        }
+
+        tools_for_llm = []
+        write_tools = []
+        for t in vals:
+            meta = getattr(t, "metadata", {}) or {}
+            name = getattr(t, "name", "") or type(t).__name__
+            is_write = meta.get("write", False)
+            if (not is_write) or (name in ALWAYS_BOUND):
+                tools_for_llm.append(t)
+            if is_write:
+                write_tools.append(t)
+                
         nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools] if not (isinstance(write_tools, dict) and all(isinstance(k, str) for k in write_tools)) else list(write_tools)
         if allow_tools:
             log.info("BOUND TOOLS: %s", ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
@@ -356,6 +367,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             content=f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
         )
         log.info("[LLM_CTX]:%s",sys_llmctx)
+        
         msgs = _upsert_dynamic_system(msgs, sys_llmctx, log,tag = "dyn_llmctx_v1")  
 
         if not allow_tools:
@@ -486,12 +498,18 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         else:
             log.info(f"AIMessage (no tools): {ai_msg.content}")
         
-        return {
+        result = {
             "messages": [ai_msg],
             "usage": usage,
             "model_name": model_name,
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)},  }
-    
+
+        if state.get("flags") is not None:
+            result["flags"] = state["flags"]
+        if state.get("refs") is not None:
+            result["refs"] = state["refs"]
+            
+        return result
        
     return _llm_node
  

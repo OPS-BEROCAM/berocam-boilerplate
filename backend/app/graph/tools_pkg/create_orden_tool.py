@@ -421,7 +421,7 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
             else:
                 data["direccion"] = {"etiqueta": raw}
 
-    # servicios
+    # servicios (top-level)
     srv = data.get("servicios")
     if isinstance(srv, str) and srv.strip():
         data["servicios"] = [{"servicio_id": srv.strip(), "cantidad": 1}]
@@ -440,7 +440,7 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
     if isinstance(o, str) and o.strip():
         data["orden"] = {"observaciones": o.strip()}
 
-    # mapeo top-level fecha/hora/zona
+    # mapeo top-level fecha/hora/zona → orden.*
     if "fecha" in data or "hora_inicio" in data or "zona" in data or "zona_id" in data or "zona_nombre" in data:
         data.setdefault("orden", {})
         if data.get("fecha"):
@@ -463,21 +463,58 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
         if o.get("hora") and not o.get("hora_inicio"):
             o["hora_inicio"] = o.pop("hora")
 
-    # elevar servicios desde orden.* si no hay top-level
+    # [STEP2] elevar servicios desde orden.* si no hay top-level
     if isinstance(data.get("orden"), dict) and not data.get("servicios"):
         o = data["orden"]
         if "servicios" in o and o["servicios"] is not None:
-            data["servicios"] = o["servicios"]
+            norm = []
+            for it in o["servicios"] or []:
+                if isinstance(it, str):
+                    norm.append({"servicio_id": it.strip(), "cantidad": 1})
+                elif isinstance(it, dict):
+                    sid = (
+                        it.get("servicio_id")
+                        or it.get("id")
+                        or it.get("servicio")
+                        or it.get("nombre")
+                    )
+                    pu = (
+                        it.get("precio_unitario")
+                        if it.get("precio_unitario") is not None
+                        else (it.get("precio") or it.get("importe"))
+                    )
+                    if isinstance(pu, str):
+                        pu = _coerce_amount(pu)
+                    tot = it.get("total") or it.get("costo") or it.get("importe_total")
+                    if isinstance(tot, str):
+                        tot = _coerce_amount(tot)
+                    norm.append({
+                        "servicio_id": sid,
+                        "cantidad": int(it.get("cantidad") or it.get("habitaciones") or 1),
+                        "descripcion": it.get("descripcion"),
+                        "precio_unitario": pu,
+                        "total": tot,
+                    })
+            if norm:
+                data["servicios"] = norm
         elif "servicio" in o and o["servicio"] is not None:
             svc = o["servicio"]
             if isinstance(svc, list):
-                data["servicios"] = svc
+                out = []
+                for s in svc:
+                    if isinstance(s, str):
+                        out.append({"servicio_id": s.strip(), "cantidad": 1})
+                    else:
+                        sid = s.get("servicio_id") or s.get("nombre") or s.get("id") or s.get("servicio")
+                        out.append({"servicio_id": sid, "cantidad": int(s.get("cantidad") or s.get("habitaciones") or 1)})
+                data["servicios"] = out
             elif isinstance(svc, dict):
-                data["servicios"] = [svc]
+                sid = svc.get("servicio_id") or svc.get("nombre") or svc.get("id") or svc.get("servicio")
+                data["servicios"] = [{"servicio_id": sid, "cantidad": int(svc.get("cantidad") or svc.get("habitaciones") or 1)}]
             else:
                 data["servicios"] = [{"servicio_id": str(svc), "cantidad": 1}]
 
-    # mapear precio global de la orden → precio_unitario si no viene en servicios
+    # [STEP2] mapear precio global de la orden → precio_unitario si no viene en servicios
     if isinstance(data.get("orden"), dict):
         o = data["orden"]
         precio_global = o.get("precio") or o.get("importe") or o.get("precio_total")
@@ -486,12 +523,12 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
             if monto is not None:
                 for s in data["servicios"]:
                     if isinstance(s, dict) and not any(
-                        (k in s and s[k] not in (None, ""))
-                        for k in ("precio_unitario", "precio", "importe")
+                        (k in s and s[k] not in (None, "")) for k in ("precio_unitario", "precio", "importe")
                     ):
                         s["precio_unitario"] = monto
 
     return data
+
 
 
 # ========================= Servicios y zona =========================
@@ -1013,14 +1050,14 @@ class CreateOrdenTools:
             _hora_in = raw_orden.get("hora_inicio") or raw_orden.get("hora") or d_orden_any.get("hora_inicio") or d_orden_any.get("hora")
             fecha_prog = _coerce_date(_fecha_in)
             hora_prog = _coerce_time(_hora_in)
-            if not (fecha_prog and hora_prog):
-                return {
-                    "status": "need_more_data",
-                    "missing": (["orden.fecha"] if not fecha_prog else []) + (["orden.hora_inicio"] if not hora_prog else []),
-                    "message": "Necesito la fecha y la hora de inicio programadas para poder confirmar.",
-                }
+            # Reunir faltantes a la vez (fecha, hora y servicios)
+            missing_fields = []
+            if not fecha_prog:
+                missing_fields.append("orden.fecha")
+            if not hora_prog:
+                missing_fields.append("orden.hora_inicio")
 
-            # --- Servicios obligatorios antes de confirmar ---
+            service_options = []
             if not has_services:
                 rows = (
                     db.query(Servicio.nombre)
@@ -1029,13 +1066,23 @@ class CreateOrdenTools:
                     .limit(20)
                     .all()
                 )
-                options = [r[0] for r in rows]
+                service_options = [r[0] for r in rows]
+                missing_fields.append("orden.servicios")
+
+            if missing_fields:
+                # Mensaje compacto según lo que falte
+                msg_parts = []
+                if "orden.fecha" in missing_fields or "orden.hora_inicio" in missing_fields:
+                    msg_parts.append("la fecha y la hora de inicio")
+                if "orden.servicios" in missing_fields:
+                    msg_parts.append("al menos un servicio (id o nombre) y su precio/cantidad")
                 return {
                     "status": "need_more_data",
-                    "missing": ["orden.servicios"],
-                    "message": "Falta elegir al menos un servicio (id o nombre) y su precio/cantidad.",
-                    "options": options,  # el front ya sabe mostrar esta lista como sugerencias
+                    "missing": missing_fields,
+                    "message": "Faltan: " + " y ".join(msg_parts) + ".",
+                    "options": service_options if "orden.servicios" in missing_fields else [],
                 }
+
 
             
             # Preview para confirmación (no forzamos Pydantic aquí)
@@ -1058,6 +1105,32 @@ class CreateOrdenTools:
             self.log.info("create_orden_tool: PERSIST branch → resolviendo servicios")
 
         # -------- SERVICIOS --------
+        # --- safety guard: si servicios está vacío pero vienen dentro de orden, normaliza aquí también ---
+        if not kw.get("servicios") and isinstance(kw.get("orden"), dict):
+            o = kw["orden"]
+            os = o.get("servicios") or o.get("servicio")
+            if os:
+                tmp = os if isinstance(os, list) else [os]
+                norm = []
+                for it in tmp:
+                    if isinstance(it, str):
+                        norm.append({"servicio_id": it.strip(), "cantidad": 1})
+                    elif isinstance(it, dict):
+                        sid = it.get("servicio_id") or it.get("id") or it.get("servicio") or it.get("nombre")
+                        norm.append({
+                            "servicio_id": sid,
+                            "cantidad": int(it.get("cantidad") or it.get("habitaciones") or 1),
+                            "descripcion": it.get("descripcion"),
+                            "precio_unitario": (
+                                it.get("precio_unitario")
+                                if it.get("precio_unitario") is not None
+                                else (it.get("precio") or it.get("importe"))
+                            ),
+                            "total": it.get("total") or it.get("costo") or it.get("importe_total"),
+                        })
+                if norm:
+                    kw["servicios"] = norm
+
         raw_servicios = [dict(s) for s in (kw.get("servicios") or [])]
         resolved = _resolve_servicios_to_detalles(db, empresa_id, raw_servicios)
         if not resolved.get("ok"):
@@ -1439,7 +1512,13 @@ class CreateOrdenTools:
                 func=self._create_orden,
                 args_schema=CreateOrdenArgs,  # Se usa solo para la interfaz del tool
                 metadata={
-                    "allow": [["ADDR_HAS_SELECTED"], ["ADDR_HAS_ANY"], []],
+                    "allow": [
+                        ["order_available", "client_available", "address_available"],
+                        ["ADDR_HAS_SELECTED"], ["ADDR_HAS_ANY"],
+                    ],
+                    "forbid": [["awaiting_user_input", "needs_confirmation"]],
+                    "policies": ["require_orden_draft"],           
+                    "requires_refs": ["draft_orden"],              
                     "write": True,
                     "dedupe": True,
                     "needs_confirmation": False,
