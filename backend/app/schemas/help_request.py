@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict 
 
 Status = Literal["pending", "in_progress", "closed"]
-Kind = Literal["user_request", "bot_issue"]
+Kind = Literal["user_request", "bot_issue", "notification"]
 
 
 class HelpRequestBase(BaseModel):

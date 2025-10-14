@@ -19,6 +19,7 @@ export namespace HelpRequestOut {
     export enum kind {
         USER_REQUEST = 'user_request',
         BOT_ISSUE = 'bot_issue',
+        NOTIFICATION = 'notification',
     }
     export enum status {
         PENDING = 'pending',

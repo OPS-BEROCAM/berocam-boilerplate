@@ -3,8 +3,8 @@ import { BsThreeDotsVertical } from "react-icons/bs"
 import { MenuContent, MenuRoot, MenuTrigger } from "../ui/menu"
 
 import type { HelpRequestOut } from "@/client"
-import DeleteItem from "../Items/DeleteItem"
-import EditItem from "../Items/EditItem"
+import Close from "../HelpRequests/Close"
+import EditHR from "../HelpRequests/EditHR"
 
 interface HelpRequestActionMenuProps {
   item: HelpRequestOut
@@ -19,9 +19,9 @@ export const HelpRequestActionMenu = ({ item }: HelpRequestActionMenuProps) => {
         </IconButton>
       </MenuTrigger>
       <MenuContent>
-       {/*
-        <EditItem item={item} />
-        <DeleteItem id={item.id} />*/}
+        
+        <EditHR helpRequest={item} />
+        <Close helpRequest={item} />
       </MenuContent>
     </MenuRoot>
   )

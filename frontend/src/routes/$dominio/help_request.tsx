@@ -1,15 +1,4 @@
 // routes/$dominio/help_request.tsx
-// -------------------------------------------------------------
-// ✔ Scroll VERTICAL en la lista cuando haga falta (overflowY="auto").
-// ✔ HORIZONTAL: móvil/tablet (base–md): PERMITIDO; desktop (lg+): OCULTO.
-// ✔ Desktop: SIN TRUNCADO. Contenido envuelve (word-break/white-space).
-// ✔ Tabla ocupa 100% en desktop; en móvil/ipad tiene minW para permitir X-scroll.
-// ✔ Toggle de filtros con texto + unicode (► / ▼), sin icon libraries.
-// ✔ Chakra UI v3: Collapsible (no existe Collapse).
-// ✔ Paginación fija abajo; su contenedor admite X-scroll en pantallas pequeñas.
-// ✔ TanStack Router: paginación en querystring (page).
-// -------------------------------------------------------------
-
 import {
   Box,
   Button,
@@ -23,7 +12,8 @@ import {
   Table,
   Text,
   VStack,
-  chakra,
+  Icon,
+  Popover,
 } from "@chakra-ui/react"
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -40,49 +30,55 @@ import {
   PaginationPrevTrigger,
   PaginationRoot,
 } from "@/components/ui/pagination"
+import { Checkbox } from "@/components/ui/checkbox"
 import { DominioLayoutRoute } from "./_layout"
+import { FiChevronDown, FiSearch } from "react-icons/fi"
 
-/* -------------------------------------------------------------
-   Búsqueda en URL (paginación)
-------------------------------------------------------------- */
+/* Paginación en querystring */
 const itemsSearchSchema = z.object({
   page: z.number().catch(1),
 })
 
-/* -------------------------------------------------------------
-   Helpers base
-------------------------------------------------------------- */
-const HtmlSelect = chakra("select")
-const PER_PAGE = 5
+/* Traducciones visuales */
+const KIND_LABELS: Record<string, string> = {
+  user_request: "Solicitud de usuario",
+  bot_issue: "Incidencia del bot",
+  notification: "Notificación",
+}
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente",
+  in_progress: "En curso",
+  closed: "Cerrada",
+}
+const tKind = (k?: string | null) => (k ? (KIND_LABELS[k] ?? k) : "N/A")
+const tStatus = (s?: string | null) => (s ? (STATUS_LABELS[s] ?? s) : "N/A")
 
-function getHRQueryOptions({ page }: { page: number }) {
-  return {
-    queryFn: () =>
-      HelpRequestsService.helpRequestsListHelpRequests(
-        undefined, // userQ
-        undefined, // canal
-        undefined, // rango fecha
-        true,      // solo abiertas (ejemplo)
-        "created_at",
-        "desc",
-        PER_PAGE,
-        (page - 1) * PER_PAGE
-      ),
-    queryKey: ["helpRequests", { page, perPage: PER_PAGE }],
+/* Helpers */
+const PER_PAGE = 5
+function fmtDateTime(iso?: string) {
+  if (!iso) return "—"
+  try {
+    return new Date(iso).toLocaleString()
+  } catch {
+    return iso
   }
 }
 
-/* -------------------------------------------------------------
-   Tipos de filtros (UI)
-------------------------------------------------------------- */
-type SessionFilters = {
-  userQ?: string
-  canal?: string | "all"
-  from?: string // YYYY-MM-DD (local)
-  to?: string   // YYYY-MM-DD (local)
+function canalIdFromQuery(q?: string) {
+  const s = (q ?? "").trim()
+  return /^\d+$/.test(s) ? s : undefined
 }
 
-/** YYYY-MM-DD en zona local del cliente */
+/* Filtros UI → firma autogenerada */
+type SessionFilters = {
+  sessionId?: string
+  userQ?: string
+  statuses?: Array<"pending" | "in_progress" | "closed">
+  kinds?: Array<"user_request" | "bot_issue" | "notification">
+  from?: string
+  to?: string
+}
+
 function todayLocalYMD(): string {
   const now = new Date()
   const y = now.getFullYear()
@@ -91,9 +87,6 @@ function todayLocalYMD(): string {
   return `${y}-${m}-${d}`
 }
 
-/* -------------------------------------------------------------
-   Ruta (declarada antes de hooks que la usan)
-------------------------------------------------------------- */
 export const DominioHelpRequestsRoute = createRoute({
   path: "/help_request",
   component: HelpRequest,
@@ -101,9 +94,220 @@ export const DominioHelpRequestsRoute = createRoute({
   validateSearch: (search) => itemsSearchSchema.parse(search),
 })
 
-/* -------------------------------------------------------------
-   Barra de filtros (colapsable con Chakra v3 Collapsible)
-------------------------------------------------------------- */
+/* Normalizadores */
+const normStr = (v?: string) => {
+  const s = (v ?? "").trim()
+  return s.length ? s : undefined
+}
+const normArr = <T,>(v?: T[]) => (v && v.length ? v : undefined)
+
+/* Query options con firma autogenerada */
+function getHRQueryOptions({
+  page,
+  filters,
+}: {
+  page: number
+  filters: SessionFilters
+}) {
+  const sessionId = normStr(filters.sessionId)
+  const userQ = normStr(filters.userQ)
+  const canalId = canalIdFromQuery(filters.userQ) // deducido del campo Usuario
+  const statusIn = normArr(filters.statuses)
+  const kindIn = normArr(filters.kinds)
+  const dateFrom = normStr(filters.from)
+  const dateTo = normStr(filters.to)
+
+  return {
+    queryFn: () =>
+      HelpRequestsService.helpRequestsListHelpRequests(
+        sessionId ?? null,
+        userQ ?? null,
+        canalId ?? null,
+        (statusIn as Array<"pending" | "in_progress" | "closed"> | null) ?? null,
+        (kindIn as Array<"user_request" | "bot_issue" | "notification"> | null) ?? null,
+        false, // notClosed eliminado en la UI
+        dateFrom ?? null,
+        dateTo ?? null,
+        "created_at",
+        "desc",
+        PER_PAGE,
+        (page - 1) * PER_PAGE
+      ),
+    queryKey: [
+      "helpRequests",
+      {
+        page,
+        perPage: PER_PAGE,
+        sessionId: sessionId ?? "",
+        userQ: userQ ?? "",
+        canalId: canalId ?? "",
+        statusIn: statusIn ?? [],
+        kindIn: kindIn ?? [],
+        dateFrom: dateFrom ?? "",
+        dateTo: dateTo ?? "",
+        orderBy: "created_at",
+        orderDir: "desc",
+      },
+    ],
+    placeholderData: (prev: any) => prev,
+    keepPreviousData: true,
+  }
+}
+
+/* Opciones */
+const STATUS_OPTIONS = [
+  { id: "pending", descripcion: "Pendiente" },
+  { id: "in_progress", descripcion: "En curso" },
+  { id: "closed", descripcion: "Cerrada" },
+]
+const KIND_OPTIONS = [
+  { id: "user_request", descripcion: "Solicitud de usuario" },
+  { id: "bot_issue", descripcion: "Incidencia del bot" },
+  { id: "notification", descripcion: "Notificación" },
+]
+
+/* Multi-select buscable y compacto */
+function MultiSelectFilter({
+  label,
+  placeholder,
+  options,
+  value,
+  onChange,
+  minW = "180px",
+}: {
+  label: string
+  placeholder?: string
+  options: { id: string; descripcion: string }[]
+  value: string[]
+  onChange: (vals: string[]) => void
+  minW?: string | number
+}) {
+  const [query, setQuery] = useState("")
+
+  const filtered = options.filter((o) =>
+    o.descripcion.toLowerCase().includes(query.toLowerCase())
+  )
+
+  const toggle = (id: string, next?: boolean) => {
+    const has = value.includes(id)
+    const shouldAdd = next !== undefined ? next : !has
+    onChange(shouldAdd ? [...value, id] : value.filter((v) => v !== id))
+  }
+
+  const toBool = (next: unknown): boolean => {
+    if (typeof next === "boolean") return next
+    if (typeof next === "string") return next === "true"
+    if (next && typeof next === "object" && "checked" in (next as any)) {
+      return !!(next as any).checked
+    }
+    if (next === "indeterminate") return false
+    return next === true
+  }
+
+  const firstLabel =
+    value.length > 0
+      ? options.find((o) => o.id === value[0])?.descripcion ?? value[0]
+      : undefined
+  const extra = Math.max(0, value.length - 1)
+
+  return (
+    <Box minW={minW} whiteSpace="normal">
+      <Text mb={1} color="gray.600" fontSize="sm">
+        {label}
+      </Text>
+
+      <Popover.Root>
+        <Popover.Trigger>
+          <Button variant="outline" size="sm" w="full">
+            <HStack w="full" justify="space-between">
+              <HStack
+                gap={1.5}
+                flexWrap="nowrap"
+                maxW="calc(100% - 18px)"
+                css={{ overflow: "hidden" }}
+              >
+                {value.length === 0 ? (
+                  <Text
+                    color="gray.500"
+                    css={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      display: "block",
+                    }}
+                  >
+                    {placeholder ?? "Selecciona..."}
+                  </Text>
+                ) : (
+                  <Text
+                    css={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      display: "block",
+                    }}
+                    fontSize="sm"
+                  >
+                    {extra > 0 ? `${firstLabel} +${extra}` : firstLabel}
+                  </Text>
+                )}
+              </HStack>
+              <Icon as={FiChevronDown} />
+            </HStack>
+          </Button>
+        </Popover.Trigger>
+
+        <Popover.Positioner>
+          <Popover.Content w={{ base: "xs", sm: "sm", md: "md" }}>
+            <Popover.Body>
+              <HStack mb={2}>
+                <Icon as={FiSearch} />
+                <Input
+                  size="sm"
+                  placeholder="Buscar..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </HStack>
+
+              <Box maxH="240px" overflowY="auto" pr={1}>
+                {filtered.length === 0 ? (
+                  <Text color="gray.500" fontSize="sm">
+                    Sin resultados
+                  </Text>
+                ) : (
+                  filtered.map((opt) => (
+                    <HStack key={opt.id} py={1}>
+                      <Checkbox
+                        checked={value.includes(opt.id)}
+                        onCheckedChange={(next) => toggle(opt.id, toBool(next))}
+                      >
+                        {opt.descripcion}
+                      </Checkbox>
+                    </HStack>
+                  ))
+                )}
+              </Box>
+
+              <HStack mt={3} justify="space-between">
+                <Button size="xs" variant="ghost" onClick={() => onChange([])}>
+                  Limpiar
+                </Button>
+                <Popover.CloseTrigger asChild>
+                  <Button size="xs" variant="subtle">
+                    Hecho
+                  </Button>
+                </Popover.CloseTrigger>
+              </HStack>
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Popover.Root>
+    </Box>
+  )
+}
+
+/* Barra de filtros: Desktop (lg+) una línea, Móvil/Tablet grid */
 function FilterBar({
   value,
   onChange,
@@ -122,119 +326,183 @@ function FilterBar({
   return (
     <Collapsible.Root open={isOpen}>
       <Collapsible.Content>
+        {/* Desktop (lg+): una línea compacta */}
         <Box
+          display={{ base: "none", lg: "block" }}
           py={3}
-          display="grid"
-          gridTemplateColumns={{ base: "1fr", md: "2fr 1fr 1fr 1fr auto" }}
-          gap={3}
-          alignItems="end"
+          overflowX="auto"
+          css={{ "&::-webkit-scrollbar": { height: "6px" } }}
         >
-          {/* Búsqueda */}
-          <Box>
-            <Text mb={1} color="gray.600" fontSize="sm">
-              Usuario
-            </Text>
-            <Input
-              placeholder="Nombre, email, teléfono..."
-              value={v.userQ ?? ""}
-              onChange={(e) =>
-                onChange({ ...v, userQ: (e.target as HTMLInputElement).value })
-              }
-              size="sm"
-              borderColor="gray.300"
+          <HStack align="end" gap={2} whiteSpace="nowrap" w="max-content">
+            <Box minW="300px" whiteSpace="normal">
+              <Text mb={1} color="gray.600" fontSize="sm">
+                Usuario
+              </Text>
+              <Input
+                placeholder="Nombre, email, apellidos o canal_id numérico"
+                value={v.userQ ?? ""}
+                onChange={(e) =>
+                  onChange({ ...v, userQ: (e.target as HTMLInputElement).value })
+                }
+                size="sm"
+                borderColor="gray.300"
+              />
+            </Box>
+
+            <MultiSelectFilter
+              label="Estados"
+              placeholder="Todos"
+              options={STATUS_OPTIONS}
+              value={v.statuses ?? []}
+              onChange={(vals) => onChange({ ...v, statuses: vals as any })}
+              minW="180px"
             />
-          </Box>
 
-          {/* Canal */}
-          <Box>
-            <Text mb={1} color="gray.600" fontSize="sm">
-              Canal
-            </Text>
-            <HtmlSelect
-              value={v.canal ?? "all"}
-              onChange={(e) =>
-                onChange({
-                  ...v,
-                  canal: (e.target as HTMLSelectElement).value as any,
-                })
-              }
-              p={2}
-              borderWidth="1px"
-              borderRadius="md"
-              borderColor="gray.300"
-              width="100%"
-            >
-              <option value="all">Todos</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="web">Web</option>
-              <option value="voz">Voz</option>
-              <option value="email">Email</option>
-            </HtmlSelect>
-          </Box>
-
-          {/* Desde */}
-          <Box>
-            <Text mb={1} color="gray.600" fontSize="sm">
-              Desde (fecha)
-            </Text>
-            <Input
-              type="date"
-              value={v.from ?? ""}
-              onChange={(e) =>
-                onChange({ ...v, from: (e.target as HTMLInputElement).value })
-              }
-              size="sm"
-              borderColor="gray.300"
+            <MultiSelectFilter
+              label="Tipo"
+              placeholder="Todos"
+              options={KIND_OPTIONS}
+              value={v.kinds ?? []}
+              onChange={(vals) => onChange({ ...v, kinds: vals as any })}
+              minW="180px"
             />
-          </Box>
 
-          {/* Hasta */}
-          <Box>
-            <Text mb={1} color="gray.600" fontSize="sm">
-              Hasta (fecha)
-            </Text>
-            <Input
-              type="date"
-              value={v.to ?? ""}
-              onChange={(e) =>
-                onChange({ ...v, to: (e.target as HTMLInputElement).value })
-              }
-              size="sm"
-              borderColor="gray.300"
-            />
-          </Box>
+            <Box minW="140px" whiteSpace="normal">
+              <Text mb={1} color="gray.600" fontSize="sm">
+                Desde
+              </Text>
+              <Input
+                type="date"
+                value={v.from ?? ""}
+                onChange={(e) => onChange({ ...v, from: (e.target as HTMLInputElement).value })}
+                size="sm"
+                borderColor="gray.300"
+              />
+            </Box>
 
-          {/* Acciones */}
-          <HStack gap={2} justifyContent={{ base: "flex-start", md: "flex-end" }}>
-            <Button size="sm" variant="solid" onClick={onSubmit}>
-              Buscar
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onReset}>
-              Limpiar
-            </Button>
+            <Box minW="140px" whiteSpace="normal">
+              <Text mb={1} color="gray.600" fontSize="sm">
+                Hasta
+              </Text>
+              <Input
+                type="date"
+                value={v.to ?? ""}
+                onChange={(e) => onChange({ ...v, to: (e.target as HTMLInputElement).value })}
+                size="sm"
+                borderColor="gray.300"
+              />
+            </Box>
+
+            <HStack gap={2} align="center" justify="flex-end">
+              <Button size="sm" variant="solid" onClick={onSubmit}>
+                Buscar
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onReset}>
+                Limpiar
+              </Button>
+            </HStack>
           </HStack>
         </Box>
 
-        {/* Separador ligero (sin Divider) */}
-        <Box w="full" borderTopWidth="1px" borderColor="gray.200" />
+        {/* Móvil/Tablet (base–md): grid sin scroll horizontal */}
+        <Box display={{ base: "block", lg: "none" }} py={3}>
+          <Box
+            display="grid"
+            gridTemplateColumns={{ base: "1fr", sm: "1fr 1fr" }}
+            gap={3}
+            alignItems="end"
+          >
+            <Box>
+              <Text mb={1} color="gray.600" fontSize="sm">
+                Usuario
+              </Text>
+              <Input
+                placeholder="Nombre, email, apellidos o canal_id numérico"
+                value={v.userQ ?? ""}
+                onChange={(e) =>
+                  onChange({ ...v, userQ: (e.target as HTMLInputElement).value })
+                }
+                size="sm"
+                borderColor="gray.300"
+              />
+            </Box>
+
+            <MultiSelectFilter
+              label="Estados"
+              placeholder="Todos"
+              options={STATUS_OPTIONS}
+              value={v.statuses ?? []}
+              onChange={(vals) => onChange({ ...v, statuses: vals as any })}
+              minW="unset"
+            />
+
+            <MultiSelectFilter
+              label="Tipo"
+              placeholder="Todos"
+              options={KIND_OPTIONS}
+              value={v.kinds ?? []}
+              onChange={(vals) => onChange({ ...v, kinds: vals as any })}
+              minW="unset"
+            />
+
+            <Box>
+              <Text mb={1} color="gray.600" fontSize="sm">
+                Desde
+              </Text>
+              <Input
+                type="date"
+                value={v.from ?? ""}
+                onChange={(e) => onChange({ ...v, from: (e.target as HTMLInputElement).value })}
+                size="sm"
+                borderColor="gray.300"
+              />
+            </Box>
+
+            <Box>
+              <Text mb={1} color="gray.600" fontSize="sm">
+                Hasta
+              </Text>
+              <Input
+                type="date"
+                value={v.to ?? ""}
+                onChange={(e) => onChange({ ...v, to: (e.target as HTMLInputElement).value })}
+                size="sm"
+                borderColor="gray.300"
+              />
+            </Box>
+
+            <HStack gap={3} align="center" justify="flex-start">
+              <Button size="sm" variant="solid" onClick={onSubmit}>
+                Buscar
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onReset}>
+                Limpiar
+              </Button>
+            </HStack>
+          </Box>
+
+          <Box w="full" borderTopWidth="1px" borderColor="gray.200" mt={3} />
+        </Box>
       </Collapsible.Content>
     </Collapsible.Root>
   )
 }
 
-/* -------------------------------------------------------------
-   Tabla de items (scroll vertical; X responsive para móvil/tablet)
-------------------------------------------------------------- */
+/* Tabla + paginación */
 function ItemsTable() {
   const HOY = useMemo(() => todayLocalYMD(), [])
 
   const [fDraft, setFDraft] = useState<SessionFilters>({
-    canal: "all",
+    userQ: "",
+    statuses: [],
+    kinds: [],
     from: HOY,
     to: HOY,
   })
   const [fApplied, setFApplied] = useState<SessionFilters>({
-    canal: "all",
+    userQ: "",
+    statuses: [],
+    kinds: [],
     from: HOY,
     to: HOY,
   })
@@ -242,7 +510,13 @@ function ItemsTable() {
   const [filtersOpen, setFiltersOpen] = useState(true)
   const applyFilters = () => setFApplied(fDraft)
   const resetFilters = () => {
-    const base = { canal: "all" as const, userQ: "", from: HOY, to: HOY }
+    const base: SessionFilters = {
+      userQ: "",
+      statuses: [],
+      kinds: [],
+      from: HOY,
+      to: HOY,
+    }
     setFDraft(base)
     setFApplied(base)
   }
@@ -253,10 +527,9 @@ function ItemsTable() {
   const setPage = (nextPage: number) =>
     navigate({ search: (prev: ItemsSearch) => ({ ...prev, page: nextPage }) })
 
-  const { data, isLoading, isPlaceholderData } = useQuery({
-    ...getHRQueryOptions({ page }),
-    placeholderData: (prev) => prev,
-  })
+  const { data, isLoading, isPlaceholderData } = useQuery(
+    getHRQueryOptions({ page, filters: fApplied })
+  )
 
   const items = data?.data ?? []
   const count = data?.count ?? 0
@@ -265,7 +538,6 @@ function ItemsTable() {
 
   return (
     <Flex direction="column" gap={2} h="full">
-      {/* Toggle filtros (solo texto) */}
       <HStack justify="space-between" align="center">
         <Button
           size="sm"
@@ -281,7 +553,6 @@ function ItemsTable() {
         </Button>
       </HStack>
 
-      {/* Barra de filtros */}
       <FilterBar
         value={fDraft}
         onChange={setFDraft}
@@ -296,17 +567,11 @@ function ItemsTable() {
         isOpen={filtersOpen}
       />
 
-      {/* Contenedor de la lista:
-          - Vertical: auto (aparece si hay overflow).
-          - Horizontal:
-              base–md: auto  (permite X-scroll en móvil/iPad)  ★
-              lg+:    hidden (sin X-scroll en desktop)         ★
-      */}
       <Box
         flex="1 1 0"
         minH={0}
         overflowY="auto"
-        overflowX={{ base: "auto", md: "auto", lg: "hidden" }}  // ★
+        overflowX={{ base: "auto", md: "auto", lg: "hidden" }}
         borderWidth="1px"
         borderRadius="md"
       >
@@ -314,29 +579,22 @@ function ItemsTable() {
           <EmptyState.Root>
             <EmptyState.Content>
               <VStack textAlign="center">
-                <EmptyState.Title>
-                  No se han registrado nuevas solicitudes
-                </EmptyState.Title>
-                <EmptyState.Description>
-                  La actividad del chatbot está controlada
-                </EmptyState.Description>
+                <EmptyState.Title>No se han registrado nuevas solicitudes</EmptyState.Title>
+                <EmptyState.Description>La actividad del chatbot está controlada</EmptyState.Description>
               </VStack>
             </EmptyState.Content>
           </EmptyState.Root>
         ) : (
-          // En pantallas pequeñas damos una anchura mínima para que
-          // aparezca el scroll horizontal y no se "corten" columnas.  ★
-          <Box minW={{ base: "720px", md: "880px", lg: "100%" }}>          {/* ★ */}
+          <Box minW={{ base: "720px", md: "880px", lg: "100%" }}>
             <Table.Root
               size={{ base: "sm", md: "md" }}
-              w={{ base: "max-content", md: "max-content", lg: "100%" }}   // ★
+              w={{ base: "max-content", md: "max-content", lg: "100%" }}
               tableLayout="auto"
             >
-              {/* Cabecera sticky */}
               <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                 <Table.Row>
                   <Table.ColumnHeader>Fecha de Creación</Table.ColumnHeader>
-                  <Table.ColumnHeader>Usuario</Table.ColumnHeader>
+                  <Table.ColumnHeader>Tipo</Table.ColumnHeader>
                   <Table.ColumnHeader>Descripción</Table.ColumnHeader>
                   <Table.ColumnHeader>Estado</Table.ColumnHeader>
                   <Table.ColumnHeader>Comentarios</Table.ColumnHeader>
@@ -348,10 +606,10 @@ function ItemsTable() {
                 {items.map((item: any) => (
                   <Table.Row key={item.id} opacity={isPlaceholderData ? 0.5 : 1}>
                     <Table.Cell whiteSpace="normal" wordBreak="break-word">
-                      {item.created_at}
+                      {fmtDateTime(item.created_at)}
                     </Table.Cell>
                     <Table.Cell whiteSpace="normal" wordBreak="break-word">
-                      {item.kind}
+                      {tKind(item.kind)}
                     </Table.Cell>
                     <Table.Cell
                       color={!item.summary ? "gray" : "inherit"}
@@ -365,7 +623,7 @@ function ItemsTable() {
                       whiteSpace="normal"
                       wordBreak="break-word"
                     >
-                      {item.status || "N/A"}
+                      {tStatus(item.status)}
                     </Table.Cell>
                     <Table.Cell
                       color={!item.comments ? "gray" : "inherit"}
@@ -385,9 +643,6 @@ function ItemsTable() {
         )}
       </Box>
 
-      {/* Paginación fija al fondo visible.
-         En pantallas pequeñas dejamos X-scroll en la propia fila
-         de paginación para que no se oculten los indicadores.       ★ */}
       <Box
         flexShrink={0}
         position="sticky"
@@ -397,7 +652,7 @@ function ItemsTable() {
         py={2}
         zIndex={1}
       >
-        <Box overflowX={{ base: "auto", md: "auto", lg: "visible" }} whiteSpace="nowrap"> {/* ★ */}
+        <Box overflowX={{ base: "auto", md: "auto", lg: "visible" }} whiteSpace="nowrap">
           <Flex justifyContent="flex-end" minW="fit-content">
             <PaginationRoot
               count={count}
@@ -417,9 +672,7 @@ function ItemsTable() {
   )
 }
 
-/* -------------------------------------------------------------
-   Página (layout de altura completa)
-------------------------------------------------------------- */
+/* Página */
 function HelpRequest() {
   return (
     <Container maxW="full" px={{ base: 3, md: 6 }} h="100dvh">
@@ -436,3 +689,4 @@ function HelpRequest() {
 }
 
 export default HelpRequest
+

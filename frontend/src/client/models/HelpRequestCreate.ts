@@ -13,6 +13,7 @@ export namespace HelpRequestCreate {
     export enum kind {
         USER_REQUEST = 'user_request',
         BOT_ISSUE = 'bot_issue',
+        NOTIFICATION = 'notification',
     }
 }
 

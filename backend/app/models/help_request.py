@@ -47,7 +47,7 @@ class HelpRequest(Base):
     # 📄 Datos
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     comments: Mapped[str] = mapped_column(Text, nullable=True, default=None)
-    kind: Mapped[str] = mapped_column(String(20), nullable=False)   # 'user_request' | 'bot_issue'
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)   # 'user_request' | 'bot_issue'| 'notification' | ...
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
 
     # ⏱️ Trazas

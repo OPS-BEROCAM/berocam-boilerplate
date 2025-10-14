@@ -931,12 +931,12 @@ class CreateOrdenTools:
                             {
                                 "field": "cliente.id",
                                 "label": "Selecciona el cliente",
-                                "ask": "¿Qué cliente quieres usar?",
+                                "ask": "¿Qué cuenta de facturación quieres usar?",
                                 "format": "uuid",
                                 "options": clientes_opts,
                             }
                         ],
-                        "message": "He encontrado varios clientes que podrían encajar. Elige uno.",
+                        "message": "He encontrado varias cuentas de facturación que podrían encajar. Elige uno.",
                     }
                 else:
                     missing_min = []
@@ -948,7 +948,7 @@ class CreateOrdenTools:
                         return {
                             "status": "need_more_data",
                             "missing": missing_min,
-                            "message": "Faltan datos mínimos del cliente (nombre y email) o elige un cliente existente.",
+                            "message": "Faltan datos mínimos de la cuenta (nombre y email) o elige una cuenta existente.",
                         }
 
             # Determina cliente_id para dir
@@ -986,7 +986,7 @@ class CreateOrdenTools:
                                     "options": dir_opts,
                                 }
                             ],
-                            "message": "Este cliente tiene varias direcciones. Elige una.",
+                            "message": "Elige una dirección.",
                         }
                     else:
                         # pedir mínimos para crear

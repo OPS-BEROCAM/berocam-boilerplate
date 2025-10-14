@@ -60,7 +60,7 @@ const AddHelpRequest = () => {
   }*/
   const mutation = useMutation({
     mutationFn: (data: HelpRequestCreate) =>
-      HelpRequestsService.helpRequestsCrearHelpRequest(
+      HelpRequestsService.helpRequestsCreateHelpRequest(
        data),
     onSuccess: () => {
       showSuccessToast("Solicitud de ayuda creada correctamente.")

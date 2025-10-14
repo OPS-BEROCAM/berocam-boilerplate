@@ -32,12 +32,88 @@ from app.schemas.help_request import (
     HelpRequestUpdate,      # incluye status? -> se gestiona dentro del PUT
 )
 
+from datetime import date, datetime, time
+from typing import Optional, List, Literal
+from app.schemas.help_request import Status as StatusLit, Kind as KindLit
+
 router = APIRouter(prefix="/help-requests", tags=["help-requests"])
 
+
+def _to_dt_start(d: Optional[date]) -> Optional[datetime]:
+    return datetime.combine(d, time.min) if d else None
+
+def _to_dt_end(d: Optional[date]) -> Optional[datetime]:
+    return datetime.combine(d, time.max) if d else None
 
 # --------------------------------------------------------------------------- LIST
 @router.get("/", response_model=HelpRequestsOut)
 def list_help_requests(
+    # --- filtros opcionales ---
+    session_id: Optional[UUID] = Query(None, description="Filtrar por sesión"),
+    user_q: Optional[str] = Query(
+        None,
+        description="Busca en usuario (email, nombre, apellidos) o canal_id asociado",
+    ),
+    canal_id: Optional[str] = Query(
+        None, description="Coincidencia exacta con usuarios_canal.canal_id"
+    ),
+    status_in: Optional[List[StatusLit]] = Query(
+        None,
+        alias="status_in",
+        description="Lista de estados: pending|in_progress|closed",
+    ),
+    kind_in: Optional[List[KindLit]] = Query(
+        None,
+        alias="kind_in",
+        description="Lista de tipos: user_request|bot_issue|notification",
+    ),
+    not_closed: bool = Query(
+        False, description="Si True y no hay status_in, excluye 'closed'"
+    ),
+    date_from: Optional[date] = Query(None, description="YYYY-MM-DD (created_at >=)"),
+    date_to: Optional[date]   = Query(None, description="YYYY-MM-DD (created_at <=)"),
+
+    # --- orden y paginación ---
+    order_by: Literal["created_at", "updated_at"] = Query("created_at"),
+    order_dir: Literal["asc", "desc"] = Query("desc"),
+    limit: int = Query(100, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
+
+    # --- dependencias ---
+    empresa: Empresa = Depends(get_empresa_actual),
+    db: Session = Depends(get_db),
+):
+    """
+    Listado único con filtros opcionales.
+
+    - `user_q`: busca en usuario (email, nombre, apellidos) **o** en `usuarios_canal.canal_id`.
+    - `status_in` / `kind_in`: listas de filtros; si no se pasan, no filtran.
+    - `not_closed`: si es True y no se pasó `status_in`, excluye `closed`.
+    - `date_from` / `date_to`: rango sobre `created_at` (incluyente).
+    """
+    items, total = crud_help_request.list(
+        db,
+        empresa_id=empresa.id,
+        session_id=session_id,
+        user_q=user_q,
+        canal_id=canal_id,
+        status_in=status_in,
+        kind_in=kind_in,
+        exclude_closed=(not status_in) and bool(not_closed),
+        created_from=_to_dt_start(date_from),
+        created_to=_to_dt_end(date_to),
+        order_by=order_by,
+        order_dir=order_dir,
+        limit=limit,
+        offset=offset,
+        with_count=True,
+    )
+    return HelpRequestsOut(data=items, count=total)
+
+
+# --------------------------------------------------------------------------- LIST
+@router.get("/l2", response_model=HelpRequestsOut)
+def list_help_requests2(
     # --- filtros opcionales ---
     session_id: Optional[UUID] = Query(None, description="Filtrar por sesión"),
     status_: Optional[str] = Query(None, alias="status", description="pending | in_progress | closed"),

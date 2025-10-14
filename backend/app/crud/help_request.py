@@ -1,4 +1,4 @@
-# app/crud/crud_help_request.py
+# app/crud/help_request.py
 """
 CRUD compacto y documentado para gestionar `HelpRequest`.
 
@@ -29,11 +29,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional, Tuple, Sequence
 from uuid import UUID
+from sqlalchemy import or_, and_
+
 
 from sqlalchemy import select, and_, func, asc, desc
 from sqlalchemy.orm import Session
 
 from app.models.help_request import HelpRequest
+from app.models.usuario_canal import UsuarioCanal
+from app.models.user import User
 from app.schemas.help_request import (
     HelpRequestCreate,        # session_id, user_id|None, empresa_id, summary, kind
     HelpRequestUpdate,        # summary?, kind?, status?
@@ -52,8 +56,64 @@ class CRUDHelpRequest:
         """Recupera una solicitud por su ID."""
         return db.get(HelpRequest, help_request_id)
 
-    # -------------------------------------------------------------- LIST (único)
+
     def list(
+            self, db, *, empresa_id, session_id=None, user_q=None, canal_id=None,
+            status_in=None, kind_in=None, exclude_closed=False,
+            created_from=None, created_to=None,
+            order_by="created_at", order_dir="desc",
+            limit=100, offset=0, with_count=False,
+        ):
+            q = db.query(HelpRequest).filter(HelpRequest.empresa_id == empresa_id)
+
+            if session_id:
+                q = q.filter(HelpRequest.session_id == session_id)
+
+            if user_q:
+                # join a usuario y usuarios_canal
+                q = q.join(HelpRequest.user, isouter=True)
+                q = q.join(UsuarioCanal, UsuarioCanal.user_id == HelpRequest.user_id, isouter=True)
+                like = f"%{user_q.strip()}%"
+                q = q.filter(
+                    or_(
+                        User.email.ilike(like),
+                        User.nombre.ilike(like),
+                        User.apellido_1.ilike(like),
+                        User.apellido_2.ilike(like),
+                        UsuarioCanal.canal_id.ilike(like),  # exacto si es id numérico/cadena
+                    )
+                )
+
+            if canal_id:
+                q = q.join(UsuarioCanal, UsuarioCanal.user_id == HelpRequest.user_id, isouter=True)
+                q = q.filter(UsuarioCanal.canal_id == canal_id)
+
+            if status_in:
+                q = q.filter(HelpRequest.status.in_(status_in))
+            elif exclude_closed:
+                q = q.filter(HelpRequest.status != "closed")
+
+            if kind_in:
+                q = q.filter(HelpRequest.kind.in_(kind_in))
+
+            if created_from:
+                q = q.filter(HelpRequest.created_at >= created_from)
+            if created_to:
+                q = q.filter(HelpRequest.created_at <= created_to)
+
+            # orden
+            col = HelpRequest.updated_at if order_by == "updated_at" else HelpRequest.created_at
+            q = q.order_by(col.asc() if order_dir == "asc" else col.desc())
+
+            if with_count:
+                total = q.count()
+            else:
+                total = None
+
+            rows = q.offset(offset).limit(limit).all()
+            return rows, total
+    # -------------------------------------------------------------- LIST (único)
+    def list2(
         self,
         db: Session,
         *,

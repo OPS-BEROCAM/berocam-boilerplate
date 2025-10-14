@@ -5,7 +5,7 @@
 export type HelpRequestUpdate = {
     summary?: (string | null);
     comments?: (string | null);
-    kind?: ('user_request' | 'bot_issue' | null);
+    kind?: ('user_request' | 'bot_issue' | 'notification' | null);
     status?: ('pending' | 'in_progress' | 'closed' | null);
     user_id?: (string | null);
     updated_by_id?: (string | null);
