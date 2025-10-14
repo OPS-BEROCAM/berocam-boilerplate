@@ -188,9 +188,23 @@ def build_llm_ctx(state: Dict) -> Dict:
      
     views = _build_views(state)  # {"address": {...}, ...}
      
+    # === exponer la indicación del turno anterior ===
+    lti = (state.get("refs") or {}).get("last_turn_indication")
+    if isinstance(lti, dict) and lti.get("text"):
+        last_turn_indication = _sanitize(
+            {
+                "text": str(lti.get("text", "")),
+                "from_tool": lti.get("from_tool"),
+                "ts": lti.get("ts"),
+            },
+            max_str=300,
+        )
+    else:
+        last_turn_indication = None
+    # =======================================================
     meta = state.get("meta") or {}
 
-    llm_ctx = {"pending_info": pending_info, "views": views or None,}
+    llm_ctx = {"pending_info": pending_info, "views": views or None,"last_turn_indication": last_turn_indication,}
     logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5))
     return  llm_ctx
 

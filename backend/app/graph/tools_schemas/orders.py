@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import List, Optional, Union
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 from uuid import UUID
 from datetime import date, time, datetime
 
@@ -43,11 +43,45 @@ class DireccionIn(BaseModel):
     codigo_postal: Optional[str] = None
 
 class DetalleServicioIn(BaseModel):
+    # Requerido, pero lo rellenamos automáticamente si llega como id/servicio/nombre
     servicio_id: Union[UUID, str] = Field(..., description="UUID del servicio o nombre exacto del catálogo")
+
+    # El resto igual que antes, pero permitimos también str para no romper si llega 'RD$ 3,200'
     cantidad: int = 1
     descripcion: Optional[str] = None
-    precio_unitario: Optional[float] = 0.0
-    total: Optional[float] = 0.0
+    precio_unitario: Optional[Union[float, str]] = 0.0
+    total: Optional[Union[float, str]] = 0.0
+
+    # Acepta claves extra (p. ej. 'id', 'servicio', 'nombre', 'precio', 'importe')
+    model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _map_aliases(cls, values):
+        """
+        Si no viene 'servicio_id', mapear desde 'id' | 'servicio' | 'nombre'.
+        También tolera payloads con 'precio'/'importe' en lugar de 'precio_unitario'/'total'.
+        """
+        if isinstance(values, dict):
+            # servicio_id ← id|servicio|nombre
+            if "servicio_id" not in values:
+                for alias in ("id", "servicio", "nombre"):
+                    if values.get(alias) not in (None, ""):
+                        values["servicio_id"] = values[alias]
+                        break
+
+            # Normaliza importes si llegan con otros nombres
+            if "precio_unitario" not in values and values.get("precio") is not None:
+                values["precio_unitario"] = values["precio"]
+            if "precio_unitario" not in values and values.get("importe") is not None:
+                values["precio_unitario"] = values["importe"]
+            if "total" not in values and values.get("importe_total") is not None:
+                values["total"] = values["importe_total"]
+            if "total" not in values and values.get("costo") is not None:
+                values["total"] = values["costo"]
+
+        return values
+
 
 class OrdenIn(BaseModel):
     observaciones: Optional[str] = None

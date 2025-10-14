@@ -19,6 +19,8 @@ from app.graph.nodes.safe_tools_node import safe_tools_node_factory
 from app.graph.nodes.summary_node import summary_node_factory
 from app.graph.make_tools import make_tools
 
+from app.graph.tools_pkg.upsert_drafts_tools import build_tools as build_draft_tools
+
 import re
 import logging
 logger = logging.getLogger(__name__)
@@ -100,6 +102,24 @@ def get_tools_from_state(state: LGState):
                         flags=ctx["flags"],
                         timezone=ctx["timezone"],
                         logger = ctx["logger"])
+    
+    try:
+        draft_tools = build_draft_tools(ctx)  # usa db/empresa_id del ctx
+        if isinstance(permitidas, dict):
+            for t in draft_tools:
+                name = getattr(t, "name", type(t).__name__)
+                if name not in permitidas:
+                    permitidas[name] = t
+        else:
+            # fallback si permitidas no es dict
+            existing = {getattr(t, "name", type(t).__name__): True for t in (permitidas or [])}
+            for t in draft_tools:
+                name = getattr(t, "name", type(t).__name__)
+                if name not in existing:
+                    permitidas.append(t)
+                    existing[name] = True
+    except Exception as e:
+        logger.exception("No se pudieron cargar draft tools: %s", e)
     
     vals = permitidas.values() if isinstance(permitidas, dict) and not all(isinstance(k, str) for k in permitidas) else (permitidas if not isinstance(permitidas, dict) else permitidas.keys())
     nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(permitidas, dict) and all(isinstance(k, str) for k in permitidas)) else list(vals)

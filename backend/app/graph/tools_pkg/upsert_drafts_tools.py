@@ -10,6 +10,46 @@ from sqlalchemy import select, func
 import re 
 from datetime import datetime, date, time
 
+# Mapea cada draft_* al flag que habilita la siguiente etapa
+DRAFT_FLAG_MAP = {
+    "draft_cliente":   "client_available",
+    "draft_direccion": "address_available",
+    "draft_orden":     "order_available",
+}
+
+def _absorb_drafts_and_flags(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> tuple[list[str], dict]:
+    """Si una tool devuelve draft_*, lo guardamos en refs y añadimos el flag adecuado.
+       También acepta 'selected_direccion_id' como atajo y 'set_flags' si viene.
+    """
+    if not isinstance(payload, dict):
+        return flags, refs
+
+    new_flags = list(flags)
+    new_refs  = dict(refs)
+
+    # 1) Guardar cualquier draft_* y marcar su flag
+    for k, v in payload.items():
+        if k.startswith("draft_") and v is not None:
+            new_refs[k] = v
+            maybe_flag = DRAFT_FLAG_MAP.get(k)
+            if maybe_flag and maybe_flag not in new_flags:
+                new_flags.append(maybe_flag)
+
+    # 2) Atajo: si la tool devuelve selected_direccion_id / direccion_id, compón un draft_direccion mínimo
+    sid = payload.get("selected_direccion_id") or payload.get("direccion_id")
+    if sid and "draft_direccion" not in new_refs:
+        new_refs["draft_direccion"] = {"id": str(sid)}
+        if "address_available" not in new_flags:
+            new_flags.append("address_available")
+
+    # 3) Si la tool trae set_flags explícitos, respétalos
+    for f in payload.get("set_flags", []) or []:
+        if isinstance(f, str) and f not in new_flags:
+            new_flags.append(f)
+
+    return new_flags, new_refs
+
+
 def _parse_date_like(v) -> Optional[date]:
         if isinstance(v, date):
             return v
@@ -108,7 +148,7 @@ class UpsertDraftsTools:
                 "message": "Necesito el nombre y al menos un medio de contacto (teléfono o email).",
                 "raw": e.errors(),
             }
-        return {"status": "ok", "draft_cliente": model.model_dump()}
+        return {"status": "ok", "draft_cliente": model.model_dump(), "set_flags": ["client_available"]}
 
     def _upsert_direccion(self, **kwargs) -> Dict[str, Any]:
         try:
@@ -131,7 +171,7 @@ class UpsertDraftsTools:
                 "message": "Para la dirección necesito calle, número, ciudad y provincia. ¿Me los compartes?",
             }
 
-        return {"status": "ok", "draft_direccion": model.model_dump()}
+        return {"status": "ok", "draft_direccion": model.model_dump(), "set_flags": ["address_available"]}
 
     
     def _upsert_orden(self, **kwargs) -> Dict[str, Any]:
@@ -146,9 +186,25 @@ class UpsertDraftsTools:
         # Hotfix: a veces el LLM manda todo bajo 'kwargs'
         if "kwargs" in kwargs and isinstance(kwargs["kwargs"], dict):
             kwargs = kwargs["kwargs"]
+            
+        # === aplanar variantes comunes del LLM ================================
+        # 1) Soporte para 'orden.servicio' -> 'servicios=[...]'
+        if "orden" in kwargs and isinstance(kwargs["orden"], dict):
+            o = kwargs.pop("orden")
+            if "servicio" in o and "servicios" not in kwargs:
+                # acepta string o dict; tu normalizador ya convierte strings a dicts
+                kwargs["servicios"] = [o["servicio"]]
+
+        # 2) Soporte para 'direccion': {'id': ...} -> 'direccion_id'
+        if "direccion_id" not in kwargs:
+            maybe_dir = kwargs.get("direccion")
+            if isinstance(maybe_dir, dict) and "id" in maybe_dir:
+                kwargs["direccion_id"] = maybe_dir["id"]
 
         # === PRE-NORMALIZACIÓN de servicios (evita que el gating falle por 'servicios.0') ===
         try:
+            top_costo = kwargs.pop("costo", None)
+            
             sv = kwargs.get("servicios")
             if isinstance(sv, list):
                 norm_sv: List[Dict[str, Any]] = []
@@ -162,11 +218,21 @@ class UpsertDraftsTools:
                             nom = d.get("nombre") or d.get("name")
                             if isinstance(nom, str) and nom.strip():
                                 d["servicio_id"] = nom.strip()
-                        if "precio" in d and "precio_unitario" not in d:
-                            d["precio_unitario"] = d["precio"]
+                        
+                        if "precio_unitario" not in d:
+                            for alias in ("precio", "importe", "costo", "coste"):
+                                if alias in d:
+                                    d["precio_unitario"] = d[alias]
+                                    break
+
                         norm_sv.append(d)
                     else:
                         norm_sv.append(it)
+                        
+                # Si vino un costo global y hay un único servicio sin precio, úsalo
+                if top_costo is not None and len(norm_sv) == 1 and "precio_unitario" not in norm_sv[0]:
+                    norm_sv[0]["precio_unitario"] = top_costo
+                    
                 kwargs = dict(kwargs)
                 kwargs["servicios"] = norm_sv
         except Exception:
@@ -272,32 +338,66 @@ class UpsertDraftsTools:
             "fecha": fecha_norm,
             "hora_inicio": hora_norm,
         }
-        return {"status": "ok", "draft_orden": payload, "draft_servicios": normalized, "servicios": normalized}
+        # si te llegó la dirección, inclúyela para que el post_tools_update pueda marcar el flag
+        did = kwargs.get("direccion_id")
+        if did:
+            payload["direccion_id"] = str(did)
+            
+        return {"status": "ok", "draft_orden": payload, "draft_servicios": normalized, "servicios": normalized, "set_flags": ["order_available"]}
 
     def as_tools(self) -> List[Any]:
         return [
             StructuredTool.from_function(
                 name="upsert_cliente_draft_tool",
-                description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado. ",
+                description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado.",
                 func=self._upsert_cliente,
                 args_schema=ClienteDraft,
-                metadata={"allow": [["with_user_contact"],["address_available"]], "forbid": [["client_available"]], "policies": ["ADDR_SELECTED"], "dedupe": True,"write" : True},
+                metadata={
+                    "allow": [["with_user_contact"], ["address_available"]],
+                    "forbid": [["client_available"]],
+                    "policies": ["ADDR_SELECTED"],
+                    "dedupe": True,
+                    "write": True,
+                    # hints de orquestación
+                    "set_flags_on_ok": ["client_available"],
+                    "writes_refs": ["draft_cliente"],
+                },
             ),
             StructuredTool.from_function(
                 name="upsert_direccion_draft_tool",
                 description="Valida y guarda en memoria los datos de dirección. No persiste en BBDD. Marca address_available.",
                 func=self._upsert_direccion,
                 args_schema=DireccionDraft,
-                metadata={"allow": [["with_user_contact"]], "forbid": [["address_available"]], "policies": [], "dedupe": True ,"write" : True},
+                metadata={
+                    "allow": [["with_user_contact"]],
+                    "forbid": [["address_available"]],
+                    "policies": [],
+                    "dedupe": True,
+                    "write": True,
+                    # hints de orquestación
+                    "set_flags_on_ok": ["address_available"],
+                    "writes_refs": ["draft_direccion"],
+                },
             ),
             StructuredTool.from_function(
                 name="upsert_orden_draft_tool",
                 description="Valida observaciones y servicios. No persiste en BBDD. Marca order_available cuando hay ≥1 servicio.",
                 func=self._upsert_orden,
                 args_schema=OrdenDraft,
-                metadata={"allow": [["address_available","client_available","with_user_contact"]], "forbid": [["order_available"]], "policies": [], "dedupe": True,"write" : True},
+                metadata={
+                    "allow": [["address_available", "client_available", "with_user_contact"],
+                              ["ADDR_HAS_ANY", "with_user_contact"]
+                              ], 
+                    "forbid": [["order_available"]],
+                    "policies": [],
+                    "dedupe": True,
+                    "write": True,
+                    "set_flags_on_ok": ["order_available"],
+                    "writes_refs": ["draft_orden", "draft_servicios"],
+                },
             ),
         ]
+
 
 def build_tools(ctx: Dict[str, Any]):
     return UpsertDraftsTools(ctx).as_tools()
