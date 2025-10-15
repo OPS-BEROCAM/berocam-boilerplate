@@ -351,69 +351,176 @@ def on_create_orden(payload: Dict[str, Any], flags: list[str], refs: Dict[str, A
 
     # otros estados (need_more_data, error) también pasan por aquí
     _after_status(flags, refs, status)
-    _cleanup_after_write_if_ok("create_orden_tool", payload, flags, refs)
+    _cleanup_after_write_if_ok("orden_upsert_tool", payload, flags, refs)
     return {"flags": flags, "refs": refs}
 
 
-def on_upsert_cliente_draft(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
+def on_orden_upsert(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
+    """
+    Handler unificado para orden_upsert_tool:
+      - Absorbe draft_* (cliente/dirección/orden/servicios) y set_flags si vienen.
+      - Maneja require_confirmation / need_more_data / ok.
+      - En ok, si hay IDs -> marca orden creada y limpia pending confirm.
+    """
     status = (payload.get("status") or "").lower()
+    flags_n = list(flags)
+    refs_n = copy.deepcopy(refs)
 
-    if status in {"need_more_data", "require_fields", "error"}:
-        _add_flag(flags, "awaiting_user_input")
-        _capture_missing(refs, "cliente", payload)
-        _after_status(flags, refs, status)
-        return {"flags": flags, "refs": refs}
+    def _absorb_from(container: Dict[str, Any]) -> None:
+        if not isinstance(container, dict):
+            return
+        # draft_cliente / draft_direccion / draft_orden / draft_servicios|servicios
+        if container.get("draft_cliente"):
+            refs_n["draft_cliente"] = container["draft_cliente"]
+            _add_flag(flags_n, "client_available")
+        if container.get("draft_direccion"):
+            refs_n["draft_direccion"] = container["draft_direccion"]
+            _add_flag(flags_n, "address_available")
+        if container.get("draft_orden"):
+            refs_n["draft_orden"] = container["draft_orden"]
+            _add_flag(flags_n, "order_available")
+        # Acepta 'draft_servicios' o 'servicios' como draft
+        ds = container.get("draft_servicios") or container.get("servicios")
+        if ds:
+            refs_n["draft_servicios"] = ds
+            _add_flag(flags_n, "order_available")
 
-    if status in {"ok", "already_current"} and payload.get("draft_cliente"):
-        refs["draft_cliente"] = payload["draft_cliente"]
-        _add_flag(flags, "client_available")
-        # compat
-        _remove_flag(flags, "missing_client")
+        # Atajo: selected_direccion_id / direccion_id
+        sid = container.get("selected_direccion_id") or container.get("direccion_id")
+        if sid and "draft_direccion" not in refs_n:
+            refs_n["draft_direccion"] = {"id": str(sid)}
+            _add_flag(flags_n, "address_available")
 
-    _after_status(flags, refs, status)
-    _cleanup_after_write_if_ok("upsert_cliente_draft_tool", payload, flags, refs)
-    return {"flags": flags, "refs": refs}
+        # set_flags explícitos
+        for fl in (container.get("set_flags") or []):
+            if isinstance(fl, str):
+                _add_flag(flags_n, fl)
+
+    # 1) Absorbe cualquier draft/set_flags directo del payload (en cualquier estado)
+    _absorb_from(payload)
+
+    # 2) Estados
+    if status in {"require_confirmation", "pending_confirmation"}:
+        _add_flag(flags_n, "pending_confirmation")
+        _add_flag(flags_n, "awaiting_user_input")
+
+        prev = payload.get("preview") or {}
+        refs_n["preview_create_orden"] = prev
+        if payload.get("message"):
+            refs_n["ask_create_orden_message"] = payload["message"]
+
+        # También absorbe draft_* que vengan dentro del preview
+        _absorb_from(prev)
+
+        _after_status(flags_n, refs_n, status)
+        return {"flags": flags_n, "refs": refs_n}
+
+    if status == "need_more_data":
+        _add_flag(flags_n, "awaiting_user_input")
+        if payload.get("missing") is not None:
+            refs_n["missing_create_orden"] = payload.get("missing")
+        if payload.get("message"):
+            refs_n["ask_create_orden_message"] = payload.get("message")
+        if payload.get("options") is not None:
+            refs_n["create_orden_options"] = payload.get("options")
+        _after_status(flags_n, refs_n, status)
+        return {"flags": flags_n, "refs": refs_n}
+
+    # ok / already_current: puede venir de draft_ok o de persistencia.
+    if status in {"ok", "already_current"}:
+        has_ids = payload.get("orden_id") and payload.get("cliente_id") and payload.get("direccion_id")
+        if has_ids:
+            _remove_flag(flags_n, "pending_confirmation")
+            _remove_flag(flags_n, "awaiting_user_input")
+
+            _add_flag(flags_n, "orden_creada")
+            _add_flag(flags_n, "client_available")
+            _add_flag(flags_n, "address_available")
+            _add_flag(flags_n, "order_available")
+
+            # compat: elimina negativos
+            _remove_flag(flags_n, "without_address")
+            _remove_flag(flags_n, "missing_address")
+            _remove_flag(flags_n, "without_services")
+
+            # IDs y echo
+            _set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
+            _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
+            _set_ref(refs_n, "orden_id", payload.get("orden_id"))
+            _set_ref(refs_n, "contacto_id", payload.get("contacto_id"))
+            if payload.get("echo"):
+                refs_n["create_orden_echo"] = payload["echo"]
+
+        # Si no hay IDs, igual ya absorbimos draft_* arriba.
+        _after_status(flags_n, refs_n, status)
+        _cleanup_after_write_if_ok("orden_upsert_tool", payload, flags_n, refs_n)
+        return {"flags": flags_n, "refs": refs_n}
+
+    # Otros estados: solo marca awaiting_user_input si aplica y termina
+    _after_status(flags_n, refs_n, status)
+    return {"flags": flags_n, "refs": refs_n}
 
 
-def on_upsert_direccion_draft(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
-    status = (payload.get("status") or "").lower()
 
-    if status in {"need_more_data", "require_fields", "error"}:
-        _capture_missing(refs, "direccion", payload)
-        _after_status(flags, refs, status)
-        return {"flags": flags, "refs": refs}
+# def on_upsert_cliente_draft(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
+#     status = (payload.get("status") or "").lower()
 
-    if status in {"ok", "already_current"} and payload.get("draft_direccion"):
-        refs["draft_direccion"] = payload["draft_direccion"]
-        _add_flag(flags, "address_available")
-        # compat
-        _remove_flag(flags, "without_address")
-        _remove_flag(flags, "missing_address")
+#     if status in {"need_more_data", "require_fields", "error"}:
+#         _add_flag(flags, "awaiting_user_input")
+#         _capture_missing(refs, "cliente", payload)
+#         _after_status(flags, refs, status)
+#         return {"flags": flags, "refs": refs}
 
-    _after_status(flags, refs, status)
-    _cleanup_after_write_if_ok("upsert_direccion_draft_tool", payload, flags, refs)
-    return {"flags": flags, "refs": refs}
+#     if status in {"ok", "already_current"} and payload.get("draft_cliente"):
+#         refs["draft_cliente"] = payload["draft_cliente"]
+#         _add_flag(flags, "client_available")
+#         # compat
+#         _remove_flag(flags, "missing_client")
+
+#     _after_status(flags, refs, status)
+#     _cleanup_after_write_if_ok("upsert_cliente_draft_tool", payload, flags, refs)
+#     return {"flags": flags, "refs": refs}
 
 
-def on_upsert_orden_draft(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
-    status = (payload.get("status") or "").lower()
+# def on_upsert_direccion_draft(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
+#     status = (payload.get("status") or "").lower()
 
-    if status in {"need_more_data", "require_fields", "error"}:
-        _capture_missing(refs, "orden", payload)
-        _after_status(flags, refs, status)
-        return {"flags": flags, "refs": refs}
+#     if status in {"need_more_data", "require_fields", "error"}:
+#         _capture_missing(refs, "direccion", payload)
+#         _after_status(flags, refs, status)
+#         return {"flags": flags, "refs": refs}
 
-    if status in {"ok", "already_current"} and payload.get("draft_orden"):
-        refs["draft_orden"] = payload["draft_orden"]
-        servicios = payload.get("servicios") or []
-        if servicios:
-            refs["draft_servicios"] = servicios
-            _add_flag(flags, "order_available")
-            _remove_flag(flags, "without_services")
+#     if status in {"ok", "already_current"} and payload.get("draft_direccion"):
+#         refs["draft_direccion"] = payload["draft_direccion"]
+#         _add_flag(flags, "address_available")
+#         # compat
+#         _remove_flag(flags, "without_address")
+#         _remove_flag(flags, "missing_address")
 
-    _after_status(flags, refs, status)
-    _cleanup_after_write_if_ok("upsert_orden_draft_tool", payload, flags, refs) 
-    return {"flags": flags, "refs": refs}
+#     _after_status(flags, refs, status)
+#     _cleanup_after_write_if_ok("upsert_direccion_draft_tool", payload, flags, refs)
+#     return {"flags": flags, "refs": refs}
+
+
+# def on_upsert_orden_draft(payload: Dict[str, Any], flags: list[str], refs: Dict[str, Any]):
+#     status = (payload.get("status") or "").lower()
+
+#     if status in {"need_more_data", "require_fields", "error"}:
+#         _capture_missing(refs, "orden", payload)
+#         _after_status(flags, refs, status)
+#         return {"flags": flags, "refs": refs}
+
+#     if status in {"ok", "already_current"} and payload.get("draft_orden"):
+#         refs["draft_orden"] = payload["draft_orden"]
+#         servicios = payload.get("servicios") or []
+#         if servicios:
+#             refs["draft_servicios"] = servicios
+#             _add_flag(flags, "order_available")
+#             _remove_flag(flags, "without_services")
+
+#     _after_status(flags, refs, status)
+#     _cleanup_after_write_if_ok("upsert_orden_draft_tool", payload, flags, refs) 
+#     return {"flags": flags, "refs": refs}
 
 
 # ========== Registro de handlers por NOMBRE DE TOOL ==========
@@ -428,10 +535,12 @@ POST_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], list[str], dict[str, Any
     "tool_select_address": on_address_select,
     "tool_create_address": on_address_create,
     "tool_update_address": on_address_update,
-    "create_orden_tool": on_create_orden,
-    "upsert_cliente_draft_tool": on_upsert_cliente_draft,
-    "upsert_direccion_draft_tool": on_upsert_direccion_draft,
-    "upsert_orden_draft_tool": on_upsert_orden_draft,
+    
+    # (Unificada)
+    "orden_upsert_tool": on_orden_upsert,
+    # "upsert_cliente_draft_tool": on_upsert_cliente_draft,
+    # "upsert_direccion_draft_tool": on_upsert_direccion_draft,
+    # "upsert_orden_draft_tool": on_upsert_orden_draft,
  
 }
  
