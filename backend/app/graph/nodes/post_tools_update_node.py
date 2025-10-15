@@ -46,7 +46,7 @@ from app.graph.state_types import LGState
 from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _payload_dict
 from app.graph.confirm_flow import get_pending, canon
 
-from app.graph.tools_pkg.upsert_drafts_tools import _absorb_drafts_and_flags
+from app.graph.tools_pkg.orden_upsert_tool import _absorb_drafts_and_flags
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def _normalize_create_orden_args(args: Dict[str, Any]) -> Dict[str, Any]:
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Construye el bloque de pending_tool_calls para ejecutar inmediatamente una WRITE confirmada."""
     # Normalización mínima para create_orden_tool
-    if tool == "create_orden_tool" and isinstance(args, dict):
+    if tool == "orden_upsert_tool" and isinstance(args, dict):
         args = _normalize_create_orden_args(dict(args))
     
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
@@ -198,7 +198,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             elif st == "revised":
                 # El LLM propone tool+args pero NO ejecuta. Deja pending en stage=confirm
                 if isinstance(tool, str) and isinstance(args, dict):
-                    if tool == "create_orden_tool":
+                    if tool == "orden_upsert_tool":
                         args = _normalize_create_orden_args(dict(args))
                     refs["pending_info"] = {
                         "stage": "confirm",

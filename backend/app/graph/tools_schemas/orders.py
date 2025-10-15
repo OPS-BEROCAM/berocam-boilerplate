@@ -116,7 +116,7 @@ class OrdenIn(BaseModel):
 
 class CreateOrdenArgs(BaseModel):
     """
-    Argumentos de la tool `create_orden_tool`.
+    Argumentos de la tool `orden_upsert_tool`.
     - confirmado: el LLM debe pedir confirmación humana antes de ejecutar.
     - cliente, direccion, orden, servicios: datos recogidos durante el diálogo.
     """
