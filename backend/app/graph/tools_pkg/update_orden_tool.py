@@ -256,7 +256,9 @@ UPDATE_ORDEN_TOOL = StructuredTool.from_function(
 # Nota: dejamos sin policies para no bloquear por flags.
 UPDATE_ORDEN_TOOL.metadata = {
     "write": True,
-    "policies": [],   # e.g. [["orden_creada"]] si quisieras exigir flags
+    "policies": [],
+    "allow": ["selected_order"],  
+    # e.g. [["orden_creada"]] si quisieras exigir flags
     # "dedupe": {"enabled": True, "strategy": "default"}  # activa si te interesa
 }
 

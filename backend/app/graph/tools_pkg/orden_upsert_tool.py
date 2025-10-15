@@ -675,6 +675,8 @@ class OrdenUpsertTool:
 # ============ Registro como StructuredTool (LangChain) ============
 
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:
+    drafts = _DraftsImpl(ctx)
+
     impl = OrdenUpsertTool(ctx)
     return [
         StructuredTool.from_function(
@@ -687,12 +689,10 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             args_schema=CreateOrdenArgs,  # interfaz visible compatible con tu create
             metadata={
                 "allow": [
-                    ["with_user_contact"],
-                    ["ADDR_HAS_SELECTED","with_user_contact"],
-                    ["draft_orden"],
+                    ["ADDR_HAS_SELECTED","client_available","with_user_contact"]
                 ],
                 "forbid": [],
-                "policies": ["draft_orden"],
+                "policies": [],
                 "level": 3,
                 "priority": 1,
                 "confirmation": True,
@@ -710,5 +710,24 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
                     "orden_id": "UUID (cuando confirmado)",
                 },
             },
-        )
-    ]
+        ),
+        StructuredTool.from_function(
+                     name="upsert_cliente_draft_tool",
+                     description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado.",
+                     func=drafts.upsert_cliente,
+                     args_schema=ClienteDraft,
+                     metadata={
+                         "allow": [["with_user_contact","address_available"]],
+                         "forbid": [],
+                         "policies": [],
+                         "level": 2,
+                         "priority": 0,
+                         "confirmation": True,
+                         "dedupe": True,
+                         "write": True,
+                         # hints de orquestación
+                         "set_flags_on_ok": ["client_available"],
+                         "writes_refs": ["draft_cliente"],
+                     },
+                 ),
+        ]
