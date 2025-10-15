@@ -113,6 +113,10 @@ class OrdenIn(BaseModel):
                 pass
         return v
 
+class GuiaOrden(BaseModel):
+    """
+    Sin agrumentos
+    """
 
 class CreateOrdenArgs(BaseModel):
     """

@@ -306,6 +306,7 @@ def extraer_json_desde_mensaje(content: str) -> dict:
     return json.loads(json_str)
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import pytz
 
 def get_local_datetime_string(timezone_str: str) -> str:
@@ -313,8 +314,14 @@ def get_local_datetime_string(timezone_str: str) -> str:
         tz = pytz.timezone(timezone_str)
     except pytz.UnknownTimeZoneError:
         raise ValueError(f"Zona horaria no válida: {timezone_str}")
+    
+    from zoneinfo import ZoneInfo
+    #TODO: Implementar selección de zona horaria por empresa
+    #zona_empresa = ZoneInfo(timezone_str) if timezone_str else ZoneInfo("UTC
+    zona_empresa = ZoneInfo("America/Santo_Domingo")
 
-    local_dt = datetime.now(tz)
+    local_dt = datetime.now(zona_empresa)
+    
     return local_dt.strftime("Son las %H:%M:%S del %d/%m/%Y en la zona horaria %Z (%z)")
 
 

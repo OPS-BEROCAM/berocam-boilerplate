@@ -69,15 +69,52 @@ def _render_zonas(db: Session, empresa_id: UUID) -> List[str]:
     lines.append("")  # línea en blanco final del bloque
     return lines
 
+
+from datetime import datetime, date
+from typing import List, Optional
+from sqlalchemy import select, or_, and_
+from sqlalchemy.orm import Session, selectinload
+
+# Asumo modelos y helpers existentes:
+# - Servicio (campos: id, empresa_id, nombre, descripcion, activo, orden, restricciones_cobertura, condiciones_especiales,
+#              fecha_inicio, fecha_fin, opciones relationship)
+# - Opcion/Tramo con: id, descripcion, activo, orden, regla_precio, repetir_cada
+# - _nz(text) -> str que normaliza nulos a "", trim, etc.
+# - _orden_key_servicio / _orden_key_opcion si ya existen. Si no, dejo fallback locales.
+
+def _orden_key_fallback(valor_orden, valor_texto):
+    """
+    Devuelve una tupla de ordenación:
+    - Primero por 'orden' (None -> muy grande para ir al final)
+    - Luego por texto (casefold) como fallback estable
+    """
+    orden = valor_orden if (valor_orden is not None) else 10**9
+    txt = (valor_texto or "").casefold()
+    return (orden, txt)
+
+def _orden_key_servicio(s):
+    return _orden_key_fallback(getattr(s, "orden", None), getattr(s, "nombre", None))
+
+def _orden_key_opcion(o):
+    return _orden_key_fallback(getattr(o, "orden", None), getattr(o, "descripcion", None))
+
+def _fmt_fecha(d):
+    if not d:
+        return None
+    # soporta date o datetime
+    if isinstance(d, datetime):
+        d = d.date()
+    return d.isoformat()
+
 def build_llm_catalog_readable(
     db: Session,
-    empresa_id: UUID,
+    empresa_id,
     *,
     max_chars: Optional[int] = None,
-    separador_regla: str = " — ",  # puedes cambiar por " | "
+    separador_regla: str = " — ",
 ) -> str:
     """
-    Genera un catálogo legible para el LLM con este esquema:
+    Genera un catálogo legible para el LLM:
 
     ─────────────────────────────────
     Zonas geográficas (empresa):
@@ -86,57 +123,155 @@ def build_llm_catalog_readable(
     ─────────────────────────────────
     Servicio: <Nombre>  [svc_id: <UUID>]
     Descripción: <Descripción o —>
+    Vigencia: <YYYY-MM-DD> a <YYYY-MM-DD>   (si aplica)
+    Restricciones de cobertura: <texto o —>
+    Condiciones especiales: <texto o —>
     Opciones - Reglas de Precio:
       - <Descripción opción>  [opt_id: <UUID>] — <regla> (cada N días)
     ─────────────────────────────────
 
-    - Solo incluye servicios y opciones activos.
-    - Ordena servicios por 'orden' ascendente (fallback por nombre); opciones por 'orden' ascendente (fallback por descripción).
-    - max_chars (opcional) corta en bloques sin partir a medias (zonas + catálogo).
+    - Solo incluye servicios activos en fecha (UTC) y marcados como activos.
+    - Ordena servicios y opciones por 'orden' ascendente (fallback por nombre/descripcion).
+    - max_chars (opcional) corta en bloques sin partir a medias.
     """
+
     out_lines: List[str] = []
 
-    # 1) Zonas geográficas
+from datetime import datetime, date
+from typing import List, Optional
+from sqlalchemy import select, or_, and_
+from sqlalchemy.orm import Session, selectinload
+
+def _orden_key_fallback(valor_orden, valor_texto):
+    orden = valor_orden if (valor_orden is not None) else 10**9
+    txt = (valor_texto or "").casefold()
+    return (orden, txt)
+
+def _orden_key_servicio(s):
+    return _orden_key_fallback(getattr(s, "orden", None), getattr(s, "nombre", None))
+
+def _orden_key_opcion(o):
+    return _orden_key_fallback(getattr(o, "orden", None), getattr(o, "descripcion", None))
+
+def _fmt_fecha(d):
+    if not d:
+        return None
+    if isinstance(d, datetime):
+        d = d.date()
+    return d.isoformat()
+
+def build_llm_catalog_readable(
+    db: Session,
+    empresa_id,
+    *,
+    max_chars: Optional[int] = None,
+    separador_regla: str = " — ",
+) -> str:
+    """
+    Genera un catálogo legible para el LLM:
+
+    Introducción general:
+      La cobertura de servicios puede ser distinta por zona, por lo que es necesaria la zona asociada a la dirección de servicio para poder tarificar.
+      Las restricciones de cobertura indican las zonas incluidas o excluidas y el horarios restringidos por zona.
+      Las condiciones especiales deben ser tenidas en cuenta en el cálculo de precios.
+      La regla de precio puede ir especificada por zona. Si no hay especificación de Zona, el precio es el mismo en todas las zonas de cobertura.
+
+    ─────────────────────────────────
+    Zonas geográficas (empresa):
+      - <Nombre Zona>: <Descripción o —>
+
+    ─────────────────────────────────
+    Servicio: <Nombre>  [svc_id: <UUID>]
+    Descripción: <Descripción o —>
+    Vigencia: <YYYY-MM-DD> a <YYYY-MM-DD>   (si aplica)
+    Restricciones de cobertura: <texto o —>
+    Condiciones especiales: <texto o —>
+    Opciones - Reglas de Precio:
+      - <Descripción opción>  [opt_id: <UUID>] — <regla> (cada N días)
+    ─────────────────────────────────
+
+    - Solo incluye servicios activos en fecha (UTC) y marcados como activos.
+    - Ordena servicios y opciones por 'orden' ascendente (fallback por nombre/descripcion).
+    - max_chars (opcional) corta en bloques sin partir a medias.
+    """
+
+    out_lines: List[str] = []
+
+    # 🔹 0) Texto introductorio
+    intro_lines = [
+        "La cobertura de servicios puede ser distinta por zona, por lo que es necesaria la zona asociada a la dirección de servicio para poder tarificar.",
+        "Las restricciones de cobertura indican las zonas excluidas u horarios restringidos por zona.",
+        "Las condiciones especiales deben ser tenidas en cuenta en el cálculo de precios.",
+        "La regla de precio puede ir especificada por zona. Si no hay especificación de Zona, el precio es el mismo en todas las zonas de cobertura.",
+        "───────────────────────────────",
+    ]
+    out_lines.extend(intro_lines)
+
+    # 🔹 1) Zonas geográficas
     zonas_block = _render_zonas(db, empresa_id)
     if max_chars is not None:
         if len("\n".join(out_lines)) + len("\n".join(zonas_block)) > max_chars:
-            # Si ni siquiera caben las zonas completas, devolvemos lo que se pueda
-            # (aquí priorizamos no cortar dentro del bloque; si quieres, puedes no mostrarlo).
             return "\n".join(out_lines) if out_lines else "\n".join(zonas_block)
     out_lines.extend(zonas_block)
 
-    # 2) Servicios + opciones (activos), con opciones precargadas
+    # 🔹 2) Servicios + opciones (activos y dentro del rango de fechas)
+    hoy_utc: date = datetime.utcnow().date()
+
+    rango_activo = and_(
+        or_(Servicio.fecha_inicio.is_(None), Servicio.fecha_inicio <= hoy_utc),
+        or_(Servicio.fecha_fin.is_(None), Servicio.fecha_fin >= hoy_utc),
+    )
+
     q = (
         select(Servicio)
         .options(selectinload(Servicio.opciones))
         .where(Servicio.empresa_id == empresa_id)
-        .where(Servicio.activo == True)  # ✅ SQL Server: se traduce a "= 1"
+        .where(Servicio.activo == True)
+        .where(rango_activo)
     )
-    servicios: List[Servicio] = db.execute(q).scalars().all()
+    servicios: List = db.execute(q).scalars().all()
 
-    # Orden por 'orden' ascendente (fallbacks)
     servicios.sort(key=_orden_key_servicio)
 
     for s in servicios:
-        # Opciones activas + orden por 'orden' ascendente (fallbacks)
-        opciones = [o for o in (s.opciones or []) if o.activo]
+        # Tramos/opciones activos
+        opciones = [o for o in (getattr(s, "opciones", []) or []) if getattr(o, "activo", False)]
         opciones.sort(key=_orden_key_opcion)
+
+        # Fechas formateadas
+        fi = _fmt_fecha(getattr(s, "fecha_inicio", None))
+        ff = _fmt_fecha(getattr(s, "fecha_fin", None))
+        vigencia = None
+        if fi or ff:
+            if fi and ff:
+                vigencia = f"{fi} a {ff}"
+            elif fi:
+                vigencia = f"desde {fi}"
+            elif ff:
+                vigencia = f"hasta {ff}"
+
+        restricciones = _nz(getattr(s, "restricciones_cobertura", None)) or "—"
+        condiciones = _nz(getattr(s, "condiciones_especiales", None)) or "—"
 
         bloque: List[str] = []
         bloque.append("─────────")
-        bloque.append(f"Servicio: {_nz(s.nombre)}  [svc_id: {s.id}]")
-        bloque.append(f"Descripción: {_nz(s.descripcion) or '—'}")
+        bloque.append(f"Servicio: {_nz(getattr(s, 'nombre', None))}  [svc_id: {getattr(s, 'id', '')}]")
+        bloque.append(f"Descripción: {_nz(getattr(s, 'descripcion', None)) or '—'}")
+        if vigencia:
+            bloque.append(f"Vigencia: {vigencia}")
+        bloque.append(f"Restricciones de cobertura: {restricciones}")
+        bloque.append(f"Condiciones especiales: {condiciones}")
         bloque.append("Opciones - Reglas de Precio:" if opciones else "Opciones: —")
 
         for o in opciones:
-            desc = _nz(o.descripcion)
-            regla = _nz(o.regla_precio)
-            linea = f"  - {desc}  [opt_id: {o.id}]"
+            desc = _nz(getattr(o, "descripcion", None))
+            regla = _nz(getattr(o, "regla_precio", None))
+            linea = f"  - {desc}  [opt_id: {getattr(o, 'id', '')}]"
             if regla:
                 linea += f"{separador_regla}{regla}"
-            # Si hay periodicidad, muéstrala
-            if getattr(o, "repetir_cada", None) and o.repetir_cada > 0:
-                linea += f" (cada {o.repetir_cada} días)"
+            repetir_cada = getattr(o, "repetir_cada", None)
+            if isinstance(repetir_cada, int) and repetir_cada > 0:
+                linea += f" (cada {repetir_cada} días)"
             bloque.append(linea)
 
         bloque.append("")
@@ -147,6 +282,7 @@ def build_llm_catalog_readable(
                 break
 
         out_lines.extend(bloque)
-
+        out_lines.extend(bloque)
+        
+    print(f"[DEBUG] Catálogo legible generado con {len(out_lines)} líneas.%s")
     return "\n".join(out_lines) if out_lines else "No hay servicios activos."
-

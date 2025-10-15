@@ -806,6 +806,7 @@ def _compute_duracion_total(
 # ========================= Herramienta principal =========================
 
 
+
 class CreateOrdenTools:
     def __init__(self, ctx: Dict[str, Any]):
         self.ctx = ctx
@@ -836,6 +837,17 @@ class CreateOrdenTools:
         except Exception:
             pass
         return False
+    
+    def _guia_orden(self, **kw) -> Dict[str, Any]:
+        db: Session = self.ctx["db"]
+
+        # ------ Hidratación desde drafts/pending si faltan partes ------
+        refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
+        pending_info: Dict[str, Any] = refs.get("pending_info") or {}
+
+        flags = set(self.ctx.get("flags") or [])
+
+        # A esta tool se la llama cuando se detecta intención de crear orden se tienen 
     # --------------------------------------------------------------------
 
     def _create_orden(self, **kw) -> Dict[str, Any]:
@@ -1497,6 +1509,8 @@ class CreateOrdenTools:
             "asignacion_id": asignacion_id,
             "echo": echo,
         }
+    
+
 
     def as_tools(self) -> List[Any]:
         return [
