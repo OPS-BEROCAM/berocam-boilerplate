@@ -30,7 +30,7 @@ def _eval_policies(policies: list[list[str]] | None, flags: list[str] | None) ->
     flags = set(flags or [])
     lines = [set(l) for l in (policies or []) if l]
     if not lines:  # sin policies => no restringe
-        return True, []
+        return False, []
     matched = [list(line) for line in lines if line.issubset(flags)]
     return (len(matched) > 0), matched
  
@@ -288,7 +288,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
        
         log = state["runnable"]["logger"] or logging.getLogger(__name__)
          
-         # Normaliza a lista de objetos tool (vals)
+         # Normaliza lista de objetos tool (vals)
         if isinstance(tools, dict) and not all(isinstance(k, str) for k in tools):
             vals = list(tools.values())
         elif isinstance(tools, dict):  # dict con nombres -> objetos
@@ -297,7 +297,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             vals = list(tools or [])
        
         nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(tools, dict) and all(isinstance(k, str) for k in tools)) else list(vals)
-       
+        log.info("LLM - TOOLS RAW: %s", ", ".join(nombres) if (allow_tools and vals) else "<none>") 
         if allow_tools:
             log.info(f"LLM - FLAGS:{state.get('flags')}")
             #log.info("LLM - TO : %s", ", ".join(nombres))
@@ -306,13 +306,14 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
  
         # 1) SOLO exponer tools “invocables” al LLM (READ/SYSTEM). Excluye WRITE.
         # Whitelist de tools "write" que SÍ queremos exponer al LLM
-        ALWAYS_BOUND = {"tool_select_address",
-                        "upsert_orden_draft_tool",
-                        "upsert_cliente_draft_tool",
-                        "upsert_direccion_draft_tool",
-        }
+        ALWAYS_BOUND = [] 
+                        # [
+                        #  "tool_select_address",
+                        #  "upsert_cliente_draft_tool",
+                        #  "upsert_direccion_draft_tool",
+                        # }
 
-        tools_for_llm = []
+        tools_for_llm = [] # Tools que se pasan al LLM (READ + algunas WRITE)
         write_tools = []
         for t in vals:
             meta = getattr(t, "metadata", {}) or {}
@@ -322,8 +323,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 tools_for_llm.append(t)
             if is_write:
                 write_tools.append(t)
+        
+        
                 
-        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools] if not (isinstance(write_tools, dict) and all(isinstance(k, str) for k in write_tools)) else list(write_tools)
+        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]  
         if allow_tools:
             log.info("BOUND TOOLS: %s", ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
             log.info("TOOLS IN CATALOG:%s", nombres_wt)
@@ -412,7 +415,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             ok, matched = _eval_policies(pol, flags)
             elig_lines.append({
                 "tool": getattr(wt, "name", ""),
-                "eligible": ok,
+                "obligtorias": ok,
                 "policies": pol,
                 "matched": matched
             })

@@ -37,6 +37,7 @@ def _forced_no_tools_signal(original_calls: List[Dict[str, Any]]) -> List[Dict[s
     }]
 
 # ← preferir prerequisitos: 1) primero tool_select_address, 2) quitar create_orden si viene con draft
+#ESTO DEBE RESOLVERSE CON METADATA EN LAS HERRAMIENTAS , METER GRUOPO Y
 def _prefer_prereq_write(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Reordena/filtra tool_calls mínimos cuando el LLM devuelve varias WRITE a la vez:
@@ -45,6 +46,8 @@ def _prefer_prereq_write(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     calls = list(calls or [])
     names = [c.get("name") for c in calls]
+
+    """
 
     # 1) Nunca crear si aún estamos en draft: elimina create_orden_tool si vino con el draft
     if "upsert_orden_draft_tool" in names and "create_orden_tool" in names:
@@ -56,8 +59,26 @@ def _prefer_prereq_write(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         sel = [c for c in calls if c.get("name") == "tool_select_address"]
         others = [c for c in calls if c.get("name") != "tool_select_address"]
         calls = sel + others
+    """
+    if not calls:
+        return calls  # return the same reference
 
+    def _num(v, default=float("inf")) -> float:
+        try:
+            return float(v)
+        except Exception:
+            return default
+
+    min_level = min(_num(c.get("level")) for c in calls)
+    lvl_filtered = [c for c in calls if _num(c.get("level")) == min_level]
+
+    min_priority = min(_num(c.get("priority")) for c in lvl_filtered)
+    pri_filtered = [c for c in lvl_filtered if _num(c.get("priority")) == min_priority]
+
+    # In-place: sustituye el contenido de `calls` por los seleccionados
+    calls[:] = pri_filtered
     return calls
+     
 
 # ===== helpers “sí / no” =====
 YES_RE = re.compile(r"\b(s[ií]|ok|okay|vale|de acuerdo|confirmo|adelante|proced[eo]?)\b", re.I)
@@ -153,18 +174,18 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         filtered_by_name = _prefer_prereq_write(filtered_by_name)
         log.info("TOOL CALLS TRAS prefer_prereq_write:%s", filtered_by_name)
 
-        # === PASO 1: si priorizamos `tool_select_address` y el `upsert_orden_draft_tool` quedó fuera,
-        #             guardamos el borrador descartado en refs["draft_orden_candidate"] para lanzarlo después.
-        try:
-            has_select = any(c.get("name") == "tool_select_address" for c in filtered_by_name)
-            original_upserts = [c for c in tcalls if c.get("name") == "upsert_orden_draft_tool"]
-            filtered_upserts = [c for c in filtered_by_name if c.get("name") == "upsert_orden_draft_tool"]
-            if has_select and original_upserts and not filtered_upserts:
-                candidate_args = (original_upserts[0].get("args") or {})
-                new_refs["draft_orden_candidate"] = canon(candidate_args)
-                log.info("Gating: guardado draft_orden_candidate para post-select: %s", new_refs["draft_orden_candidate"])
-        except Exception:
-            log.exception("Error guardando draft_orden_candidate en PASO 1")
+        # # === PASO 1: si priorizamos `tool_select_address` y el `upsert_orden_draft_tool` quedó fuera,
+        # #             guardamos el borrador descartado en refs["draft_orden_candidate"] para lanzarlo después.
+        # try:
+        #     has_select = any(c.get("name") == "tool_select_address" for c in filtered_by_name)
+        #     original_upserts = [c for c in tcalls if c.get("name") == "upsert_orden_draft_tool"]
+        #     filtered_upserts = [c for c in filtered_by_name if c.get("name") == "upsert_orden_draft_tool"]
+        #     if has_select and original_upserts and not filtered_upserts:
+        #         candidate_args = (original_upserts[0].get("args") or {})
+        #         new_refs["draft_orden_candidate"] = canon(candidate_args)
+        #         log.info("Gating: guardado draft_orden_candidate para post-select: %s", new_refs["draft_orden_candidate"])
+        # except Exception:
+        #     log.exception("Error guardando draft_orden_candidate en PASO 1")
 
         if not filtered_by_name:
             kw = dict(ai.additional_kwargs or {})
@@ -261,13 +282,13 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             # WRITE → solo la primera del turno
             if write_seen:
-                # NUEVO: si ignoramos tool_select_address o el draft, guardamos candidatos
-                if name == "tool_select_address":
-                    new_refs["address_selected_candidate"] = canon(raw_args or {})
-                    log.info(f"[strip] Guardado address_selected_candidate={new_refs['address_selected_candidate']}")
-                if name == "upsert_orden_draft_tool":
-                    new_refs["draft_orden_candidate"] = canon(raw_args or {})
-                    log.info(f"[strip] Guardado draft_orden_candidate={new_refs['draft_orden_candidate']}")
+                # MUY INCORRECTO: NO PUEDO REFERENCIAR TOOLS DE NEGOCIO
+                # if name == "tool_select_address":
+                #     new_refs["address_selected_candidate"] = canon(raw_args or {})
+                #     log.info(f"[strip] Guardado address_selected_candidate={new_refs['address_selected_candidate']}")
+                # if name == "upsert_orden_draft_tool":
+                #     new_refs["draft_orden_candidate"] = canon(raw_args or {})
+                #     log.info(f"[strip] Guardado draft_orden_candidate={new_refs['draft_orden_candidate']}")
                 ignored_writes.append({"tool": name, "args": canon(raw_args)})
                 log.info(f"WRITE ignorada por política 1-por-turno: {name}")
                 continue

@@ -287,7 +287,9 @@ class UpdateOrdenTools:
                 metadata={
                     "write": True,
                     "dedupe": True,
-                    "policies": [["require_orden_id"]],  # guía para el gating/policías si las usas
+                    "domain": "orders",
+                    "allow": [["has_order_id"]],  # guía para el gating/policías si las usas
+                    "forbid :"  # guía para el gating/policías si las usas
                     "example_confirm_revise": {
                         "decision": "revise",
                         "tool": "update_orden_tool",

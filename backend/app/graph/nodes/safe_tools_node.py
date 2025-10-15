@@ -122,27 +122,8 @@ def _policies_met(tool_obj: Any, flags: List[str]) -> tuple[bool, List[str]]:
             best_missing = missing
     return False, best_missing
 
-# --- detección simple de afirmaciones del usuario ---------------------
-AFFIRM_RE = re.compile(
-    r"(?:^|\b)(sí|si|confirmo|confirmar|confirmada|ok|okay|vale|de acuerdo|"
-    r"correcto|adelante|procedo|procede|hazlo|hecho|dale|tramítalo|tramitelo|"
-    r"crear|crea|reserva|reservar|crea de nuevo|crear de nuevo)(?:\b|!|\.|,)",
-    re.IGNORECASE,
-)
-NEGATIVE_RE = re.compile(
-    r"(?:^|\b)(no|cancelar|cancela|no\s+(confirmo|crear|crees|procedas|reserva))",
-    re.IGNORECASE,
-)
 
-def _looks_like_affirmation(text: Optional[str]) -> bool:
-    if not text:
-        return False
-    t = text.strip()
-    if NEGATIVE_RE.search(t):
-        return False
-    return bool(AFFIRM_RE.search(t))
 
-# ----------------------------------------------------------------------
 
 def safe_tools_node_factory(get_tools_from_state):
     def _node(state) -> Dict[str, Any]:
@@ -241,13 +222,13 @@ def safe_tools_node_factory(get_tools_from_state):
                         # Guía al LLM para que proponga lo que falta
                         "set_flags": ["needs_proposal"],
                     }
-                    # Sugerencia concreta si es create_orden_tool
-                    if name == "create_orden_tool":
-                        payload["hint"] = (
-                            "Antes de crear la orden, propone upsert_orden_draft_tool "
-                            "para registrar servicios, fecha y hora."
-                        )
-                        payload["suggest_tool"] = "upsert_orden_draft_tool"
+                    # Sugerencia concreta si es create_orden_tool --> Eso se debe meter en la decricpción de
+                    # if name == "create_orden_tool":
+                    #     payload["hint"] = (
+                    #         "Antes de crear la orden, propone upsert_orden_draft_tool "
+                    #         "para registrar servicios, fecha y hora."
+                    #     )
+                    #     payload["suggest_tool"] = "upsert_orden_draft_tool"
 
                     out.append(
                         ToolMessage(

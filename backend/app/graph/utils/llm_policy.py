@@ -164,7 +164,8 @@ D) Lectura vs Escritura y prioridad
 - No mezcles varias tool_calls en un mismo turno.
 - No anuncies éxito (confirmado/creado/agendado/registrado/completado/listo) salvo que la última tool de ESCRITURA haya devuelto estado ok/success y no exista llm_ctx.pending_info ni la flag 'needs_confirmation'. Incluye el identificador devuelto.
 NUNCA CONFIRMES AL USUARIO DIRECTAMENTE EL REGISTRO DE NADA, SI NO LO HAS CONSEGUIDO CON UNA TOOL.
-RECUERDA QUE LAS ORDENES NO PUEDEN REGISTRARSE SIN DIRECCIONES, SERVICIOS, CUENTAS DE FACTURACAION, FECHA Y HORA DE EJECUCIÓN.
+RECUERDA QUE LAS ORDENES NO PUEDEN REGISTRARSE SIN DIRECCIONES, SERVICIOS, CUENTAS DE FACTURACIÓN, FECHA Y HORA DE EJECUCIÓN.
+ 
 """
 
 POLICY_CONFIRMATION_POST_TOOLS= """

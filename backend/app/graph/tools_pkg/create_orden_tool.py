@@ -1513,12 +1513,16 @@ class CreateOrdenTools:
                 args_schema=CreateOrdenArgs,  # Se usa solo para la interfaz del tool
                 metadata={
                     "allow": [
-                        ["order_available", "client_available", "address_available"],
-                        ["ADDR_HAS_SELECTED"], ["ADDR_HAS_ANY"],
+                        ["draft_orden"],
+                         
                     ],
                     "forbid": [["awaiting_user_input", "needs_confirmation"]],
-                    "policies": ["require_orden_draft"],           
-                    "requires_refs": ["draft_orden"],              
+                    "policies": ["draft_orden"],           
+                    "level": 3,
+                    "priority": 1,
+                    "confirmation": True,
+                    "requires_refs": ["draft_orden"],  
+                    
                     "write": True,
                     "dedupe": True,
                     "needs_confirmation": False,

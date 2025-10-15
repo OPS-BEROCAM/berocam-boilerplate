@@ -150,20 +150,20 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                         if st == "confirmed":
                             if isinstance(tool, str) and isinstance(args, dict) and args:
                                 # c1: ENFORCE PRECONDICIÓN para create_orden_tool
-                                if tool == "create_orden_tool" and "order_available" not in flags and "draft_orden" not in refs:
-                                    refs.setdefault("pending_info", {})
-                                    refs["pending_info"]["hint"] = (
-                                        "Antes de crear la orden, propone upsert_orden_draft_tool para registrar servicios/fecha/hora."
-                                    )
-                                    if "needs_proposal" not in flags:
-                                        flags.append("needs_proposal")
-                                    # Limpia el ciclo de confirmación: no podemos ejecutar aún
-                                    flags = _clean_flags_after_confirm(flags)
-                                    pending_tool_calls = []     # <- MUY IMPORTANTE: NO inyectar nada
-                                else:
-                                    pending_tool_calls = _inject_confirmed_tool(tool, args)
-                                    refs["pending_info"] = None
-                                    flags = _clean_flags_after_confirm(flags)
+                                # if tool == "create_orden_tool" and "order_available" not in flags and "draft_orden" not in refs:
+                                #     refs.setdefault("pending_info", {})
+                                #     refs["pending_info"]["hint"] = (
+                                #         "Antes de crear la orden, propone upsert_orden_draft_tool para registrar servicios/fecha/hora."
+                                #     )
+                                #     if "needs_proposal" not in flags:
+                                #         flags.append("needs_proposal")
+                                #     # Limpia el ciclo de confirmación: no podemos ejecutar aún
+                                #     flags = _clean_flags_after_confirm(flags)
+                                #     pending_tool_calls = []     # <- MUY IMPORTANTE: NO inyectar nada
+                                # else:
+                                pending_tool_calls = _inject_confirmed_tool(tool, args)
+                                refs["pending_info"] = None
+                                flags = _clean_flags_after_confirm(flags)
                             elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
                                 pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
                                 refs["pending_info"] = None
@@ -248,22 +248,22 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             # Si acaba de ejecutarse correctamente tool_select_address y había un
             # borrador ignorado por la política 1-write (refs['draft_orden_candidate']),
             # encolamos un confirm_tool(revise) para upsert_orden_draft_tool con esos args.
-            if name == "tool_select_address":
-                st = (payload or {}).get("status")
-                if st in {"ok", "updated", "selected"}:
-                    cand = refs.pop("draft_orden_candidate", None)
-                    if isinstance(cand, dict) and cand:
-                        pending_tool_calls.append({
-                            "type": "tool_call",
-                            "name": "confirm_tool",
-                            "id": f"call_{uuid4().hex[:8]}",
-                            "args": {
-                                "decision": "revise",
-                                "tool": "upsert_orden_draft_tool",
-                                "args": canon(cand),
-                            },
-                        })
-                        logger.info("[post_tools_update][fast] Encolado confirm_tool(revise) -> upsert_orden_draft_tool tras tool_select_address OK")
+            # if name == "tool_select_address":
+            #     st = (payload or {}).get("status")
+            #     if st in {"ok", "updated", "selected"}:
+            #         cand = refs.pop("draft_orden_candidate", None)
+            #         if isinstance(cand, dict) and cand:
+            #             pending_tool_calls.append({
+            #                 "type": "tool_call",
+            #                 "name": "confirm_tool",
+            #                 "id": f"call_{uuid4().hex[:8]}",
+            #                 "args": {
+            #                     "decision": "revise",
+            #                     "tool": "upsert_orden_draft_tool",
+            #                     "args": canon(cand),
+            #                 },
+            #             })
+            #             logger.info("[post_tools_update][fast] Encolado confirm_tool(revise) -> upsert_orden_draft_tool tras tool_select_address OK")
             # ================== FIN CAMBIO MÍNIMO (PASO 2) ====================
 
             # ==================== CAMBIO NUEVO (PASO 1) ====================
@@ -271,44 +271,44 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             # dirección/cliente seleccionados, encolamos confirm_tool(revise) para
             # create_orden_tool con los args necesarios. Esto NO ejecuta la write;
             # solo fuerza ask_confirmation en el siguiente paso del LLM.
-            if name == "upsert_orden_draft_tool":
-                st = (payload or {}).get("status")
-                if st in {"ok", "updated"}:
-                    addr_ctx = refs.get("address_ctx", {}) or {}
-                    sel_addr = addr_ctx.get("selected_address_id")
-                    sel_client = addr_ctx.get("selected_client_id")
-                    if sel_addr and sel_client:
-                        args_create = {
-                            "confirmado": True,
-                            "cliente": sel_client,
-                            "direccion": sel_addr,
-                            # Convención: que el create_orden_tool tome el último draft disponible
-                            # (en tus logs el LLM ya proponía "orden": "upsert_orden_draft_tool").
-                            "orden": "upsert_orden_draft_tool",
-                        }
-                        # Guardamos propuesta para que el LLM pida confirmación
-                        refs["pending_info"] = {
-                            "stage": "confirm",
-                            "tool": "create_orden_tool",
-                            "args": canon(args_create),
-                        }
-                        if "needs_confirmation" not in flags:
-                            flags.append("needs_confirmation")
+            # if name == "upsert_orden_draft_tool":
+            #     st = (payload or {}).get("status")
+            #     if st in {"ok", "updated"}:
+            #         addr_ctx = refs.get("address_ctx", {}) or {}
+            #         sel_addr = addr_ctx.get("selected_address_id")
+            #         sel_client = addr_ctx.get("selected_client_id")
+            #         if sel_addr and sel_client:
+            #             args_create = {
+            #                 "confirmado": True,
+            #                 "cliente": sel_client,
+            #                 "direccion": sel_addr,
+            #                 # Convención: que el create_orden_tool tome el último draft disponible
+            #                 # (en tus logs el LLM ya proponía "orden": "upsert_orden_draft_tool").
+            #                 "orden": "upsert_orden_draft_tool",
+            #             }
+            #             # Guardamos propuesta para que el LLM pida confirmación
+            #             refs["pending_info"] = {
+            #                 "stage": "confirm",
+            #                 "tool": "create_orden_tool",
+            #                 "args": canon(args_create),
+            #             }
+            #             if "needs_confirmation" not in flags:
+            #                 flags.append("needs_confirmation")
 
-                        # Encolamos la propuesta como confirm_tool(revise) para que el
-                        # ciclo de tools la pliegue y active el modo ask_confirmation.
-                        pending_tool_calls.append({
-                            "type": "tool_call",
-                            "name": "confirm_tool",
-                            "id": f"call_{uuid4().hex[:8]}",
-                            "args": {
-                                "decision": "revise",
-                                "tool": "create_orden_tool",
-                                "args": canon(args_create),
-                            },
-                        })
-                        logger.info("[post_tools_update][fast] Encolado confirm_tool(revise) -> create_orden_tool tras upsert_orden_draft_tool OK")
-            # ================== FIN CAMBIO NUEVO (PASO 1) ====================
+            #             # Encolamos la propuesta como confirm_tool(revise) para que el
+            #             # ciclo de tools la pliegue y active el modo ask_confirmation.
+            #             pending_tool_calls.append({
+            #                 "type": "tool_call",
+            #                 "name": "confirm_tool",
+            #                 "id": f"call_{uuid4().hex[:8]}",
+            #                 "args": {
+            #                     "decision": "revise",
+            #                     "tool": "create_orden_tool",
+            #                     "args": canon(args_create),
+            #                 },
+            #             })
+            #             logger.info("[post_tools_update][fast] Encolado confirm_tool(revise) -> create_orden_tool tras upsert_orden_draft_tool OK")
+            # # ================== FIN CAMBIO NUEVO (PASO 1) ====================
 
         refs = _clear_last_turn_indication(refs)
         delta: Dict[str, Any] = {"flags": flags, "refs": refs, "meta": {"last_tool": {}}}
@@ -368,20 +368,20 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
 
             if st == "confirmed":
                 if isinstance(tool, str) and isinstance(args, dict) and args:
-                    # c1: ENFORCE PRECONDICIÓN para create_orden_tool
-                    if tool == "create_orden_tool" and "order_available" not in flags and "draft_orden" not in refs:
-                        refs.setdefault("pending_info", {})
-                        refs["pending_info"]["hint"] = (
-                            "Antes de crear la orden, propone upsert_orden_draft_tool para registrar servicios/fecha/hora."
-                        )
-                        if "needs_proposal" not in flags:
-                            flags.append("needs_proposal")
-                        flags = _clean_flags_after_confirm(flags)
-                        pending_tool_calls = []  # NO inyectar nada
-                    else:
-                        pending_tool_calls = _inject_confirmed_tool(tool, args)
-                        refs["pending_info"] = None
-                        flags = _clean_flags_after_confirm(flags)
+                    # # c1: ENFORCE PRECONDICIÓN para create_orden_tool
+                    # if tool == "create_orden_tool" and "order_available" not in flags and "draft_orden" not in refs:
+                    #     refs.setdefault("pending_info", {})
+                    #     refs["pending_info"]["hint"] = (
+                    #         "Antes de crear la orden, propone upsert_orden_draft_tool para registrar servicios/fecha/hora."
+                    #     )
+                    #     if "needs_proposal" not in flags:
+                    #         flags.append("needs_proposal")
+                    #     flags = _clean_flags_after_confirm(flags)
+                    #     pending_tool_calls = []  # NO inyectar nada
+                    # else:
+                    pending_tool_calls = _inject_confirmed_tool(tool, args)
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
                     logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
                     pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
@@ -421,56 +421,56 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                     logger.exception("[post_tools_update][scan] capture indication failed for %s", name)
 
                 # =============== CAMBIO MÍNIMO (PASO 2) EN FALLBACK ===============
-                if name == "tool_select_address":
-                    st = (payload or {}).get("status")
-                    if st in {"ok", "updated", "selected"}:
-                        cand = refs.pop("draft_orden_candidate", None)
-                        if isinstance(cand, dict) and cand:
-                            pending_tool_calls.append({
-                                "type": "tool_call",
-                                "name": "confirm_tool",
-                                "id": f"call_{uuid4().hex[:8]}",
-                                "args": {
-                                    "decision": "revise",
-                                    "tool": "upsert_orden_draft_tool",
-                                    "args": canon(cand),
-                                },
-                            })
-                            logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> upsert_orden_draft_tool tras tool_select_address OK")
-                # ============= FIN CAMBIO MÍNIMO (PASO 2) EN FALLBACK =============
-                # =============== CAMBIO NUEVO (PASO 1) EN FALLBACK ===============
-                if name == "upsert_orden_draft_tool":
-                    st = (payload or {}).get("status")
-                    if st in {"ok", "updated"}:
-                        addr_ctx = refs.get("address_ctx", {}) or {}
-                        sel_addr = addr_ctx.get("selected_address_id")
-                        sel_client = addr_ctx.get("selected_client_id")
-                        if sel_addr and sel_client:
-                            args_create = {
-                                "confirmado": True,
-                                "cliente": sel_client,
-                                "direccion": sel_addr,
-                                "orden": "upsert_orden_draft_tool",
-                            }
-                            refs["pending_info"] = {
-                                "stage": "confirm",
-                                "tool": "create_orden_tool",
-                                "args": canon(args_create),
-                            }
-                            if "needs_confirmation" not in flags:
-                                flags.append("needs_confirmation")
-                            pending_tool_calls.append({
-                                "type": "tool_call",
-                                "name": "confirm_tool",
-                                "id": f"call_{uuid4().hex[:8]}",
-                                "args": {
-                                    "decision": "revise",
-                                    "tool": "create_orden_tool",
-                                    "args": canon(args_create),
-                                },
-                            })
-                            logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> create_orden_tool tras upsert_orden_draft_tool OK")
-                # ============= FIN CAMBIO NUEVO (PASO 1) EN FALLBACK =============
+                # if name == "tool_select_address":
+                #     st = (payload or {}).get("status")
+                #     if st in {"ok", "updated", "selected"}:
+                #         cand = refs.pop("draft_orden_candidate", None)
+                #         if isinstance(cand, dict) and cand:
+                #             pending_tool_calls.append({
+                #                 "type": "tool_call",
+                #                 "name": "confirm_tool",
+                #                 "id": f"call_{uuid4().hex[:8]}",
+                #                 "args": {
+                #                     "decision": "revise",
+                #                     "tool": "upsert_orden_draft_tool",
+                #                     "args": canon(cand),
+                #                 },
+                #             })
+                #             logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> upsert_orden_draft_tool tras tool_select_address OK")
+                # # ============= FIN CAMBIO MÍNIMO (PASO 2) EN FALLBACK =============
+                # # =============== CAMBIO NUEVO (PASO 1) EN FALLBACK ===============
+                # if name == "upsert_orden_draft_tool":
+                #     st = (payload or {}).get("status")
+                #     if st in {"ok", "updated"}:
+                #         addr_ctx = refs.get("address_ctx", {}) or {}
+                #         sel_addr = addr_ctx.get("selected_address_id")
+                #         sel_client = addr_ctx.get("selected_client_id")
+                #         if sel_addr and sel_client:
+                #             args_create = {
+                #                 "confirmado": True,
+                #                 "cliente": sel_client,
+                #                 "direccion": sel_addr,
+                #                 "orden": "upsert_orden_draft_tool",
+                #             }
+                #             refs["pending_info"] = {
+                #                 "stage": "confirm",
+                #                 "tool": "create_orden_tool",
+                #                 "args": canon(args_create),
+                #             }
+                #             if "needs_confirmation" not in flags:
+                #                 flags.append("needs_confirmation")
+                #             pending_tool_calls.append({
+                #                 "type": "tool_call",
+                #                 "name": "confirm_tool",
+                #                 "id": f"call_{uuid4().hex[:8]}",
+                #                 "args": {
+                #                     "decision": "revise",
+                #                     "tool": "create_orden_tool",
+                #                     "args": canon(args_create),
+                #                 },
+                #             })
+                #             logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> create_orden_tool tras upsert_orden_draft_tool OK")
+                # # ============= FIN CAMBIO NUEVO (PASO 1) EN FALLBACK =============
                 continue
 
             try:
@@ -492,57 +492,57 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 logger.exception("[post_tools_update][scan] capture indication failed for %s", name)
 
             # =============== CAMBIO MÍNIMO (PASO 2) EN FALLBACK (con handler) ===============
-            if name == "tool_select_address":
-                st = (payload or {}).get("status")
-                if st in {"ok", "updated", "selected"}:
-                    cand = refs.pop("draft_orden_candidate", None)
-                    if isinstance(cand, dict) and cand:
-                        pending_tool_calls.append({
-                            "type": "tool_call",
-                            "name": "confirm_tool",
-                            "id": f"call_{uuid4().hex[:8]}",
-                            "args": {
-                                "decision": "revise",
-                                "tool": "upsert_orden_draft_tool",
-                                "args": canon(cand),
-                            },
-                        })
-                        logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> upsert_orden_draft_tool tras tool_select_address OK (handler)")
-            # ============= FIN CAMBIO MÍNIMO (PASO 2) EN FALLBACK (con handler) =============
+            # if name == "tool_select_address":
+            #     st = (payload or {}).get("status")
+            #     if st in {"ok", "updated", "selected"}:
+            #         cand = refs.pop("draft_orden_candidate", None)
+            #         if isinstance(cand, dict) and cand:
+            #             pending_tool_calls.append({
+            #                 "type": "tool_call",
+            #                 "name": "confirm_tool",
+            #                 "id": f"call_{uuid4().hex[:8]}",
+            #                 "args": {
+            #                     "decision": "revise",
+            #                     "tool": "upsert_orden_draft_tool",
+            #                     "args": canon(cand),
+            #                 },
+            #             })
+            #             logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> upsert_orden_draft_tool tras tool_select_address OK (handler)")
+            # # ============= FIN CAMBIO MÍNIMO (PASO 2) EN FALLBACK (con handler) =============
 
-            # =============== CAMBIO NUEVO (PASO 1) EN FALLBACK (con handler) ===============
-            if name == "upsert_orden_draft_tool":
-                st = (payload or {}).get("status")
-                if st in {"ok", "updated"}:
-                    addr_ctx = refs.get("address_ctx", {}) or {}
-                    sel_addr = addr_ctx.get("selected_address_id")
-                    sel_client = addr_ctx.get("selected_client_id")
-                    if sel_addr and sel_client:
-                        args_create = {
-                            "confirmado": True,
-                            "cliente": sel_client,
-                            "direccion": sel_addr,
-                            "orden": "upsert_orden_draft_tool",
-                        }
-                        refs["pending_info"] = {
-                            "stage": "confirm",
-                            "tool": "create_orden_tool",
-                            "args": canon(args_create),
-                        }
-                        if "needs_confirmation" not in flags:
-                            flags.append("needs_confirmation")
-                        pending_tool_calls.append({
-                            "type": "tool_call",
-                            "name": "confirm_tool",
-                            "id": f"call_{uuid4().hex[:8]}",
-                            "args": {
-                                "decision": "revise",
-                                "tool": "create_orden_tool",
-                                "args": canon(args_create),
-                            },
-                        })
-                        logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> create_orden_tool tras upsert_orden_draft_tool OK (handler)")
-            # ============= FIN CAMBIO NUEVO (PASO 1) EN FALLBACK (con handler) =============
+            # # =============== CAMBIO NUEVO (PASO 1) EN FALLBACK (con handler) ===============
+            # if name == "upsert_orden_draft_tool":
+            #     st = (payload or {}).get("status")
+            #     if st in {"ok", "updated"}:
+            #         addr_ctx = refs.get("address_ctx", {}) or {}
+            #         sel_addr = addr_ctx.get("selected_address_id")
+            #         sel_client = addr_ctx.get("selected_client_id")
+            #         if sel_addr and sel_client:
+            #             args_create = {
+            #                 "confirmado": True,
+            #                 "cliente": sel_client,
+            #                 "direccion": sel_addr,
+            #                 "orden": "upsert_orden_draft_tool",
+            #             }
+            #             refs["pending_info"] = {
+            #                 "stage": "confirm",
+            #                 "tool": "create_orden_tool",
+            #                 "args": canon(args_create),
+            #             }
+            #             if "needs_confirmation" not in flags:
+            #                 flags.append("needs_confirmation")
+            #             pending_tool_calls.append({
+            #                 "type": "tool_call",
+            #                 "name": "confirm_tool",
+            #                 "id": f"call_{uuid4().hex[:8]}",
+            #                 "args": {
+            #                     "decision": "revise",
+            #                     "tool": "create_orden_tool",
+            #                     "args": canon(args_create),
+            #                 },
+            #             })
+            #             logger.info("[post_tools_update][scan] Encolado confirm_tool(revise) -> create_orden_tool tras upsert_orden_draft_tool OK (handler)")
+            # # ============= FIN CAMBIO NUEVO (PASO 1) EN FALLBACK (con handler) =============
 
     # Salida final del fallback
     refs = _clear_last_turn_indication(refs)

@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
                                                               
 def get_tools_from_state(state: LGState):
     db  = state["runnable"]["db"]
+    
     # --- política efectiva (coerción defensiva) ---
+
     raw_policy = state.get("policy") or []
     if isinstance(raw_policy, dict):     # por si te llega {}
         effective_policy = []
@@ -36,8 +38,9 @@ def get_tools_from_state(state: LGState):
         effective_policy = list(raw_policy)
     else:
         effective_policy = []
-
     flags = list(state.get("flags") or [])
+
+    """JNC 2024-06-10: Comentado porque no podemos resolver con heurísticas si el humano dijo "sí" o no.
     refs  = dict(state.get("refs") or {})
     msgs  = list(state.get("messages") or [])
     last  = msgs[-1] if msgs else None
@@ -79,7 +82,11 @@ def get_tools_from_state(state: LGState):
     # Si la tool previa pidió confirmación y el humano dijo "sí", habilitamos la policy
     if ("pending_confirmation" in flags or refs.get("last_tool_status") == "require_confirmation") and is_yes(last_text):
         if "todo_reunido_y_confirmado" not in effective_policy:
-            effective_policy.append("todo_reunido_y_confirmado")
+            effective_policy.append("todo_reunido_y_confirmado")"""
+    
+ 
+
+
     ctx = {
         "db": db,           # Session por request
         "user_id": state["user_id"],
@@ -88,9 +95,7 @@ def get_tools_from_state(state: LGState):
         "empresa_id": state["empresa_id"],
         "policy":effective_policy,
         "flags":flags,
-        "policy":effective_policy,
-        "flags":flags,
-        "timezone":state["context"]["timezone"],
+         "timezone":state["context"]["timezone"],
     }
 
      
@@ -103,28 +108,28 @@ def get_tools_from_state(state: LGState):
                         timezone=ctx["timezone"],
                         logger = ctx["logger"])
     
-    try:
-        draft_tools = build_draft_tools(ctx)  # usa db/empresa_id del ctx
-        if isinstance(permitidas, dict):
-            for t in draft_tools:
-                name = getattr(t, "name", type(t).__name__)
-                if name not in permitidas:
-                    permitidas[name] = t
-        else:
-            # fallback si permitidas no es dict
-            existing = {getattr(t, "name", type(t).__name__): True for t in (permitidas or [])}
-            for t in draft_tools:
-                name = getattr(t, "name", type(t).__name__)
-                if name not in existing:
-                    permitidas.append(t)
-                    existing[name] = True
-    except Exception as e:
-        logger.exception("No se pudieron cargar draft tools: %s", e)
+    # try:
+    #     draft_tools = build_draft_tools(ctx)  # usa db/empresa_id del ctx
+    #     if isinstance(permitidas, dict):
+    #         for t in draft_tools:
+    #             name = getattr(t, "name", type(t).__name__)
+    #             if name not in permitidas:
+    #                 permitidas[name] = t
+    #     else:
+    #         # fallback si permitidas no es dict
+    #         existing = {getattr(t, "name", type(t).__name__): True for t in (permitidas or [])}
+    #         for t in draft_tools:
+    #             name = getattr(t, "name", type(t).__name__)
+    #             if name not in existing:
+    #                 permitidas.append(t)
+    #                 existing[name] = True
+    # except Exception as e:
+    #     logger.exception("No se pudieron cargar draft tools: %s", e)
     
-    vals = permitidas.values() if isinstance(permitidas, dict) and not all(isinstance(k, str) for k in permitidas) else (permitidas if not isinstance(permitidas, dict) else permitidas.keys())
-    nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(permitidas, dict) and all(isinstance(k, str) for k in permitidas)) else list(vals)
+    # vals = permitidas.values() if isinstance(permitidas, dict) and not all(isinstance(k, str) for k in permitidas) else (permitidas if not isinstance(permitidas, dict) else permitidas.keys())
+    # nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(permitidas, dict) and all(isinstance(k, str) for k in permitidas)) else list(vals)
    
-    # o con logger:
+    # # o con logger:
 
     return permitidas,prohibidas,mandatory
 

@@ -353,9 +353,12 @@ class UpsertDraftsTools:
                 func=self._upsert_cliente,
                 args_schema=ClienteDraft,
                 metadata={
-                    "allow": [["with_user_contact"], ["address_available"]],
+                    "allow": [["with_user_contact","address_available"]],
                     "forbid": [["client_available"]],
-                    "policies": ["ADDR_SELECTED"],
+                    "policies": [["with_user_contact","address_available","cllent_not_available"]],
+                    "level": 2,
+                    "priority": 0,
+                    "confirmation": True,
                     "dedupe": True,
                     "write": True,
                     # hints de orquestación
@@ -374,6 +377,9 @@ class UpsertDraftsTools:
                     "policies": [],
                     "dedupe": True,
                     "write": True,
+                     "level": 2,
+                     "priority": 0,
+                    "confirmation": True,
                     # hints de orquestación
                     "set_flags_on_ok": ["address_available"],
                     "writes_refs": ["draft_direccion"],
@@ -386,10 +392,13 @@ class UpsertDraftsTools:
                 args_schema=OrdenDraft,
                 metadata={
                     "allow": [["address_available", "client_available", "with_user_contact"],
-                              ["ADDR_HAS_ANY", "with_user_contact"]
+                              ["ADDR_HAS_SELECTED", "with_user_contact"]
                               ], 
                     "forbid": [["order_available"]],
                     "policies": [],
+                    "confirmation": True,
+                    "level": 2,
+                    "priority": 0,
                     "dedupe": True,
                     "write": True,
                     "set_flags_on_ok": ["order_available"],

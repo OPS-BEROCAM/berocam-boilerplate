@@ -105,7 +105,9 @@ class HelpRequestTools:
                 "forbid": [],  # p.ej. [["no_empresa_ctx"]]
                 "policies": [],
                 "aliases": ["help_request_tool"],
-            },
+                "level": 1,
+                "priority": 0, 
+                "confirmation": False,    } 
         )
         return [request_help_tool]
 

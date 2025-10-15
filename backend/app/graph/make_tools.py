@@ -215,11 +215,11 @@ def make_tools(
     def _names(lst: List[Any]) -> List[str]:
         return [_tool_name(t) for t in lst]
 
-    logger.debug("Tools permitidas: %s  flags=%s", _names(permitidas), ctx["flags"])
+    logger.info("Tools permitidas: %s  flags=%s", _names(permitidas), ctx["flags"])
     if no_permitidas:
-        logger.debug("Tools NO permitidas: %s", _names(no_permitidas))
+        logger.info("Tools NO permitidas: %s", _names(no_permitidas))
     if obligadas:
-        logger.debug("Tools obligadas: %s", _names(obligadas))
+        logger.info("Tools obligadas: %s", _names(obligadas))
 
     # Por compatibilidad: devolvemos nombres para las no_permitidas
     return permitidas, _names(no_permitidas), obligadas

@@ -346,7 +346,10 @@ class AddressTools:
                 },
                 "allow": [["required_by_user"], [f.USR_HAS_DATA_CONTACT]],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
-                "policy":[[f.ADDR_NOT_SELECTED]]
+                "policy":[[f.ADDR_NOT_SELECTED]],
+                "level": 1,
+                "priority": 0,
+                "confirmation": True,
             },
         )
 
@@ -369,9 +372,12 @@ class AddressTools:
                     "cooldown_seconds": 0,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT]],
+                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED], [f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED],],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
-                "policy":[[f.ADDR_NOT_SELECTED]],
+                "policy":[[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED]],
+                "level": 1,
+                "priority": 1,
+                "confirmation": False,
                 
             },
         )
@@ -387,8 +393,12 @@ class AddressTools:
                 "write": True,
                 "domain": "address",
                 "dedupe": {"enabled": False},
-                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_NOT_SELECTED], ["required_by_user"]],
-                "forbid":[[f.USR_WITHOUT_DATA_CONTACT]]
+                "allow": [[f.USR_HAS_DATA_CONTACT]],
+                "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
+                "level": 1,
+                "priority":1,
+                "confirmation": True,
+                
             },
         )
 
@@ -412,9 +422,12 @@ class AddressTools:
                     "cooldown_seconds": 30,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED], ["required_by_user"]],
-                "forbid":[[f.USR_WITHOUT_DATA_CONTACT]]
-            },
+                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED]],
+                "forbid":[[f.USR_WITHOUT_DATA_CONTACT],f.ADDR_NOT_SELECTED],
+                "level": 1,         
+                "priority": 2,
+                "confirmation": True,
+            },  
         )
 
         return [ select_tool, create_tool, update_tool]
