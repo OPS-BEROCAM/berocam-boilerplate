@@ -137,6 +137,7 @@ def run_turn(
         adt = ADT.AddressTools(ctx)
         ctf = CTF.ClienteTools(ctx)
         payload_ctf = ctf._list_clients( ) or []
+        log.info("PAYLOAD CTF:%s",payload_ctf)
         payload = adt._list_addresses() or {}
         refs_n["address_ctx"]=payload.get("address_ctx",{})
         refs_n["user_ctx"]=user_ctx
@@ -170,7 +171,8 @@ def run_turn(
 # === Flags derivados usando .get() seguro ===
     addr_ctx = refs_n.get("address_ctx") or {}
     dirs = len(addr_ctx.get("address_list") or [])
-    
+    val = ctf._validate_principal()
+    print(f"validate PRINCIPAL:{val}")
 
     user_ctx_safe = refs_n.get("user_ctx") or {}
     nombre_ok = _filled(user_ctx_safe.get("nombre"))

@@ -53,14 +53,27 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
             "selected_address",
             "address_list",
             "address_list_raw",
-            "clients_list",
+            
         ],
         "caps": {                                   # límites por campo (opcional)
             "address_list": 8,
-            "clients_list": 8,
+            "address_list_raw": 8,
         },
+
     },
-    
+    "client":  {
+        "path": ["refs", "client_ctx"],           # de dónde leer en state
+        "keys": [                                   # qué campos incluir
+            "client_list",
+            "client_list_raw",
+            
+        ],
+        "caps": {                                   # límites por campo (opcional)
+            "client_list": 8,
+            "client_list_raw": 8,
+        },
+
+    },   
     "user": {
         "path": ["refs", "user_ctx"],
          "keys": {

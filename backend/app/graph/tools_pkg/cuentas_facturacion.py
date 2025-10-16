@@ -1,17 +1,21 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from uuid import UUID
-
+from app.graph.tools_schemas.cuentas_facturacion import UpdateClienteArgs
+from app.schemas.cliente import ClienteUpdate, TipoCliente
 from langchain_core.tools import StructuredTool
+        # sin args, pero respetamos contrato
+from app.graph.tools_schemas.cuentas_facturacion import ValidateClientePrincipalArgs
+from pydantic import EmailStr, ValidationError,TypeAdapter
 
-from app.graph.tools_schemas.clientes import (
+from app.graph.tools_schemas.cuentas_facturacion import (
     ListClientesArgs, SelectClienteArgs, CreateClienteArgs, UpdateClienteArgs,ValidateClientePrincipalArgs
 )
 from app.graph.flags import VALID_FLAGS as f
 
 from app.models import Contacto, Cliente
 from app.schemas.cliente import ClienteCreate, ClienteUpdate, ClienteOut, TipoCliente
-from app.crud.crud_cliente import crud_cliente
+from app.crud.cliente import crud_cliente
 
 
 class ClienteTools:
@@ -54,7 +58,7 @@ class ClienteTools:
     def _short_label(self, c: Cliente) -> str:
         nombre = (c.nombre or "").strip() or "(sin nombre)"
         if c.tipo_cliente == "persona":
-            nombre = nombre + c.apellido_1
+            nombre = f"{nombre} {c.apellido_1}"
         doc = (c.numero_documento or "").strip()
         return f"{nombre} / {doc}" if doc else nombre
 
@@ -141,8 +145,7 @@ class ClienteTools:
     # --- UPDATE: valida estado final (BD ∪ payload) ---
     def _update_client(self, **kw) -> Dict[str, Any]:
         from pydantic import EmailStr
-        from app.graph.tools_schemas.clientes import UpdateClienteArgs
-        from app.schemas.cliente import ClienteUpdate, TipoCliente
+
 
         args = UpdateClienteArgs(**kw)
 
@@ -184,7 +187,8 @@ class ClienteTools:
             missing.append("email (obligatorio)")
         else:
             try:
-                EmailStr.validate(email_final)
+                email_adapter = TypeAdapter(EmailStr)
+                valid_email = email_adapter.validate_python("user@example.com")
             except Exception:
                 missing.append("email (formato inválido)")
 
@@ -267,9 +271,7 @@ class ClienteTools:
 
 
     def _validate_principal(self, **kw) -> Dict[str, Any]:
-        # sin args, pero respetamos contrato
-        from app.graph.tools_schemas.clientes import ValidateClientePrincipalArgs
-        from pydantic import EmailStr, ValidationError
+
 
         ValidateClientePrincipalArgs(**kw)
 
@@ -329,7 +331,8 @@ class ClienteTools:
             missing.append("email (obligatorio)")
         else:
             try:
-                EmailStr.validate(email)
+                email_adapter = TypeAdapter(EmailStr)
+                valid_email = email_adapter.validate_python("user@example.com")
             except ValidationError:
                 missing.append("email (formato inválido)")
 
