@@ -29,6 +29,7 @@ class ClienteBase(BaseModel):
     email: Optional[EmailStr] = None
 
     fecha_baja: Optional[date] = None
+    factura_oficial: Optional[bool] = False
 
 class ClienteUpdate(BaseModel):
     id: UUID
@@ -48,6 +49,7 @@ class ClienteUpdate(BaseModel):
     fecha_alta: date
     empresa_id: UUID
     fecha_baja: Optional[date] = None
+    factura_oficial: Optional[bool] = False
     
 
 # 📥 Para creación (POST)

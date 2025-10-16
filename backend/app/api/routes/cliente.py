@@ -1,8 +1,9 @@
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError,IntegrityError
 
 from app.api.deps import get_empresa_actual, get_db
 from app.models.empresa import Empresa
@@ -67,7 +68,7 @@ def crear_cliente(
 
     return crud_cliente.create(db, cliente_in, empresa.id)
 
-
+ 
 @router.put("/{cliente_id}", response_model=ClienteOut)
 def actualizar_cliente(
     cliente_id: UUID,
@@ -78,8 +79,52 @@ def actualizar_cliente(
     cliente = crud_cliente.get(db, cliente_id, empresa.id)
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente no encontrado")
-    return crud_cliente.update(db, cliente, cliente_in)
 
+    # --- NORMALIZACIÓN LIGERA: TRIM y "" -> None, PERO **NO** BORRAR POR factura_oficial ---
+    def _none_if_blank(v):
+        if v is None:
+            return None
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+    incoming = cliente_in.model_dump(exclude_unset=True)
+    for campo, valor in incoming.items():
+        if isinstance(valor, str) or valor is None:
+            setattr(cliente_in, campo, _none_if_blank(valor))
+
+    # >>> OJO: ya NO hacemos:
+    # if not cliente_in.factura_oficial:
+    #     cliente_in.tipo_documento = None
+    #     cliente_in.numero_documento = None
+    # Queremos permitir guardar identificadores aunque no facture.
+
+    # --- DUPLICADOS: solo si viene numero_documento (no nulo/ vacío) ---
+    if cliente_in.numero_documento:
+        existente = crud_cliente.get_by_doc(
+            db,
+            cliente_in.numero_documento,
+            empresa.id,
+            getattr(cliente_in, "tipo_documento", None),
+        )
+        if existente and existente.id != cliente.id:
+            raise HTTPException(
+                status_code=409,
+                detail="Ya existe un cliente con ese documento",
+            )
+
+    # --- Persistir usando tu CRUD ---
+    try:
+        actualizado = crud_cliente.update(db, db_obj=cliente, cliente_in=cliente_in)
+    except IntegrityError as e:
+        db.rollback()
+        s = str(getattr(e, "orig", e))
+        if "2627" in s or "2601" in s or "UNIQUE KEY" in s.upper():
+            raise HTTPException(status_code=409, detail="Ya existe un cliente con ese documento")
+        raise
+
+    return actualizado
 
 @router.delete("/{cliente_id}", status_code=204)
 def eliminar_cliente(

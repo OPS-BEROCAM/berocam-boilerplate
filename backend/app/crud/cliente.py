@@ -19,11 +19,38 @@ class CRUDCliente:
             Cliente.empresa_id == empresa_id
         ).all()
 
-    def get_by_doc(self, db: Session, numero_documento: str, empresa_id: UUID) -> Optional[Cliente]:
-        return db.query(Cliente).filter(
-            Cliente.numero_documento == numero_documento,
-            Cliente.empresa_id == empresa_id
-        ).first()
+ 
+    
+    def get_by_doc(
+        self,
+        db: Session,
+        numero_documento: Optional[str],
+        empresa_id,
+        tipo_documento: Optional[str] = None,
+    ) -> Optional[Cliente]:
+        """Devuelve un cliente por número de documento (y opcionalmente tipo),
+        o None si el número está vacío/nulo."""
+        # Normalizar: None / "" / "   " -> None
+        def _norm(s: Optional[str]) -> Optional[str]:
+            if s is None:
+                return None
+            s = s.strip()
+            return s or None
+
+        nd = _norm(numero_documento)
+        td = _norm(tipo_documento)
+
+        # Si no hay número, no buscamos duplicado
+        if nd is None:
+            return None
+
+        q = db.query(Cliente).filter(
+            Cliente.empresa_id == empresa_id,
+            Cliente.numero_documento == nd,
+        )
+        # Si se pasa tipo_documento no vacío, filtra también por tipo
+        if td is not None:
+            q = q.filter(Cliente.tipo_documento == td)
 
     def create(self, db: Session, cliente_in: ClienteCreate, empresa_id: UUID) -> Cliente:
         data = cliente_in.model_dump(exclude_none=True, exclude_unset=True)

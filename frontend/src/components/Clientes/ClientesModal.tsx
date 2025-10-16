@@ -4,6 +4,7 @@ import {
   Field,
   Input,
   Select,
+  Switch,
   createListCollection,
   Flex,
   Grid,
@@ -21,31 +22,76 @@ import {
 import type { ClienteCreate, ClienteUpdate, ClienteOut } from "@/client"
 import { useQueryClient } from "@tanstack/react-query"
 import { toaster } from "@/components/ui/toaster"
- 
 
+// -----------------------------
+// Utilidades de normalización
+// -----------------------------
+const toStrOrNull = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() !== "" ? v.trim() : null
+
+const toDateStrOrNull = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() !== "" ? v : null
+
+function getDefaultDocument(tipo: "persona" | "empresa") {
+  return tipo === "empresa" ? "rnc" : "cédula"
+}
+
+// -----------------------------
+// Zod schema (sin deprecated)
+// -----------------------------
 const schema = z.object({
+  factura_oficial: z.boolean().optional(), // Switch devuelve boolean, no usamos coerce
   tipo_cliente: z.enum(["persona", "empresa"]),
-  tipo_documento: z.string().min(1, "Campo requerido"),
-  numero_documento: z.string().min(1, "Campo requerido"),
+  tipo_documento: z.string().optional(),
+  numero_documento: z.string().optional(),
+
   nacionalidad: z.string().optional(),
   nombre: z.string().min(1, "Campo requerido"),
   apellido_1: z.string().optional(),
   apellido_2: z.string().optional(),
   sexo: z.string().optional(),
+
+  // opcionales "puros" (normalizamos en el register/setValueAs y en el payload)
   fecha_nacimiento: z.string().optional(),
-  telefono: z.string().min(5, "Campo requerido"),
-  email: z.email(),
+  telefono: z.string().optional(), // <- TELÉFONO NO OBLIGATORIO
+
+  email: z.string().email(),
+}).superRefine((val, ctx) => {
+  if (val.factura_oficial) {
+    if (!val.tipo_documento?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["tipo_documento"],
+        message: "Requerido si se emite factura oficial",
+      })
+    }
+    if (!val.numero_documento?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["numero_documento"],
+        message: "Requerido si se emite factura oficial",
+      })
+    }
+    if (
+      val.tipo_cliente === "empresa" &&
+      (val.tipo_documento ?? "").toLowerCase() !== "rnc"
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["tipo_documento"],
+        message: "Para facturar a empresa el documento debe ser RNC",
+      })
+    }
+  }
 })
 
-type FormData = z.infer<typeof schema>
+type FormValues = z.infer<typeof schema>
 
 type ClienteModalProps = {
   isOpen: boolean
   onClose: () => void
   initialData?: ClienteOut
-  /** Si se pasa, tras crear el cliente se crea también Contacto(user_id, cliente_id) */
   linkWithUserId?: string
-  /** Callback al guardar correctamente (crear/editar) */
   onSaved?: (cliente: ClienteOut) => void
 }
 
@@ -68,10 +114,6 @@ const documentosEmpresa = createListCollection({
   items: [{ label: "RNC", value: "rnc" }],
 })
 
-function getDefaultDocument(tipo: "persona" | "empresa") {
-  return tipo === "empresa" ? "rnc" : "cédula"
-}
-
 export function ClienteModal({
   isOpen,
   onClose,
@@ -80,41 +122,42 @@ export function ClienteModal({
   onSaved,
 }: ClienteModalProps) {
   const queryClient = useQueryClient()
-   
-  // Declaramos el form
-  const form = useForm<FormData>({
+
+  const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: initialData
       ? {
-        tipo_cliente: (initialData.tipo_cliente as any) ?? "persona",
-        tipo_documento:
-          initialData.tipo_documento ??
-          getDefaultDocument((initialData.tipo_cliente as any) ?? "persona"),
-        numero_documento: initialData.numero_documento ?? "",
-        nombre: initialData.nombre ?? "",
-        telefono: initialData.telefono ?? "",
-        email: initialData.email ?? "",
-        nacionalidad: initialData.nacionalidad ?? "",
-        apellido_1: initialData.apellido_1 ?? "",
-        apellido_2: initialData.apellido_2 ?? "",
-        sexo: initialData.sexo ?? "",
-        fecha_nacimiento: initialData.fecha_nacimiento
-          ? new Date(initialData.fecha_nacimiento).toISOString().split("T")[0]
-          : "",
-      }
+          factura_oficial: (initialData as any).factura_oficial ?? false,
+          tipo_cliente: (initialData.tipo_cliente as any) ?? "persona",
+          tipo_documento:
+            initialData.tipo_documento ??
+            getDefaultDocument((initialData.tipo_cliente as any) ?? "persona"),
+          numero_documento: initialData.numero_documento ?? "",
+          nombre: initialData.nombre ?? "",
+          telefono: initialData.telefono ?? undefined, // opcional
+          email: initialData.email ?? "",
+          nacionalidad: initialData.nacionalidad ?? "",
+          apellido_1: initialData.apellido_1 ?? "",
+          apellido_2: initialData.apellido_2 ?? "",
+          sexo: initialData.sexo ?? "",
+          fecha_nacimiento: initialData.fecha_nacimiento
+            ? new Date(initialData.fecha_nacimiento).toISOString().split("T")[0]
+            : undefined, // opcional real
+        }
       : {
-        tipo_cliente: "persona",
-        tipo_documento: "cédula",
-        numero_documento: "",
-        nombre: "",
-        telefono: "",
-        email: "",
-        nacionalidad: "",
-        apellido_1: "",
-        apellido_2: "",
-        sexo: "",
-        fecha_nacimiento: "",
-      },
+          factura_oficial: false,
+          tipo_cliente: "persona",
+          tipo_documento: "cédula",
+          numero_documento: "",
+          nombre: "",
+          telefono: undefined, // opcional
+          email: "",
+          nacionalidad: "",
+          apellido_1: "",
+          apellido_2: "",
+          sexo: "",
+          fecha_nacimiento: undefined, // opcional real
+        },
   })
 
   const {
@@ -123,28 +166,47 @@ export function ClienteModal({
     watch,
     reset,
     setValue,
-    formState: { errors },
+    getValues,
+    formState: { errors, isSubmitting },
   } = form
 
   const tipoCliente = watch("tipo_cliente")
+  const facturaObligatoria = watch("factura_oficial")
 
-  // Cambia tipo_documento por defecto al cambiar tipo_cliente
+  // Cambia documento por defecto al cambiar tipo_cliente (sin deprecated)
   useEffect(() => {
-    setValue("tipo_documento", getDefaultDocument(tipoCliente as any))
-  }, [tipoCliente, setValue])
+    const current = getValues("tipo_documento")
+    if (tipoCliente === "empresa") {
+      if ((current ?? "").toLowerCase() !== "rnc") {
+        setValue("tipo_documento", "rnc")
+      }
+    } else {
+      if (!current || (current ?? "").toLowerCase() === "rnc") {
+        setValue("tipo_documento", "cédula")
+      }
+    }
+  }, [tipoCliente, setValue, getValues])
 
-  // Rehidratar valores cada vez que se abre/cambian props
+  // Si se activa factura y es empresa, forzar RNC
+  useEffect(() => {
+    if (facturaObligatoria && tipoCliente === "empresa") {
+      setValue("tipo_documento", "rnc")
+    }
+  }, [facturaObligatoria, tipoCliente, setValue])
+
+  // Rehidratar cuando se abre/cambian props
   useEffect(() => {
     if (!isOpen) return
     if (initialData) {
       reset({
+        factura_oficial: (initialData as any).factura_oficial ?? false,
         tipo_cliente: (initialData.tipo_cliente as any) ?? "persona",
         tipo_documento:
           initialData.tipo_documento ??
           getDefaultDocument((initialData.tipo_cliente as any) ?? "persona"),
         numero_documento: initialData.numero_documento ?? "",
         nombre: initialData.nombre ?? "",
-        telefono: initialData.telefono ?? "",
+        telefono: initialData.telefono ?? undefined,
         email: initialData.email ?? "",
         nacionalidad: initialData.nacionalidad ?? "",
         apellido_1: initialData.apellido_1 ?? "",
@@ -152,41 +214,47 @@ export function ClienteModal({
         sexo: initialData.sexo ?? "",
         fecha_nacimiento: initialData.fecha_nacimiento
           ? new Date(initialData.fecha_nacimiento).toISOString().split("T")[0]
-          : "",
+          : undefined,
       })
     } else {
       reset({
+        factura_oficial: false,
         tipo_cliente: "persona",
         tipo_documento: "cédula",
         numero_documento: "",
         nombre: "",
-        telefono: "",
+        telefono: undefined,
         email: "",
         nacionalidad: "",
         apellido_1: "",
         apellido_2: "",
         sexo: "",
-        fecha_nacimiento: "",
+        fecha_nacimiento: undefined,
       })
     }
   }, [isOpen, initialData, reset])
 
-  const onSubmit: SubmitHandler<FormData> = async (data) => {
+  const onSubmit: SubmitHandler<FormValues> = async (data) => {
     try {
       if (initialData?.id) {
         // UPDATE
         const updatePayload: ClienteUpdate = {
           ...data,
-          tipo_cliente: data.tipo_cliente as TipoCliente, 
+          tipo_cliente: data.tipo_cliente as TipoCliente,
           id: initialData.id,
           fecha_alta: initialData.fecha_alta,
           empresa_id: initialData.empresa_id,
-          nacionalidad: data.nacionalidad ?? null,
-          apellido_1: data.apellido_1 ?? null,
-          apellido_2: data.apellido_2 ?? null,
-          sexo: data.sexo ?? null,
-          fecha_nacimiento: data.fecha_nacimiento ?? null,
-        } 
+          // normalización a string|null (evita choques de tipos generados)
+          nacionalidad: toStrOrNull(data.nacionalidad),
+          apellido_1: toStrOrNull(data.apellido_1),
+          apellido_2: toStrOrNull(data.apellido_2),
+          sexo: toStrOrNull(data.sexo),
+          fecha_nacimiento: toDateStrOrNull(data.fecha_nacimiento),
+          telefono: toStrOrNull(data.telefono),
+          factura_oficial: !!data.factura_oficial,
+          tipo_documento: toStrOrNull(data.tipo_documento),
+          numero_documento: toStrOrNull(data.numero_documento),
+        }
 
         const updated = await ClientesService.clientesActualizarCliente(
           initialData.id,
@@ -203,15 +271,18 @@ export function ClienteModal({
       const createPayload: ClienteCreate = {
         ...data,
         tipo_cliente: data.tipo_cliente as TipoCliente,
-        nacionalidad: data.nacionalidad ?? null,
-        apellido_1: data.apellido_1 ?? null,
-        apellido_2: data.apellido_2 ?? null,
-        sexo: data.sexo ?? null,
-        fecha_nacimiento: data.fecha_nacimiento ?? null,
+        nacionalidad: toStrOrNull(data.nacionalidad),
+        apellido_1: toStrOrNull(data.apellido_1),
+        apellido_2: toStrOrNull(data.apellido_2),
+        sexo: toStrOrNull(data.sexo),
+        fecha_nacimiento: toDateStrOrNull(data.fecha_nacimiento),
+        telefono: toStrOrNull(data.telefono),
+        factura_oficial: !!data.factura_oficial,
+        tipo_documento: toStrOrNull(data.tipo_documento),
+        numero_documento: toStrOrNull(data.numero_documento),
       }
-      const created = await ClientesService.clientesCrearCliente(createPayload)
+      const created = await ClientesService.clientesCrearCliente (createPayload)
 
-      // Vincular contacto si se pidió
       if (linkWithUserId) {
         try {
           await ContactosService.contactosCrearContacto({
@@ -220,7 +291,6 @@ export function ClienteModal({
             principal: true,
           } as any)
         } catch (e: any) {
-          // Ignorar 409 (ya existe)
           if ((e?.response?.status ?? e?.status) !== 409) throw e
         }
       }
@@ -230,7 +300,6 @@ export function ClienteModal({
       onSaved?.(created as any)
       onClose()
     } catch (error: any) {
-      // Mensaje de error unificado y más informativo
       const rawDetail =
         error?.body?.detail ??
         error?.response?.data?.detail ??
@@ -262,73 +331,31 @@ export function ClienteModal({
             <Dialog.Title>{initialData ? "Editar Cliente" : "Nuevo Cliente"}</Dialog.Title>
           </Dialog.Header>
 
-          {/* Si algo fuese mal, que no quede vacío */}
           {!isOpen ? (
             <Text px={6} py={4}>Cargando…</Text>
           ) : (
             <form id="cliente-form" onSubmit={form.handleSubmit(onSubmit)}>
               <Dialog.Body>
-                <Grid templateColumns={{ base: "1fr", md: "repeat(3, 1fr)" }} gap={4}>
-                  {/* Tipo cliente */}
-                  <Field.Root invalid={!!errors.tipo_cliente}>
-                    <Field.Label>Tipo de cliente</Field.Label>
-                    <Controller
-                      control={control}
-                      name="tipo_cliente"
-                      render={({ field }) => (
-                        <Select.Root
-                          value={field.value ? [field.value] : []}
-                          onValueChange={({ value }) => field.onChange(value[0] || "")}
-                          onInteractOutside={() => field.onBlur()}
-                          collection={tipoClienteOptions}
-                        >
-                          <Select.HiddenSelect />
-                          <Select.Control>
-                            <Select.Trigger>
-                              <Select.ValueText placeholder="Selecciona tipo" />
-                            </Select.Trigger>
-                            <Select.IndicatorGroup>
-                              <Select.Indicator />
-                            </Select.IndicatorGroup>
-                          </Select.Control>
-                          <Select.Positioner>
-                            <Select.Content>
-                              {tipoClienteOptions.items.map((item) => (
-                                <Select.Item key={item.value} item={item}>
-                                  {item.label}
-                                  <Select.ItemIndicator />
-                                </Select.Item>
-                              ))}
-                            </Select.Content>
-                          </Select.Positioner>
-                        </Select.Root>
-                      )}
-                    />
-                    <Field.ErrorText>{errors.tipo_cliente?.message}</Field.ErrorText>
-                  </Field.Root>
-
-                  {/* Tipo documento */}
-                  <Field.Root invalid={!!errors.tipo_documento}>
-                    <Field.Label>Tipo de documento</Field.Label>
-                    <Controller
-                      name="tipo_documento"
-                      control={control}
-                      render={({ field }) => {
-                        const docs =
-                          (watch("tipo_cliente") as any) === "empresa"
-                            ? documentosEmpresa
-                            : documentosPersona
-                        return (
+                {/* Deshabilitamos todo mientras se envía */}
+                <fieldset disabled={isSubmitting} style={{ border: 0, padding: 0, margin: 0 }}>
+                  <Grid templateColumns={{ base: "1fr", md: "repeat(3, 1fr)" }} gap={4}>
+                    {/* Tipo cliente */}
+                    <Field.Root invalid={!!errors.tipo_cliente}>
+                      <Field.Label>Tipo de cliente</Field.Label>
+                      <Controller
+                        control={control}
+                        name="tipo_cliente"
+                        render={({ field }) => (
                           <Select.Root
                             value={field.value ? [field.value] : []}
                             onValueChange={({ value }) => field.onChange(value[0] || "")}
                             onInteractOutside={() => field.onBlur()}
-                            collection={docs}
+                            collection={tipoClienteOptions}
                           >
                             <Select.HiddenSelect />
                             <Select.Control>
                               <Select.Trigger>
-                                <Select.ValueText placeholder="Selecciona documento" />
+                                <Select.ValueText placeholder="Selecciona tipo" />
                               </Select.Trigger>
                               <Select.IndicatorGroup>
                                 <Select.Indicator />
@@ -336,7 +363,7 @@ export function ClienteModal({
                             </Select.Control>
                             <Select.Positioner>
                               <Select.Content>
-                                {docs.items.map((item) => (
+                                {tipoClienteOptions.items.map((item) => (
                                   <Select.Item key={item.value} item={item}>
                                     {item.label}
                                     <Select.ItemIndicator />
@@ -345,72 +372,187 @@ export function ClienteModal({
                               </Select.Content>
                             </Select.Positioner>
                           </Select.Root>
-                        )
-                      }}
-                    />
-                    <Field.ErrorText>{errors.tipo_documento?.message}</Field.ErrorText>
-                  </Field.Root>
+                        )}
+                      />
+                      <Field.ErrorText>{errors.tipo_cliente?.message}</Field.ErrorText>
+                    </Field.Root>
 
-                  <Field.Root invalid={!!errors.numero_documento}>
-                    <Field.Label>Número de documento</Field.Label>
-                    <Input {...register("numero_documento")} />
-                    <Field.ErrorText>{errors.numero_documento?.message}</Field.ErrorText>
-                  </Field.Root>
+                    {/* Tipo documento */}
+                    <Field.Root invalid={!!errors.tipo_documento}>
+                      <Field.Label>Tipo de documento</Field.Label>
+                      <Controller
+                        name="tipo_documento"
+                        control={control}
+                        render={({ field }) => {
+                          const docs =
+                            (watch("tipo_cliente") as any) === "empresa"
+                              ? documentosEmpresa
+                              : documentosPersona
+                          return (
+                            <Select.Root
+                              value={field.value ? [field.value] : []}
+                              onValueChange={({ value }) => field.onChange(value[0] || "")}
+                              onInteractOutside={() => field.onBlur()}
+                              collection={docs}
+                            >
+                              <Select.HiddenSelect />
+                              <Select.Control>
+                                <Select.Trigger>
+                                  <Select.ValueText placeholder="Selecciona documento" />
+                                </Select.Trigger>
+                                <Select.IndicatorGroup>
+                                  <Select.Indicator />
+                                </Select.IndicatorGroup>
+                              </Select.Control>
+                              <Select.Positioner>
+                                <Select.Content>
+                                  {docs.items.map((item) => (
+                                    <Select.Item key={item.value} item={item}>
+                                      {item.label}
+                                      <Select.ItemIndicator />
+                                    </Select.Item>
+                                  ))}
+                                </Select.Content>
+                              </Select.Positioner>
+                            </Select.Root>
+                          )
+                        }}
+                      />
+                      <Field.ErrorText>{errors.tipo_documento?.message}</Field.ErrorText>
+                    </Field.Root>
 
-                  <Field.Root>
-                    <Field.Label>Nacionalidad</Field.Label>
-                    <Input {...register("nacionalidad")} />
-                  </Field.Root>
+                    {/* Número de documento */}
+                    <Field.Root invalid={!!errors.numero_documento}>
+                      <Field.Label>Número de documento</Field.Label>
+                      <Input
+                        {...register("numero_documento", {
+                          setValueAs: (v) =>
+                            typeof v === "string" && v.trim() === "" ? undefined : v,
+                        })}
+                      />
+                      <Field.ErrorText>{errors.numero_documento?.message}</Field.ErrorText>
+                    </Field.Root>
 
-                  <Field.Root invalid={!!errors.nombre}>
-                    <Field.Label>Nombre</Field.Label>
-                    <Input {...register("nombre")} />
-                    <Field.ErrorText>{errors.nombre?.message}</Field.ErrorText>
-                  </Field.Root>
+                    {/* Factura oficial obligatoria */}
+                    <Field.Root>
+                      <Field.Label>Factura oficial obligatoria</Field.Label>
+                      <Controller
+                        name="factura_oficial"
+                        control={control}
+                        render={({ field }) => (
+                          <Switch.Root
+                            checked={!!field.value}
+                            onCheckedChange={(v: any) =>
+                              field.onChange(typeof v === "boolean" ? v : v?.checked)
+                            }
+                            onBlur={field.onBlur}
+                          >
+                            <Switch.HiddenInput name={field.name} />
+                            <Switch.Control>
+                              <Switch.Thumb />
+                            </Switch.Control>
+                            <Switch.Label ml="2">Activar</Switch.Label>
+                          </Switch.Root>
+                        )}
+                      />
+                      <Field.HelperText>
+                        Si está activado, tipo y número de documento serán obligatorios.
+                      </Field.HelperText>
+                    </Field.Root>
 
-                  {(watch("tipo_cliente") as any) === "persona" && (
-                    <>
-                      <Field.Root>
-                        <Field.Label>Primer apellido</Field.Label>
-                        <Input {...register("apellido_1")} />
-                      </Field.Root>
-                      <Field.Root>
-                        <Field.Label>Segundo apellido</Field.Label>
-                        <Input {...register("apellido_2")} />
-                      </Field.Root>
+                    {/* Resto de datos */}
+                    <Field.Root>
+                      <Field.Label>Nacionalidad</Field.Label>
+                      <Input
+                        {...register("nacionalidad", {
+                          setValueAs: (v) =>
+                            typeof v === "string" && v.trim() === "" ? undefined : v,
+                        })}
+                      />
+                    </Field.Root>
 
-                      <Field.Root>
-                        <Field.Label>Sexo</Field.Label>
-                        <Input {...register("sexo")} />
-                      </Field.Root>
-                      <Field.Root>
-                        <Field.Label>Fecha de nacimiento</Field.Label>
-                        <Input type="date" {...register("fecha_nacimiento")} />
-                      </Field.Root>
-                    </>
-                  )}
+                    <Field.Root invalid={!!errors.nombre}>
+                      <Field.Label>Nombre</Field.Label>
+                      <Input {...register("nombre")} />
+                      <Field.ErrorText>{errors.nombre?.message}</Field.ErrorText>
+                    </Field.Root>
 
-                  <Field.Root invalid={!!errors.telefono}>
-                    <Field.Label>Teléfono</Field.Label>
-                    <Input {...register("telefono")} />
-                    <Field.ErrorText>{errors.telefono?.message}</Field.ErrorText>
-                  </Field.Root>
+                    {(watch("tipo_cliente") as any) === "persona" && (
+                      <>
+                        <Field.Root>
+                          <Field.Label>Primer apellido</Field.Label>
+                          <Input
+                            {...register("apellido_1", {
+                              setValueAs: (v) =>
+                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                            })}
+                          />
+                        </Field.Root>
+                        <Field.Root>
+                          <Field.Label>Segundo apellido</Field.Label>
+                          <Input
+                            {...register("apellido_2", {
+                              setValueAs: (v) =>
+                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                            })}
+                          />
+                        </Field.Root>
 
-                  <Field.Root invalid={!!errors.email}>
-                    <Field.Label>Email</Field.Label>
-                    <Input {...register("email")} />
-                    <Field.ErrorText>{errors.email?.message}</Field.ErrorText>
-                  </Field.Root>
-                </Grid>
+                        <Field.Root>
+                          <Field.Label>Sexo</Field.Label>
+                          <Input
+                            {...register("sexo", {
+                              setValueAs: (v) =>
+                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                            })}
+                          />
+                        </Field.Root>
+                        <Field.Root>
+                          <Field.Label>Fecha de nacimiento</Field.Label>
+                          <Input
+                            type="date"
+                            {...register("fecha_nacimiento", {
+                              setValueAs: (v) =>
+                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                            })}
+                          />
+                        </Field.Root>
+                      </>
+                    )}
+
+                    <Field.Root invalid={!!errors.telefono}>
+                      <Field.Label>Teléfono</Field.Label>
+                      <Input
+                        {...register("telefono", {
+                          setValueAs: (v) =>
+                            typeof v === "string" && v.trim() === "" ? undefined : v,
+                        })}
+                      />
+                      <Field.ErrorText>{errors.telefono?.message}</Field.ErrorText>
+                    </Field.Root>
+
+                    <Field.Root invalid={!!errors.email}>
+                      <Field.Label>Email</Field.Label>
+                      <Input {...register("email")} />
+                      <Field.ErrorText>{errors.email?.message}</Field.ErrorText>
+                    </Field.Root>
+                  </Grid>
+                </fieldset>
               </Dialog.Body>
 
               <Dialog.Footer>
                 <Flex w="100%" justify="flex-end" gap={2}>
-                  <Button variant="outline" onClick={onClose}>
+                  <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
                     Cancelar
                   </Button>
-                  <Button type="submit" form="cliente-form" colorScheme="teal">
-                    Guardar
+                  <Button
+                    type="submit"
+                    form="cliente-form"
+                    colorScheme="teal"
+                    disabled={isSubmitting}
+                    aria-busy={isSubmitting}
+                  >
+                    {isSubmitting ? "Guardando..." : "Guardar"}
                   </Button>
                 </Flex>
               </Dialog.Footer>

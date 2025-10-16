@@ -200,9 +200,6 @@ from app.services.servicio_catalog_readable import build_llm_catalog_readable
 
 prompt_total  = prompt_base_dict["olistica"] 
 
- 
-
- 
 
 def _extract_llm_usage(resp: object) -> tuple[Optional[int], Optional[int], Optional[int], Optional[str]]:
     """
@@ -283,8 +280,6 @@ def formatear_historial_para_llm(raw_msgs: List[dict]) -> List:
 
 import json
 import re
-
- 
 
 def _maybe_strip_fenced_json(text: str) -> str:
     """Quita ```json ... ``` si viene envuelto en fences."""

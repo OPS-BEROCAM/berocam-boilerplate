@@ -16,5 +16,6 @@ export type ClienteCreate = {
     telefono?: (string | null);
     email?: (string | null);
     fecha_baja?: (string | null);
+    factura_oficial?: (boolean | null);
 };
 

@@ -19,5 +19,6 @@ export type ClienteUpdate = {
     fecha_alta: string;
     empresa_id: string;
     fecha_baja?: (string | null);
+    factura_oficial?: (boolean | null);
 };
 

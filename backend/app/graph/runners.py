@@ -25,6 +25,7 @@ from app.crud.user import has_valid_contact
 
 #Reutilizamos tools  para obtener primer estado
 import  app.graph.tools_pkg.direcciones_tool as ADT
+import  app.graph.tools_pkg.cuentas_facturacion as CTF
  
 
 
@@ -134,10 +135,14 @@ def run_turn(
 
 
         adt = ADT.AddressTools(ctx)
+        ctf = CTF.ClienteTools(ctx)
+        payload_ctf = ctf._list_clients( ) or []
         payload = adt._list_addresses() or {}
         refs_n["address_ctx"]=payload.get("address_ctx",{})
         refs_n["user_ctx"]=user_ctx
-        print("PASSO POR FIRST SESSION")
+        refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
+        
+        
 
     else:
         history = last_n(messages_snap,n=15)
@@ -165,6 +170,7 @@ def run_turn(
 # === Flags derivados usando .get() seguro ===
     addr_ctx = refs_n.get("address_ctx") or {}
     dirs = len(addr_ctx.get("address_list") or [])
+    
 
     user_ctx_safe = refs_n.get("user_ctx") or {}
     nombre_ok = _filled(user_ctx_safe.get("nombre"))

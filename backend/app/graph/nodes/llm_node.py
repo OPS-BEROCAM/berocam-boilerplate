@@ -420,7 +420,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 "matched": matched
             })
         if elig_lines and allow_tools:
-            log.info("FLOW >> WRITE ELIGIBILITY: %s", json.dumps(elig_lines, ensure_ascii=False))
+            log.debug("FLOW >> WRITE ELIGIBILITY: %s", json.dumps(elig_lines, ensure_ascii=False))
      
         #log_tail_messages(log, msgs, n=3, level=logging.INFO  )
         debug_dump_messages(msgs, log, per_msg_limit=3000, total_limit=20000,level=logging.DEBUG)

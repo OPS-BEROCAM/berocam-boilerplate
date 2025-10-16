@@ -355,9 +355,9 @@ class AddressTools:
 
         select_tool = StructuredTool.from_function(
             name="tool_select_address",
-            description="Es necesario invocarla, cuando el usuario lo hace específicamente o la escoge como dirección para contratar." \
-            "Debes identificar dentro de llm_ctx.views.address, el elemento de la lista address_list  al que el usuario hace referencia y pasar como parámetro id "
-            ,
+            description="Es necesario invocarla, cuando el usuario lo pide específicamente o la escoge como dirección para contratar." \
+            "Debes identificar dentro de llm_ctx.views.address, el elemento de la lista address_list  al que el usuario hace referencia y pasar como parámetro id " \
+            "OBJETIVO RELACIONADO: Contratación de servicios, creación de ordenes, presupuestos...",
             func=self._select_address,
             args_schema=SelectDireccionArgs,
             tags=["address", "read"],
@@ -372,8 +372,8 @@ class AddressTools:
                     "cooldown_seconds": 0,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT]],
-                "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
+                "allow": [[f.USR_HAS_DATA_CONTACT, f.ADDR_HAS_ANY]],
+                "forbid":[[f.USR_WITHOUT_DATA_CONTACT],[f.ADDR_NOT_ANY]],
                 "policies":[],
                 "level": 1,
                 "priority": 1,
@@ -384,7 +384,8 @@ class AddressTools:
 
         create_tool = StructuredTool.from_function(
             name="tool_create_address",
-            description="Crea una nueva dirección y la asocia a la primera cuenta de facturación del usuario (prioriza principal si existe).",
+            description="Crea una nueva dirección y la asocia a la primera cuenta de facturación del usuario (prioriza principal si existe)." \
+            "OBJETIVO RELACIONADO: Contratación de servicios, creación de ordenes, presupuestos...",
             func=self._create_address,
             args_schema=CreateDireccionArgs,
             tags=["address", "write"],
@@ -423,7 +424,7 @@ class AddressTools:
                     "success_statuses": ["ok"],
                 },
                 "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED]],
-                "forbid":[[f.USR_WITHOUT_DATA_CONTACT],f.ADDR_NOT_SELECTED],
+                "forbid":[[f.ADDR_NOT_SELECTED]],
                 "level": 1,         
                 "priority": 2,
                 "confirmation": True,

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 # Modelos (OK importar aquí)
 from app.models import Contacto, DireccionCliente
@@ -30,31 +30,209 @@ class SelectDireccionArgs(BaseModel):
     direccion_id: UUID = Field(..., description="campo id del item de llm_ctx.views.address.address_list que selecciona el susuario")
 
 
+def _blank_to_none(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    v = str(v).strip()
+    return v or None
+
+
 class CreateDireccionArgs(BaseModel):
-    """Crea una dirección en el PRIMER cliente del usuario (prioriza principal si existe)."""
-    etiqueta: Optional[str] = Field(None, max_length=120, description = "Contiene datos como la Torre y el Apartamento")
-    calle: Optional[str] = Field(None, max_length=128)
-    numero_calle: Optional[int] = None
-    referencia: Optional[str] = Field(None, max_length=128, description ="Se usa para identificar la posición del edificio en la calle")
-    sector: Optional[str] = Field(None, max_length=128)
-    poblacion: Optional[str] = Field(None, max_length=128)
-    provincia: Optional[str] = Field(None, max_length=128)
-    codigo_postal: Optional[str] = Field(None, max_length=20)
+    """
+    Crea una dirección en el PRIMER cliente del usuario (prioriza el cliente principal si existe).
+    Reglas:
+      - Requeridos (no vacíos): etiqueta, calle, poblacion.
+      - Debe informarse numero_calle (≥1) o referencia no vacía.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    etiqueta: Optional[str] = Field(
+        None,
+        max_length=120,
+        description=(
+            "Etiqueta visible para identificar la dirección (no vacía). "
+            "Úsala para torre, bloque, portal, apartamento, etc. Ej.: 'Casa', 'Torre B · Apto 3A'."
+        ),
+    )
+    calle: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Nombre de la vía (no vacía). Ej.: 'Av. Winston Churchill', 'C/ Mayor'.",
+    )
+    numero_calle: Optional[int] = Field(
+        None,
+        ge=1,
+        description="Número del portal (≥1). Obligatorio si no se indica 'referencia'.",
+    )
+    referencia: Optional[str] = Field(
+        None,
+        max_length=128,
+        description=(
+            "Referencia para ubicar el edificio/portal (no vacía si no hay número). "
+            "Ej.: 'Frente al parque', 'Esquina con Av. Bolívar'."
+        ),
+    )
+    sector: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Barrio/sector urbano. Ej.: 'Naco', 'Centro'.",
+    )
+    poblacion: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Municipio o población (no vacío). Ej.: 'Santo Domingo', 'Alcalá de Henares'.",
+    )
+    provincia: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Provincia/estado/departamento. Ej.: 'Santo Domingo', 'Madrid'.",
+    )
+    codigo_postal: Optional[str] = Field(
+        None,
+        max_length=20,
+        description="Código postal (sin validación de formato específica). Ej.: '10148', '28013'.",
+    )
+
+    # --- Normalización de strings opcionales (trim + "" -> None) ---
+    @field_validator(
+        "referencia", "sector", "provincia", "codigo_postal",
+        mode="before"
+    )
+    @classmethod
+    def _normalize_optional_str(cls, v):
+        return _blank_to_none(v)
+
+    # --- Requeridos no vacíos: etiqueta, calle, poblacion ---
+    @field_validator("etiqueta", "calle", "poblacion", mode="before")
+    @classmethod
+    def _normalize_required_str(cls, v):
+        v = _blank_to_none(v)
+        if v is None:
+            raise ValueError("Este campo es obligatorio y no puede ser vacío.")
+        return v
+
+    # --- Regla: numero_calle o referencia no vacía ---
+    @model_validator(mode="after")
+    def _numero_o_referencia(self):
+        if self.numero_calle is None and _blank_to_none(self.referencia) is None:
+            raise ValueError(
+                "Debes indicar 'numero_calle' (≥1) o 'referencia' no vacía."
+            )
+        return self
 
 
 class UpdateDireccionArgs(BaseModel):
-    """Actualiza parcialmente una dirección; puede moverla a otro cliente del usuario."""
-    direccion_id: UUID = Field (..., description="campo id del item de llm_ctx.views.address.address_list que selecciona el susuario")
-    # nuevos datos de la dirección
-    etiqueta: Optional[str] = Field(None, max_length=120)
-    calle: Optional[str] = Field(None, max_length=128)
-    numero_calle: Optional[int] = None
-    referencia: Optional[str] = Field(None, max_length=128)
-    sector: Optional[str] = Field(None, max_length=128)
-    poblacion: Optional[str] = Field(None, max_length=128)
-    provincia: Optional[str] = Field(None, max_length=128)
-    codigo_postal: Optional[str] = Field(None, max_length=20)
-    # mover a otro cliente del usuario
-    new_cliente_id: Optional[UUID] = Field(
-        None, description="Si se indica, la dirección pasará a este cliente (debe pertenecer al usuario)."
+    """
+    Actualiza parcialmente una dirección; puede moverla a otro cliente del usuario.
+
+    Reglas:
+      - Si 'etiqueta', 'calle' o 'poblacion' se proporcionan, no pueden ser vacías.
+      - Si 'numero_calle' y 'referencia' se proporcionan AMBAS, al menos una debe ser válida
+        ('numero_calle' ≥ 1 o 'referencia' no vacía) para evitar dejar ambas vacías a la vez.
+      - Se rechazan payloads sin cambios (ningún campo updatable enviado).
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    # Identificador
+    direccion_id: UUID = Field(
+        ...,
+        description=(
+            "Identificador interno de la dirección a actualizar. "
+            "Corresponde al id mostrado en llm_ctx.views.address.address_list seleccionado por el usuario."
+        ),
     )
+
+    # Nuevos datos de la dirección (todos opcionales: actualización parcial)
+    etiqueta: Optional[str] = Field(
+        None,
+        max_length=120,
+        description=(
+            "Etiqueta visible para identificar la dirección. Si se envía, no puede ser vacía. "
+            "Úsala para torre/bloque/portal/apartamento. Ej.: 'Casa', 'Torre B · Apto 3A'."
+        ),
+    )
+    calle: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Nombre de la vía. Si se envía, no puede ser vacío. Ej.: 'Av. Winston Churchill', 'C/ Mayor'.",
+    )
+    numero_calle: Optional[int] = Field(
+        None,
+        ge=1,
+        description="Número del portal (≥1). Si no se envía, no se modifica. Útil junto con 'calle'.",
+    )
+    referencia: Optional[str] = Field(
+        None,
+        max_length=128,
+        description=(
+            "Referencia para ubicar el edificio/portal (esquina, frente a…). "
+            "Si se envía, no puede ser vacía. Obligatoria si también envías 'numero_calle' vacío."
+        ),
+    )
+    sector: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Barrio/sector urbano. Ej.: 'Naco', 'Centro'.",
+    )
+    poblacion: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Municipio o población. Si se envía, no puede ser vacío. Ej.: 'Santo Domingo', 'Alcalá de Henares'.",
+    )
+    provincia: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Provincia/estado/departamento. Ej.: 'Santo Domingo', 'Madrid'.",
+    )
+    codigo_postal: Optional[str] = Field(
+        None,
+        max_length=20,
+        description="Código postal. Sin validación de formato específica. Ej.: '10148', '28013'.",
+    )
+
+    # Mover a otro cliente del usuario (opcional)
+    new_cliente_id: Optional[UUID] = Field(
+        None,
+        description="Si se indica, la dirección pasará a este cliente (debe pertenecer al usuario).",
+    )
+
+    # --- Normalización: trim + "" -> None en strings opcionales ---
+    @field_validator("etiqueta", "calle", "referencia", "sector", "poblacion", "provincia", "codigo_postal", mode="before")
+    @classmethod
+    def _normalize_optional_str(cls, v):
+        return _blank_to_none(v)
+
+    # --- Si se proporcionan, estos no pueden ser vacíos ---
+    @field_validator("etiqueta", "calle", "poblacion")
+    @classmethod
+    def _non_empty_if_provided(cls, v):
+        # v ya viene normalizado: None (si venía "" o espacios) o str
+        if v is None:
+            return v
+        if not str(v).strip():
+            raise ValueError("No puede ser vacío.")
+        return v
+
+    @model_validator(mode="after")
+    def _cross_rules(self):
+        fields_set = getattr(self, "model_fields_set", set())
+
+        # 1) Evitar no-ops: debe llegar algún campo a actualizar
+        updatable = {
+            "etiqueta", "calle", "numero_calle", "referencia",
+            "sector", "poblacion", "provincia", "codigo_postal", "new_cliente_id"
+        }
+        if not (fields_set & updatable):
+            raise ValueError("No se ha proporcionado ningún cambio para actualizar.")
+
+        # 2) Si el payload incluye AMBOS numero_calle y referencia,
+        #    no pueden quedar ambos vacíos/None simultáneamente.
+        if "numero_calle" in fields_set and "referencia" in fields_set:
+            num_ok = self.numero_calle is not None and self.numero_calle >= 1
+            ref_ok = _blank_to_none(self.referencia) is not None
+            if not (num_ok or ref_ok):
+                raise ValueError(
+                    "Si envías ambos campos, 'numero_calle' (≥1) o 'referencia' no vacía deben quedar informados."
+                )
+
+        return self

@@ -3,6 +3,7 @@ from typing import Optional, List, TYPE_CHECKING
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import String, Date, Enum, ForeignKey
 from uuid import UUID   # para evitar confusión
+from sqlalchemy import Boolean
 
 from datetime import datetime
 from uuid import uuid4
@@ -39,6 +40,10 @@ class Cliente(Base):
 
     fecha_alta: Mapped[datetime] = mapped_column(Date, default=datetime.utcnow)
     fecha_baja: Mapped[Optional[datetime]] = mapped_column(Date)
+    factura_oficial: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="0"  # MSSQL usa BIT 0/1
+    )
+
 
     # 🔁 Empresa a la que pertenece
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
