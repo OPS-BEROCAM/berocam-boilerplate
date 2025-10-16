@@ -80,7 +80,57 @@ def _normalize_create_orden_args(args: Dict[str, Any]) -> Dict[str, Any]:
 
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Construye el bloque de pending_tool_calls para ejecutar inmediatamente una WRITE confirmada."""
-    # Normalización mínima para create_orden_tool
+    # --- CAMBIO MÍNIMO: remap tool_create_order -> orden_upsert_tool y adaptar args ---
+    tool = (tool or "").strip()
+    args = dict(args or {})
+
+    if tool == "tool_create_order":
+        legacy = dict(args or {})
+        service_id = legacy.get("service_id") or legacy.get("servicio_id") or legacy.get("service")
+        address_id = legacy.get("address_id") or legacy.get("direccion_id") or legacy.get("address")
+        client_id  = legacy.get("client_id")  or legacy.get("cliente_id")   or legacy.get("client")
+        dt_raw     = legacy.get("date") or legacy.get("fecha") or legacy.get("datetime")
+        price      = legacy.get("price") or legacy.get("precio") or legacy.get("importe")
+
+        fecha = None
+        hora_inicio = None
+        if isinstance(dt_raw, str):
+            try:
+                dt = datetime.fromisoformat(dt_raw.replace("Z", ""))
+                fecha = dt.date().isoformat()           # 'YYYY-MM-DD'
+                hora_inicio = dt.time().strftime("%H:%M:%S")  # 'HH:MM:SS'
+            except Exception:
+                # Si no es ISO válido, lo dejamos pasar (orden_upsert_tool intentará coercer)
+                pass
+
+        new_args: Dict[str, Any] = {"confirmado": True}
+
+        if client_id:
+            new_args["cliente"] = {"id": client_id}
+        if address_id:
+            new_args["direccion"] = {"id": address_id}
+
+        servicios = []
+        if service_id:
+            servicios.append({"servicio_id": service_id, "cantidad": 1})
+        if servicios:
+            new_args["servicios"] = servicios
+
+        orden: Dict[str, Any] = {}
+        if fecha:
+            orden["fecha"] = fecha
+        if hora_inicio:
+            orden["hora_inicio"] = hora_inicio
+        if price is not None:
+            # El helper de upsert propagará 'orden.precio' a cada servicio si no tienen precio_unitario
+            orden["precio"] = price
+        if orden:
+            new_args["orden"] = orden
+
+        tool = "orden_upsert_tool"
+        args = _normalize_create_orden_args(new_args)
+
+    # Normalización mínima para orden_upsert_tool
     if tool == "orden_upsert_tool" and isinstance(args, dict):
         args = _normalize_create_orden_args(dict(args))
     
