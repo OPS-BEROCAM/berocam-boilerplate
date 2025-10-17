@@ -5,7 +5,7 @@ from __future__ import annotations
 post_tools_update_node
 
 Nodo responsable de:
-- Plegar el resultado de herramientas (especialmente confirm_tool) en el estado (flags/refs).
+- Trasladar el resultado de herramientas (especialmente confirm_tool) en el estado (flags/refs).
 - Inyectar tool calls “pendientes” ya confirmadas para su ejecución inmediata.
 - Mantener un “fast path” cuando la llamada a tools se produjo en este mismo turno (had_tool_messages),
   y un “fallback scan” cuando hay ToolMessages posteriores al último AIMessage.
@@ -15,6 +15,7 @@ Convenciones de estado:
   • None → no hay propuesta pendiente
   • {"stage": "confirm", "tool": <str>, "args": <dict>} → hay propuesta de WRITE lista para confirmar
   • {"hint": "..."} o {"ask_spec": {...}} → ayudas al LLM
+
 - flags relevantes:
   • "needs_confirmation" → el LLM debe pedir/gestionar confirmación de una propuesta WRITE en pending_info
   • "needs_params"       → faltan argumentos; el LLM debe preguntar campos (usar ask_spec si existe)
@@ -79,10 +80,6 @@ def _normalize_create_orden_args(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Construye el bloque de pending_tool_calls para ejecutar inmediatamente una WRITE confirmada."""
-    # Normalización mínima para create_orden_tool
-    if tool == "orden_upsert_tool" and isinstance(args, dict):
-        args = _normalize_create_orden_args(dict(args))
     
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
@@ -113,7 +110,98 @@ def _clear_last_turn_indication(refs: Dict[str, Any]) -> Dict[str, Any]:
         refs["last_turn_indication"] = None
     return refs
 
+
+def pt_confirm_tool(state:LGState, name:str, refs:dict,payload:dict):
+
+    p = get_pending(state) or {}
+    st =   (payload or {}).get("status")
+    tool = (payload or {}).get("tool")
+    args = (payload or {}).get("args")
+
+    if st == "confirmed":
+        if isinstance(tool, str) and isinstance(args, dict) and args:
+            if name == "confirm_tool":
+                p = get_pending(state) or {}
+                st = (payload or {}).get("status")
+                tool = (payload or {}).get("tool")
+                args = (payload or {}).get("args")
+
+                if st == "confirmed":
+                    if isinstance(tool, str) and isinstance(args, dict) and args:
+                        # c1: ENFORCE PRECONDICIÓN para create_orden_tool
+                        # if tool == "create_orden_tool" and "order_available" not in flags and "draft_orden" not in refs:
+                        #     refs.setdefault("pending_info", {})
+                        #     refs["pending_info"]["hint"] = (
+                        #         "Antes de crear la orden, propone upsert_orden_draft_tool para registrar servicios/fecha/hora."
+                        #     )
+                        #     if "needs_proposal" not in flags:
+                        #         flags.append("needs_proposal")
+                        #     # Limpia el ciclo de confirmación: no podemos ejecutar aún
+                        #     flags = _clean_flags_after_confirm(flags)
+                        #     pending_tool_calls = []     # <- MUY IMPORTANTE: NO inyectar nada
+                        # else:
+                        pending_tool_calls = _inject_confirmed_tool(tool, args)
+                        refs["pending_info"] = None
+                        flags = _clean_flags_after_confirm(flags)
+                    elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
+                        pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
+                        refs["pending_info"] = None
+                        flags = _clean_flags_after_confirm(flags)
+                    else:
+                        refs.setdefault("pending_info", {})
+                        refs["pending_info"]["hint"] = (
+                            "Confirma qué tool del catálogo y con qué args quieres ejecutar."
+                        )
+                        if "needs_proposal" not in flags:
+                            flags.append("needs_proposal")
+
+            # Confirmación con propuesta explícita (tool+args) → ejecutar ya
+            pending_tool_calls = _inject_confirmed_tool(tool, args)
+            logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
+            refs["pending_info"] = None
+            flags = _clean_flags_after_confirm(flags)
+        elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
+            # Confirmación referenciando propuesta guardada previamente
+            pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
+            refs["pending_info"] = None
+            flags = _clean_flags_after_confirm(flags)
+        else:
+            # Confirmación sin propuesta → pedir al LLM que emita revise (propuesta)
+            refs.setdefault("pending_info", {})
+            refs["pending_info"]["hint"] = (
+                "Confirma qué tool del catálogo y con qué args quieres ejecutar."
+            )
+            if "needs_proposal" not in flags:
+                flags.append("needs_proposal")
+
+    elif st == "revised":
+        # El LLM propone tool+args pero NO ejecuta. Deja pending en stage=confirm
+        if isinstance(tool, str) and isinstance(args, dict):
+            #if tool == "orden_upsert_tool":
+            #    args = _normalize_create_orden_args(dict(args))
+            refs["pending_info"] = {
+                "stage": "confirm",
+                "tool": tool,
+                "args": canon(args),
+            }
+            if "needs_confirmation" not in flags:
+                flags.append("needs_confirmation")
+            # Asegura que no quede needs_params si ahora ya hay propuesta completa
+            flags = [f for f in flags if f != "needs_params"]
+
+    elif st == "cancelled":
+        refs["pending_info"] = None
+        flags = _clean_flags_after_confirm(flags)
+        
+    # capturar 'message' si vino en el payload de confirm_tool
+    try:
+        _capture_indication_from_payload(payload, refs, name)
+    except Exception:
+        logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
+
 def post_tools_update_node(state: LGState) -> Dict[str, Any]:
+    
+    
     # Copias mutables del estado
     flags: List[str] = list(state.get("flags") or [])
     refs: Dict[str, Any] = dict(state.get("refs") or {})
@@ -122,6 +210,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
     # ============================== FAST PATH ==================================
     # Cuando en este mismo turno se ejecutó al menos una tool, podemos usar las
     # señales directas que dejó el tools_node.  
+
     ltd = state.get("meta", {}).get("last_tool", {})
 
     if ltd.get("had_tool_messages"):
@@ -134,92 +223,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
         )
 
         if name == "confirm_tool":
-            p = get_pending(state) or {}
-            st = (payload or {}).get("status")
-            tool = (payload or {}).get("tool")
-            args = (payload or {}).get("args")
-
-            if st == "confirmed":
-                if isinstance(tool, str) and isinstance(args, dict) and args:
-                    if name == "confirm_tool":
-                        p = get_pending(state) or {}
-                        st = (payload or {}).get("status")
-                        tool = (payload or {}).get("tool")
-                        args = (payload or {}).get("args")
-
-                        if st == "confirmed":
-                            if isinstance(tool, str) and isinstance(args, dict) and args:
-                                # c1: ENFORCE PRECONDICIÓN para create_orden_tool
-                                # if tool == "create_orden_tool" and "order_available" not in flags and "draft_orden" not in refs:
-                                #     refs.setdefault("pending_info", {})
-                                #     refs["pending_info"]["hint"] = (
-                                #         "Antes de crear la orden, propone upsert_orden_draft_tool para registrar servicios/fecha/hora."
-                                #     )
-                                #     if "needs_proposal" not in flags:
-                                #         flags.append("needs_proposal")
-                                #     # Limpia el ciclo de confirmación: no podemos ejecutar aún
-                                #     flags = _clean_flags_after_confirm(flags)
-                                #     pending_tool_calls = []     # <- MUY IMPORTANTE: NO inyectar nada
-                                # else:
-                                pending_tool_calls = _inject_confirmed_tool(tool, args)
-                                refs["pending_info"] = None
-                                flags = _clean_flags_after_confirm(flags)
-                            elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-                                pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
-                                refs["pending_info"] = None
-                                flags = _clean_flags_after_confirm(flags)
-                            else:
-                                refs.setdefault("pending_info", {})
-                                refs["pending_info"]["hint"] = (
-                                    "Confirma qué tool del catálogo y con qué args quieres ejecutar."
-                                )
-                                if "needs_proposal" not in flags:
-                                    flags.append("needs_proposal")
-
-                    # Confirmación con propuesta explícita (tool+args) → ejecutar ya
-                    pending_tool_calls = _inject_confirmed_tool(tool, args)
-                    logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
-                elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-                    # Confirmación referenciando propuesta guardada previamente
-                    pending_tool_calls = _inject_confirmed_tool(p["tool"], p["args"])
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
-                else:
-                    # Confirmación sin propuesta → pedir al LLM que emita revise (propuesta)
-                    refs.setdefault("pending_info", {})
-                    refs["pending_info"]["hint"] = (
-                        "Confirma qué tool del catálogo y con qué args quieres ejecutar."
-                    )
-                    if "needs_proposal" not in flags:
-                        flags.append("needs_proposal")
-
-            elif st == "revised":
-                # El LLM propone tool+args pero NO ejecuta. Deja pending en stage=confirm
-                if isinstance(tool, str) and isinstance(args, dict):
-                    if tool == "orden_upsert_tool":
-                        args = _normalize_create_orden_args(dict(args))
-                    refs["pending_info"] = {
-                        "stage": "confirm",
-                        "tool": tool,
-                        "args": canon(args),
-                    }
-                    if "needs_confirmation" not in flags:
-                        flags.append("needs_confirmation")
-                    # Asegura que no quede needs_params si ahora ya hay propuesta completa
-                    flags = [f for f in flags if f != "needs_params"]
-
-            elif st == "cancelled":
-                refs["pending_info"] = None
-                flags = _clean_flags_after_confirm(flags)
-                
-            # capturar 'message' si vino en el payload de confirm_tool
-            try:
-                _capture_indication_from_payload(payload, refs, name)
-            except Exception:
-                logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
-
+            pt_confirm_tool(state,name,refs,payload=payload)
         else:
             # Otras tools con handlers específicos (opcional por herramienta)
             handler = POST_TOOL_HANDLERS.get(name)
@@ -242,7 +246,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             except Exception:
                 logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
             
-            flags, refs = _absorb_drafts_and_flags(payload, flags, refs)
+            #flags, refs = _absorb_drafts_and_flags(payload, flags, refs)
 
             # ==================== CAMBIO MÍNIMO (PASO 2) ====================
             # Si acaba de ejecutarse correctamente tool_select_address y había un
@@ -315,6 +319,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
 
         if pending_tool_calls:
             delta["pending_tool_calls"] = pending_tool_calls
+
         logger.info(
             "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
             delta["flags"], list(delta["refs"].keys()), len(pending_tool_calls)

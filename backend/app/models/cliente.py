@@ -38,11 +38,18 @@ class Cliente(Base):
     telefono: Mapped[Optional[str]] = mapped_column(String(500))
     email: Mapped[Optional[str]] = mapped_column(String(128))
 
+
+
     fecha_alta: Mapped[datetime] = mapped_column(Date, default=datetime.utcnow)
     fecha_baja: Mapped[Optional[datetime]] = mapped_column(Date)
     factura_oficial: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="0"  # MSSQL usa BIT 0/1
     )
+
+    is_principal: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="0"  # MSSQL usa BIT 0/1
+    )
+
 
 
     # 🔁 Empresa a la que pertenece

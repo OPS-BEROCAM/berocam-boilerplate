@@ -1,15 +1,15 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from uuid import UUID
-from app.graph.tools_schemas.cuentas_facturacion import UpdateClienteArgs
 from app.schemas.cliente import ClienteUpdate, TipoCliente
 from langchain_core.tools import StructuredTool
         # sin args, pero respetamos contrato
 from app.graph.tools_schemas.cuentas_facturacion import ValidateClientePrincipalArgs
 from pydantic import EmailStr, ValidationError,TypeAdapter
+from sqlalchemy.exc import IntegrityError
 
 from app.graph.tools_schemas.cuentas_facturacion import (
-    ListClientesArgs, SelectClienteArgs, CreateClienteArgs, UpdateClienteArgs,ValidateClientePrincipalArgs
+    ListClientesArgs, SelectClienteArgs, CreateClienteArgs, UpdateClienteInput,ValidateClientePrincipalArgs
 )
 from app.graph.flags import VALID_FLAGS as f
 
@@ -52,8 +52,9 @@ class ClienteTools:
             .first()
         )
 
-    def _to_read(self, c: Cliente) -> Dict[str, Any]:
-        return ClienteOut.model_validate(c).model_dump()
+    def _to_read(self, c: Cliente, is_principal = False) -> Dict[str, Any]:
+        out=  ClienteOut.model_validate(c).model_dump()
+        return out
 
     def _short_label(self, c: Cliente) -> str:
         nombre = (c.nombre or "").strip() or "(sin nombre)"
@@ -141,74 +142,42 @@ class ClienteTools:
             "updated_fields": ["created"],
         }
 
-    # -------- update (validación con estado efectivo) --------
-    # --- UPDATE: valida estado final (BD ∪ payload) ---
-    def _update_client(self, **kw) -> Dict[str, Any]:
-        from pydantic import EmailStr
 
 
-        args = UpdateClienteArgs(**kw)
-
-        # Contexto mínimo
-        if not self.user_id or not self.empresa_id:
-            return {"status": "error", "kind": "client_update", "error_code": "ctx_missing", "error": "Falta user_id/empresa_id"}
-
-        # Autorización / existencia
-        cliente = self._cliente_belongs_to_user(args.cliente_id)
-        if not cliente:
-            return {"status": "error", "kind": "client_update", "error_code": "client_forbidden", "error": "Cliente no pertenece al usuario o no existe"}
-
-        # ---- Estado final (BD ∪ payload) ----
-        tipo_final = args.tipo_cliente if "tipo_cliente" in args.model_fields_set else cliente.tipo_cliente
-        nombre_final = (args.nombre if "nombre" in args.model_fields_set else cliente.nombre) or ""
-        apellido1_final = (args.apellido_1 if "apellido_1" in args.model_fields_set else cliente.apellido_1) or ""
-        email_final = (str(args.email) if "email" in args.model_fields_set and args.email is not None else (cliente.email or "")).strip()
-        factura_final = args.factura_oficial if "factura_oficial" in args.model_fields_set else bool(getattr(cliente, "factura_oficial", False))
-        numero_doc_final_raw = (args.numero_documento if "numero_documento" in args.model_fields_set else getattr(cliente, "numero_documento", None))
-        numero_doc_final = (numero_doc_final_raw or "").strip()
-        telefono_final = (args.telefono if "telefono" in args.model_fields_set else getattr(cliente, "telefono", "")) or ""
-
-        # ---- Validaciones de estado final ----
-        missing: List[str] = []
-        warnings: List[str] = []
-
-        if tipo_final == TipoCliente.persona:
-            if not nombre_final.strip():
-                missing.append("nombre (persona)")
-            if not apellido1_final.strip():
-                missing.append("apellido_1 (persona)")
-        elif tipo_final == TipoCliente.empresa:
-            if not nombre_final.strip():
-                missing.append("nombre (empresa)")
-        else:
-            missing.append("tipo_cliente (desconocido)")
-
-        if not email_final:
-            missing.append("email (obligatorio)")
-        else:
-            try:
-                email_adapter = TypeAdapter(EmailStr)
-                valid_email = email_adapter.validate_python("user@example.com")
-            except Exception:
-                missing.append("email (formato inválido)")
-
-        if factura_final and not numero_doc_final:
-            missing.append("numero_documento (NIF/RNC obligatorio con factura_oficial)")
-        if factura_final and not (telefono_final or "").strip():
-            warnings.append("telefono recomendado con factura_oficial")
-
-        if missing:
+    def _update_client(self, **kw) -> dict:
+    # -------- VALIDACIÓN INICIAL --------
+        refs = kw.get("refs") or {}
+        try:
+            args = UpdateClienteInput.model_validate({**kw, "refs": refs})
+        except ValidationError as e:
             return {
                 "status": "error",
                 "kind": "client_update",
-                "error_code": "invalid_final_state",
-                "error": "El cambio solicitado dejaría el cliente en estado inválido.",
-                "missing_fields": missing,
-                "warnings": warnings,
-                "hint": "Incluye los campos mínimos del tipo final y NIF si factura_oficial.",
+                "error_code": "validation_failed",
+                "error": "Errores de validación en los datos de entrada.",
+                "validation_errors": e.errors(),
             }
 
-        # ---- Construir DTO de update (solo campos enviados) ----
+        # -------- CONTEXTO DE EJECUCIÓN --------
+        if not self.user_id or not self.empresa_id:
+            return {
+                "status": "error",
+                "kind": "client_update",
+                "error_code": "ctx_missing",
+                "error": "Falta user_id/empresa_id",
+            }
+
+        # -------- AUTORIZACIÓN / EXISTENCIA --------
+        cliente = self._cliente_belongs_to_user(args.cliente_id)
+        if not cliente:
+            return {
+                "status": "error",
+                "kind": "client_update",
+                "error_code": "client_forbidden",
+                "error": "Cliente no pertenece al usuario o no existe",
+            }
+
+        # -------- DTO DE UPDATE --------
         upd = ClienteUpdate(
             id=cliente.id,
             tipo_cliente=args.tipo_cliente if "tipo_cliente" in args.model_fields_set else None,
@@ -216,24 +185,52 @@ class ClienteTools:
             apellido_1=args.apellido_1 if "apellido_1" in args.model_fields_set else None,
             apellido_2=args.apellido_2 if "apellido_2" in args.model_fields_set else None,
             telefono=args.telefono if "telefono" in args.model_fields_set else None,
-            email=str(args.email) if "email" in args.model_fields_set and args.email is not None else None,
+            email=(str(args.email) if "email" in args.model_fields_set and args.email is not None else None),
             numero_documento=args.numero_documento if "numero_documento" in args.model_fields_set else None,
             tipo_documento=args.tipo_documento if "tipo_documento" in args.model_fields_set else None,
-            # metadatos requeridos por tu schema
+            factura_oficial=(args.factura_oficial if "factura_oficial" in args.model_fields_set else None),
             fecha_alta=getattr(cliente, "fecha_alta"),
             empresa_id=getattr(cliente, "empresa_id"),
             fecha_baja=getattr(cliente, "fecha_baja"),
         )
 
-        # Cambios detectados (pre-commit)
-        changes: List[str] = []
+        # -------- CAMBIOS DETECTADOS --------
+        changes = []
+        current_snapshot = {
+            "tipo_cliente": cliente.tipo_cliente,
+            "nombre": cliente.nombre,
+            "apellido_1": cliente.apellido_1,
+            "apellido_2": cliente.apellido_2,
+            "telefono": cliente.telefono,
+            "email": cliente.email,
+            "numero_documento": cliente.numero_documento,
+            "tipo_documento": cliente.tipo_documento,
+            "factura_oficial": getattr(cliente, "factura_oficial", False),
+        }
         for k, v in upd.model_dump(exclude_none=True).items():
-            if k in ("id", "empresa_id", "fecha_alta"):
+            if k in ("id", "empresa_id", "fecha_alta", "fecha_baja"):
                 continue
-            if getattr(cliente, k) != v:
+            if current_snapshot.get(k) != v:
                 changes.append(k)
 
-        updated = crud_cliente.update(self.db, db_obj=cliente, cliente_in=upd)
+        # -------- ACTUALIZAR --------
+        try:
+            updated = crud_cliente.update(self.db, db_obj=cliente, cliente_in=upd)
+        except IntegrityError as e:
+            self.db.rollback()
+            s = str(getattr(e, "orig", e))
+            if "2627" in s or "2601" in s or "UNIQUE" in s.upper():
+                return {
+                    "status": "error",
+                    "kind": "client_update",
+                    "error_code": "duplicate_document",
+                    "error": "Ya existe un cliente con ese documento",
+                }
+            raise
+
+        # -------- ¿ES PRINCIPAL? --------
+        principal = self._get_principal_client()
+        is_principal = bool(principal and getattr(principal, "id", None) == getattr(cliente, "id", None))
 
         return {
             "status": "ok",
@@ -242,11 +239,10 @@ class ClienteTools:
                 "selected_client_id": str(updated.id),
                 "selected_client": self._to_read(updated),
             },
+            "is_principal": is_principal,
+            "is_valid": args.is_valid,
             "updated_fields": changes,
-            "warnings": warnings,
-        }
-
-
+        }   
 
     def _get_principal_client(self) -> Optional[Cliente]:
         """
@@ -256,17 +252,11 @@ class ClienteTools:
         """
         q = (
             self.db.query(Cliente)
-            .join(Cliente.contactos)
             .filter(
-                Contacto.user_id == self.user_id,
                 Cliente.empresa_id == self.empresa_id,
+                Cliente.is_principal == True
             )
         )
-        # si existe 'principal', prioriza
-        if hasattr(Contacto, "principal"):
-            q = q.order_by(Contacto.principal.desc(), Cliente.fecha_alta.asc())
-        else:
-            q = q.order_by(Cliente.fecha_alta.asc())
         return q.first()
 
 
@@ -340,8 +330,8 @@ class ClienteTools:
         if factura_oficial:
             if not numero_documento:
                 missing.append("numero_documento (NIF/RNC obligatorio con factura_oficial)")
-            if not telefono:
-                warnings.append("telefono recomendado con factura_oficial")
+        if not telefono:
+           missing.append("teléfono requerido")
 
         needs_update = len(missing) > 0
 
@@ -364,19 +354,9 @@ class ClienteTools:
     # -------- export --------
     def as_tools(self):
         return [
-            StructuredTool.from_function(
-                name="tool_list_user_clients",
-                description="Lista las cuentas de facturación del usuario actual.",
-                func=self._list_clients,
-                args_schema=ListClientesArgs,
-                tags=["client", "read"],
-                metadata={"domain":"client",
-                          
-                          "level":1,"priority":0,"confirmation":True},
-            ),
-            StructuredTool.from_function(
+              StructuredTool.from_function(
                 name="tool_select_client",
-                description="Selecciona una cuenta de facturación del usuario.",
+                description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
                 func=self._select_client,
                 args_schema=SelectClienteArgs,
                 tags=["client", "read"],
@@ -399,9 +379,12 @@ class ClienteTools:
             ),
             StructuredTool.from_function(
                 name="tool_update_client",
-                description="Actualiza una cuenta de facturación (valida con estado efectivo).",
+                description="Actualiza una cuenta de facturación (valida con estado efectivo)." \
+                "When preparing the payload for `tool_update_client provide allways the argumnents specified in schema changed by user" \
+                ,
+
                 func=self._update_client,
-                args_schema=UpdateClienteArgs,
+                args_schema=UpdateClienteInput,
                 tags=["client", "write"],
                 metadata={"domain":"client",
                           "allow": [],
@@ -409,20 +392,7 @@ class ClienteTools:
                           "policy":["principal_not_validated"],
                           "level":1,"priority":2,"confirmation":True},
             ),
-             StructuredTool.from_function(
-                name="tool_validate_principal_client",
-                description="Valida si la cuenta de facturación principal del usuario cumple los requisitos (persona/empresa, email, NIF si factura oficial).",
-                func=self._validate_principal,
-                args_schema=ValidateClientePrincipalArgs,
-                tags=["client", "read"],
-                metadata={
-                    "domain": "client",
-                    "level": 1,
-                    "priority": 0,
-                    "confirmation": False,
-                    "dedupe": {"enabled": True, "strategy": "client_validate_principal_v1", "scope": "session", "cooldown_seconds": 30, "success_statuses": ["ok"]},
-                },
-            ),
+ 
         ]
 
 def build_tools(ctx: Dict[str, Any]):

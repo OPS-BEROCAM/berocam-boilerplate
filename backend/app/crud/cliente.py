@@ -98,4 +98,6 @@ class CRUDCliente:
             .all()
     )
 
+
+
 crud_cliente = CRUDCliente()

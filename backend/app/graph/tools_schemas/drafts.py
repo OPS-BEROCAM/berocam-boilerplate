@@ -1,7 +1,7 @@
 from __future__ import annotations
-from typing import List, Optional, Union, Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import List, Optional, Union, Literal,Any
 from uuid import UUID
+from pydantic import BaseModel, Field, field_validator, model_validator  
 from datetime import date, time, datetime
 
     
@@ -17,6 +17,7 @@ class ClienteDraft(BaseModel):
     email: Optional[str] = Field(default=None, description="Correo electrónico de contacto de la cuenta de facturación (formato libre, valida tu lógica).")
     telefono: Optional[str] = Field(default=None, description="Teléfono de contacto de la cuenta de facturación (puede incluir prefijo internacional).")
     tipo: Optional[str] = Field(default="persona", description="Tipo de cliente: 'persona' o 'empresa'. Por defecto 'persona'.")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     @field_validator("nombre", mode="before")
     @classmethod
@@ -35,6 +36,8 @@ class DireccionDraft(BaseModel):
     poblacion: Optional[str] = Field(default=None, description="Ciudad o población.")
     provincia: Optional[str] = Field(default=None, description="Provincia/estado/departamento.")
     codigo_postal: Optional[str] = Field(default=None, description="Código postal o ZIP.")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
 
 class DetalleServicioDraft(BaseModel):
     servicio_id: Optional[Union[UUID, str]] = Field(default=None, description="UUID del servicio (también puede venir como str).")
@@ -43,6 +46,7 @@ class DetalleServicioDraft(BaseModel):
     descripcion: Optional[str] = Field(default=None, description="Detalles de tarificación del servicio (nº de habitaciones, m2, ...)")
     precio_unitario: Optional[float] = Field(0.0, description="Precio unitario del servicio (opcional).")
     total: Optional[float] = Field(0.0, description="Importe total del renglón (opcional; puede calcularse como cantidad × precio_unitario).")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     @model_validator(mode="before")
     def _coerce_from_primitive(cls, v):
@@ -66,6 +70,7 @@ class OrdenDraft(BaseModel):
     servicios: List[DetalleServicioDraft] = Field(default_factory=list, description="Listado de servicios que componen la orden (al menos uno).")
     fecha: Optional[Union[date, str]] = Field(default=None, description="Fecha solicitada para el servicio (date o string en formato 'YYYY-MM-DD' o 'DD/MM/YYYY').")
     hora_inicio: Optional[Union[time, str]] = Field(default=None, description="Hora de inicio solicitada (time o string 'HH:MM' o 'HH:MM:SS').")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
     

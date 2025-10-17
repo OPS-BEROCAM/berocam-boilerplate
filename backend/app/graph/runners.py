@@ -117,12 +117,14 @@ def run_turn(
         history_all = load_history_from_db(db, session_id) #@ FEATURE_TO_ADD
         history = last_n(history_all, n=16)
         
-        #Obtenemos el contexgto  de usuario y lo cargamos en refs
-        user_ctx = get_user_ctx(db,user_id=user_id) or {}
-        refs_n.setdefault("user_ctx", {}).update(user_ctx)
+
         
-        # Contexto compartido para build_tools(ctx)
-        ctx: Dict[str, Any] = {
+        
+    else:
+        history = last_n(messages_snap,n=15)
+
+    # Contexto compartido para build_tools(ctx)
+    ctx: Dict[str, Any] = {
             "db": db,
             "session_id": session_id,
             "empresa_id": empresa_id,
@@ -131,22 +133,20 @@ def run_turn(
             "flags": flags,
             "timezone": timezone,
             "logger": logger,
-        }
+    }
 
-
-        adt = ADT.AddressTools(ctx)
-        ctf = CTF.ClienteTools(ctx)
-        payload_ctf = ctf._list_clients( ) or []
-        log.info("PAYLOAD CTF:%s",payload_ctf)
-        payload = adt._list_addresses() or {}
-        refs_n["address_ctx"]=payload.get("address_ctx",{})
-        refs_n["user_ctx"]=user_ctx
-        refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
-        
-        
-
-    else:
-        history = last_n(messages_snap,n=15)
+    #Obtenemos el contexgto  de usuario y lo cargamos en refs
+    user_ctx = get_user_ctx(db,user_id=user_id) or {}
+    refs_n.setdefault("user_ctx", {}).update(user_ctx)
+    
+    adt = ADT.AddressTools(ctx)
+    ctf = CTF.ClienteTools(ctx)
+    payload_ctf = ctf._list_clients( ) or []
+    log.info("PAYLOAD CTF:%s",payload_ctf)
+    payload = adt._list_addresses() or {}
+    refs_n["address_ctx"]=payload.get("address_ctx",{})
+    refs_n["user_ctx"]=user_ctx
+    refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
 
     rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
 
@@ -172,7 +172,13 @@ def run_turn(
     addr_ctx = refs_n.get("address_ctx") or {}
     dirs = len(addr_ctx.get("address_list") or [])
     val = ctf._validate_principal()
+    if  val.get("needs_update"):
+        principal_validation = "principal_not_validated"
+    else:
+        principal_validation ="" 
+
     print(f"validate PRINCIPAL:{val}")
+    
 
     user_ctx_safe = refs_n.get("user_ctx") or {}
     nombre_ok = _filled(user_ctx_safe.get("nombre"))
@@ -180,7 +186,7 @@ def run_turn(
 
     user_flag = "with_user_contact" if (nombre_ok and apellido_ok) else "without_user_contact"
     address_flag = f.ADDR_HAS_ANY if (dirs > 0) else f.ADDR_NOT_ANY
-    derived = [user_flag, address_flag]
+    derived = [user_flag, address_flag,principal_validation]
 
     policy = merge_flags(policy,policy_updates)                         
     flags   = merge_flags(flags, derived, flags_updates)
@@ -189,7 +195,7 @@ def run_turn(
     # Uso de Timezone para tools
     tz = timezone or (context.get("timezone") if 'context' in locals() else None)
 
-    print(f"Policy: {policy}, Flags: {flags}, Timezone: {tz}")
+    
     
     handler = NodeLogHandler()
     hd2 =  PrintToolCb() # Para debug, imprime los mensajes del grafo

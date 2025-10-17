@@ -62,7 +62,7 @@ def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
 
     return name, args, tid
 
-def _call_tool(tool: Any, args: Dict[str, Any]) -> Any:
+def _call_tool(tool: Any, args: Dict[str, Any],refs) -> Any:
     if hasattr(tool, "invoke"):
         return tool.invoke(args)
     if hasattr(tool, "run"):
@@ -133,22 +133,22 @@ def safe_tools_node_factory(get_tools_from_state):
 
         out: List[BaseMessage] = []
 
-        # ----------------------------------------------
-        # 1) FUENTE DE TOOL_CALLS: pending_tool_calls > último AIMessage
-        # ----------------------------------------------
+        # ---------------------------------------------------------------#
+        # 1) FUENTE DE TOOL_CALLS: pending_tool_calls > último AIMessage #
+        # ---------------------------------------------------------------#
         pending_tool_calls = state.get("pending_tool_calls") or []
 
         ai: Optional[AIMessage] = None
         tool_calls_source: List[Dict[str, Any]] = []
 
         if pending_tool_calls:
-            # Caso A: post_tools_update inyectó una WRITE confirmada (o varias)
+            # Caso A: post_tools_update inyectó una WRITE confirmada 
             # Creamos un AIMessage sintético SOLO para alimentar este nodo.
             ai = AIMessage(content="", tool_calls=pending_tool_calls, id=f"synthetic_ai_{uuid4().hex[:8]}",)
             out.append(ai)
             tool_calls_source = pending_tool_calls
         else:
-            # Caso B: flujo normal: tomar tool_calls del último AIMessage
+            # Caso B: flujo normal: tomar tool_calls del último AIMessage (sólo lectura)
             if not msgs or not isinstance(msgs[-1], AIMessage) or not (msgs[-1].tool_calls or []):
                 log.debug("[tools] No hay tool_calls (ni pending_tool_calls); no se ejecutan tools.")
                 return {"messages": []}
@@ -207,43 +207,43 @@ def safe_tools_node_factory(get_tools_from_state):
                 continue
 
             # Gating de políticas: bloquea si no se cumplen (excepto confirm_tool)
-            if name != "confirm_tool":
-                flags_state: List[str] = state.get("flags") or []
-                ok, missing = _policies_met(tool, flags_state)
-                if not ok:
-                    # Respuesta estandarizada para que post_tools_update capture 'message'
-                    payload = {
-                        "status": "policy_blocked",
-                        "message": (
-                            f"No puedo ejecutar '{name}' todavía. "
-                            f"Faltan precondiciones/flags: {missing or ['requisitos previos']}."
-                        ),
-                        "missing_flags": missing,
-                        # Guía al LLM para que proponga lo que falta
-                        "set_flags": ["needs_proposal"],
-                    }
-                    # Sugerencia concreta si es create_orden_tool --> Eso se debe meter en la decricpción de
-                    # if name == "create_orden_tool":
-                    #     payload["hint"] = (
-                    #         "Antes de crear la orden, propone upsert_orden_draft_tool "
-                    #         "para registrar servicios, fecha y hora."
-                    #     )
-                    #     payload["suggest_tool"] = "upsert_orden_draft_tool"
+            # if name != "confirm_tool":
+            #     flags_state: List[str] = state.get("flags") or []
+            #     ok, missing = _policies_met(tool, flags_state)
+            #     if not ok:
+            #         # Respuesta estandarizada para que post_tools_update capture 'message'
+            #         payload = {
+            #             "status": "policy_blocked",
+            #             "message": (
+            #                 f"No puedo ejecutar '{name}' todavía. "
+            #                 f"Faltan precondiciones/flags: {missing or ['requisitos previos']}."
+            #             ),
+            #             "missing_flags": missing,
+            #             # Guía al LLM para que proponga lo que falta
+            #             "set_flags": ["needs_proposal"],
+            #         }
+            #         # Sugerencia concreta si es create_orden_tool --> Eso se debe meter en la decricpción de
+            #         # if name == "create_orden_tool":
+            #         #     payload["hint"] = (
+            #         #         "Antes de crear la orden, propone upsert_orden_draft_tool "
+            #         #         "para registrar servicios, fecha y hora."
+            #         #     )
+            #         #     payload["suggest_tool"] = "upsert_orden_draft_tool"
 
-                    out.append(
-                        ToolMessage(
-                            tool_call_id=tid,
-                            name=name,
-                            content=_to_tool_content(payload),
-                            additional_kwargs={"name": name},
-                        )
-                    )
-                    any_emitted = True
-                    last_tool_name = name
-                    last_tool_payload = payload
-                    last_tool_status = payload.get("status", "")
-                    # No ejecutar la tool
-                    continue
+            #         out.append(
+            #             ToolMessage(
+            #                 tool_call_id=tid,
+            #                 name=name,
+            #                 content=_to_tool_content(payload),
+            #                 additional_kwargs={"name": name},
+            #             )
+            #         )
+            #         any_emitted = True
+            #         last_tool_name = name
+            #         last_tool_payload = payload
+            #         last_tool_status = payload.get("status", "")
+            #         # No ejecutar la tool
+            #         continue
 
             dd = _dedupe_meta(tool)
             # ¿dedupe activado y ya hecho?
@@ -259,7 +259,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     success_statuses=dd.get("success_statuses", ["ok", "already_current"]),
                     cooldown_seconds=int(dd.get("cooldown_seconds", 0)),
                 ):
-                    print("YA EJECUTADO:fp")
+                    
                     payload = {
                         "status": "already_current",
                         "kind": name.replace("tool_", ""),
@@ -323,7 +323,28 @@ def safe_tools_node_factory(get_tools_from_state):
             # Ejecutar la tool
             try:
                 log.info("[tools] Ejecutando tool=%s tid=%s args=%s", name, tid, args)
-                result = _call_tool(tool, args)
+                refs = state.get("refs") or {}
+                result = _call_tool(tool, args, refs )
+                # Guardar resultado (con fingerprint si aplica)
+                if dd.get("enabled"):
+                    fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
+                    crud.finish(db, rec=rec, result=result, status="ok", fingerprint=fp, user_id=user_id)
+                else:
+                    crud.finish(db, rec=rec, result=result, status="ok", user_id=user_id)
+
+                # Inyectar ToolMessage con el resultado
+                out.append(
+                    ToolMessage(
+                        tool_call_id=tid,
+                        name=name,
+                        content=_to_tool_content(result),
+                        additional_kwargs={"name": name},
+                    )
+                )
+                any_emitted = True
+                last_tool_name = name
+                last_tool_payload = result
+                last_tool_status = (result.get("status") if isinstance(result, dict) else "") or ""
             except Exception as e:
                 log.exception("[tools] Error ejecutando tool=%s tid=%s", name, tid)
                 payload = {"status": "error", "error": str(e)}
@@ -341,27 +362,6 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_payload = payload
                 last_tool_status = payload.get("status", "")
                 continue
-
-            # Guardar resultado (con fingerprint si aplica)
-            if dd.get("enabled"):
-                fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
-                crud.finish(db, rec=rec, result=result, status="ok", fingerprint=fp, user_id=user_id)
-            else:
-                crud.finish(db, rec=rec, result=result, status="ok", user_id=user_id)
-
-            # Inyectar ToolMessage con el resultado
-            out.append(
-                ToolMessage(
-                    tool_call_id=tid,
-                    name=name,
-                    content=_to_tool_content(result),
-                    additional_kwargs={"name": name},
-                )
-            )
-            any_emitted = True
-            last_tool_name = name
-            last_tool_payload = result
-            last_tool_status = (result.get("status") if isinstance(result, dict) else "") or ""
 
         return {
             "messages": out,

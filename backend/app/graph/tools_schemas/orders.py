@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Optional, Union
+from typing import List, Optional, Union,Any
 from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 from uuid import UUID
 from datetime import date, time, datetime
@@ -117,6 +117,8 @@ class GuiaOrden(BaseModel):
     """
     Sin agrumentos
     """
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
 
 class CreateOrdenArgs(BaseModel):
     """
@@ -129,6 +131,7 @@ class CreateOrdenArgs(BaseModel):
     direccion: DireccionIn
     orden: OrdenIn
     servicios: List[DetalleServicioIn] = Field(default_factory=list)
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     @field_validator("servicios")
     @classmethod
@@ -155,7 +158,8 @@ class UpdateOrdenArgs(BaseModel):
     hora_inicio: Optional[Union[time, str]] = None
     zona: Optional[Union[UUID, str]] = None  # acepta nombre o UUID
     observaciones: Optional[str] = None
-    
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
     @field_validator("orden_id", mode="before")
     @classmethod
     def _coerce_orden_id(cls, v):

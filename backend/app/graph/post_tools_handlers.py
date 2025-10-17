@@ -254,6 +254,68 @@ def on_address_update(payload: dict[str, Any], flags: list[str], refs: dict[str,
     
     return {"flags": flags_n, "refs": refs_n}
 
+
+def on_select_client(payload: dict[str, Any], flags: list[str], refs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """
+    {"status":"ok",
+            "status": "ok",
+            "kind": "client_select",
+            "client_ctx": {
+                "selected_client_id": str(cliente.id),
+                "selected_client": self._to_read(cliente),
+            },"""
+    
+    flags_n = list(flags)
+    refs_n = copy.deepcopy(refs)
+
+    status = payload.get("status")
+    add_ctx = payload.get("client_ctx",{})
+    if status == "ok":
+        refs_n["client_ctx"] = add_ctx 
+        _add_flag(flags_n,"client_selected")
+        _remove_flag(flags_n,"client_not_selected")
+    elif status == "error":
+        refs_n["last_error_kind"] = payload.get("kind")
+        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+        _remove_flag(flags_n,"client_selected")
+        _add_flag(flags_n,"client_not_selected")
+    
+    return _ret(flags_n,refs_n)
+
+
+def on_update_client(payload: dict[str, Any], flags: list[str], refs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """
+    {"status":"ok",
+            "status": "ok",
+            "kind": "client_select",
+            "client_ctx": {
+                "selected_client_id": str(cliente.id),
+                "selected_client": self._to_read(cliente),
+            },"""
+    
+    flags_n = list(flags)
+    refs_n = copy.deepcopy(refs)
+
+    status = payload.get("status")
+    add_ctx = payload.get("client_ctx",{})
+    principal = payload.get("is_principal")
+    if status == "ok":
+        refs_n["client_ctx"] = add_ctx 
+        _add_flag(flags_n,"client_selected")
+        _remove_flag(flags_n,"client_not_selected")
+        if principal:
+            _remove_flag(flags_n,"principal_not_updated")
+    elif status == "error":
+        refs_n["last_error_kind"] = payload.get("kind")
+        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+
+        _remove_flag(flags_n,"client_selected")
+        _add_flag(flags_n,"client_not_selected")
+    
+    return _ret(flags_n,refs_n)
+
+
+
 # =========================================
 # Handler: confirm_tool (sistema / no write)
 # =========================================
@@ -538,6 +600,10 @@ POST_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], list[str], dict[str, Any
     
     # (Unificada)
     "orden_upsert_tool": on_orden_upsert,
+    "tool_select_client": on_select_client,
+    "tool_update_client": on_update_client,
+    "tool_create_client": on_select_client,
+
     # "upsert_cliente_draft_tool": on_upsert_cliente_draft,
     # "upsert_direccion_draft_tool": on_upsert_direccion_draft,
     # "upsert_orden_draft_tool": on_upsert_orden_draft,

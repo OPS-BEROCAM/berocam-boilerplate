@@ -23,11 +23,13 @@ from app.graph.flags import VALID_FLAGS as f
 class ListDireccionesArgs(BaseModel):
     """Lista las direcciones de TODOS los clientes asociados al usuario."""
     model_config = ConfigDict(extra="ignore")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
 class SelectDireccionArgs(BaseModel):
     """Selecciona (valida y devuelve) una dirección del usuario (cualquiera de sus clientes)."""
     direccion_id: UUID = Field(..., description="campo id del item de llm_ctx.views.address.address_list que selecciona el susuario")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
 def _blank_to_none(v: Optional[str]) -> Optional[str]:
@@ -45,6 +47,7 @@ class CreateDireccionArgs(BaseModel):
       - Debe informarse numero_calle (≥1) o referencia no vacía.
     """
     model_config = ConfigDict(extra="forbid")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     etiqueta: Optional[str] = Field(
         None,
@@ -132,6 +135,7 @@ class UpdateDireccionArgs(BaseModel):
       - Se rechazan payloads sin cambios (ningún campo updatable enviado).
     """
     model_config = ConfigDict(extra="forbid")
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     # Identificador
     direccion_id: UUID = Field(

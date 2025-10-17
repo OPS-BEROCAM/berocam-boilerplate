@@ -156,21 +156,24 @@ class ValidationOutcome:
 
 def validate_args_unified(tool_obj: Any, args: Dict[str, Any], state: Dict) -> ValidationOutcome:
     """
-    1) Autofill con metadatos
-    2) Valida con Pydantic (v2/v1)
+     
+    2) Valida con Pydantic (v2)
     3) Distingue:
        - missing: faltan requeridos
        - business_rule: errores sin 'loc' clara o __root__ (p.ej. @model_validator)
        - invalid: errores de campo (tipos, formatos, @field_validator)
     4) Sugiere campos a pedir (missing o inválidos, o vacíos)
     """
-    filled = autofill_args_from_meta(tool_obj, args, state)
+    out = {**(args or {})}
+    filled = canon(out)
     schema = tool_args_schema(tool_obj)
     if not schema:
         return ValidationOutcome(True, "ok", [], [], canon(filled))
 
     # ---- v2 preferente ALCHEMY----
     try:
+        refs = state.get("refs") or {}
+        filled["refs"]= refs
         obj = schema.model_validate(filled)                 # type: ignore[attr-defined]
         return ValidationOutcome(True, "ok", [], [], obj.model_dump())  # type: ignore[attr-defined]
     except AttributeError:
@@ -198,32 +201,7 @@ def validate_args_unified(tool_obj: Any, args: Dict[str, Any], state: Dict) -> V
         return ValidationOutcome(False, "business_rule" if is_business else "invalid",
                                  [], suggest, canon(filled), message)
 
-    # ---- v1 ----
-    try:
-        obj = schema(**filled)                              # type: ignore[call-arg]
-        return ValidationOutcome(True, "ok", [], [], getattr(obj, "dict")())  # type: ignore[operator]
-    except ValidationError as e:
-        missing: List[str] = []
-        invalid_fields: List[str] = []
-        for err in e.errors():
-            t = (err.get("type") or "").lower()
-            msg = (err.get("msg") or "")
-            loc_tup = err.get("loc")
-            loc = ".".join(map(str, loc_tup)) if loc_tup else ""
-            if "missing" in t or "field required" in msg.lower():
-                if loc: missing.append(loc)
-            else:
-                if loc: invalid_fields.append(loc)
-        if missing:
-            return ValidationOutcome(False, "missing", sorted(set(missing)), [], canon(filled))
-        is_business = any(not err.get("loc") or err.get("loc")==("__root__",) for err in e.errors())
-        message = "; ".join(filter(None, [(err.get("msg") or "").strip() for err in e.errors()])) or None
-        fields_meta = extract_field_meta(schema)
-        empty_candidates = [f for f in fields_meta.keys()
-                            if f != "_model" and (filled.get(f) in (None, "", []))]
-        suggest = sorted(set(invalid_fields)) or empty_candidates
-        return ValidationOutcome(False, "business_rule" if is_business else "invalid",
-                                 [], suggest, canon(filled), message)
+    
 
 # ========== Ask-spec y resumen (genérico, por metadatos) ==========
 def build_ask_spec_from_schema(tool_obj: Any, fields_to_ask: List[str], state: Dict) -> List[Dict[str, Any]]:

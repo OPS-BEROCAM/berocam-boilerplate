@@ -30,6 +30,8 @@ class ClienteBase(BaseModel):
 
     fecha_baja: Optional[date] = None
     factura_oficial: Optional[bool] = False
+    is_principal: Optional[bool] = False
+
 
 class ClienteUpdate(BaseModel):
     id: UUID
@@ -50,6 +52,7 @@ class ClienteUpdate(BaseModel):
     empresa_id: UUID
     fecha_baja: Optional[date] = None
     factura_oficial: Optional[bool] = False
+    is_principal: Optional[bool] = False
     
 
 # 📥 Para creación (POST)

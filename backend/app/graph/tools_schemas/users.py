@@ -1,6 +1,6 @@
 
 from __future__ import annotations
-from typing import Optional, Literal
+from typing import Optional, Literal,Any
 from pydantic import BaseModel, EmailStr, field_validator, model_validator, Field   
 
 class UpdateUserArgs(BaseModel):
@@ -37,6 +37,8 @@ class UpdateUserArgs(BaseModel):
         format= "correo electrónico"
         
     )
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
 
     @model_validator(mode="after")
     def _at_least_one(self):
