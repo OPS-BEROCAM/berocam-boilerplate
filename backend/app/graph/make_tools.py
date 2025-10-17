@@ -131,7 +131,7 @@ def make_tools(
     timezone: Optional[str] = None,
     logger: Optional[logging.Logger] = None,
     # Filtros opcionales:
-    only_modules: Optional[List[str]] = None,   # p.ej. ["upsert_drafts_tools","create_orden_tool"]
+    only_modules: Optional[List[str]] = None,   # p.ej. ["upsert_drafts_tools","orden_upsert_tool"]
     allow_tags: Optional[List[str]] = None,     # p.ej. ["read","write"]
     deny_tags: Optional[List[str]] = None,      # p.ej. ["admin"]
 ):
