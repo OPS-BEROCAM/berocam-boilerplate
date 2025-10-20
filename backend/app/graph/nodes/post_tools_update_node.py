@@ -51,21 +51,6 @@ logger = logging.getLogger(__name__)
 
 # ============================== Utilidades genéricas ==============================
 
-def _is_tool_bound(state: LGState, tool_name: str) -> bool:
-    """
-    Devuelve True si la herramienta está enlazada o presente en catálogo.
-    Si no tenemos información en meta, hacemos fail-open (True) para no bloquear.
-    """
-    meta = state.get("meta", {}) or {}
-    bound = set(meta.get("bound_tools") or [])
-    catalog = set(meta.get("tools_in_catalog") or [])
-    if not bound and not catalog:
-        return True  # sin información -> no bloqueamos
-    return (tool_name in bound) or (tool_name in catalog)
-
-
-# ============================== Lógica existente ==============================
-
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
@@ -99,6 +84,64 @@ def _clear_last_turn_indication(refs: Dict[str, Any]) -> Dict[str, Any]:
     return refs
 
 
+def _handle_generic_tool_error(
+    name: str,
+    payload: Dict[str, Any],
+    flags: List[str],
+    refs: Dict[str, Any],
+) -> tuple[List[str], Dict[str, Any]]:
+    """
+    Mapeo GENÉRICO de errores de tools a flags/refs, sin particularidades por herramienta.
+
+    - Si hay 'missing_fields' (lista) -> needs_params + ask_spec
+    - Si hay 'ask_spec' (dict)        -> needs_params + ask_spec
+    - Si hay 'needs_update' True      -> needs_params + hint
+    - Si no hay pistas, pedir reformulación -> needs_proposal + hint
+    """
+    if not isinstance(payload, dict):
+        return flags, refs
+
+    # Capturamos mensaje si vino
+    try:
+        _capture_indication_from_payload(payload, refs, name)
+    except Exception:
+        logger.exception("[post_tools_update][error] capture indication failed for %s", name)
+
+    # 1) Campos faltantes explícitos
+    if isinstance(payload.get("missing_fields"), list) and payload["missing_fields"]:
+        refs["pending_info"] = {
+            "ask_spec": {"missing_fields": list(payload["missing_fields"])},
+        }
+        if "needs_params" not in flags:
+            flags.append("needs_params")
+        return flags, refs
+
+    # 2) Especificación de preguntas ya preparada por la tool
+    if isinstance(payload.get("ask_spec"), dict) and payload["ask_spec"]:
+        refs["pending_info"] = {
+            "ask_spec": dict(payload["ask_spec"]),
+        }
+        if "needs_params" not in flags:
+            flags.append("needs_params")
+        return flags, refs
+
+    # 3) Señal genérica de que falta actualizar algo
+    if payload.get("needs_update") is True:
+        refs.setdefault("pending_info", {})
+        refs["pending_info"]["hint"] = "Faltan datos para completar la operación."
+        if "needs_params" not in flags:
+            flags.append("needs_params")
+        return flags, refs
+
+    # 4) Fallback genérico: pedir reformulación/propuesta
+    refs.setdefault("pending_info", {})
+    if not refs["pending_info"].get("hint"):
+        refs["pending_info"]["hint"] = "No se pudo completar la operación. Propón cómo proceder."
+    if "needs_proposal" not in flags:
+        flags.append("needs_proposal")
+    return flags, refs
+
+
 def _pt_confirm_tool(
     state: LGState,
     name: str,
@@ -110,7 +153,7 @@ def _pt_confirm_tool(
     """
     Manejo genérico de confirm_tool SIN particularidades por tipo de herramienta.
     No reescribe ni añade argumentos: solo reenvía lo recibido.
-      - confirmed  -> inyectar tool_call (validando disponibilidad)
+      - confirmed  -> inyectar tool_call
       - revised    -> guardar en pending_info y pedir confirmación
       - cancelled  -> limpiar pending_info y flags de confirmación
     """
@@ -121,37 +164,16 @@ def _pt_confirm_tool(
 
     if st == "confirmed":
         if isinstance(tool, str) and isinstance(args, dict) and args:
-            # Guard: la tool debe estar enlazada o en catálogo
-            if not _is_tool_bound(state, tool):
-                refs.setdefault("pending_info", {})
-                refs["pending_info"]["hint"] = (
-                    f"La herramienta '{tool}' no está disponible en este contexto. "
-                    "Propón una del catálogo disponible."
-                )
-                if "needs_proposal" not in flags:
-                    flags.append("needs_proposal")
-            else:
-                pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
-                logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
-                refs["pending_info"] = None
-                flags = _clean_flags_after_confirm(flags)
-
+            # Confirmación con propuesta explícita (tool+args) → ejecutar ya
+            pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
+            logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
+            refs["pending_info"] = None
+            flags = _clean_flags_after_confirm(flags)
         elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-            p_tool = p["tool"]
-            p_args = p.get("args") or {}
-            if isinstance(p_tool, str) and isinstance(p_args, dict) and p_args:
-                if not _is_tool_bound(state, p_tool):
-                    refs.setdefault("pending_info", {})
-                    refs["pending_info"]["hint"] = (
-                        f"La herramienta '{p_tool}' no está disponible en este contexto. "
-                        "Propón una del catálogo disponible."
-                    )
-                    if "needs_proposal" not in flags:
-                        flags.append("needs_proposal")
-                else:
-                    pending_tool_calls.extend(_inject_confirmed_tool(p_tool, p_args))
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
+            # Confirmación referenciando propuesta guardada previamente
+            pending_tool_calls.extend(_inject_confirmed_tool(p["tool"], p["args"]))
+            refs["pending_info"] = None
+            flags = _clean_flags_after_confirm(flags)
         else:
             # Confirmación sin propuesta → pedir al LLM que emita revise (propuesta)
             refs.setdefault("pending_info", {})
@@ -233,6 +255,13 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             except Exception:
                 logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
 
+            # Manejo genérico de errores (sin particularidad por tool)
+            if isinstance(payload, dict) and payload.get("status") == "error":
+                try:
+                    flags, refs = _handle_generic_tool_error(name, payload, flags, refs)
+                except Exception as e:
+                    logger.exception("[post_tools_update][fast] generic error mapping failed for %s: %s", name, e)
+
         refs = _clear_last_turn_indication(refs)
         delta: Dict[str, Any] = {"flags": flags, "refs": refs, "meta": {"last_tool": {}}}
         if pending_tool_calls:
@@ -286,36 +315,15 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
 
             if st == "confirmed":
                 if isinstance(tool, str) and isinstance(args, dict) and args:
-                    if not _is_tool_bound(state, tool):
-                        refs.setdefault("pending_info", {})
-                        refs["pending_info"]["hint"] = (
-                            f"La herramienta '{tool}' no está disponible en este contexto. "
-                            "Propón una del catálogo disponible."
-                        )
-                        if "needs_proposal" not in flags:
-                            flags.append("needs_proposal")
-                    else:
-                        pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
-                        refs["pending_info"] = None
-                        flags = _clean_flags_after_confirm(flags)
-                        logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
+                    pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
+                    logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
 
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-                    p_tool = p["tool"]
-                    p_args = p.get("args") or {}
-                    if isinstance(p_tool, str) and isinstance(p_args, dict) and p_args:
-                        if not _is_tool_bound(state, p_tool):
-                            refs.setdefault("pending_info", {})
-                            refs["pending_info"]["hint"] = (
-                                f"La herramienta '{p_tool}' no está disponible en este contexto. "
-                                "Propón una del catálogo disponible."
-                            )
-                            if "needs_proposal" not in flags:
-                                flags.append("needs_proposal")
-                        else:
-                            pending_tool_calls.extend(_inject_confirmed_tool(p_tool, p_args))
-                            refs["pending_info"] = None
-                            flags = _clean_flags_after_confirm(flags)
+                    pending_tool_calls.extend(_inject_confirmed_tool(p["tool"], p["args"]))
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
                 else:
                     refs.setdefault("pending_info", {})
                     refs["pending_info"]["hint"] = "Confirma qué tool del catálogo y con qué args quieres ejecutar."
@@ -344,24 +352,31 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                     _capture_indication_from_payload(payload, refs, name)
                 except Exception:
                     logger.exception("[post_tools_update][scan] capture indication failed for %s", name)
-                continue
+            else:
+                try:
+                    res = handler(payload, flags, refs) or {}
+                    flags = list(res.get("flags", flags) or flags)
+                    new_refs = res.get("refs")
+                    if isinstance(new_refs, dict):
+                        refs.update(new_refs)
+                    ptc = res.get("pending_tool_calls")
+                    if isinstance(ptc, list) and ptc:
+                        pending_tool_calls = ptc
+                except Exception as e:
+                    logger.exception("[post_tools_update][scan] handler error for %s: %s", name, e)
 
-            try:
-                res = handler(payload, flags, refs) or {}
-                flags = list(res.get("flags", flags) or flags)
-                new_refs = res.get("refs")
-                if isinstance(new_refs, dict):
-                    refs.update(new_refs)
-                ptc = res.get("pending_tool_calls")
-                if isinstance(ptc, list) and ptc:
-                    pending_tool_calls = ptc
-            except Exception as e:
-                logger.exception("[post_tools_update][scan] handler error for %s: %s", name, e)
-
+            # Capturar indicación genérica si la tool devolvió 'message'
             try:
                 _capture_indication_from_payload(payload, refs, name)
             except Exception:
                 logger.exception("[post_tools_update][scan] capture indication failed for %s", name)
+
+            # Manejo genérico de errores (sin particularidad por tool)
+            if isinstance(payload, dict) and payload.get("status") == "error":
+                try:
+                    flags, refs = _handle_generic_tool_error(name, payload, flags, refs)
+                except Exception as e:
+                    logger.exception("[post_tools_update][scan] generic error mapping failed for %s: %s", name, e)
 
     # Salida final del fallback
     refs = _clear_last_turn_indication(refs)
