@@ -49,13 +49,30 @@ from app.graph.confirm_flow import get_pending, canon
 logger = logging.getLogger(__name__)
 
 
+# ============================== Utilidades genéricas ==============================
+
+def _is_tool_bound(state: LGState, tool_name: str) -> bool:
+    """
+    Devuelve True si la herramienta está enlazada o presente en catálogo.
+    Si no tenemos información en meta, hacemos fail-open (True) para no bloquear.
+    """
+    meta = state.get("meta", {}) or {}
+    bound = set(meta.get("bound_tools") or [])
+    catalog = set(meta.get("tools_in_catalog") or [])
+    if not bound and not catalog:
+        return True  # sin información -> no bloqueamos
+    return (tool_name in bound) or (tool_name in catalog)
+
+
+# ============================== Lógica existente ==============================
+
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
         "type": "tool_call",
         "name": tool,
         "id": f"call_{uuid4().hex[:8]}",
-        "args": canon(args),
+        "args": canon(args),  # normaliza tipos/formatos; NO añade campos
     }]
 
 
@@ -92,8 +109,8 @@ def _pt_confirm_tool(
 ) -> tuple[List[str], Dict[str, Any], List[Dict[str, Any]]]:
     """
     Manejo genérico de confirm_tool SIN particularidades por tipo de herramienta.
-    No añade/normaliza argumentos según 'tool'; se limita a:
-      - confirmed  -> inyectar tool_call
+    No reescribe ni añade argumentos: solo reenvía lo recibido.
+      - confirmed  -> inyectar tool_call (validando disponibilidad)
       - revised    -> guardar en pending_info y pedir confirmación
       - cancelled  -> limpiar pending_info y flags de confirmación
     """
@@ -104,16 +121,37 @@ def _pt_confirm_tool(
 
     if st == "confirmed":
         if isinstance(tool, str) and isinstance(args, dict) and args:
-            # Confirmación con propuesta explícita (tool+args) → ejecutar ya
-            pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
-            logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
-            refs["pending_info"] = None
-            flags = _clean_flags_after_confirm(flags)
+            # Guard: la tool debe estar enlazada o en catálogo
+            if not _is_tool_bound(state, tool):
+                refs.setdefault("pending_info", {})
+                refs["pending_info"]["hint"] = (
+                    f"La herramienta '{tool}' no está disponible en este contexto. "
+                    "Propón una del catálogo disponible."
+                )
+                if "needs_proposal" not in flags:
+                    flags.append("needs_proposal")
+            else:
+                pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
+                logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
+                refs["pending_info"] = None
+                flags = _clean_flags_after_confirm(flags)
+
         elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-            # Confirmación referenciando propuesta guardada previamente
-            pending_tool_calls.extend(_inject_confirmed_tool(p["tool"], p["args"]))
-            refs["pending_info"] = None
-            flags = _clean_flags_after_confirm(flags)
+            p_tool = p["tool"]
+            p_args = p.get("args") or {}
+            if isinstance(p_tool, str) and isinstance(p_args, dict) and p_args:
+                if not _is_tool_bound(state, p_tool):
+                    refs.setdefault("pending_info", {})
+                    refs["pending_info"]["hint"] = (
+                        f"La herramienta '{p_tool}' no está disponible en este contexto. "
+                        "Propón una del catálogo disponible."
+                    )
+                    if "needs_proposal" not in flags:
+                        flags.append("needs_proposal")
+                else:
+                    pending_tool_calls.extend(_inject_confirmed_tool(p_tool, p_args))
+                    refs["pending_info"] = None
+                    flags = _clean_flags_after_confirm(flags)
         else:
             # Confirmación sin propuesta → pedir al LLM que emita revise (propuesta)
             refs.setdefault("pending_info", {})
@@ -127,7 +165,7 @@ def _pt_confirm_tool(
             refs["pending_info"] = {
                 "stage": "confirm",
                 "tool": tool,
-                "args": canon(args),
+                "args": canon(args),  # normaliza; NO añade campos
             }
             if "needs_confirmation" not in flags:
                 flags.append("needs_confirmation")
@@ -248,14 +286,36 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
 
             if st == "confirmed":
                 if isinstance(tool, str) and isinstance(args, dict) and args:
-                    pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
-                    logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
+                    if not _is_tool_bound(state, tool):
+                        refs.setdefault("pending_info", {})
+                        refs["pending_info"]["hint"] = (
+                            f"La herramienta '{tool}' no está disponible en este contexto. "
+                            "Propón una del catálogo disponible."
+                        )
+                        if "needs_proposal" not in flags:
+                            flags.append("needs_proposal")
+                    else:
+                        pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
+                        refs["pending_info"] = None
+                        flags = _clean_flags_after_confirm(flags)
+                        logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
+
                 elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-                    pending_tool_calls.extend(_inject_confirmed_tool(p["tool"], p["args"]))
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
+                    p_tool = p["tool"]
+                    p_args = p.get("args") or {}
+                    if isinstance(p_tool, str) and isinstance(p_args, dict) and p_args:
+                        if not _is_tool_bound(state, p_tool):
+                            refs.setdefault("pending_info", {})
+                            refs["pending_info"]["hint"] = (
+                                f"La herramienta '{p_tool}' no está disponible en este contexto. "
+                                "Propón una del catálogo disponible."
+                            )
+                            if "needs_proposal" not in flags:
+                                flags.append("needs_proposal")
+                        else:
+                            pending_tool_calls.extend(_inject_confirmed_tool(p_tool, p_args))
+                            refs["pending_info"] = None
+                            flags = _clean_flags_after_confirm(flags)
                 else:
                     refs.setdefault("pending_info", {})
                     refs["pending_info"]["hint"] = "Confirma qué tool del catálogo y con qué args quieres ejecutar."
