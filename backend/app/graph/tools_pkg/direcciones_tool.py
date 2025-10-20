@@ -346,7 +346,7 @@ class AddressTools:
                 },
                 "allow": [["required_by_user"], [f.USR_HAS_DATA_CONTACT]],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
-                "policies":[[f.ADDR_NOT_SELECTED]],
+                "policy":[[f.ADDR_NOT_SELECTED]],
                 "level": 1,
                 "priority": 0,
                 "confirmation": True,
@@ -355,15 +355,16 @@ class AddressTools:
 
         select_tool = StructuredTool.from_function(
             name="tool_select_address",
-            description="Es necesario invocarla, cuando el usuario lo pide específicamente o la escoge como dirección para contratar." \
-            "Debes identificar dentro de llm_ctx.views.address, el elemento de la lista address_list  al que el usuario hace referencia y pasar como parámetro id " \
+            description=
+            "Es necesario invocarla cuando el usuario elige una dirección ya listada. "
+            "Debes buscar en llm_ctx.views.address.address_list el elemento al que se refiere "
+            "y pasar su 'direccion_id'. NO crees una nueva si ya existe."
             "OBJETIVO RELACIONADO: Contratación de servicios, creación de ordenes, presupuestos...",
             func=self._select_address,
             args_schema=SelectDireccionArgs,
             tags=["address", "read"],
             metadata={
                 "version": "v1",
-                "write" : True,
                 "domain": "address",
                 "dedupe": {
                     "enabled": True,
@@ -374,9 +375,9 @@ class AddressTools:
                 },
                 "allow": [[f.USR_HAS_DATA_CONTACT, f.ADDR_HAS_ANY]],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT],[f.ADDR_NOT_ANY]],
-                "policies":[],
+                "policy":[],
                 "level": 1,
-                "priority": 1,
+                "priority": 6,
                 "confirmation": False,
                 
             },
@@ -385,6 +386,7 @@ class AddressTools:
         create_tool = StructuredTool.from_function(
             name="tool_create_address",
             description="Crea una nueva dirección y la asocia a la primera cuenta de facturación del usuario (prioriza principal si existe)." \
+            "Úsala SOLO si el usuario pide explícitamente crear una nueva o si no hay ninguna registrada."
             "OBJETIVO RELACIONADO: Contratación de servicios, creación de ordenes, presupuestos...",
             func=self._create_address,
             args_schema=CreateDireccionArgs,
@@ -394,7 +396,10 @@ class AddressTools:
                 "write": True,
                 "domain": "address",
                 "dedupe": {"enabled": False},
-                "allow": [[f.USR_HAS_DATA_CONTACT]],
+                "allow": [
+                    [f.USR_HAS_DATA_CONTACT, f.ADDR_NOT_ANY],
+                    [f.USR_HAS_DATA_CONTACT, "ADDR_EXPLICIT_CREATE"],
+                ],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
                 "level": 1,
                 "priority":1,
