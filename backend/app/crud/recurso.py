@@ -9,8 +9,12 @@ class CRUDRecurso:
         return db.query(Recurso).filter(Recurso.id == id).first()
 
     def get_by_empresa(self, db: Session, empresa_id: str):
-        return db.query(Recurso).filter(Recurso.empresa_id == empresa_id).all()
-
+        return (
+            db.query(Recurso)
+            .filter(Recurso.empresa_id == empresa_id)
+            .order_by(Recurso.zona_id.asc(),Recurso.nombre.asc())  # o .desc() para descendente
+            .all()
+        )
     def create(self, db: Session, obj_in: RecursoCreate, empresa_id: UUID):
         db_obj = Recurso(**obj_in.model_dump(), empresa_id=empresa_id)
         db.add(db_obj)
