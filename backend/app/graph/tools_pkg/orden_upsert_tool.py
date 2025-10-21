@@ -689,7 +689,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             args_schema=CreateOrdenArgs,  # interfaz visible compatible con tu create
             metadata={
                 "allow": [
-                    ["ADDR_HAS_SELECTED","client_available","with_user_contact"]
+                    ["ADDR_HAS_SELECTED","client_available","with_user_contact"],
+                    ["ADDR_HAS_SELECTED","client_selected","with_user_contact"],
                 ],
                 "forbid": [],
                 "policies": [],
@@ -717,7 +718,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
                      func=drafts.upsert_cliente,
                      args_schema=ClienteDraft,
                      metadata={
-                         "allow": [["with_user_contact","address_available"]],
+                         "allow": [["with_user_contact","address_available"],
+                                   ["with_user_contact","ADDR_HAS_SELECTED"]],
                          "forbid": [],
                          "policies": [],
                          "level": 2,
