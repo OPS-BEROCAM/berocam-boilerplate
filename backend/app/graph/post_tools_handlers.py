@@ -272,7 +272,7 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
         _add_flag(flags_n, "client_selected")
         _remove_flag(flags_n, "client_not_selected")
         if principal:
-            _remove_flag(flags_n, "principal_not_updated")
+            _remove_flag(flags_n, "principal_not_validated")
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
