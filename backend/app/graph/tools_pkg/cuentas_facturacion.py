@@ -383,7 +383,7 @@ class ClienteTools:
                           "allow": [],
                           "forbid": [],
                           "policy":["client_not_selected"],
-                          "level":1,"priority":1,"confirmation":True},
+                          "level":1,"priority":2,"confirmation":True},
             ),
             StructuredTool.from_function(
                 name="tool_update_client",
@@ -395,10 +395,10 @@ class ClienteTools:
                 args_schema=UpdateClienteInput,
                 tags=["client", "write"],
                 metadata={"domain":"client",
-                          "allow": [],
+                          "allow": ["principal_not_validated"],
                           "forbid": [],
                           "policy":["principal_not_validated"],
-                          "level":1,"priority":2,"confirmation":True},
+                          "level":1,"priority":1,"confirmation":True},
             ),
  
         ]

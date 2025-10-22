@@ -165,6 +165,15 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
         _remove_flag(flags_n, f.ADDR_NOT_ANY)
 
+        # --- CAMBIO MÍNIMO: propagar selección de cliente desde la dirección ---
+        cid = add_ctx.get("selected_client_id")
+        if cid:
+            refs_n.setdefault("client_ctx", {})
+            refs_n["client_ctx"]["selected_client_id"] = str(cid)
+            _add_flag(flags_n, f.CLIENT_SELECTED)
+            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
+        # ----------------------------------------------------------------------
+
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
@@ -175,6 +184,7 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             _add_flag(flags_n, f.ADDR_HAS_ANY)
 
     return _ret(flags_n, refs_n)
+
 
 
 def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:

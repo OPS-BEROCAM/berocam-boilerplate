@@ -1,16 +1,16 @@
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 from langchain_core.tools import StructuredTool
 
 from sqlalchemy.orm import Session
 from uuid import UUID
 
 # Drafts (solo orden)
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from app.models.servicio import Servicio
 from app.graph.tools_schemas.drafts import OrdenDraft
 
-# Create
+# Create (mantenemos el import por compatibilidad, pero usaremos un args_schema "loose")
 from app.graph.tools_schemas.orders import CreateOrdenArgs
 from sqlalchemy import select, func
 
@@ -40,6 +40,14 @@ from app.models.direccion_cliente import DireccionCliente
 
 from app.graph.flags import VALID_FLAGS as f
 
+
+# ===== args_schema permisivo para aceptar str o dict en cliente/dirección =====
+class CreateOrdenArgsLoose(BaseModel):
+    cliente: Optional[Union[str, Dict[str, Any]]] = None
+    direccion: Optional[Union[str, Dict[str, Any]]] = None
+    orden: Optional[Dict[str, Any]] = None
+    servicios: Optional[List[Dict[str, Any]]] = None
+    confirmado: bool = False
 
 
 def _coerce_date(v):
@@ -171,25 +179,33 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
         data["direccion"] = {"id": data["direccion_id"]}
         data.pop("direccion_id", None)
 
+    # cliente: permitir uuid o nombre
     c = data.get("cliente")
     if isinstance(c, str) and c.strip():
-        # Si llega un texto, lo dejamos como objeto mínimo para preview; no generamos draft
-        data["cliente"] = {"nombre": c.strip()}
+        if _is_uuid_like(c):
+            data["cliente"] = {"id": c.strip()}
+        else:
+            # Si llega un texto, lo dejamos como objeto mínimo para preview; no generamos draft
+            data["cliente"] = {"nombre": c.strip()}
 
+    # direccion: permitir uuid directo o heurística por texto
     d = data.get("direccion")
     if isinstance(d, str) and d.strip():
         raw = d.strip()
-        match_id = _best_match_address_id_from_views(ctx, raw)
-        if match_id:
-            data["direccion"] = {"id": match_id}
+        if _is_uuid_like(raw):
+            data["direccion"] = {"id": raw}
         else:
-            calle, numero = _parse_street_and_number(raw)
-            payload: Dict[str, Any] = {}
-            if calle:
-                payload["calle"] = calle
-            if numero is not None:
-                payload["numero_calle"] = numero
-            data["direccion"] = payload if payload else {"etiqueta": raw}
+            match_id = _best_match_address_id_from_views(ctx, raw)
+            if match_id:
+                data["direccion"] = {"id": match_id}
+            else:
+                calle, numero = _parse_street_and_number(raw)
+                payload: Dict[str, Any] = {}
+                if calle:
+                    payload["calle"] = calle
+                if numero is not None:
+                    payload["numero_calle"] = numero
+                data["direccion"] = payload if payload else {"etiqueta": raw}
 
     srv = data.get("servicios")
     if isinstance(srv, str) and srv.strip():
@@ -739,36 +755,56 @@ class OrdenUpsertTool:
 # ============ Registro como StructuredTool (LangChain) ============
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
-    return [
-        StructuredTool.from_function(
-            name="orden_upsert_tool",
-            description=(
-                "Tool de órdenes: en modo previo valida y devuelve draft_orden (fecha/hora/servicios) "
-                "con set_flags; si 'confirmado=True' (o el usuario confirma), crea la orden y la asignación. "
-                "Cliente y Dirección se gestionan con sus tools propias."
-            ),
-            func=impl.run,
-            args_schema=CreateOrdenArgs,  # interfaz visible compatible con tu create
-            metadata={
-                "allow": [
-                    ["ADDR_HAS_SELECTED", "client_selected", f.USR_HAS_DATA_CONTACT],
-                ],
-                "forbid": [],
-                "policies": [],
-                "level": 3,
-                "priority": 1,
-                "confirmation": True,
-                "dedupe": True,
-                "write": True,
-                "accepts_service_name": True,
-                "returns": {
-                    "status": "ok|require_confirmation|need_more_data|error",
-                    "draft_orden": "obj",
-                    "draft_servicios": "list",
-                    "set_flags": "list",
-                    "echo": "obj (cuando status=ok confirmado)",
-                    "orden_id": "UUID (cuando confirmado)",
-                },
-            },
+
+    common_metadata = {
+        # OR lógico: permitir borradores con dirección seleccionada o cliente seleccionado
+        "allow": [
+            ["ADDR_HAS_SELECTED", "client_selected", f.USR_HAS_DATA_CONTACT],
+        ],
+        "forbid": [],
+        "policies": [],
+        "level": 3,
+        "priority": 1,
+        "confirmation": True,
+        "dedupe": True,
+        "write": True,
+        "accepts_service_name": True,
+        "returns": {
+            "status": "ok|require_confirmation|need_more_data|error",
+            "draft_orden": "obj",
+            "draft_servicios": "list",
+            "set_flags": "list",
+            "echo": "obj (cuando status=ok confirmado)",
+            "orden_id": "UUID (cuando confirmado)",
+        },
+    }
+
+    main_tool = StructuredTool.from_function(
+        name="orden_upsert_tool",
+        description=(
+            "Tool de órdenes: en modo previo valida y devuelve draft_orden (fecha/hora/servicios) "
+            "con set_flags; si 'confirmado=True' (o el usuario confirma), crea la orden y la asignación. "
+            "Cliente y Dirección se gestionan con sus tools propias."
         ),
-    ]
+        func=impl.run,
+        args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección
+        metadata=common_metadata,
+    )
+
+    # Aliases de compatibilidad para prompts/modelos legacy
+    alias_1 = StructuredTool.from_function(
+        name="tool_create_order",
+        description="Alias legacy de orden_upsert_tool",
+        func=impl.run,
+        args_schema=CreateOrdenArgsLoose,  # <- relajado
+        metadata=common_metadata,
+    )
+    alias_2 = StructuredTool.from_function(
+        name="functions.tool_create_order",
+        description="Alias legacy (compatibilidad) de orden_upsert_tool",
+        func=impl.run,
+        args_schema=CreateOrdenArgsLoose,  # <- relajado
+        metadata=common_metadata,
+    )
+
+    return [main_tool, alias_1, alias_2]
