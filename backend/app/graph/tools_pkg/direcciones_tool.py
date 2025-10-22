@@ -377,7 +377,7 @@ class AddressTools:
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT],[f.ADDR_NOT_ANY]],
                 "policy":[],
                 "level": 1,
-                "priority": 6,
+                "priority": 1,
                 "confirmation": False,
                 
             },
@@ -436,7 +436,7 @@ class AddressTools:
             },  
         )
 
-        return [ select_tool, create_tool, update_tool]
+        return [ list_tool, select_tool, create_tool, update_tool]
 
 
 # Punto de entrada para autoload desde make_tools(...)

@@ -354,6 +354,14 @@ class ClienteTools:
     # -------- export --------
     def as_tools(self):
         return [
+              StructuredTool.from_function(  # <- añade el list
+                name="tool_list_clients",
+                description="Lista las cuentas de facturación del usuario.",
+                func=self._list_clients,
+                args_schema=ListClientesArgs,
+                tags=["client", "read"],
+                metadata={"domain":"client","level":1,"priority":0,"confirmation":False},
+            ),
               StructuredTool.from_function(
                 name="tool_select_client",
                 description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
@@ -363,7 +371,7 @@ class ClienteTools:
                 metadata={"domain":"client",
                           "allow": [],
                           "policy":[["client_not_selected" ]],
-                          "level":1,"priority":1,"confirmation":False},
+                          "level":1,"priority":0,"confirmation":False},
             ),
             StructuredTool.from_function(
                 name="tool_create_client",
@@ -374,7 +382,7 @@ class ClienteTools:
                 metadata={"domain":"client",
                           "allow": [],
                           "forbid": [],
-                          "policy":[],
+                          "policy":["client_not_selected"],
                           "level":1,"priority":1,"confirmation":True},
             ),
             StructuredTool.from_function(
