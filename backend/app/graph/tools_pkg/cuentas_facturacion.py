@@ -381,7 +381,7 @@ class ClienteTools:
                 tags=["client", "write"],
                 metadata={"domain":"client",
                           "allow": [],
-                          "forbid": [],
+                          "forbid": ["client_selected"],
                           "policy":["client_not_selected"],
                           "level":1,"priority":2,"confirmation":True},
             ),
