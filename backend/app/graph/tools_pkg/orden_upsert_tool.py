@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from uuid import UUID
 
 # Drafts (solo orden)
-from pydantic import BaseModel, ValidationError, model_validator
+from pydantic import BaseModel, ValidationError, model_validator, ConfigDict
 from app.models.servicio import Servicio
 from app.graph.tools_schemas.drafts import OrdenDraft
 
@@ -50,6 +50,9 @@ class CreateOrdenArgsLoose(BaseModel):
       - `cliente` y `direccion` DEBEN incluir `id` (UUID) cuando estén disponibles.
       - Debe haber ≥1 servicio con `servicio_id` y `cantidad`.
     """
+    # Aceptar claves extra sin fallar (StructuredTool puede pasar extras)
+    model_config = ConfigDict(extra='allow')
+
     cliente: Optional[Union[str, Dict[str, Any]]] = None
     direccion: Optional[Union[str, Dict[str, Any]]] = None
     # aceptar también str además de dict
@@ -67,6 +70,55 @@ class CreateOrdenArgsLoose(BaseModel):
         if not isinstance(v, dict):
             return v
         data = dict(v)
+
+        # === ALIAS top-level comunes (client_id/address_id/service_id/area_m2/price/payment_condition) ===
+        client_id = data.pop("client_id", None) or data.get("cliente_id")
+        address_id = data.pop("address_id", None) or data.get("direccion_id")
+        if client_id and not data.get("cliente"):
+            data["cliente"] = {"id": str(client_id)}
+        if address_id and not data.get("direccion"):
+            data["direccion"] = {"id": str(address_id)}
+
+        sid = (
+            data.pop("service_id", None)
+            or data.pop("servicio_id", None)
+            or data.pop("service", None)
+            or data.pop("service_name", None)
+        )
+        area = data.pop("area_m2", None) or data.pop("area", None) or data.pop("metros2", None)
+        precio_total = (
+            data.pop("price", None)
+            or data.get("precio")
+            or data.get("importe")
+            or data.get("total")
+        )
+        if sid and not data.get("servicios"):
+            item: Dict[str, Any] = {"servicio_id": sid}
+            if area is not None:
+                try:
+                    item["cantidad"] = int(float(area))
+                except Exception:
+                    item["cantidad"] = 1
+            else:
+                item["cantidad"] = 1
+            if precio_total is not None:
+                tot = _coerce_amount(precio_total)
+                if tot is not None:
+                    item["total"] = tot
+                    try:
+                        a = float(item.get("cantidad") or 0)
+                        if a > 0:
+                            item["precio_unitario"] = round(tot / a, 2)
+                    except Exception:
+                        pass
+            data["servicios"] = [item]
+
+        # Condición de pago → observaciones
+        pay_cond = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
+        if pay_cond:
+            o2 = data.setdefault("orden", {})
+            obs = (o2.get("observaciones") or "").strip()
+            o2["observaciones"] = (obs + ("\n" if obs else "") + f"Condición de pago: {pay_cond}").strip()
 
         # --- orden: si llega como string, úsalo como observaciones
         o = data.get("orden")
@@ -266,12 +318,22 @@ def _parse_street_and_number(raw: str) -> tuple[Optional[str], Optional[int]]:
 def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     data = dict(kw or {})
 
-    # Permitimos pasar direccion_id o direccion como string, pero sin generar draft
+    # Permitimos pasar address_id / direccion_id o direccion como string, pero sin generar draft
+    if "address_id" in data and data.get("address_id") and not data.get("direccion"):
+        data["direccion"] = {"id": data["address_id"]}
+        data.pop("address_id", None)
     if "direccion_id" in data and data.get("direccion_id"):
         data["direccion"] = {"id": data["direccion_id"]}
         data.pop("direccion_id", None)
 
-    # cliente: permitir uuid o nombre
+    # cliente: permitir client_id / cliente_id, uuid o nombre
+    if "client_id" in data and data.get("client_id") and not data.get("cliente"):
+        data["cliente"] = {"id": data["client_id"]}
+        data.pop("client_id", None)
+    if "cliente_id" in data and data.get("cliente_id") and not data.get("cliente"):
+        data["cliente"] = {"id": data["cliente_id"]}
+        data.pop("cliente_id", None)
+
     c = data.get("cliente")
     if isinstance(c, str) and c.strip():
         if _is_uuid_like(c):
@@ -299,6 +361,35 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                     payload["numero_calle"] = numero
                 data["direccion"] = payload if payload else {"etiqueta": raw}
 
+    # alias top-level de servicio suelto: service_id / service / service_name + area_m2 + price
+    if not data.get("servicios"):
+        sid_top = (
+            data.pop("service_id", None)
+            or data.pop("servicio_id", None)
+            or data.pop("service", None)
+            or data.pop("service_name", None)
+        )
+        if sid_top:
+            area = data.pop("area_m2", None) or data.pop("area", None) or data.pop("metros2", None)
+            price = data.pop("price", None) or data.get("precio") or data.get("importe") or data.get("total")
+            item: Dict[str, Any] = {"servicio_id": sid_top, "cantidad": 1}
+            if area is not None:
+                try:
+                    item["cantidad"] = int(float(area))
+                except Exception:
+                    pass
+            if price is not None:
+                tot = _coerce_amount(price)
+                if tot is not None:
+                    item["total"] = tot
+                    try:
+                        a = float(item.get("cantidad") or 0)
+                        if a > 0:
+                            item["precio_unitario"] = round(tot / a, 2)
+                    except Exception:
+                        pass
+            data["servicios"] = [item]
+
     srv = data.get("servicios")
     if isinstance(srv, str) and srv.strip():
         data["servicios"] = [{"servicio_id": srv.strip(), "cantidad": 1}]
@@ -315,6 +406,12 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
     o = data.get("orden")
     if isinstance(o, str) and o.strip():
         data["orden"] = {"observaciones": o.strip()}
+    data.setdefault("orden", {})
+    # Condición de pago → observaciones (alias)
+    pay_cond2 = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
+    if pay_cond2:
+        obs = (data["orden"].get("observaciones") or "").strip()
+        data["orden"]["observaciones"] = (obs + ("\n" if obs else "") + f"Condición de pago: {pay_cond2}").strip()
 
     if "fecha" in data or "hora_inicio" in data or any(
         k in data for k in ("zona", "zona_id", "zona_nombre")
@@ -343,10 +440,10 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
     # >>> NUEVO: si orden.fecha viene como ISO con hora embebida, separar en fecha + hora_inicio
     if isinstance(data.get("orden"), dict):
         o = data["orden"]
-        f = o.get("fecha")
-        if isinstance(f, str) and (("T" in f) or f.endswith("Z")) and not o.get("hora_inicio"):
+        fch = o.get("fecha")
+        if isinstance(fch, str) and (("T" in fch) or fch.endswith("Z")) and not o.get("hora_inicio"):
             try:
-                dt = datetime.fromisoformat(f.replace("Z", "+00:00"))
+                dt = datetime.fromisoformat(fch.replace("Z", "+00:00"))
                 o["fecha"] = dt.date()
                 o["hora_inicio"] = dt.time().replace(microsecond=0, tzinfo=None)
             except Exception:
@@ -1302,7 +1399,6 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
 
     common_metadata = {
-        # OR lógico: permitir borradores con dirección seleccionada o cliente seleccionado
         "allow": [
             [f.ADDR_HAS_SELECTED, f.CLIENT_SELECTED, f.USR_HAS_DATA_CONTACT],
         ],
