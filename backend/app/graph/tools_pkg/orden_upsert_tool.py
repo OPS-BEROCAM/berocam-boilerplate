@@ -40,6 +40,23 @@ from app.models.direccion_cliente import DireccionCliente
 
 from app.graph.flags import VALID_FLAGS as f
 
+# ---------- Helper JSON-safe ----------
+from uuid import UUID
+from datetime import datetime, date as _ddate, time as _dtime
+
+def _jsonable(o):
+    """Convierte objetos no-JSON (date, time, datetime, UUID) a str; recursivo en dict/list."""
+    if o is None:
+        return None
+    if isinstance(o, (UUID, _ddate, _dtime, datetime)):
+        return str(o)
+    if isinstance(o, list):
+        return [_jsonable(x) for x in o]
+    if isinstance(o, dict):
+        return {k: _jsonable(v) for k, v in o.items()}
+    return o
+# --------------------------------------
+
 
 # ===== args_schema permisivo para aceptar str o dict en cliente/dirección =====
 class CreateOrdenArgsLoose(BaseModel):
@@ -529,7 +546,7 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
     if isinstance(data.get("orden"), dict):
         o = data["orden"]
         precio_global = o.get("precio") or o.get("importe") or o.get("precio_total")
-        if precio_global and isinstance(data.get("servicios"), list) and data["servicios"]:
+        if precio_global and isinstance(data.get("servicios"), list) and data["servicios"] and data["servicios"]:
             monto = _coerce_amount(precio_global)
             if monto is not None:
                 for s in data["servicios"]:
@@ -767,12 +784,12 @@ class _DraftsImpl:
         try:
             args = OrdenDraft(**kwargs)
         except ValidationError as e:
-            return {
+            return _jsonable({
                 "status": "need_more_data",
                 "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
                 "message": "La orden debe incluir al menos un servicio, además de fecha y hora de inicio.",
                 "raw": e.errors(),
-            }
+            })
 
         fecha_norm = _coerce_date(getattr(args, "fecha", None))
         hora_norm = _coerce_time(getattr(args, "hora_inicio", None))
@@ -791,8 +808,8 @@ class _DraftsImpl:
         payload = {
             "observaciones": args.observaciones,
             "servicios": normalized,
-            "fecha": fecha_norm,
-            "hora_inicio": hora_norm,
+            "fecha": str(fecha_norm) if fecha_norm else None,
+            "hora_inicio": str(hora_norm) if hora_norm else None,
         }
 
         # >>> CAMBIO MINIMO: si falta agenda, pedimos datos <<<
@@ -802,7 +819,7 @@ class _DraftsImpl:
         if not hora_norm:
             missing.append("orden.hora_inicio")
         if missing:
-            return {
+            return _jsonable({
                 "status": "need_more_data",
                 "missing": missing,
                 "message": (
@@ -816,16 +833,16 @@ class _DraftsImpl:
                 "draft_servicios": normalized,
                 "servicios": normalized,
                 "set_flags": ["order_available"],
-            }
+            })
         # <<< FIN CAMBIO >>>
 
-        return {
+        return _jsonable({
             "status": "ok",
             "draft_orden": payload,
             "draft_servicios": normalized,
             "servicios": normalized,
             "set_flags": ["order_available"],
-        }
+        })
 
 
 class _CreateImpl:
@@ -856,10 +873,8 @@ class _CreateImpl:
 
     # ================== trozo núcleo de tu _create_orden ===================
     def create(self, **kw) -> Dict[str, Any]:
-        # Para mantener intacta tu semántica, importamos aquí tu clase entera:
-        # En vez de duplicar 100% todo el código, encapsulamos tu flujo original.
         impl = _CreateOrdenTools_Original(self.ctx)
-        return impl._create_orden(**kw)
+        return _jsonable(impl._create_orden(**kw))
     # ======================================================================
 
 
@@ -880,8 +895,6 @@ class _CreateOrdenTools_Original:
 
         refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
         pending_info: Dict[str, Any] = refs.get("pending_info") or {}
-
-        # Ya no absorbemos draft_direccion desde refs: lo gestiona su tool propia
 
         if not kw.get("servicios"):
             _norm: List[Dict[str, Any]] = []
@@ -953,7 +966,6 @@ class _CreateOrdenTools_Original:
         else:
             kw.setdefault("orden", {})
 
-        # Heurística confirmación (idéntica a la clase original)
         def _user_said_yes_local() -> bool:
             try:
                 flags = set(self.ctx.get("flags") or [])
@@ -975,13 +987,12 @@ class _CreateOrdenTools_Original:
         has_services = bool(kw.get("servicios"))
         is_confirmed = bool(kw.get("confirmado")) or (_user_said_yes_local() and has_services)
 
-        # === si no confirmado, devolvemos la misma fase previa de la tool original ===
         if not is_confirmed:
             db = self.ctx["db"]
             empresa_id = self.ctx["empresa_id"]
             ctx_email, ctx_tel = _ctx_email_phone(self.ctx)
 
-            c_in = (kw.get("cliente") or {}) or {}  # solo para preview si llega algo
+            c_in = (kw.get("cliente") or {}) or {}
             if not has_services:
                 rows = (
                     db.query(Servicio.nombre)
@@ -994,7 +1005,6 @@ class _CreateOrdenTools_Original:
             else:
                 service_options = []
 
-            # fecha/hora faltantes?
             refs = self.ctx.get("refs", {}) or {}
             d_orden_any = (refs.get("draft_orden") or {})
             raw_orden = (kw.get("orden") or {})
@@ -1015,7 +1025,7 @@ class _CreateOrdenTools_Original:
             if not has_services:
                 missing_fields.append("orden.servicios")
             if missing_fields:
-                return {
+                return _jsonable({
                     "status": "need_more_data",
                     "missing": missing_fields,
                     "message": "Faltan: "
@@ -1029,29 +1039,31 @@ class _CreateOrdenTools_Original:
                     )
                     + ".",
                     "options": service_options if "orden.servicios" in missing_fields else [],
-                }
+                })
 
-            # si pasa mínimos → require_confirmation con preview
             servicios_preview = [dict(s) for s in (kw.get("servicios") or [])]
-            return {
+            return _jsonable({
                 "status": "require_confirmation",
                 "message": "¿Confirmas crear la orden con los datos indicados?",
                 "preview": {
-                    "cliente": c_in,                      # opcional; lo maneja la tool de cliente
-                    "direccion": kw.get("direccion") or {},  # opcional; lo maneja la tool de dirección
-                    "orden": raw_orden,
+                    "cliente": c_in,
+                    "direccion": kw.get("direccion") or {},
+                    "orden": {
+                        "fecha": str(fecha_prog),
+                        "hora_inicio": str(hora_prog),
+                        "observaciones": raw_orden.get("observaciones"),
+                        "zona": raw_orden.get("zona"),
+                    },
                     "servicios": servicios_preview,
                 },
-            }
+            })
 
-        # === confirmado ⇒ ejecuta íntegramente tu rama de persistencia original ===
         return _CreateOrdenTools_Full(self.ctx)._create_orden_persist(**kw)
 
 
 # === Copia de tu create “persistencia completa” (rama confirmada) ===
 class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
     def _create_orden_persist(self, **kw) -> Dict[str, Any]:
-        # >>> CAMBIO MINIMO: no persistir si falta agenda, aunque esté confirmado <<<
         ord_in = (kw.get("orden") or {}) if isinstance(kw, dict) else {}
         fecha_prog = _coerce_date(ord_in.get("fecha"))
         hora_prog = _coerce_time(ord_in.get("hora_inicio") or ord_in.get("hora"))
@@ -1061,10 +1073,8 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         if not hora_prog:
             missing.append("orden.hora_inicio")
         if missing:
-            # Construimos un borrador mínimo para que el front pueda mostrar lo que ya hay
             servicios_in = kw.get("servicios") or []
-            # No re-normalizamos precios aquí; no es necesario para pedir agenda
-            return {
+            return _jsonable({
                 "status": "need_more_data",
                 "missing": missing,
                 "message": (
@@ -1077,16 +1087,14 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 "draft_orden": {
                     "observaciones": (ord_in or {}).get("observaciones"),
                     "servicios": servicios_in,
-                    "fecha": fecha_prog,
-                    "hora_inicio": hora_prog,
+                    "fecha": str(fecha_prog) if fecha_prog else None,
+                    "hora_inicio": str(hora_prog) if hora_prog else None,
                 },
                 "draft_servicios": servicios_in,
                 "servicios": servicios_in,
                 "set_flags": ["order_available"],
-            }
-        # <<< FIN CAMBIO >>>
+            })
 
-        # === PERSISTENCIA REAL (cambios mínimos respecto a tu tool antigua) ===
         db: Session = self.ctx["db"]
         empresa_id: UUID = self.ctx["empresa_id"]
         user_id: Optional[UUID] = self.ctx.get("user_id")
@@ -1094,7 +1102,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         if not user_id:
             return {"status": "error", "message": "Falta user_id en el contexto."}
 
-        # Cliente/Dirección deben venir ya seleccionados
         c_in = _as_dict(kw.get("cliente") or {})
         d_in = _as_dict(kw.get("direccion") or {})
         provided_cliente_id = c_in.get("id")
@@ -1116,7 +1123,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         if not direccion or direccion.empresa_id != empresa_id or direccion.cliente_id != cliente.id:
             return {"status": "error", "message": "La dirección indicada no existe o no pertenece al cliente."}
 
-        # Resolver zona_id
         zona_raw = (
             ord_in.get("zona")
             or ord_in.get("zona_id")
@@ -1132,7 +1138,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             }
         zona_id_orden = zona_res["id"]
 
-        # Resolver servicios -> detalles
         raw_servicios = [dict(s) for s in (kw.get("servicios") or [])]
         resolved = _resolve_servicios_to_detalles(db, empresa_id, raw_servicios)
         if not resolved.get("ok"):
@@ -1150,7 +1155,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 "message": "Necesito al menos un servicio válido (id/nombre) y su precio/cantidad.",
             }
 
-        # Fecha/hora de CREACIÓN de la ORDEN (no la agenda)
         tzname = self.ctx.get("timezone") or "UTC"
         try:
             tz = ZoneInfo(tzname)
@@ -1160,7 +1164,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         fecha_orden = now.date()
         hora_inicio_orden = now.time().replace(second=0, microsecond=0)
 
-        # Crear Orden
         ord_payload = OrdenServicioCreate(
             cliente_id=cliente.id,
             direccion_id=direccion.id,
@@ -1186,7 +1189,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             db.rollback()
             return {"status": "error", "message": "Fallo al confirmar la transacción de la orden."}
 
-        # Verificación (best-effort)
         try:
             exists = (
                 db.execute(
@@ -1200,7 +1202,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         except Exception:
             pass
 
-        # Crear ServicioAsignado
         asignacion_id = None
         asignacion_echo = None
         try:
@@ -1208,8 +1209,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             if existing:
                 asignacion_id = str(existing.id)
             else:
-                tipo_servicio_id = detalles[0].servicio_id  # primer servicio
-                # duracion_total (mínimo): usa default si no tienes cálculo fino
+                tipo_servicio_id = detalles[0].servicio_id
                 duracion_total = int(self.ctx.get("duracion_total_default", 120))
                 asignacion_in = ServicioAsignadoCreate(
                     zona_id=zona_id_orden,
@@ -1283,7 +1283,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             ],
         }
 
-        # Email best-effort (opcional)
         try:
             email_to = "jesusvelasquezg@icloud.com"
             texto_servicio = (
@@ -1298,7 +1297,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         except Exception:
             pass
 
-        return {
+        return _jsonable({
             "status": "ok",
             "cliente_id": str(cliente.id),
             "contacto_id": "",
@@ -1306,7 +1305,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             "orden_id": str(orden.id),
             "asignacion_id": asignacion_id,
             "echo": echo,
-        }
+        })
 
 
 # ===========================================================
@@ -1355,7 +1354,7 @@ class OrdenUpsertTool:
         if merged:
             r_ord = self.drafts.upsert_orden(**merged)
             if r_ord.get("status") == "need_more_data":
-                return r_ord
+                return _jsonable(r_ord)
             out.update(r_ord)
 
         # Compacta flags
@@ -1372,7 +1371,7 @@ class OrdenUpsertTool:
             and (out.get("servicios") or out.get("draft_servicios"))
         )
         if have_all:
-            return {
+            resp = {
                 "status": "require_confirmation",
                 "message": "Tengo todo listo. ¿Confirmas crear la orden?",
                 "preview": {
@@ -1385,13 +1384,13 @@ class OrdenUpsertTool:
                     },
                     "servicios": out.get("servicios") or out.get("draft_servicios") or [],
                 },
-                # devolvemos solo los elementos de orden
                 "draft_orden": dord,
                 "draft_servicios": out.get("draft_servicios"),
                 "set_flags": out["set_flags"],
             }
+            return _jsonable(resp)
 
-        return out
+        return _jsonable(out)
 
 
 # ============ Registro como StructuredTool (LangChain) ============
@@ -1420,7 +1419,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         },
     }
 
-    # 🔸 DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args
+    # DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args
     edu_description = (
         "Tool de órdenes. Reglas para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
         "1) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
