@@ -165,6 +165,15 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
         _remove_flag(flags_n, f.ADDR_NOT_ANY)
 
+        # --- CAMBIO MÍNIMO: propagar selección de cliente desde la dirección ---
+        cid = add_ctx.get("selected_client_id")
+        if cid:
+            refs_n.setdefault("client_ctx", {})
+            refs_n["client_ctx"]["selected_client_id"] = str(cid)
+            _add_flag(flags_n, f.CLIENT_SELECTED)
+            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
+        # ----------------------------------------------------------------------
+
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
@@ -175,6 +184,7 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             _add_flag(flags_n, f.ADDR_HAS_ANY)
 
     return _ret(flags_n, refs_n)
+
 
 
 def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -236,6 +246,7 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
 def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"client_select","client_ctx":{...}}
+    Activa únicamente client_selected (selección explícita/alta).
     """
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
@@ -259,6 +270,7 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
 def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"client_update","client_ctx":{...},"is_principal":bool?}
+    Activa únicamente client_selected tras update correcto.
     """
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
@@ -348,7 +360,6 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, "pending_confirmation")
             _remove_flag(flags_n, "awaiting_user_input")
             _add_flag(flags_n, "orden_creada")
-            _add_flag(flags_n, "client_available")
             _add_flag(flags_n, "address_available")
             _add_flag(flags_n, "order_available")
 
@@ -373,7 +384,8 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler unificado para orden_upsert_tool:
-    Solo absorbe campos del payload y actualiza flags/refs. No inyecta args.
+    Solo absorbe campos del payload de ORDEN y actualiza flags/refs. No inyecta args.
+    (Sin drafts de cliente/dirección; esas views las gestionan sus tools propias.)
     """
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
@@ -383,12 +395,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         if not isinstance(container, dict):
             return
 
-        if container.get("draft_cliente"):
-            refs_n["draft_cliente"] = container["draft_cliente"]
-            _add_flag(flags_n, "client_available")
-        if container.get("draft_direccion"):
-            refs_n["draft_direccion"] = container["draft_direccion"]
-            _add_flag(flags_n, "address_available")
+        # Solo orden + servicios
         if container.get("draft_orden"):
             refs_n["draft_orden"] = container["draft_orden"]
             _add_flag(flags_n, "order_available")
@@ -398,11 +405,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             refs_n["draft_servicios"] = ds
             _add_flag(flags_n, "order_available")
 
-        sid = container.get("selected_direccion_id") or container.get("direccion_id")
-        if sid and "draft_direccion" not in refs_n:
-            refs_n["draft_direccion"] = {"id": str(sid)}
-            _add_flag(flags_n, "address_available")
-
+        # Respeta set_flags genéricos que vengan del payload
         for fl in (container.get("set_flags") or []):
             if isinstance(fl, str):
                 _add_flag(flags_n, fl)
@@ -442,7 +445,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, "awaiting_user_input")
 
             _add_flag(flags_n, "orden_creada")
-            _add_flag(flags_n, "client_available")
+            # Estos flags reflejan el estado real tras crear la orden:
             _add_flag(flags_n, "address_available")
             _add_flag(flags_n, "order_available")
 
@@ -465,6 +468,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     return {"flags": flags_n, "refs": refs_n}
 
 
+
 # ========== Registro de handlers por NOMBRE DE TOOL ==========
 
 POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any]], Dict[str, Dict[str, Any]]]] = {
@@ -478,9 +482,9 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "tool_update_address": on_address_update,
 
     # Cliente
-    "tool_select_client": on_select_client,
-    "tool_update_client": on_update_client,
-    "tool_create_client": on_select_client,
+    "tool_select_client": on_select_client,   # activa client_selected
+    "tool_update_client": on_update_client,   # activa client_selected
+    "tool_create_client": on_select_client,   # alta → marca seleccionado
 
     # Órdenes (unificada)
     "orden_upsert_tool": on_orden_upsert,

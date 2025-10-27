@@ -1,17 +1,16 @@
-# file: app/graph/tools/orden_upsert_tool.py
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 from langchain_core.tools import StructuredTool
 
 from sqlalchemy.orm import Session
 from uuid import UUID
 
-# Drafts
-from pydantic import ValidationError
+# Drafts (solo orden)
+from pydantic import BaseModel, ValidationError, model_validator, ConfigDict
 from app.models.servicio import Servicio
-from app.graph.tools_schemas.drafts import ClienteDraft, DireccionDraft, OrdenDraft
+from app.graph.tools_schemas.drafts import OrdenDraft
 
-# Create
+# Create (mantenemos el import por compatibilidad, pero usaremos un args_schema "loose")
 from app.graph.tools_schemas.orders import CreateOrdenArgs
 from sqlalchemy import select, func
 
@@ -39,41 +38,154 @@ from app.models.zona_geografica import ZonaGeografica
 from app.models.cliente import Cliente
 from app.models.direccion_cliente import DireccionCliente
 
-# ===========================================================
-# ============ CÓDIGO ORIGINAL DE DRAFTS (mínimo) ========
-# ===========================================================
-DRAFT_FLAG_MAP = {
-    "draft_cliente":   "client_available",
-    "draft_direccion": "address_available",
-    "draft_orden":     "order_available",
-}
+from app.graph.flags import VALID_FLAGS as f
 
-def _absorb_drafts_and_flags(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> tuple[list[str], dict]:
-    if not isinstance(payload, dict):
-        return flags, refs
-    new_flags = list(flags)
-    new_refs  = dict(refs)
-    for k, v in payload.items():
-        if k.startswith("draft_") and v is not None:
-            new_refs[k] = v
-            maybe_flag = DRAFT_FLAG_MAP.get(k)
-            if maybe_flag and maybe_flag not in new_flags:
-                new_flags.append(maybe_flag)
-    sid = payload.get("selected_direccion_id") or payload.get("direccion_id")
-    if sid and "draft_direccion" not in new_refs:
-        new_refs["draft_direccion"] = {"id": str(sid)}
-        if "address_available" not in new_flags:
-            new_flags.append("address_available")
-    for f in payload.get("set_flags", []) or []:
-        if isinstance(f, str) and f not in new_flags:
-            new_flags.append(f)
-    return new_flags, new_refs
+# ---------- Helper JSON-safe ----------
+from uuid import UUID
+from datetime import datetime, date as _ddate, time as _dtime
+
+def _jsonable(o):
+    """Convierte objetos no-JSON (date, time, datetime, UUID) a str; recursivo en dict/list."""
+    if o is None:
+        return None
+    if isinstance(o, (UUID, _ddate, _dtime, datetime)):
+        return str(o)
+    if isinstance(o, list):
+        return [_jsonable(x) for x in o]
+    if isinstance(o, dict):
+        return {k: _jsonable(v) for k, v in o.items()}
+    return o
+# --------------------------------------
+
+
+# ===== args_schema permisivo para aceptar str o dict en cliente/dirección =====
+class CreateOrdenArgsLoose(BaseModel):
+    """Args ‘loose’ para facilitar al LLM.
+    IMPORTANTE (para el LLM):
+      - Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM/HH:MM:SS).
+      - NO pongas fecha/hora dentro de `servicios`.
+      - `cliente` y `direccion` DEBEN incluir `id` (UUID) cuando estén disponibles.
+      - Debe haber ≥1 servicio con `servicio_id` y `cantidad`.
+    """
+    # Aceptar claves extra sin fallar (StructuredTool puede pasar extras)
+    model_config = ConfigDict(extra='allow')
+
+    cliente: Optional[Union[str, Dict[str, Any]]] = None
+    direccion: Optional[Union[str, Dict[str, Any]]] = None
+    # aceptar también str además de dict
+    orden: Optional[Union[Dict[str, Any], str]] = None
+    # aceptar lista de dicts/strings, un dict suelto o un string suelto
+    servicios: Optional[
+        Union[List[Union[Dict[str, Any], str]], Dict[str, Any], str]
+    ] = None
+    confirmado: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_input(cls, v: Any) -> Any:
+        """Normaliza entradas muy sueltas para que pasen la validación del schema."""
+        if not isinstance(v, dict):
+            return v
+        data = dict(v)
+
+        # === ALIAS top-level comunes (client_id/address_id/service_id/area_m2/price/payment_condition) ===
+        client_id = data.pop("client_id", None) or data.get("cliente_id")
+        address_id = data.pop("address_id", None) or data.get("direccion_id")
+        if client_id and not data.get("cliente"):
+            data["cliente"] = {"id": str(client_id)}
+        if address_id and not data.get("direccion"):
+            data["direccion"] = {"id": str(address_id)}
+
+        sid = (
+            data.pop("service_id", None)
+            or data.pop("servicio_id", None)
+            or data.pop("service", None)
+            or data.pop("service_name", None)
+        )
+        area = data.pop("area_m2", None) or data.pop("area", None) or data.pop("metros2", None)
+        precio_total = (
+            data.pop("price", None)
+            or data.get("precio")
+            or data.get("importe")
+            or data.get("total")
+        )
+        if sid and not data.get("servicios"):
+            item: Dict[str, Any] = {"servicio_id": sid}
+            if area is not None:
+                try:
+                    item["cantidad"] = int(float(area))
+                except Exception:
+                    item["cantidad"] = 1
+            else:
+                item["cantidad"] = 1
+            if precio_total is not None:
+                tot = _coerce_amount(precio_total)
+                if tot is not None:
+                    item["total"] = tot
+                    try:
+                        a = float(item.get("cantidad") or 0)
+                        if a > 0:
+                            item["precio_unitario"] = round(tot / a, 2)
+                    except Exception:
+                        pass
+            data["servicios"] = [item]
+
+        # Condición de pago → observaciones
+        pay_cond = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
+        if pay_cond:
+            o2 = data.setdefault("orden", {})
+            obs = (o2.get("observaciones") or "").strip()
+            o2["observaciones"] = (obs + ("\n" if obs else "") + f"Condición de pago: {pay_cond}").strip()
+
+        # --- orden: si llega como string, úsalo como observaciones
+        o = data.get("orden")
+        if isinstance(o, str) and o.strip():
+            data["orden"] = {"observaciones": o.strip()}
+
+        # --- servicios:
+        #   - si llega string -> [{"servicio_id": <str>, "cantidad": 1}]
+        #   - si llega dict   -> [dict]
+        #   - si llega lista  -> mapear strings a dicts mínimos
+        s = data.get("servicios")
+        servs_norm: List[Dict[str, Any]] = []
+
+        if isinstance(s, str) and s.strip():
+            servs_norm = [{"servicio_id": s.strip(), "cantidad": 1}]
+        elif isinstance(s, dict):
+            d = dict(s)
+            if "servicio_id" not in d:
+                # tolera alias básicos
+                d["servicio_id"] = d.get("id") or d.get("servicio") or d.get("nombre")
+            d.setdefault("cantidad", d.get("habitaciones", 1) or 1)
+            servs_norm = [d]
+        elif isinstance(s, list):
+            for it in s:
+                if isinstance(it, str):
+                    servs_norm.append({"servicio_id": it.strip(), "cantidad": 1})
+                elif isinstance(it, dict):
+                    d = dict(it)
+                    if "servicio_id" not in d:
+                        d["servicio_id"] = d.get("id") or d.get("servicio") or d.get("nombre")
+                    d.setdefault("cantidad", d.get("habitaciones", 1) or 1)
+                    servs_norm.append(d)
+
+        if servs_norm:
+            data["servicios"] = servs_norm
+
+        return data
+
 
 def _coerce_date(v):
     if isinstance(v, ddate):
         return v
     if isinstance(v, str) and v.strip():
         s = v.strip()
+        # Soportar ISO completo (p.ej. 2025-10-24T10:00:00-04:00 o con 'Z')
+        if "T" in s or s.endswith("Z"):
+            try:
+                return datetime.fromisoformat(s.replace("Z", "+00:00")).date()
+            except Exception:
+                pass
         for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
             try:
                 return datetime.strptime(s, fmt).date()
@@ -81,17 +193,49 @@ def _coerce_date(v):
                 pass
     return None
 
+
 def _coerce_time(v):
     if isinstance(v, dtime):
-        return v
+        return v.replace(microsecond=0)
     if isinstance(v, str) and v.strip():
         s = v.strip()
+
+        # 0) Hora ISO suelta con posible offset o 'Z' (e.g., "11:00:00-04:00", "11:00Z")
+        try:
+            t = dtime.fromisoformat(s.replace("Z", "+00:00"))
+            return t.replace(microsecond=0, tzinfo=None)
+        except Exception:
+            pass
+
+        # 1) Datetime ISO completo → tomar solo la hora (e.g., "2025-10-24T11:00:00-04:00")
+        if "T" in s or s.endswith("Z"):
+            try:
+                dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+                return dt.time().replace(microsecond=0, tzinfo=None)
+            except Exception:
+                pass
+
+        # 2) HH:MM o HH:MM:SS
         for fmt in ("%H:%M", "%H:%M:%S"):
             try:
                 return datetime.strptime(s, fmt).time().replace(microsecond=0)
             except Exception:
                 pass
+
+        # 3) Formatos con AM/PM (e.g., "11 a.m.", "11 am", "11:30 pm")
+        m = re.match(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\s*$", s, re.I)
+        if m:
+            h = int(m.group(1))
+            mi = int(m.group(2) or 0)
+            ampm = m.group(3).lower()
+            if ampm.startswith("p") and h < 12:
+                h += 12
+            if ampm.startswith("a") and h == 12:
+                h = 0
+            return dtime(hour=h, minute=mi)
+
     return None
+
 
 def _coerce_amount(v: Any) -> Optional[float | int]:
     if v is None:
@@ -118,15 +262,19 @@ def _coerce_amount(v: Any) -> Optional[float | int]:
     except Exception:
         return None
 
+
 # ===========================================================
-# ============ CÓDIGO ORIGINAL DE CREATE (helpers) =======
+# ============ CÓDIGO ORIGINAL DE CREATE (helpers) ==========
 # ===========================================================
 def _normalize_phone(s: Optional[str]) -> Optional[str]:
-    if not s: return None
+    if not s:
+        return None
     return "".join(ch for ch in str(s) if ch.isdigit())
+
 
 def _normalize_str(s: Optional[str]) -> Optional[str]:
     return s.strip().lower() if isinstance(s, str) else None
+
 
 def _ctx_email_phone(ctx: Dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
     email = None
@@ -142,6 +290,7 @@ def _ctx_email_phone(ctx: Dict[str, Any]) -> tuple[Optional[str], Optional[str]]
     telefono = _normalize_phone(telefono)
     return email, telefono
 
+
 def _best_match_address_id_from_views(ctx: Dict[str, Any], raw: str) -> Optional[str]:
     try:
         if not raw or not raw.strip():
@@ -153,7 +302,8 @@ def _best_match_address_id_from_views(ctx: Dict[str, Any], raw: str) -> Optional
         best_score = 0
         for it in items:
             text = _normalize_str(it.get("text") or "") or ""
-            if not text: continue
+            if not text:
+                continue
             if query in text:
                 score = len(query)
             elif text in query:
@@ -168,8 +318,10 @@ def _best_match_address_id_from_views(ctx: Dict[str, Any], raw: str) -> Optional
     except Exception:
         return None
 
+
 def _parse_street_and_number(raw: str) -> tuple[Optional[str], Optional[int]]:
-    if not isinstance(raw, str): return (None, None)
+    if not isinstance(raw, str):
+        return (None, None)
     s = raw.strip()
     m = re.match(r"^\s*([^\d,]+?)[, ]+\s*(\d{1,5})\s*$", s)
     if m:
@@ -179,26 +331,82 @@ def _parse_street_and_number(raw: str) -> tuple[Optional[str], Optional[int]]:
         return m.group(1).strip().strip(","), int(m.group(2))
     return (None, None)
 
+
 def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
     data = dict(kw or {})
+
+    # Permitimos pasar address_id / direccion_id o direccion como string, pero sin generar draft
+    if "address_id" in data and data.get("address_id") and not data.get("direccion"):
+        data["direccion"] = {"id": data["address_id"]}
+        data.pop("address_id", None)
     if "direccion_id" in data and data.get("direccion_id"):
         data["direccion"] = {"id": data["direccion_id"]}
         data.pop("direccion_id", None)
+
+    # cliente: permitir client_id / cliente_id, uuid o nombre
+    if "client_id" in data and data.get("client_id") and not data.get("cliente"):
+        data["cliente"] = {"id": data["client_id"]}
+        data.pop("client_id", None)
+    if "cliente_id" in data and data.get("cliente_id") and not data.get("cliente"):
+        data["cliente"] = {"id": data["cliente_id"]}
+        data.pop("cliente_id", None)
+
     c = data.get("cliente")
     if isinstance(c, str) and c.strip():
-        data["cliente"] = {"nombre": c.strip()}
+        if _is_uuid_like(c):
+            data["cliente"] = {"id": c.strip()}
+        else:
+            # Si llega un texto, lo dejamos como objeto mínimo para preview; no generamos draft
+            data["cliente"] = {"nombre": c.strip()}
+
+    # direccion: permitir uuid directo o heurística por texto
     d = data.get("direccion")
     if isinstance(d, str) and d.strip():
         raw = d.strip()
-        match_id = _best_match_address_id_from_views(ctx, raw)
-        if match_id:
-            data["direccion"] = {"id": match_id}
+        if _is_uuid_like(raw):
+            data["direccion"] = {"id": raw}
         else:
-            calle, numero = _parse_street_and_number(raw)
-            payload: Dict[str, Any] = {}
-            if calle: payload["calle"] = calle
-            if numero is not None: payload["numero_calle"] = numero
-            data["direccion"] = payload if payload else {"etiqueta": raw}
+            match_id = _best_match_address_id_from_views(ctx, raw)
+            if match_id:
+                data["direccion"] = {"id": match_id}
+            else:
+                calle, numero = _parse_street_and_number(raw)
+                payload: Dict[str, Any] = {}
+                if calle:
+                    payload["calle"] = calle
+                if numero is not None:
+                    payload["numero_calle"] = numero
+                data["direccion"] = payload if payload else {"etiqueta": raw}
+
+    # alias top-level de servicio suelto: service_id / service / service_name + area_m2 + price
+    if not data.get("servicios"):
+        sid_top = (
+            data.pop("service_id", None)
+            or data.pop("servicio_id", None)
+            or data.pop("service", None)
+            or data.pop("service_name", None)
+        )
+        if sid_top:
+            area = data.pop("area_m2", None) or data.pop("area", None) or data.pop("metros2", None)
+            price = data.pop("price", None) or data.get("precio") or data.get("importe") or data.get("total")
+            item: Dict[str, Any] = {"servicio_id": sid_top, "cantidad": 1}
+            if area is not None:
+                try:
+                    item["cantidad"] = int(float(area))
+                except Exception:
+                    pass
+            if price is not None:
+                tot = _coerce_amount(price)
+                if tot is not None:
+                    item["total"] = tot
+                    try:
+                        a = float(item.get("cantidad") or 0)
+                        if a > 0:
+                            item["precio_unitario"] = round(tot / a, 2)
+                    except Exception:
+                        pass
+            data["servicios"] = [item]
+
     srv = data.get("servicios")
     if isinstance(srv, str) and srv.strip():
         data["servicios"] = [{"servicio_id": srv.strip(), "cantidad": 1}]
@@ -211,23 +419,54 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                 norm.append(it)
         if norm:
             data["servicios"] = norm
+
     o = data.get("orden")
     if isinstance(o, str) and o.strip():
         data["orden"] = {"observaciones": o.strip()}
-    if "fecha" in data or "hora_inicio" in data or any(k in data for k in ("zona","zona_id","zona_nombre")):
+    data.setdefault("orden", {})
+    # Condición de pago → observaciones (alias)
+    pay_cond2 = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
+    if pay_cond2:
+        obs = (data["orden"].get("observaciones") or "").strip()
+        data["orden"]["observaciones"] = (obs + ("\n" if obs else "") + f"Condición de pago: {pay_cond2}").strip()
+
+    if "fecha" in data or "hora_inicio" in data or any(
+        k in data for k in ("zona", "zona_id", "zona_nombre")
+    ):
         data.setdefault("orden", {})
-        if data.get("fecha"): data["orden"]["fecha"] = data.pop("fecha")
-        if data.get("hora_inicio"): data["orden"]["hora_inicio"] = data.pop("hora_inicio")
+        if data.get("fecha"):
+            data["orden"]["fecha"] = data.pop("fecha")
+        if data.get("hora_inicio"):
+            data["orden"]["hora_inicio"] = data.pop("hora_inicio")
         if data.get("zona_id") or data.get("zona"):
             data["orden"]["zona"] = data.get("zona_id") or data.get("zona")
-            data.pop("zona_id", None); data.pop("zona", None)
-        if data.get("zona_nombre"): data["orden"]["zona"] = data.pop("zona_nombre")
+            data.pop("zona_id", None)
+            data.pop("zona", None)
+        if data.get("zona_nombre"):
+            data["orden"]["zona"] = data.pop("zona_nombre")
+
     if data.get("hora") and not data.get("hora_inicio"):
-        data.setdefault("orden", {}); data["orden"]["hora_inicio"] = data.pop("hora")
+        data.setdefault("orden", {})
+        data["orden"]["hora_inicio"] = data.pop("hora")
+
     if isinstance(data.get("orden"), dict):
         o = data["orden"]
         if o.get("hora") and not o.get("hora_inicio"):
             o["hora_inicio"] = o.pop("hora")
+
+    # >>> NUEVO: si orden.fecha viene como ISO con hora embebida, separar en fecha + hora_inicio
+    if isinstance(data.get("orden"), dict):
+        o = data["orden"]
+        fch = o.get("fecha")
+        if isinstance(fch, str) and (("T" in fch) or fch.endswith("Z")) and not o.get("hora_inicio"):
+            try:
+                dt = datetime.fromisoformat(fch.replace("Z", "+00:00"))
+                o["fecha"] = dt.date()
+                o["hora_inicio"] = dt.time().replace(microsecond=0, tzinfo=None)
+            except Exception:
+                pass
+    # <<< FIN NUEVO
+
     if isinstance(data.get("orden"), dict) and not data.get("servicios"):
         o = data["orden"]
         if "servicios" in o and o["servicios"] is not None:
@@ -236,16 +475,33 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                 if isinstance(it, str):
                     norm.append({"servicio_id": it.strip(), "cantidad": 1})
                 elif isinstance(it, dict):
-                    sid = it.get("servicio_id") or it.get("id") or it.get("servicio") or it.get("nombre")
+                    sid = (
+                        it.get("servicio_id")
+                        or it.get("id")
+                        or it.get("servicio")
+                        or it.get("nombre")
+                    )
                     pu = it.get("precio_unitario")
                     if pu is None:
                         pu = it.get("precio") or it.get("importe")
-                    if isinstance(pu, str): pu = _coerce_amount(pu)
+                    if isinstance(pu, str):
+                        pu = _coerce_amount(pu)
                     tot = it.get("total") or it.get("costo") or it.get("importe_total")
-                    if isinstance(tot, str): tot = _coerce_amount(tot)
-                    norm.append({"servicio_id": sid, "cantidad": int(it.get("cantidad") or it.get("habitaciones") or 1),
-                                 "descripcion": it.get("descripcion"), "precio_unitario": pu, "total": tot})
-            if norm: data["servicios"] = norm
+                    if isinstance(tot, str):
+                        tot = _coerce_amount(tot)
+                    norm.append(
+                        {
+                            "servicio_id": sid,
+                            "cantidad": int(
+                                it.get("cantidad") or it.get("habitaciones") or 1
+                            ),
+                            "descripcion": it.get("descripcion"),
+                            "precio_unitario": pu,
+                            "total": tot,
+                        }
+                    )
+            if norm:
+                data["servicios"] = norm
         elif "servicio" in o and o["servicio"] is not None:
             svc = o["servicio"]
             if isinstance(svc, list):
@@ -254,76 +510,245 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                     if isinstance(s, str):
                         out.append({"servicio_id": s.strip(), "cantidad": 1})
                     else:
-                        sid = s.get("servicio_id") or s.get("nombre") or s.get("id") or s.get("servicio")
-                        out.append({"servicio_id": sid, "cantidad": int(s.get("cantidad") or s.get("habitaciones") or 1)})
+                        sid = (
+                            s.get("servicio_id")
+                            or s.get("nombre")
+                            or s.get("id")
+                            or s.get("servicio")
+                        )
+                        out.append(
+                            {
+                                "servicio_id": sid,
+                                "cantidad": int(
+                                    s.get("cantidad") or s.get("habitaciones") or 1
+                                ),
+                            }
+                        )
                 data["servicios"] = out
             elif isinstance(svc, dict):
-                sid = svc.get("servicio_id") or svc.get("nombre") or svc.get("id") or svc.get("servicio")
-                data["servicios"] = [{"servicio_id": sid, "cantidad": int(svc.get("cantidad") or svc.get("habitaciones") or 1)}]
+                sid = (
+                    svc.get("servicio_id")
+                    or svc.get("nombre")
+                    or svc.get("id")
+                    or svc.get("servicio")
+                )
+                data["servicios"] = [
+                    {
+                        "servicio_id": sid,
+                        "cantidad": int(
+                            svc.get("cantidad") or svc.get("habitaciones") or 1
+                        ),
+                    }
+                ]
             else:
                 data["servicios"] = [{"servicio_id": str(svc), "cantidad": 1}]
+
     if isinstance(data.get("orden"), dict):
         o = data["orden"]
         precio_global = o.get("precio") or o.get("importe") or o.get("precio_total")
-        if precio_global and isinstance(data.get("servicios"), list) and data["servicios"]:
+        if precio_global and isinstance(data.get("servicios"), list) and data["servicios"] and data["servicios"]:
             monto = _coerce_amount(precio_global)
             if monto is not None:
                 for s in data["servicios"]:
-                    if isinstance(s, dict) and not any((k in s and s[k] not in (None, "")) for k in ("precio_unitario","precio","importe")):
+                    if isinstance(s, dict) and not any(
+                        (k in s and s[k] not in (None, ""))
+                        for k in ("precio_unitario", "precio", "importe")
+                    ):
                         s["precio_unitario"] = monto
     return data
 
+
 def _is_uuid_like(v) -> bool:
-    if isinstance(v, UUID): return True
+    if isinstance(v, UUID):
+        return True
     try:
-        UUID(str(v)); return True
+        UUID(str(v))
+        return True
     except Exception:
         return False
 
+
 def _to_uuid(v) -> Optional[UUID]:
-    if isinstance(v, UUID): return v
-    try: return UUID(str(v))
-    except Exception: return None
+    if isinstance(v, UUID):
+        return v
+    try:
+        return UUID(str(v))
+    except Exception:
+        return None
+
+
+# ------- helpers mínimos añadidos (reusando tu lógica antigua) -------
+
+def _as_dict(x):
+    try:
+        if hasattr(x, "model_dump"):
+            return x.model_dump(mode="json")
+        if hasattr(x, "dict"):
+            return x.dict()
+    except Exception:
+        pass
+    return x if isinstance(x, dict) else {}
+
+
+def _resolve_servicios_to_detalles(
+    db: Session, empresa_id: UUID, raw_servicios: List[Dict[str, Any]]
+) -> Dict[str, Any]:
+    suggestions_q = (
+        db.query(Servicio.nombre)
+        .filter(Servicio.empresa_id == empresa_id, Servicio.activo == True)
+        .order_by(Servicio.nombre.asc())
+        .limit(12)
+    )
+    name_suggestions = [row[0] for row in suggestions_q.all()]
+
+    if not raw_servicios:
+        return {
+            "ok": False,
+            "status": "need_more_data",
+            "missing": ["orden.servicios"],
+            "message": "Faltan servicios. Indica al menos un servicio (id o nombre) y su precio/cantidad.",
+            "options": name_suggestions,
+        }
+
+    detalles: List[DetalleOrdenServicioCreate] = []
+    missing: List[Dict[str, Any]] = []
+
+    for i, item in enumerate(raw_servicios):
+        raw_sid = (
+            item.get("servicio_id")
+            or item.get("id")
+            or item.get("servicio")
+            or item.get("nombre")
+        )
+        sid_uuid: Optional[UUID] = None
+
+        if _is_uuid_like(raw_sid):
+            sid_uuid = _to_uuid(raw_sid)
+        else:
+            name = (str(raw_sid or "")).strip()
+            if name:
+                hit = (
+                    db.query(Servicio)
+                    .filter(
+                        Servicio.empresa_id == empresa_id,
+                        Servicio.activo == True,
+                        func.lower(Servicio.nombre) == func.lower(name),
+                    )
+                    .first()
+                )
+                if not hit:
+                    hit = (
+                        db.query(Servicio)
+                        .filter(
+                            Servicio.empresa_id == empresa_id,
+                            Servicio.activo == True,
+                            Servicio.nombre.ilike(f"%{name}%"),
+                        )
+                        .first()
+                    )
+                if hit:
+                    sid_uuid = hit.id
+
+        if not sid_uuid:
+            missing.append(
+                {
+                    "field": f"servicios[{i}].servicio_id",
+                    "provided": str(raw_sid),
+                    "options": name_suggestions,
+                }
+            )
+            continue
+
+        precio_unitario = (
+            item.get("precio_unitario")
+            if item.get("precio_unitario") is not None
+            else (item.get("precio") or item.get("importe"))
+        )
+        if isinstance(precio_unitario, str):
+            precio_unitario = _coerce_amount(precio_unitario)
+
+        total = item.get("total") or item.get("costo") or item.get("importe_total")
+        if isinstance(total, str):
+            total = _coerce_amount(total)
+
+        detalles.append(
+            DetalleOrdenServicioCreate(
+                servicio_id=sid_uuid,
+                cantidad=int(item.get("cantidad") or item.get("habitaciones") or 1),
+                descripcion=item.get("descripcion"),
+                precio_unitario=precio_unitario,
+                total=total,
+            )
+        )
+
+    if missing:
+        return {
+            "ok": False,
+            "status": "need_more_data",
+            "missing": missing,
+            "message": "No pude reconocer uno o más servicios. Indica el nombre exacto del catálogo o elige una opción.",
+            "options": name_suggestions,
+        }
+
+    if not detalles:
+        return {
+            "ok": False,
+            "status": "need_more_data",
+            "missing": ["orden.servicios"],
+            "message": "No hay detalles válidos de servicios. Proporciona al menos uno.",
+            "options": name_suggestions,
+        }
+
+    return {"ok": True, "detalles": detalles}
+
+
+def _resolve_zona_id(
+    db: Session, empresa_id: UUID, raw: Union[str, UUID, None]
+) -> Dict[str, Any]:
+    zonas = (
+        db.query(ZonaGeografica)
+        .filter(ZonaGeografica.empresa_id == empresa_id)
+        .order_by(ZonaGeografica.nombre.asc())
+        .all()
+    )
+    suggestions = [z.nombre for z in zonas]
+
+    if raw is None or str(raw).strip() == "":
+        if len(zonas) == 1:
+            return {"ok": True, "id": zonas[0].id}
+        return {
+            "ok": False,
+            "message": "Falta la zona. Indica el nombre exacto o elige una opción.",
+            "options": suggestions,
+        }
+
+    if _is_uuid_like(raw):
+        return {"ok": True, "id": _to_uuid(raw)}
+
+    name = str(raw).strip()
+    hit = next((z for z in zonas if z.nombre.strip().lower() == name.lower()), None)
+    if not hit:
+        hit = next((z for z in zonas if name.lower() in z.nombre.strip().lower()), None)
+    if hit:
+        return {"ok": True, "id": hit.id}
+
+    return {
+        "ok": False,
+        "message": "No pude reconocer la zona. Indica el nombre exacto o elige una opción.",
+        "options": suggestions,
+    }
+
 
 # ===========================================================
 # ============ CLASES ORIGINALES (intactas) ===============
 # ===========================================================
-# NOTA: Se conserva la lógica de las dos clases tal cual, pero
-# en este archivo solo las usamos internamente desde la tool unificada.
+# NOTA: aquí solo mantenemos el draft de ORDEN.
 
 class _DraftsImpl:
-    """Extracto mínimo de los drafts: cliente, dirección, orden (normaliza servicios y fecha/hora)."""
+    """Draft mínimo de orden (normaliza servicios y fecha/hora)."""
+
     def __init__(self, ctx: Dict[str, Any]):
         self.ctx = ctx
-
-    def upsert_cliente(self, **kwargs) -> Dict[str, Any]:
-        try:
-            model = ClienteDraft(**kwargs)
-        except ValidationError as e:
-            return {
-                "status": "need_more_data",
-                "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
-                "message": "Necesito el nombre y al menos un medio de contacto (teléfono o email).",
-                "raw": e.errors(),
-            }
-        return {"status": "ok", "draft_cliente": model.model_dump(), "set_flags": ["client_available"]}
-
-    def upsert_direccion(self, **kwargs) -> Dict[str, Any]:
-        try:
-            model = DireccionDraft(**kwargs)
-        except ValidationError as e:
-            return {
-                "status": "need_more_data",
-                "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
-                "message": "Para la dirección necesito calle, número, ciudad y provincia.",
-                "raw": e.errors(),
-            }
-        required = ["calle", "numero_calle", "poblacion", "provincia"]
-        missing = [k for k in required if getattr(model, k, None) in (None, "", [])]
-        if missing:
-            return {"status": "need_more_data", "missing": missing,
-                    "message": "Para la dirección necesito calle, número, ciudad y provincia."}
-        return {"status": "ok", "draft_direccion": model.model_dump(), "set_flags": ["address_available"]}
 
     def upsert_orden(self, **kwargs) -> Dict[str, Any]:
         # Normalización previa ligera (como tu _upsert_orden original)
@@ -342,7 +767,7 @@ class _DraftsImpl:
                             if isinstance(nom, str) and nom.strip():
                                 d["servicio_id"] = nom.strip()
                         if "precio_unitario" not in d:
-                            for alias in ("precio","importe","costo","coste"):
+                            for alias in ("precio", "importe", "costo", "coste"):
                                 if alias in d:
                                     d["precio_unitario"] = d[alias]
                                     break
@@ -351,22 +776,23 @@ class _DraftsImpl:
                         norm_sv.append(it)
                 if top_costo is not None and len(norm_sv) == 1 and "precio_unitario" not in norm_sv[0]:
                     norm_sv[0]["precio_unitario"] = top_costo
-                kwargs = dict(kwargs); kwargs["servicios"] = norm_sv
+                kwargs = dict(kwargs)
+                kwargs["servicios"] = norm_sv
         except Exception:
             pass
 
         try:
             args = OrdenDraft(**kwargs)
         except ValidationError as e:
-            return {
+            return _jsonable({
                 "status": "need_more_data",
                 "missing": [er["loc"][0] for er in e.errors() if er.get("loc")],
                 "message": "La orden debe incluir al menos un servicio, además de fecha y hora de inicio.",
                 "raw": e.errors(),
-            }
+            })
 
         fecha_norm = _coerce_date(getattr(args, "fecha", None))
-        hora_norm  = _coerce_time(getattr(args, "hora_inicio", None))
+        hora_norm = _coerce_time(getattr(args, "hora_inicio", None))
 
         normalized = []
         for it in (args.servicios or []):
@@ -382,15 +808,46 @@ class _DraftsImpl:
         payload = {
             "observaciones": args.observaciones,
             "servicios": normalized,
-            "fecha": fecha_norm,
-            "hora_inicio": hora_norm,
+            "fecha": str(fecha_norm) if fecha_norm else None,
+            "hora_inicio": str(hora_norm) if hora_norm else None,
         }
-        return {"status": "ok", "draft_orden": payload, "draft_servicios": normalized, "servicios": normalized,
-                "set_flags": ["order_available"]}
+
+        # >>> CAMBIO MINIMO: si falta agenda, pedimos datos <<<
+        missing: List[str] = []
+        if not fecha_norm:
+            missing.append("orden.fecha")
+        if not hora_norm:
+            missing.append("orden.hora_inicio")
+        if missing:
+            return _jsonable({
+                "status": "need_more_data",
+                "missing": missing,
+                "message": (
+                    "Faltan la fecha y la hora de inicio para programar la orden."
+                    if len(missing) == 2
+                    else ("Falta la fecha para programar la orden."
+                          if "orden.fecha" in missing
+                          else "Falta la hora de inicio para programar la orden.")
+                ),
+                "draft_orden": payload,
+                "draft_servicios": normalized,
+                "servicios": normalized,
+                "set_flags": ["order_available"],
+            })
+        # <<< FIN CAMBIO >>>
+
+        return _jsonable({
+            "status": "ok",
+            "draft_orden": payload,
+            "draft_servicios": normalized,
+            "servicios": normalized,
+            "set_flags": ["order_available"],
+        })
 
 
 class _CreateImpl:
     """Reusa directamente tu lógica de create (con pequeños extractos en helpers arriba)."""
+
     def __init__(self, ctx: Dict[str, Any]):
         self.ctx = ctx
         self.log = ctx.get("logger")
@@ -400,22 +857,24 @@ class _CreateImpl:
         try:
             flags = set(self.ctx.get("flags") or [])
             last_decision = (self.ctx.get("last_confirm_decision") or "").strip().lower()
-            if last_decision in {"yes", "y", "si", "sí"}: return True
+            if last_decision in {"yes", "y", "si", "sí"}:
+                return True
             txt = (self.ctx.get("last_user_text") or "").strip().lower()
-            if txt in {"si", "sí", "vale", "ok", "confirmo", "confirmar", "adelante", "de acuerdo"}: return True
+            if txt in {"si", "sí", "vale", "ok", "confirmo", "confirmar", "adelante", "de acuerdo"}:
+                return True
             intent = (self.ctx.get("last_user_intent") or "").strip().lower()
-            if intent in {"confirm", "accept", "yes"}: return True
-            if "pending_confirmation" in flags and "awaiting_user_input" in flags and txt: return True
+            if intent in {"confirm", "accept", "yes"}:
+                return True
+            if "pending_confirmation" in flags and "awaiting_user_input" in flags and txt:
+                return True
         except Exception:
             pass
         return False
 
     # ================== trozo núcleo de tu _create_orden ===================
     def create(self, **kw) -> Dict[str, Any]:
-        # Para mantener intacta tu semántica, importamos aquí tu clase entera:
-        # En vez de duplicar 100% todo el código, encapsulamos tu flujo original.
         impl = _CreateOrdenTools_Original(self.ctx)
-        return impl._create_orden(**kw)
+        return _jsonable(impl._create_orden(**kw))
     # ======================================================================
 
 
@@ -437,11 +896,6 @@ class _CreateOrdenTools_Original:
         refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
         pending_info: Dict[str, Any] = refs.get("pending_info") or {}
 
-        if not kw.get("cliente") and refs.get("draft_cliente"):
-            kw["cliente"] = refs["draft_cliente"]
-        if not kw.get("direccion") and refs.get("draft_direccion"):
-            kw["direccion"] = refs["draft_direccion"]
-
         if not kw.get("servicios"):
             _norm: List[Dict[str, Any]] = []
             draft_srv = (refs.get("draft_servicios") or []) or ((refs.get("draft_orden") or {}).get("servicios") or [])
@@ -459,18 +913,23 @@ class _CreateOrdenTools_Original:
             for it in (draft_srv or []):
                 d = it.model_dump() if hasattr(it, "model_dump") else (dict(it) if isinstance(it, dict) else {"servicio_id": it})
                 sid = d.get("servicio_id") or d.get("nombre") or d.get("id") or d.get("servicio")
-                if not sid: continue
+                if not sid:
+                    continue
                 pu = (d.get("precio_unitario") if d.get("precio_unitario") is not None else (d.get("precio") or d.get("importe")))
-                if isinstance(pu, str): pu = _coerce_amount(pu)
+                if isinstance(pu, str):
+                    pu = _coerce_amount(pu)
                 tot = d.get("total") if d.get("total") is not None else (d.get("costo") or d.get("importe_total"))
-                if isinstance(tot, str): tot = _coerce_amount(tot)
-                _norm.append({
-                    "servicio_id": sid,
-                    "cantidad": d.get("cantidad") or d.get("habitaciones") or 1,
-                    "descripcion": d.get("descripcion"),
-                    "precio_unitario": pu,
-                    "total": tot,
-                })
+                if isinstance(tot, str):
+                    tot = _coerce_amount(tot)
+                _norm.append(
+                    {
+                        "servicio_id": sid,
+                        "cantidad": d.get("cantidad") or d.get("habitaciones") or 1,
+                        "descripcion": d.get("descripcion"),
+                        "precio_unitario": pu,
+                        "total": tot,
+                    }
+                )
             if _norm:
                 kw["servicios"] = _norm
 
@@ -480,32 +939,47 @@ class _CreateOrdenTools_Original:
                 d = it.model_dump() if hasattr(it, "model_dump") else dict(it)
                 sid = d.get("servicio_id") or d.get("nombre") or d.get("id") or d.get("servicio")
                 pu = (d.get("precio_unitario") if d.get("precio_unitario") is not None else (d.get("precio") or d.get("importe")))
-                if isinstance(pu, str): pu = _coerce_amount(pu)
+                if isinstance(pu, str):
+                    pu = _coerce_amount(pu)
                 tot = d.get("total") or d.get("costo") or d.get("importe_total")
-                if isinstance(tot, str): tot = _coerce_amount(tot)
-                norm_incoming.append({"servicio_id": sid,"cantidad": d.get("cantidad") or d.get("habitaciones") or 1,
-                                      "descripcion": d.get("descripcion"),"precio_unitario": pu,"total": tot})
+                if isinstance(tot, str):
+                    tot = _coerce_amount(tot)
+                norm_incoming.append(
+                    {
+                        "servicio_id": sid,
+                        "cantidad": d.get("cantidad") or d.get("habitaciones") or 1,
+                        "descripcion": d.get("descripcion"),
+                        "precio_unitario": pu,
+                        "total": tot,
+                    }
+                )
             kw["servicios"] = norm_incoming
 
         if "orden" not in kw:
-            d_orden = self.ctx.get("refs",{}).get("draft_orden") or {}
-            kw["orden"] = {"observaciones": d_orden.get("observaciones"),
-                           "fecha": d_orden.get("fecha"),"hora_inicio": d_orden.get("hora_inicio"),
-                           "zona": d_orden.get("zona") or d_orden.get("zona_nombre")}
+            d_orden = self.ctx.get("refs", {}).get("draft_orden") or {}
+            kw["orden"] = {
+                "observaciones": d_orden.get("observaciones"),
+                "fecha": d_orden.get("fecha"),
+                "hora_inicio": d_orden.get("hora_inicio"),
+                "zona": d_orden.get("zona") or d_orden.get("zona_nombre"),
+            }
         else:
             kw.setdefault("orden", {})
 
-        # Heurística confirmación (idéntica a la clase original)
         def _user_said_yes_local() -> bool:
             try:
                 flags = set(self.ctx.get("flags") or [])
                 last_decision = (self.ctx.get("last_confirm_decision") or "").strip().lower()
-                if last_decision in {"yes", "y", "si", "sí"}: return True
+                if last_decision in {"yes", "y", "si", "sí"}:
+                    return True
                 txt = (self.ctx.get("last_user_text") or "").strip().lower()
-                if txt in {"si", "sí", "vale", "ok", "confirmo", "confirmar", "adelante", "de acuerdo"}: return True
+                if txt in {"si", "sí", "vale", "ok", "confirmo", "confirmar", "adelante", "de acuerdo"}:
+                    return True
                 intent = (self.ctx.get("last_user_intent") or "").strip().lower()
-                if intent in {"confirm", "accept", "yes"}: return True
-                if "pending_confirmation" in flags and "awaiting_user_input" in flags and txt: return True
+                if intent in {"confirm", "accept", "yes"}:
+                    return True
+                if "pending_confirmation" in flags and "awaiting_user_input" in flags and txt:
+                    return True
             except Exception:
                 pass
             return False
@@ -513,79 +987,338 @@ class _CreateOrdenTools_Original:
         has_services = bool(kw.get("servicios"))
         is_confirmed = bool(kw.get("confirmado")) or (_user_said_yes_local() and has_services)
 
-        # === si no confirmado, devolvemos la misma fase previa de la tool original ===
         if not is_confirmed:
-            db = self.ctx["db"]; empresa_id = self.ctx["empresa_id"]
+            db = self.ctx["db"]
+            empresa_id = self.ctx["empresa_id"]
             ctx_email, ctx_tel = _ctx_email_phone(self.ctx)
+
             c_in = (kw.get("cliente") or {}) or {}
-            provided_cliente_id = (c_in or {}).get("id")
-            cliente: Optional[Cliente] = None
             if not has_services:
-                rows = (db.query(Servicio.nombre)
-                        .filter(Servicio.empresa_id == empresa_id, Servicio.activo == True)
-                        .order_by(Servicio.nombre.asc()).limit(20).all())
+                rows = (
+                    db.query(Servicio.nombre)
+                    .filter(Servicio.empresa_id == empresa_id, Servicio.activo == True)
+                    .order_by(Servicio.nombre.asc())
+                    .limit(20)
+                    .all()
+                )
                 service_options = [r[0] for r in rows]
             else:
                 service_options = []
 
-            # fecha/hora faltantes?
-            refs = self.ctx.get("refs",{}) or {}
+            refs = self.ctx.get("refs", {}) or {}
             d_orden_any = (refs.get("draft_orden") or {})
             raw_orden = (kw.get("orden") or {})
             _fecha_in = raw_orden.get("fecha") or d_orden_any.get("fecha")
-            _hora_in = raw_orden.get("hora_inicio") or raw_orden.get("hora") or d_orden_any.get("hora_inicio") or d_orden_any.get("hora")
-            fecha_prog = _coerce_date(_fecha_in); hora_prog = _coerce_time(_hora_in)
+            _hora_in = (
+                raw_orden.get("hora_inicio")
+                or raw_orden.get("hora")
+                or d_orden_any.get("hora_inicio")
+                or d_orden_any.get("hora")
+            )
+            fecha_prog = _coerce_date(_fecha_in)
+            hora_prog = _coerce_time(_hora_in)
             missing_fields = []
-            if not fecha_prog: missing_fields.append("orden.fecha")
-            if not hora_prog: missing_fields.append("orden.hora_inicio")
-            if not has_services: missing_fields.append("orden.servicios")
+            if not fecha_prog:
+                missing_fields.append("orden.fecha")
+            if not hora_prog:
+                missing_fields.append("orden.hora_inicio")
+            if not has_services:
+                missing_fields.append("orden.servicios")
             if missing_fields:
-                return {"status":"need_more_data","missing":missing_fields,
-                        "message":"Faltan: " + " y ".join(["la fecha y la hora de inicio" if f in {"orden.fecha","orden.hora_inicio"} else "al menos un servicio (id o nombre) y su precio/cantidad" for f in missing_fields]) + ".",
-                        "options": service_options if "orden.servicios" in missing_fields else []}
+                return _jsonable({
+                    "status": "need_more_data",
+                    "missing": missing_fields,
+                    "message": "Faltan: "
+                    + " y ".join(
+                        [
+                            "la fecha y la hora de inicio"
+                            if f in {"orden.fecha", "orden.hora_inicio"}
+                            else "al menos un servicio (id o nombre) y su precio/cantidad"
+                            for f in missing_fields
+                        ]
+                    )
+                    + ".",
+                    "options": service_options if "orden.servicios" in missing_fields else [],
+                })
 
-            # si pasa mínimos → require_confirmation con preview
             servicios_preview = [dict(s) for s in (kw.get("servicios") or [])]
-            return {
-                "status":"require_confirmation",
-                "message":"¿Confirmas crear la orden con el cliente y la dirección indicados?",
-                "preview":{
+            return _jsonable({
+                "status": "require_confirmation",
+                "message": "¿Confirmas crear la orden con los datos indicados?",
+                "preview": {
                     "cliente": c_in,
                     "direccion": kw.get("direccion") or {},
-                    "orden": raw_orden,
-                    "servicios": servicios_preview
-                }
-            }
+                    "orden": {
+                        "fecha": str(fecha_prog),
+                        "hora_inicio": str(hora_prog),
+                        "observaciones": raw_orden.get("observaciones"),
+                        "zona": raw_orden.get("zona"),
+                    },
+                    "servicios": servicios_preview,
+                },
+            })
 
-        # === confirmado ⇒ ejecuta íntegramente tu rama de persistencia original ===
-        # Reutilizamos TODO tu flujo original (servicios → cliente → dirección → fechas → zona → orden → asignación → email)
-        # Para no duplicar cientos de líneas, aquí llamamos a la tool original:
         return _CreateOrdenTools_Full(self.ctx)._create_orden_persist(**kw)
 
 
 # === Copia de tu create “persistencia completa” (rama confirmada) ===
-#     Mantenemos esta clase “full” con la rama de persistencia exacta
-#     (idéntica a la que tenías en create_orden_tool), separada para claridad.
 class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
-    # Aquí pegamos literalmente tu método desde el punto "PERSISTENCIA (confirmado=True)" hacia abajo.
-    # Para simplificar, reusamos tu _create_orden completo y confiamos en la rama confirmada.
     def _create_orden_persist(self, **kw) -> Dict[str, Any]:
-        # Simplemente llama a tu _create_orden original, que ya maneja las dos ramas.
-        # Marcamos confirmado para forzar persistencia si procede.
-        kw = dict(kw or {})
-        kw.setdefault("confirmado", True)
-        return super()._create_orden(**kw)
+        ord_in = (kw.get("orden") or {}) if isinstance(kw, dict) else {}
+        fecha_prog = _coerce_date(ord_in.get("fecha"))
+        hora_prog = _coerce_time(ord_in.get("hora_inicio") or ord_in.get("hora"))
+        missing: List[str] = []
+        if not fecha_prog:
+            missing.append("orden.fecha")
+        if not hora_prog:
+            missing.append("orden.hora_inicio")
+        if missing:
+            servicios_in = kw.get("servicios") or []
+            return _jsonable({
+                "status": "need_more_data",
+                "missing": missing,
+                "message": (
+                    "Faltan la fecha y la hora de inicio para programar la orden."
+                    if len(missing) == 2
+                    else ("Falta la fecha para programar la orden."
+                          if "orden.fecha" in missing
+                          else "Falta la hora de inicio para programar la orden.")
+                ),
+                "draft_orden": {
+                    "observaciones": (ord_in or {}).get("observaciones"),
+                    "servicios": servicios_in,
+                    "fecha": str(fecha_prog) if fecha_prog else None,
+                    "hora_inicio": str(hora_prog) if hora_prog else None,
+                },
+                "draft_servicios": servicios_in,
+                "servicios": servicios_in,
+                "set_flags": ["order_available"],
+            })
+
+        db: Session = self.ctx["db"]
+        empresa_id: UUID = self.ctx["empresa_id"]
+        user_id: Optional[UUID] = self.ctx.get("user_id")
+
+        if not user_id:
+            return {"status": "error", "message": "Falta user_id en el contexto."}
+
+        c_in = _as_dict(kw.get("cliente") or {})
+        d_in = _as_dict(kw.get("direccion") or {})
+        provided_cliente_id = c_in.get("id")
+        provided_direccion_id = d_in.get("id")
+
+        mm = []
+        if not provided_cliente_id:
+            mm.append("cliente.id")
+        if not provided_direccion_id:
+            mm.append("direccion.id")
+        if mm:
+            return {"status": "need_more_data", "missing": mm, "message": "Faltan identificadores de cliente y/o dirección."}
+
+        cliente = db.get(Cliente, _to_uuid(provided_cliente_id))
+        if not cliente or cliente.empresa_id != empresa_id:
+            return {"status": "error", "message": "El cliente indicado no existe o no pertenece a la empresa."}
+
+        direccion = db.get(DireccionCliente, _to_uuid(provided_direccion_id))
+        if not direccion or direccion.empresa_id != empresa_id or direccion.cliente_id != cliente.id:
+            return {"status": "error", "message": "La dirección indicada no existe o no pertenece al cliente."}
+
+        zona_raw = (
+            ord_in.get("zona")
+            or ord_in.get("zona_id")
+            or ord_in.get("zona_nombre")
+        )
+        zona_res = _resolve_zona_id(db, empresa_id, zona_raw)
+        if not zona_res.get("ok"):
+            return {
+                "status": "need_more_data",
+                "missing": [{"field": "orden.zona", "provided": str(zona_raw), "options": zona_res.get("options", [])}],
+                "message": zona_res.get("message", "Falta zona para la orden/asignación."),
+                "options": zona_res.get("options", []),
+            }
+        zona_id_orden = zona_res["id"]
+
+        raw_servicios = [dict(s) for s in (kw.get("servicios") or [])]
+        resolved = _resolve_servicios_to_detalles(db, empresa_id, raw_servicios)
+        if not resolved.get("ok"):
+            return {
+                "status": resolved.get("status", "need_more_data"),
+                "missing": resolved.get("missing", []),
+                "message": resolved.get("message"),
+                "options": resolved.get("options", []),
+            }
+        detalles: List[DetalleOrdenServicioCreate] = resolved["detalles"]
+        if not detalles:
+            return {
+                "status": "need_more_data",
+                "missing": ["orden.servicios"],
+                "message": "Necesito al menos un servicio válido (id/nombre) y su precio/cantidad.",
+            }
+
+        tzname = self.ctx.get("timezone") or "UTC"
+        try:
+            tz = ZoneInfo(tzname)
+        except Exception:
+            tz = ZoneInfo("UTC")
+        now = datetime.now(tz)
+        fecha_orden = now.date()
+        hora_inicio_orden = now.time().replace(second=0, microsecond=0)
+
+        ord_payload = OrdenServicioCreate(
+            cliente_id=cliente.id,
+            direccion_id=direccion.id,
+            fecha=fecha_orden,
+            hora_inicio=hora_inicio_orden,
+            zona_id=zona_id_orden,
+            observaciones=ord_in.get("observaciones"),
+            detalles=detalles,
+        )
+        try:
+            orden = crud_orden_servicio.create(
+                db=db,
+                obj_in=ord_payload,
+                user_id=user_id,
+                empresa_id=empresa_id,
+            )
+            db.commit()
+            try:
+                db.refresh(orden)
+            except Exception:
+                pass
+        except Exception:
+            db.rollback()
+            return {"status": "error", "message": "Fallo al confirmar la transacción de la orden."}
+
+        try:
+            exists = (
+                db.execute(
+                    select(func.count())
+                    .select_from(OrdenServicioModel)
+                    .where(OrdenServicioModel.id == orden.id)
+                ).scalar()
+            )
+            if not exists:
+                return {"status": "error", "message": "La orden no se ha persistido correctamente."}
+        except Exception:
+            pass
+
+        asignacion_id = None
+        asignacion_echo = None
+        try:
+            existing = crud_servicio_asignado.get_by_orden(db, orden_id=orden.id)
+            if existing:
+                asignacion_id = str(existing.id)
+            else:
+                tipo_servicio_id = detalles[0].servicio_id
+                duracion_total = int(self.ctx.get("duracion_total_default", 120))
+                asignacion_in = ServicioAsignadoCreate(
+                    zona_id=zona_id_orden,
+                    tipo_servicio_id=tipo_servicio_id,
+                    fecha=fecha_prog,
+                    hora_inicio=hora_prog,
+                    duracion_total=int(duracion_total),
+                    estado_validacion=EstadoValidacion.valido,
+                    estado_confirmacion="pendiente",
+                    orden_id=orden.id,
+                )
+                estado_val = crud_servicio_asignado.validar_asignacion(
+                    db=db, empresa_id=empresa_id, asignacion=asignacion_in
+                )
+                asignacion_final = asignacion_in.model_copy(update={"estado_validacion": estado_val})
+                asignacion = crud_servicio_asignado.create(db=db, obj_in=asignacion_final, empresa_id=empresa_id)
+                db.commit()
+                asignacion_id = str(asignacion.id)
+                asignacion_echo = {
+                    "id": asignacion_id,
+                    "zona_id": str(zona_id_orden),
+                    "tipo_servicio_id": str(tipo_servicio_id),
+                    "fecha": str(fecha_prog),
+                    "hora_inicio": str(hora_prog),
+                    "duracion_total": int(duracion_total),
+                    "estado_validacion": estado_val.value if isinstance(estado_val, EstadoValidacion) else str(estado_val),
+                }
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+
+        echo = {
+            "cliente": {
+                "id": str(getattr(cliente, "id", "")),
+                "nombre": c_in.get("nombre"),
+                "apellido_1": c_in.get("apellido_1"),
+                "apellido_2": c_in.get("apellido_2"),
+                "email": c_in.get("email"),
+                "user_id": str(user_id or ""),
+            },
+            "direccion": {
+                "id": str(getattr(direccion, "id", "")),
+                "calle": d_in.get("calle"),
+                "numero_calle": d_in.get("numero_calle"),
+                "etiqueta": d_in.get("etiqueta"),
+            },
+            "orden": {
+                "id": str(getattr(orden, "id", "")),
+                "observaciones": ord_in.get("observaciones"),
+                "fecha": str(getattr(orden, "fecha", fecha_orden)),
+                "hora_inicio": str(getattr(orden, "hora_inicio", hora_inicio_orden)),
+                "zona_id": str(zona_id_orden),
+            },
+            "asignacion": asignacion_echo
+            or {
+                "id": asignacion_id,
+                "fecha": str(fecha_prog),
+                "hora_inicio": str(hora_prog),
+                "zona_id": str(zona_id_orden),
+            },
+            "servicios": [
+                {
+                    "servicio_id": str(d.servicio_id),
+                    "cantidad": d.cantidad,
+                    "precio_unitario": d.precio_unitario,
+                    "total": d.total,
+                }
+                for d in detalles
+            ],
+        }
+
+        try:
+            email_to = "jesusvelasquezg@icloud.com"
+            texto_servicio = (
+                f"Orden {echo['orden']['id']} registrada para {echo['cliente'].get('nombre','')} "
+                f"{echo['cliente'].get('apellido_1','')} {echo['cliente'].get('apellido_2') or ''}. "
+                f"Programado: {echo['asignacion'].get('fecha','')} "
+                f"{echo['asignacion'].get('hora_inicio','')}. "
+                f"Dirección: {echo['direccion'].get('etiqueta') or ((echo['direccion'].get('calle') or '') + ' ' + str(echo['direccion'].get('numero_calle') or ''))}."
+            ).strip()
+            email_data = generate_new_service_email(email_to=email_to, texto_servicio=texto_servicio)
+            send_email(email_to=email_to, subject="Registro de solicitud de Servicio", html_content=email_data.html_content)
+        except Exception:
+            pass
+
+        return _jsonable({
+            "status": "ok",
+            "cliente_id": str(cliente.id),
+            "contacto_id": "",
+            "direccion_id": str(direccion.id),
+            "orden_id": str(orden.id),
+            "asignacion_id": asignacion_id,
+            "echo": echo,
+        })
+
 
 # ===========================================================
-# ============ TOOL UNIFICADA (draft + create) ===========
+# ============ TOOL UNIFICADA (solo draft orden + create) ===
 # ===========================================================
 class OrdenUpsertTool:
     """
-    Una sola tool que:
-      - Si no hay confirmación: valida/normaliza *drafts* (cliente, dirección, orden/servicios)
-        y devuelve draft_* + set_flags (como tus tools draft_*).
-      - Si hay confirmación (confirmado=True o heurística): llama a la persistencia de create.
+    Tool unificada para Órdenes:
+      - Modo borrador: valida/normaliza SOLO la orden (fecha/hora/servicios) y devuelve draft_orden + set_flags.
+      - Modo confirmado (confirmado=True o heurística): ejecuta la creación y asignación.
+    NOTA: Cliente y Dirección se gestionan con sus tools específicas (no se generan drafts aquí).
     """
+
     def __init__(self, ctx: Dict[str, Any]):
         self.ctx = ctx
         self.drafts = _DraftsImpl(ctx)
@@ -609,25 +1342,8 @@ class OrdenUpsertTool:
             # → PERSISTENCIA (reutiliza la lógica completa del create original)
             return self.create.create(**kw)
 
-        # → MODO BORRADOR: valida piezas presentes y compone respuesta acumulada
+        # → MODO BORRADOR: valida orden/servicios
         out: Dict[str, Any] = {"status": "ok", "set_flags": []}
-
-        # cliente
-        if kw.get("cliente"):
-            r_cli = self.drafts.upsert_cliente(**(kw.get("cliente") or {}))
-            if r_cli.get("status") == "need_more_data":
-                return r_cli
-            out.update(r_cli)
-
-        # dirección
-        if kw.get("direccion"):
-            r_dir = self.drafts.upsert_direccion(**(kw.get("direccion") or {}))
-            if r_dir.get("status") == "need_more_data":
-                return r_dir
-            # si nos pasan {"direccion":{"id":...}} lo respetamos como draft_direccion mínimo
-            if "id" in (kw.get("direccion") or {}):
-                r_dir = {"status":"ok","draft_direccion":{"id": str(kw["direccion"]["id"])},"set_flags":["address_available"]}
-            out.update(r_dir)
 
         # orden/servicios (fecha/hora/servicios)
         orden_in = kw.get("orden") or {}
@@ -638,98 +1354,105 @@ class OrdenUpsertTool:
         if merged:
             r_ord = self.drafts.upsert_orden(**merged)
             if r_ord.get("status") == "need_more_data":
-                return r_ord
+                return _jsonable(r_ord)
             out.update(r_ord)
 
         # Compacta flags
         flags = set(out.get("set_flags") or [])
-        if "draft_cliente" in out: flags.add("client_available")
-        if "draft_direccion" in out: flags.add("address_available")
-        if "draft_orden" in out: flags.add("order_available")
+        if "draft_orden" in out:
+            flags.add("order_available")
         out["set_flags"] = list(flags)
 
-        # Si ya tenemos todo (cliente+direccion+orden con fecha/hora y ≥1 servicio) ⇒ pedir confirmación
-        dcli = out.get("draft_cliente") or (self.ctx.get("refs",{}) or {}).get("draft_cliente")
-        ddir = out.get("draft_direccion") or (self.ctx.get("refs",{}) or {}).get("draft_direccion")
-        dord = out.get("draft_orden") or (self.ctx.get("refs",{}) or {}).get("draft_orden")
-        have_all = bool(dcli and ddir and dord and (dord.get("fecha") and dord.get("hora_inicio")) and (out.get("servicios") or out.get("draft_servicios")))
+        # Si ya tenemos orden con fecha/hora y ≥1 servicio ⇒ pedir confirmación
+        dord = out.get("draft_orden") or (self.ctx.get("refs", {}) or {}).get("draft_orden")
+        have_all = bool(
+            dord
+            and (dord.get("fecha") and dord.get("hora_inicio"))
+            and (out.get("servicios") or out.get("draft_servicios"))
+        )
         if have_all:
-            return {
+            resp = {
                 "status": "require_confirmation",
                 "message": "Tengo todo listo. ¿Confirmas crear la orden?",
                 "preview": {
-                    "cliente": dcli,
-                    "direccion": ddir,
-                    "orden": {"fecha": str(dord.get("fecha") or ""), "hora_inicio": str(dord.get("hora_inicio") or ""), "observaciones": dord.get("observaciones")},
+                    "cliente": kw.get("cliente") or {},         # opcional
+                    "direccion": kw.get("direccion") or {},     # opcional
+                    "orden": {
+                        "fecha": str(dord.get("fecha") or ""),
+                        "hora_inicio": str(dord.get("hora_inicio") or ""),
+                        "observaciones": dord.get("observaciones"),
+                    },
                     "servicios": out.get("servicios") or out.get("draft_servicios") or [],
                 },
-                # devolvemos drafts + flags para que el orquestador los absorba
-                "draft_cliente": dcli, "draft_direccion": ddir, "draft_orden": dord,
+                "draft_orden": dord,
                 "draft_servicios": out.get("draft_servicios"),
                 "set_flags": out["set_flags"],
             }
+            return _jsonable(resp)
 
-        return out
+        return _jsonable(out)
 
 
 # ============ Registro como StructuredTool (LangChain) ============
-
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:
-    drafts = _DraftsImpl(ctx)
-
     impl = OrdenUpsertTool(ctx)
-    return [
-        StructuredTool.from_function(
-            name="orden_upsert_tool",
-            description=(
-                "Tool unificada: en modo previo valida y devuelve drafts (cliente, dirección, orden/servicios) "
-                "con set_flags; si 'confirmado=True' (o el usuario confirma), crea la orden y la asignación."
-            ),
-            func=impl.run,
-            args_schema=CreateOrdenArgs,  # interfaz visible compatible con tu create
-            metadata={
-                "allow": [
-                    ["ADDR_HAS_SELECTED","client_available","with_user_contact"],
-                    ["ADDR_HAS_SELECTED","client_selected","with_user_contact"],
-                ],
-                "forbid": [],
-                "policies": [],
-                "level": 3,
-                "priority": 1,
-                "confirmation": True,
-                "dedupe": True,
-                "write": True,
-                "accepts_service_name": True,
-                "returns": {
-                    "status": "ok|require_confirmation|need_more_data|error",
-                    "draft_cliente": "obj",
-                    "draft_direccion": "obj",
-                    "draft_orden": "obj",
-                    "draft_servicios": "list",
-                    "set_flags": "list",
-                    "echo": "obj (cuando status=ok confirmado)",
-                    "orden_id": "UUID (cuando confirmado)",
-                },
-            },
-        ),
-        StructuredTool.from_function(
-                     name="upsert_cliente_draft_tool",
-                     description="Valida y guarda en memoria los datos de la cuenta de facturación asociada especificado.",
-                     func=drafts.upsert_cliente,
-                     args_schema=ClienteDraft,
-                     metadata={
-                         "allow": [["with_user_contact","address_available"],
-                                   ["with_user_contact","ADDR_HAS_SELECTED"]],
-                         "forbid": [],
-                         "policies": [],
-                         "level": 2,
-                         "priority": 0,
-                         "confirmation": True,
-                         "dedupe": True,
-                         "write": True,
-                         # hints de orquestación
-                         "set_flags_on_ok": ["client_available"],
-                         "writes_refs": ["draft_cliente"],
-                     },
-                 ),
-        ]
+
+    common_metadata = {
+        "allow": [
+            [f.ADDR_HAS_SELECTED, f.CLIENT_SELECTED, f.USR_HAS_DATA_CONTACT],
+        ],
+        "forbid": [],
+        "policies": [],
+        "level": 3,
+        "priority": 1,
+        "confirmation": True,
+        "dedupe": True,
+        "write": True,
+        "accepts_service_name": True,
+        "returns": {
+            "status": "ok|require_confirmation|need_more_data|error",
+            "draft_orden": "obj",
+            "draft_servicios": "list",
+            "set_flags": "list",
+            "echo": "obj (cuando status=ok confirmado)",
+            "orden_id": "UUID (cuando confirmado)",
+        },
+    }
+
+    # DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args
+    edu_description = (
+        "Tool de órdenes. Reglas para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
+        "1) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
+        "   Si tienes un datetime ISO, SEPÁRALO en fecha + hora_inicio. NO pongas fecha/hora dentro de `servicios`.\n"
+        "2) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; si no los tienes, pide seleccionarlos.\n"
+        "3) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
+        "   `precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando procede.\n"
+        "4) Si falta algo, la tool responderá `status=need_more_data` con `missing`. NO afirmes éxito hasta recibir `status=ok`.\n"
+        "5) Cliente y Dirección se gestionan con sus tools; aquí solo acepta `cliente.id`/`direccion.id` ya elegidos o texto para preview."
+    )
+
+    main_tool = StructuredTool.from_function(
+        name="orden_upsert_tool",
+        description=edu_description,
+        func=impl.run,
+        args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección
+        metadata=common_metadata,
+    )
+
+    # Aliases de compatibilidad para prompts/modelos legacy (misma guía educativa)
+    alias_1 = StructuredTool.from_function(
+        name="tool_create_order",
+        description="Alias legacy de orden_upsert_tool. " + edu_description,
+        func=impl.run,
+        args_schema=CreateOrdenArgsLoose,  # <- relajado
+        metadata=common_metadata,
+    )
+    alias_2 = StructuredTool.from_function(
+        name="functions.tool_create_order",
+        description="Alias legacy (compatibilidad) de orden_upsert_tool. " + edu_description,
+        func=impl.run,
+        args_schema=CreateOrdenArgsLoose,  # <- relajado
+        metadata=common_metadata,
+    )
+
+    return [main_tool, alias_1, alias_2]

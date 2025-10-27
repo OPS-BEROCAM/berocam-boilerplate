@@ -1,4 +1,3 @@
-# app/graph/tools_pkg/update_orden_tool.py
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Union
@@ -7,13 +6,34 @@ from datetime import date, time, datetime
 from pydantic import BaseModel, Field
 from langchain_core.tools import StructuredTool
 
+from uuid import UUID
+from sqlalchemy.orm import Session
+from sqlalchemy import update as sa_update
+from zoneinfo import ZoneInfo
+
+# modelos / crud ya usados en create
+from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
+from app.models.cliente import Cliente
+from app.models.direccion_cliente import DireccionCliente
+from app.models.servicio_asignado import ServicioAsignado as ServicioAsignadoModel
+from app.models.detalle_orden_servicio import DetalleOrdenServicio as DetalleOrdenModel
+from app.models.servicio import Servicio
+from app.crud.servicio_asignado import crud_servicio_asignado
+from app.schemas.servicio_asignado import EstadoValidacion
+
 
 # =============================================================================
-# Helpers locales (ANTES estaban en orden_upsert_tool; ahora viven aquí)
+# Helpers
 # =============================================================================
 
 def _as_dict(v: Any) -> Dict[str, Any]:
     return v if isinstance(v, dict) else {}
+
+def _to_uuid(v: Any) -> Optional[UUID]:
+    try:
+        return UUID(str(v))
+    except Exception:
+        return None
 
 def _coerce_amount(v: Any) -> Optional[float]:
     if v is None:
@@ -23,97 +43,88 @@ def _coerce_amount(v: Any) -> Optional[float]:
     except Exception:
         return None
 
-def _coerce_date(v: Any) -> Optional[str]:
-    """
-    Devuelve fecha en ISO (YYYY-MM-DD) o None si no puede convertir.
-    """
+def _coerce_date(v: Any) -> Optional[date]:
     if not v:
         return None
     if isinstance(v, date) and not isinstance(v, datetime):
-        return v.isoformat()
+        return v
     if isinstance(v, datetime):
-        return v.date().isoformat()
+        return v.date()
     s = str(v).strip()
     try:
-        return date.fromisoformat(s).isoformat()
+        return date.fromisoformat(s)
     except Exception:
-        # intenta YYYY/MM/DD o DD-MM-YYYY básico
-        for fmt in ("%Y/%m/%d", "%d-%m-%Y", "%d/%m/%Y"):
-            try:
-                return datetime.strptime(s, fmt).date().isoformat()
-            except Exception:
-                pass
+        pass
+    for fmt in ("%Y/%m/%d", "%d-%m-%Y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except Exception:
+            pass
     return None
 
-def _coerce_time(v: Any) -> Optional[str]:
-    """
-    Devuelve hora HH:MM (24h) o None si no puede convertir.
-    """
+def _coerce_time(v: Any) -> Optional[time]:
     if not v:
         return None
     if isinstance(v, time):
-        return v.strftime("%H:%M")
+        return v.replace(microsecond=0)
     if isinstance(v, datetime):
-        return v.strftime("%H:%M")
+        return v.time().replace(microsecond=0)
     s = str(v).strip()
-    # Acepta HH:MM, HH:MM:SS
-    try:
-        return datetime.strptime(s, "%H:%M").strftime("%H:%M")
-    except Exception:
-        pass
-    try:
-        return datetime.strptime(s, "%H:%M:%S").strftime("%H:%M")
-    except Exception:
-        pass
+    for fmt in ("%H:%M", "%H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt).time().replace(microsecond=0)
+        except Exception:
+            pass
     return None
 
-def _resolve_zona_id(raw: Any) -> Optional[str]:
-    """
-    Normaliza una zona a un id (placeholder). Adapta a tu lógica real (por etiqueta/slug/uuid).
-    """
+def _resolve_zona_id(raw: Any) -> Optional[UUID | str]:
     if not raw:
         return None
-    return str(raw)
+    u = _to_uuid(raw)
+    return u if u else str(raw)
 
-def _resolve_servicios_to_detalles(servicios: Any) -> List[Dict[str, Any]]:
-    """
-    Normaliza 'servicios' (list|dict|str) a 'detalles' con forma:
-      [{"nombre": str, "cantidad"?: num, "precio"?: num, "m2"?: num, "extras"?: Any}, ...]
-    """
-    if servicios is None:
-        return []
-    # Un dict simple => lista unitaria
-    if isinstance(servicios, dict):
-        servicios = [servicios]
+def _jsonable_date(d: Optional[date]) -> Optional[str]:
+    return d.isoformat() if d else None
 
-    detalles: List[Dict[str, Any]] = []
-    if isinstance(servicios, list):
-        for s in servicios:
-            if not isinstance(s, dict):
-                detalles.append({"nombre": str(s)})
-                continue
-            d = {
-                "nombre": s.get("nombre") or s.get("servicio") or str(s.get("id") or ""),
-            }
-            if "cantidad" in s:
-                try:
-                    d["cantidad"] = float(s["cantidad"])
-                except Exception:
-                    d["cantidad"] = s["cantidad"]
-            if "precio" in s:
-                d["precio"] = _coerce_amount(s["precio"])
-            if "m2" in s:
-                try:
-                    d["m2"] = float(s["m2"])
-                except Exception:
-                    d["m2"] = s["m2"]
-            if "extras" in s:
-                d["extras"] = s["extras"]
-            detalles.append(d)
-        return detalles
+def _jsonable_time(t: Optional[time]) -> Optional[str]:
+    return t.strftime("%H:%M") if t else None
 
-    # Cualquier otro tipo simple (str/num)
-    return [{"nombre": str(servicios)}]
+def _enum_to_str(v: Any) -> Optional[str]:
+    """Convierte enums u objetos similares a un string JSON-safe."""
+    if v is None:
+        return None
+    try:
+        return v.value  # Enum típico
+    except Exception:
+        return str(v)
+
+# --- Normalización de estado (mínimo para encajar con el ENUM real) ---
+_ALLOWED_ESTADOS = {"pendiente", "confirmado", "realizado"}
+_NORMALIZE_ESTADO = {
+    "pendiente": "pendiente",
+    "pending": "pendiente",
+    "en espera": "pendiente",
+
+    "confirmado": "confirmado",
+    "confirmada": "confirmado",
+    "confirm": "confirmado",
+    "confirmed": "confirmado",
+    "aceptado": "confirmado",
+    "aceptada": "confirmado",
+
+    "realizado": "realizado",
+    "realizada": "realizado",
+    "done": "realizado",
+    "completed": "realizado",
+    "completado": "realizado",
+    "completada": "realizado",
+}
+
+def _normalize_estado(s: Optional[str]) -> Optional[str]:
+    if not s:
+        return None
+    key = str(s).strip().lower()
+    return _NORMALIZE_ESTADO.get(key)
 
 
 # =============================================================================
@@ -122,149 +133,410 @@ def _resolve_servicios_to_detalles(servicios: Any) -> List[Dict[str, Any]]:
 
 class UpdateOrdenArgs(BaseModel):
     """
-    Argumentos para actualizar/editar una orden existente.
-    NOTA: Este tool NO crea órdenes nuevas; para crear usa 'orden_upsert_tool'.
+    Actualiza:
+      - OrdenServicio: cliente_id, direccion_id, zona_id, observaciones
+      - ServicioAsignado (si existe): fecha, hora_inicio, zona_id, estado_confirmacion
+      - Detalle (único) de la orden: servicio_id/cantidad/precio_unitario
     """
     orden_id: str = Field(..., description="Identificador de la orden a actualizar")
 
-    # Cambios simples
+    # Cambios simples (OrdenServicio)
     cliente: Optional[str] = Field(None, description="Id del cliente (si se reasigna)")
     direccion: Optional[str] = Field(None, description="Id de la dirección (si se reasigna)")
-    estado: Optional[str] = Field(None, description="Nuevo estado de la orden")
-    notas: Optional[str] = Field(None, description="Notas de la orden")
+    notas: Optional[str] = Field(None, description="Notas/observaciones de la orden")
 
-    # Fechahora
-    fecha: Optional[Union[str, date, datetime]] = Field(None, description="Fecha del servicio")
-    hora: Optional[Union[str, time, datetime]] = Field(None, description="Hora del servicio")
+    # Fechahora (ServicioAsignado)
+    fecha: Optional[Union[str, date, datetime]] = Field(None, description="Fecha programada del servicio")
+    hora: Optional[Union[str, time, datetime]] = Field(None, description="Hora programada del servicio")
 
-    # Servicios (se normalizan a 'detalles')
-    servicios: Optional[Union[List[Any], Dict[str, Any], str]] = Field(
-        None, description="Servicios a aplicar. Se normalizan a 'detalles'"
+    # Estado (ServicioAsignado.estado_confirmacion)
+    estado: Optional[str] = Field(None, description="Nuevo estado (pendiente|confirmado|realizado)")
+
+    # Zona (aplicamos en ambos, OrdenServicio.zona_id y ServicioAsignado.zona_id)
+    zona: Optional[Any] = Field(None, description="Zona o id de zona")
+
+    # --- NUEVO: modificación del servicio (único) de la orden ---
+    servicio_id: Optional[str] = Field(
+        None, description="UUID del nuevo servicio a aplicar en el detalle único de la orden"
+    )
+    cantidad: Optional[Union[int, float]] = Field(
+        None, description="Nueva cantidad para el detalle único"
+    )
+    precio: Optional[Union[int, float, str]] = Field(
+        None, description="Nuevo precio unitario para el detalle único"
+    )
+    descripcion: Optional[str] = Field(
+        None, description="Descripción libre para el detalle (opcional)"
     )
 
-    # Zona, importes
-    zona: Optional[Any] = Field(None, description="Zona o id de zona")
-    total: Optional[Union[int, float, str]] = Field(None, description="Importe total de la orden")
-    # Campo libre por si quieres eco para el post-processing
+    # Compat heredada (no se usa para persistir detalles aquí)
+    servicios: Optional[Union[List[Any], Dict[str, Any], str]] = Field(
+        None, description="(Ignorado para persistir; usar servicio_id/cantidad/precio)"
+    )
+    total: Optional[Union[int, float, str]] = Field(None, description="(Ignorado; se recalcula)")
+
     echo: Optional[Dict[str, Any]] = Field(None, description="Objeto para eco/debug")
 
 
 # =============================================================================
-# Implementación principal del tool
+# Implementación principal (con persistencia)
 # =============================================================================
 
-def _update_orden_impl(
-    orden_id: str,
-    cliente: Optional[str] = None,
-    direccion: Optional[str] = None,
-    estado: Optional[str] = None,
-    notas: Optional[str] = None,
-    fecha: Optional[Union[str, date, datetime]] = None,
-    hora: Optional[Union[str, time, datetime]] = None,
-    servicios: Optional[Union[List[Any], Dict[str, Any], str]] = None,
-    zona: Optional[Any] = None,
-    total: Optional[Union[int, float, str]] = None,
-    echo: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    """
-    Esta función debería aplicar las actualizaciones en tu capa de servicio/DB.
-    Aquí devolvemos un payload estándar y dejamos el “persist” a tu backend real.
-    """
+class UpdateOrdenToolImpl:
+    def __init__(self, ctx: Dict[str, Any]):
+        self.ctx = ctx
+        self.db: Session = ctx["db"]
+        self.empresa_id: UUID = ctx["empresa_id"]
+        self.log = ctx.get("logger")
 
-    updated_fields: List[str] = []
-    out: Dict[str, Any] = {
-        "status": "ok",
-        "kind": "update_orden",
-        "orden_id": orden_id,
-        "updated_fields": updated_fields,
-        "echo": echo or {},
-    }
+    def _apply_detalle_patch_unico(
+        self,
+        orden: OrdenServicioModel,
+        servicio_id: Optional[str],
+        cantidad: Optional[Union[int, float]],
+        precio: Optional[Union[int, float, str]],
+        descripcion: Optional[str],
+        updated_fields: List[str],
+    ):
+        """
+        Aplica el cambio sobre el ÚNICO detalle:
+          - servicio_id (obligatorio para cambiar servicio)
+          - cantidad y precio (opcional, pero si ambos presentes se recalcula total)
+        Si no existe detalle, lo crea.
+        """
+        if servicio_id is None and cantidad is None and precio is None and descripcion is None:
+            return  # nada que hacer
 
-    # Normalizaciones
-    fecha_iso = _coerce_date(fecha) if fecha is not None else None
-    hora_hhmm = _coerce_time(hora) if hora is not None else None
-    total_num = _coerce_amount(total) if total is not None else None
-    zona_id = _resolve_zona_id(zona) if zona is not None else None
-    detalles = _resolve_servicios_to_detalles(servicios) if servicios is not None else None
+        # Si se va a cambiar el servicio, valida que exista y sea de la empresa
+        svc_uuid = None
+        if servicio_id is not None:
+            svc_uuid = _to_uuid(servicio_id)
+            if not svc_uuid:
+                raise ValueError("servicio_id inválido (no es UUID).")
+            svc = self.db.get(Servicio, svc_uuid)
+            if not svc or getattr(svc, "empresa_id", None) != self.empresa_id or getattr(svc, "activo", True) is False:
+                raise ValueError("El servicio indicado no existe, no pertenece a la empresa o está inactivo.")
 
-    # Construye un "patch" con los campos presentes
-    patch: Dict[str, Any] = {}
-    if cliente is not None:
-        patch["cliente_id"] = str(cliente)
-        updated_fields.append("cliente_id")
-    if direccion is not None:
-        patch["direccion_id"] = str(direccion)
-        updated_fields.append("direccion_id")
-    if estado is not None:
-        patch["estado"] = str(estado)
-        updated_fields.append("estado")
-    if notas is not None:
-        patch["notas"] = str(notas)
-        updated_fields.append("notas")
-    if fecha_iso is not None:
-        patch["fecha"] = fecha_iso
-        updated_fields.append("fecha")
-    if hora_hhmm is not None:
-        patch["hora"] = hora_hhmm
-        updated_fields.append("hora")
-    if total_num is not None:
-        patch["total"] = total_num
-        updated_fields.append("total")
-    if zona_id is not None:
-        patch["zona_id"] = zona_id
-        updated_fields.append("zona_id")
-    if detalles is not None:
-        patch["detalles"] = detalles
-        updated_fields.append("detalles")
+        # Localiza el primer detalle de la orden
+        det = (
+            self.db.query(DetalleOrdenModel)
+            .filter(DetalleOrdenModel.orden_id == orden.id)
+            .order_by(DetalleOrdenModel.id.asc())
+            .first()
+        )
 
-    out["patch"] = patch
+        # Normaliza precio/cantidad
+        precio_unit = _coerce_amount(precio) if precio is not None else None
+        qty = None
+        if cantidad is not None:
+            try:
+                qty = int(cantidad) if float(cantidad).is_integer() else float(cantidad)
+            except Exception:
+                qty = cantidad  # deja pasar tal cual si no convierte
 
-    # Si no hay nada que actualizar, lo marcamos como already_current (sin error)
-    if not updated_fields:
-        out["status"] = "already_current"
-        out["message"] = "No se proporcionaron campos a actualizar."
+        if det:
+            # Actualiza in place
+            touched = False
+            if svc_uuid is not None and det.servicio_id != svc_uuid:
+                det.servicio_id = svc_uuid
+                updated_fields.append("detalle.servicio_id")
+                touched = True
+            if qty is not None and det.cantidad != qty:
+                det.cantidad = qty
+                updated_fields.append("detalle.cantidad")
+                touched = True
+            if precio_unit is not None and det.precio_unitario != precio_unit:
+                det.precio_unitario = precio_unit
+                updated_fields.append("detalle.precio_unitario")
+                touched = True
+            if descripcion is not None and getattr(det, "descripcion", None) != descripcion:
+                det.descripcion = descripcion
+                updated_fields.append("detalle.descripcion")
+                touched = True
+
+            # Recalcula total si tenemos precio o cantidad nuevos
+            if touched and (precio_unit is not None or qty is not None):
+                try:
+                    q = det.cantidad or 0
+                    p = det.precio_unitario or 0.0
+                    new_total = float(p) * float(q)
+                    if getattr(det, "total", None) != new_total:
+                        det.total = new_total
+                        updated_fields.append("detalle.total")
+                except Exception:
+                    pass
+        else:
+            # No había detalle: crea uno si al menos tenemos servicio_id
+            if svc_uuid is None:
+                raise ValueError("No existe detalle y no se proporcionó servicio_id para crearlo.")
+            q = qty if qty is not None else 1
+            p = precio_unit if precio_unit is not None else 0.0
+            tot = None
+            try:
+                tot = float(p) * float(q)
+            except Exception:
+                pass
+
+            det = DetalleOrdenModel(
+                orden_id=orden.id,
+                servicio_id=svc_uuid,
+                cantidad=q,
+                precio_unitario=p,
+                total=tot,
+                descripcion=descripcion,
+            )
+            self.db.add(det)
+            updated_fields.extend(["detalle.created", "detalle.servicio_id", "detalle.cantidad", "detalle.precio_unitario", "detalle.total"])
+            if descripcion:
+                updated_fields.append("detalle.descripcion")
+
+        # Devuelve el servicio_id final (para actualizar asignación)
+        return getattr(det, "servicio_id", svc_uuid)
+
+    def run(
+        self,
+        orden_id: str,
+        cliente: Optional[str] = None,
+        direccion: Optional[str] = None,
+        estado: Optional[str] = None,
+        notas: Optional[str] = None,
+        fecha: Optional[Union[str, date, datetime]] = None,
+        hora: Optional[Union[str, time, datetime]] = None,
+        servicios: Optional[Union[List[Any], Dict[str, Any], str]] = None,  # ignorado para persistir
+        zona: Optional[Any] = None,
+        total: Optional[Union[int, float, str]] = None,  # ignorado (se recalcula)
+        echo: Optional[Dict[str, Any]] = None,
+
+        # NUEVOS
+        servicio_id: Optional[str] = None,
+        cantidad: Optional[Union[int, float]] = None,
+        precio: Optional[Union[int, float, str]] = None,
+        descripcion: Optional[str] = None,
+    ) -> Dict[str, Any]:
+
+        out: Dict[str, Any] = {
+            "status": "ok",
+            "kind": "update_orden",
+            "orden_id": orden_id,
+            "updated_fields": [],
+            "echo": echo or {},
+        }
+
+        # ---- Cargar orden
+        oid = _to_uuid(orden_id)
+        if not oid:
+            return {"status": "error", "message": "orden_id inválido."}
+
+        orden = self.db.get(OrdenServicioModel, oid)
+        if not orden or getattr(orden, "empresa_id", None) != self.empresa_id:
+            return {"status": "error", "message": "La orden no existe o no pertenece a la empresa."}
+
+        updated_fields: List[str] = []
+
+        # ---- Cambios en OrdenServicio
+        if cliente is not None:
+            cid = _to_uuid(cliente)
+            if not cid:
+                return {"status": "need_more_data", "message": "cliente inválido", "missing": ["cliente.id"]}
+            cli = self.db.get(Cliente, cid)
+            if not cli or cli.empresa_id != self.empresa_id:
+                return {"status": "error", "message": "El cliente no existe o no pertenece a la empresa."}
+            orden.cliente_id = cid
+            updated_fields.append("cliente_id")
+
+        if direccion is not None:
+            did = _to_uuid(direccion)
+            if not did:
+                return {"status": "need_more_data", "message": "direccion inválida", "missing": ["direccion.id"]}
+            dc = self.db.get(DireccionCliente, did)
+            if not dc or dc.empresa_id != self.empresa_id:
+                return {"status": "error", "message": "La dirección no existe o no pertenece a la empresa."}
+            orden.direccion_id = did
+            updated_fields.append("direccion_id")
+
+        if notas is not None:
+            orden.observaciones = str(notas)
+            updated_fields.append("observaciones")
+
+        if zona is not None:
+            z = _resolve_zona_id(zona)
+            orden.zona_id = z
+            updated_fields.append("zona_id")
+
+        # ---- Normalizar estado (antes de tocar asignación)
+        estado_conf = None
+        if isinstance(estado, str) and estado.strip():
+            estado_conf = _normalize_estado(estado)
+            if not estado_conf:
+                return {
+                    "status": "need_more_data",
+                    "message": "Estado no válido. Usa uno de: pendiente, confirmado o realizado.",
+                    "options": sorted(_ALLOWED_ESTADOS),
+                }
+
+        # ---- Preparar datos programados
+        fecha_prog = _coerce_date(fecha) if fecha is not None else None
+        hora_prog = _coerce_time(hora) if hora is not None else None
+        zona_id_asig = _resolve_zona_id(zona) if zona is not None else None
+
+        # ---- Cambiar/crear el detalle ÚNICO (servicio_id/cantidad/precio/descripcion)
+        new_tipo_servicio_id = None
+        try:
+            new_tipo_servicio_id = self._apply_detalle_patch_unico(
+                orden=orden,
+                servicio_id=servicio_id,
+                cantidad=cantidad,
+                precio=precio,
+                descripcion=descripcion,
+                updated_fields=updated_fields,
+            )
+        except ValueError as e:
+            return {"status": "need_more_data", "message": str(e)}
+
+        # ---- Cambios en ServicioAsignado (fecha/hora/zona/estado + tipo_servicio_id si cambió)
+        asign = None
+        assign_read_failed = False
+        try:
+            asign = crud_servicio_asignado.get_by_orden(self.db, orden_id=orden.id)
+        except LookupError as e:
+            assign_read_failed = True
+            out.setdefault("warnings", []).append(
+                f"No se pudo leer la asignación por un valor inválido almacenado en BD ({e}). "
+                f"Normaliza estado_confirmacion a uno de: {', '.join(sorted(_ALLOWED_ESTADOS))}."
+            )
+        except Exception as e:
+            assign_read_failed = True
+            out.setdefault("warnings", []).append(f"No se pudo leer la asignación: {e}")
+
+        if asign:
+            touched_asig = False
+            if fecha_prog is not None:
+                asign.fecha = fecha_prog
+                updated_fields.append("asignacion.fecha")
+                touched_asig = True
+            if hora_prog is not None:
+                asign.hora_inicio = hora_prog
+                updated_fields.append("asignacion.hora_inicio")
+                touched_asig = True
+            if zona_id_asig is not None:
+                asign.zona_id = zona_id_asig
+                updated_fields.append("asignacion.zona_id")
+                touched_asig = True
+            if estado_conf is not None:
+                asign.estado_confirmacion = estado_conf
+                updated_fields.append("asignacion.estado_confirmacion")
+                touched_asig = True
+            if new_tipo_servicio_id is not None and getattr(asign, "tipo_servicio_id", None) != new_tipo_servicio_id:
+                asign.tipo_servicio_id = new_tipo_servicio_id
+                updated_fields.append("asignacion.tipo_servicio_id")
+                touched_asig = True
+
+            if touched_asig:
+                try:
+                    val = crud_servicio_asignado.validar_asignacion(self.db, empresa_id=self.empresa_id, asignacion=asign)
+                    asign.estado_validacion = val if isinstance(val, EstadoValidacion) else EstadoValidacion.valido
+                except Exception:
+                    pass
+
+        else:
+            # Fallback UPDATE directo si hay enum inválido o no se pudo leer
+            if assign_read_failed and any(x is not None for x in (fecha_prog, hora_prog, zona_id_asig, estado_conf, new_tipo_servicio_id)):
+                patch = {}
+                if fecha_prog is not None:
+                    patch["fecha"] = fecha_prog
+                if hora_prog is not None:
+                    patch["hora_inicio"] = hora_prog
+                if zona_id_asig is not None:
+                    patch["zona_id"] = zona_id_asig
+                if estado_conf is not None:
+                    patch["estado_confirmacion"] = estado_conf
+                if new_tipo_servicio_id is not None:
+                    patch["tipo_servicio_id"] = new_tipo_servicio_id
+                if patch:
+                    res = self.db.execute(
+                        sa_update(ServicioAsignadoModel)
+                        .where(ServicioAsignadoModel.orden_id == orden.id)
+                        .values(**patch)
+                    )
+                    if res.rowcount and res.rowcount > 0:
+                        if "fecha" in patch:
+                            updated_fields.append("asignacion.fecha")
+                        if "hora_inicio" in patch:
+                            updated_fields.append("asignacion.hora_inicio")
+                        if "zona_id" in patch:
+                            updated_fields.append("asignacion.zona_id")
+                        if "estado_confirmacion" in patch:
+                            updated_fields.append("asignacion.estado_confirmacion")
+                        if "tipo_servicio_id" in patch:
+                            updated_fields.append("asignacion.tipo_servicio_id")
+                    else:
+                        out.setdefault("warnings", []).append(
+                            "No existe asignación asociada a la orden o no se pudo actualizar por clave. "
+                            "Crea o normaliza la asignación antes de reprogramar."
+                        )
+
+        if not updated_fields:
+            return {"status": "already_current", "message": "No se proporcionaron campos a actualizar."}
+
+        # ---- Persistencia
+        try:
+            self.db.commit()
+            try:
+                self.db.refresh(orden)
+                if asign:
+                    self.db.refresh(asign)
+            except Exception:
+                pass
+        except Exception as e:
+            try:
+                self.db.rollback()
+            except Exception:
+                pass
+            return {"status": "error", "message": f"Fallo al confirmar la transacción: {e}"}
+
+        out["updated_fields"] = updated_fields
+        out["orden_ctx"] = {
+            "orden_id": str(orden.id),
+            "cliente_id": str(getattr(orden, "cliente_id", "")),
+            "direccion_id": str(getattr(orden, "direccion_id", "")),
+            "zona_id": str(getattr(orden, "zona_id", "") or ""),
+            "observaciones": getattr(orden, "observaciones", None),
+            "asignacion": {
+                "fecha": _jsonable_date(getattr(asign, "fecha", None)) if asign else None,
+                "hora_inicio": _jsonable_time(getattr(asign, "hora_inicio", None)) if asign else None,
+                "zona_id": str(getattr(asign, "zona_id", "") or "") if asign else None,
+                "estado_confirmacion": _enum_to_str(getattr(asign, "estado_confirmacion", None)) if asign else None,
+                "estado_validacion": _enum_to_str(getattr(asign, "estado_validacion", None)) if asign else None,
+                "tipo_servicio_id": str(getattr(asign, "tipo_servicio_id", "") or "") if asign else None,
+            } if asign else None,
+        }
         return out
 
-    # >>> Aquí iría tu llamada real al servicio/DB <<<
-    # p.ej.: servicio_ordenes.update(orden_id, patch)
 
-    # Devolvemos un contexto ligero para debug/consumo aguas abajo
-    out["orden_ctx"] = {
-        "orden_id": orden_id,
-        "aplicado": True,   # placeholder
-        "patch_size": len(updated_fields),
+# =============================================================================
+# Builder
+# =============================================================================
+
+def build_tools(ctx: Dict[str, Any]) -> List[Any]:
+    impl = UpdateOrdenToolImpl(ctx)
+
+    tool = StructuredTool.from_function(
+        func=impl.run,
+        name="update_orden_tool",
+        description=(
+            "Actualiza una orden existente (no crea). "
+            "OrdenServicio: cliente/direccion/zona/observaciones. "
+            "ServicioAsignado (si existe): fecha/hora/zona/estado_confirmacion/tipo_servicio_id. "
+            "Detalle único: servicio_id, cantidad, precio (recalcula total). Requiere 'orden_id'."
+        ),
+        args_schema=UpdateOrdenArgs,
+    )
+
+    tool.metadata = {
+        "write": True,
+        "confirmation": True,
+        "allow": [],
+        "policies": [],
+        "returns": {"status": "ok|already_current|need_more_data|error"},
     }
-    return out
-
-
-# =============================================================================
-# Creación del StructuredTool + metadata y builder
-# =============================================================================
-
-UPDATE_ORDEN_TOOL = StructuredTool.from_function(
-    func=_update_orden_impl,
-    name="update_orden_tool",
-    description=(
-        "Actualiza una orden existente (no crea). "
-        "Acepta cambios en cliente/dirección/fecha/hora/servicios (detalles)/zona/total/estado/notas. "
-        "Requiere 'orden_id'."
-    ),
-    args_schema=UpdateOrdenArgs,
-)
-
-# Metadata usada por tu grafo (policies, dedupe, etc.)
-# Nota: dejamos sin policies para no bloquear por flags.
-UPDATE_ORDEN_TOOL.metadata = {
-    "write": True,
-    "policies": [],
-    "allow": ["selected_order"],  
-    # e.g. [["orden_creada"]] si quisieras exigir flags
-    # "dedupe": {"enabled": True, "strategy": "default"}  # activa si te interesa
-}
-
-def build_tools(*_args, **_kwargs) -> List[Any]:
-    """
-    Punto de entrada esperado por tu loader (make_tools.py).
-    Devuelve la lista de tools que expone este módulo.
-    """
-    return [UPDATE_ORDEN_TOOL]
+    return [tool]
