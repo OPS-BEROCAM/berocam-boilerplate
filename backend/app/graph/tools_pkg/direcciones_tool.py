@@ -436,7 +436,7 @@ class AddressTools:
             },  
         )
 
-        return [ select_tool, create_tool, update_tool]
+        return [ list_tool, select_tool, create_tool, update_tool]
 
 
 # Punto de entrada para autoload desde make_tools(...)

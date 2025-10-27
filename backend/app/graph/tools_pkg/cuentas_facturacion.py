@@ -340,6 +340,14 @@ class ClienteTools:
     # -------- export --------
     def as_tools(self):
         return [
+              StructuredTool.from_function(  # <- añade el list
+                name="tool_list_clients",
+                description="Lista las cuentas de facturación del usuario.",
+                func=self._list_clients,
+                args_schema=ListClientesArgs,
+                tags=["client", "read"],
+                metadata={"domain":"client","level":1,"priority":0,"confirmation":False},
+            ),
               StructuredTool.from_function(
                 name="tool_select_client",
                 description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
@@ -359,9 +367,9 @@ class ClienteTools:
                 tags=["client", "write"],
                 metadata={"domain":"client",
                           "allow": [],
-                          "forbid": [],
-                          "policy":[],
-                          "level":1,"priority":1,"confirmation":True},
+                          "forbid": ["client_selected"],
+                          "policy":["client_not_selected"],
+                          "level":1,"priority":2,"confirmation":True},
             ),
             StructuredTool.from_function(
                 name="tool_update_client",
@@ -373,7 +381,7 @@ class ClienteTools:
                 args_schema=UpdateClienteInput,
                 tags=["client", "write"],
                 metadata={"domain":"client",
-                          "allow": [],
+                          "allow": ["principal_not_validated"],
                           "forbid": [],
                           "policy":["principal_not_validated"],
                           "level":1,"priority":3,"confirmation":True},
