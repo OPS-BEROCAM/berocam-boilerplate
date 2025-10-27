@@ -21,9 +21,10 @@ from .session_state import SessionState
 from .tool_execution import ToolExecution
 from .help_request import HelpRequest
 from .direccion_cliente import DireccionCliente
+from .prompt_block import PromptBlock
 
 
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
            "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","OpcionServicio","Contacto",
-           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution","HelpRequest","OrdenServicio"]
+           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution","HelpRequest","OrdenServicio","PromptBlock"]

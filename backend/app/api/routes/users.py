@@ -28,7 +28,7 @@ from app.schemas import (
     UserUpdateMe,
     ClienteOut,
 )
-from app.utils import generate_new_account_email, send_email
+from app.utils.utils import generate_new_account_email, send_email
 from app.crud import get_default_role, create_user as crud_create_user
 
 router = APIRouter(prefix="/users", tags=["users"])

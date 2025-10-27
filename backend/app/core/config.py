@@ -1,6 +1,7 @@
+from __future__ import annotations
 import secrets
 import warnings
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Dict
 
 from pydantic import (
     AnyUrl,
@@ -9,60 +10,105 @@ from pydantic import (
     HttpUrl,
     computed_field,
     model_validator,
-    
 )
-from pydantic_core import MultiHostUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing_extensions import Self
 
 
+# -----------------------------
+# Parsers auxiliares
+# -----------------------------
 def parse_cors(v: Any) -> list[str] | str:
     if isinstance(v, str) and not v.startswith("["):
         return [i.strip() for i in v.split(",")]
-    elif isinstance(v, list | str):
+    elif isinstance(v, (list, str)):
         return v
     raise ValueError(v)
+
+def parse_topics_env(v: Any) -> Dict[str, bool]:
+    """
+    Admite:
+      - Cadena estilo: "+tools,+llm,-ctx_full"
+      - Dict JSON: {"tools": true, "ctx_full": false}
+      - Lista: ["+tools", "-ctx_full"]
+    """
+    topics: Dict[str, bool] = {}
+    if v is None:
+        return topics
+
+    if isinstance(v, dict):
+        return {str(k): bool(vv) for k, vv in v.items()}
+
+    if isinstance(v, list):
+        for raw in v:
+            if not raw:
+                continue
+            s = str(raw).strip()
+            if not s:
+                continue
+            enabled = True
+            name = s
+            if s[0] in {"+", "-"}:
+                enabled = s[0] == "+"
+                name = s[1:]
+            if name:
+                topics[name] = enabled
+        return topics
+
+    s = str(v).strip()
+    if not s:
+        return topics
+    for raw in s.split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        enabled = True
+        name = raw
+        if raw[0] in {"+", "-"}:
+            enabled = raw[0] == "+"
+            name = raw[1:]
+        if name:
+            topics[name] = enabled
+    return topics
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        # Use top level .env file (one level above ./backend/)
+        # Usa el .env de la raíz (ajusta si tu estructura es distinta)
         env_file="../.env",
         env_ignore_empty=True,
         extra="ignore",
     )
+
+    # -----------------------------
+    # Core app
+    # -----------------------------
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = secrets.token_urlsafe(32)
-    # 60 minutes * 24 hours * 8 days = 8 days
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
     USE_REACT_BUILD: bool = True
     GENERATE_OPEN_API: bool = False
-    BACKEND_CORS_ORIGINS: Annotated[
-        list[AnyUrl] | str, BeforeValidator(parse_cors)
-    ] = []
+    BACKEND_CORS_ORIGINS: Annotated[list[AnyUrl] | str, BeforeValidator(parse_cors)] = []
 
-    @computed_field  # type: ignore[prop-decorator]
     @computed_field  # type: ignore[prop-decorator]
     @property
     def all_cors_origins(self) -> list[str]:
-        return [str(origin).rstrip("/") for origin in self.BACKEND_CORS_ORIGINS] + [
-            self.FRONTEND_HOST
-        ]
+        return [str(origin).rstrip("/") for origin in self.BACKEND_CORS_ORIGINS] + [self.FRONTEND_HOST]
 
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
+
+    # -----------------------------
+    # SQL Server
+    # -----------------------------
     SQLSERVER_SERVER: str
     SQLSERVER_PORT: int = 1433
     SQLSERVER_USER: str
     SQLSERVER_PASSWORD: str = ""
     SQLSERVER_DATABASE: str = ""
 
-    AZURE_OPENAI_API_KEY: str = "" 
-    AZURE_OPENAI_ENDPOINT: str = ""
-    AZURE_OPENAI_DEPLOYMENT_NAME: str = ""
-    AZURE_OPENAI_API_VERSION: str = ""
     @computed_field  # type: ignore[prop-decorator]
     @property
     def SQLALCHEMY_DATABASE_URI(self) -> str:
@@ -77,6 +123,18 @@ class Settings(BaseSettings):
                 f"PWD={self.SQLSERVER_PASSWORD}"
             )
         )
+
+    # -----------------------------
+    # Azure OpenAI
+    # -----------------------------
+    AZURE_OPENAI_API_KEY: str = ""
+    AZURE_OPENAI_ENDPOINT: str = ""
+    AZURE_OPENAI_DEPLOYMENT_NAME: str = ""
+    AZURE_OPENAI_API_VERSION: str = ""
+
+    # -----------------------------
+    # SMTP / Email
+    # -----------------------------
     SMTP_TLS: bool = True
     SMTP_SSL: bool = False
     SMTP_PORT: int = 587
@@ -85,17 +143,6 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str | None = None
     EMAILS_FROM_EMAIL: EmailStr | None = None
     EMAILS_FROM_NAME: EmailStr | None = None
-    MICROSOFT_CLIENT_ID: str | None = None
-    MICROSOFT_CLIENT_SECRET:str | None = None
-    MICROSOFT_TENANT_ID:str | None = None
-    META_API_BASE_URL:str  | None = "https://graph.facebook.com/v23.0"
-    # Azure Blob Storage
- 
-    AZURE_STORAGE_ACCOUNT: str | None = None
-    AZURE_STORAGE_KEY: str | None = None          # si se uasa Managed Identity, podrás omitirla
-    AZURE_STORAGE_CONTAINER: str = "data"  # contenedor único  
-    LOCAL_MEDIA_DIR: str = ".dev_media"           # carpeta local para ENVIRONMENT="local"
-    
 
     @model_validator(mode="after")
     def _set_default_emails_from(self) -> Self:
@@ -108,12 +155,49 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def emails_enabled(self) -> bool:
-        return bool((self.SMTP_HOST or self.MICROSOFT_CLIENT_SECRET)and self.EMAILS_FROM_EMAIL)
+        return bool((self.SMTP_HOST or self.MICROSOFT_CLIENT_SECRET) and self.EMAILS_FROM_EMAIL)
 
     EMAIL_TEST_USER: EmailStr = "test@example.com"
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
 
+    # -----------------------------
+    # Microsoft OAuth
+    # -----------------------------
+    MICROSOFT_CLIENT_ID: str | None = None
+    MICROSOFT_CLIENT_SECRET: str | None = None
+    MICROSOFT_TENANT_ID: str | None = None
+
+    # -----------------------------
+    # Meta / WhatsApp
+    # -----------------------------
+    META_API_BASE_URL: str | None = "https://graph.facebook.com/v23.0"
+
+    # -----------------------------
+    # Azure Blob Storage
+    # -----------------------------
+    AZURE_STORAGE_ACCOUNT: str | None = None
+    AZURE_STORAGE_KEY: str | None = None
+    AZURE_STORAGE_CONTAINER: str = "data"
+    LOCAL_MEDIA_DIR: str = ".dev_media"
+
+    # -----------------------------
+    # Logging (desde .env)
+    # -----------------------------
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    LOG_JSON: bool = False                # 1 = formato JSON en vez de colores
+    LOG_COLOR: bool = False               # 1 = usa colorlog para formato coloreado
+    LOG_USE_ROOT: bool = False            # Opción B: el logger central gestiona handlers
+    LOG_FILE: str | None = None           # p.ej. "logs/app.log"
+    LOG_MAX_BYTES: int = 10_485_760       # 10MB
+    LOG_BACKUPS: int = 5
+    LOG_TRUNCATE_CHARS: int = 4000        # 0 = sin límite
+    LOG_SILENCED_TOPICS: str| None = None
+    LOG_PRETTY_COLOR: bool = True
+
+    # -----------------------------
+    # Guardas de seguridad en despliegue
+    # -----------------------------
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":
             message = (
@@ -129,11 +213,9 @@ class Settings(BaseSettings):
     def _enforce_non_default_secrets(self) -> Self:
         self._check_default_secret("SECRET_KEY", self.SECRET_KEY)
         self._check_default_secret("SQLSERVER_PASSWORD", self.SQLSERVER_PASSWORD)
-        self._check_default_secret(
-            "FIRST_SUPERUSER_PASSWORD", self.FIRST_SUPERUSER_PASSWORD
-        )
-
+        self._check_default_secret("FIRST_SUPERUSER_PASSWORD", self.FIRST_SUPERUSER_PASSWORD)
         return self
 
+
+# instancia global de settings
 settings = Settings()  # type: ignore
- 

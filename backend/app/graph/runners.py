@@ -16,7 +16,7 @@ from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
 from app.graph.state_io import from_snapshot_dict
 from app.graph.utils.node_logger import NodeLogHandler
-from app.graph.utils.history import load_history_from_db, last_n, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages
+from app.graph.utils.history import load_history_from_db, last_n_keep_last_tools, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages
 from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensajes del grafo
 
 from app.crud.session_state import crud_session_state
@@ -101,10 +101,12 @@ def run_turn(
         # No hay mensajes previos, obtener los últimos mensajes de la sesión anteorior, si es del día anterior
         history_all = load_history_from_db(db, session_id) #@ FEATURE_TO_ADD
         history = history_all
-        if snap.get("memory" or {}):
-            snap["memory"] =Noneñlpp
+        logger.info("SNAP:%s",snap,extra={"pretty":True})
+        if (snap or {}).get("memory"):
+            snap["memory"] =None
     else:
-        history = last_n(messages_snap,n=15)
+        history = last_n_keep_last_tools(messages_snap,n=15)
+    
     logger.info("HISTÓRICO DE MENSAJES:%s",history,extra={"pretty":True,"topic":"history"})
 
     # Contexto compartido para build_tools(ctx)

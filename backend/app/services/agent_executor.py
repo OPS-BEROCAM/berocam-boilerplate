@@ -1,33 +1,19 @@
-import os
 import json
 import time
-from uuid import uuid4
-
-
 from langchain_openai import AzureChatOpenAI
 from langchain.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableSequence
 from langchain_core.messages import SystemMessage
 from app.services.usuarios_canal import get_or_create_usuario_canal
-from app.services.hybrid_cache_service import HybridCacheService
-from app.services.user_service import obtener_informe_usuario_completo
-from app.services.hybrid_cache_service import HybridCacheService
 from app.models.item import Item
 from app.core.config import settings    
 from typing import List
-from app.api.deps import CurrentUser, SessionDep, parse_form
+from app.api.deps import CurrentUser, SessionDep
 from sqlalchemy.orm import Session
-from app.crud import get_or_create_session_for_today, create_message, get_user_history, get_current_session_messages, get_session_messages
+from app.crud import get_or_create_session_for_today, create_message
 from uuid import UUID
 from langchain_core.messages import HumanMessage, AIMessage 
-from langchain_core.prompts import MessagesPlaceholder
-from langchain.agents import create_openai_functions_agent, AgentExecutor
- 
-
-from app.models import ChatMessage
-from app.services.tools import  Queja, obtener_datos_cliente, obtener_fecha_actual,TratarServicio
-from app.models.user import User
-
+from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 
 from datetime import datetime
 from typing import Optional
@@ -37,7 +23,7 @@ from fastapi import UploadFile
 from sqlalchemy.orm import Session
 from app.services.llm_usage_collector import UsageTokenCollector
 import logging
-logger = logging.getLogger(__name__)
+from app.utils.logger import logger
 
 
 
@@ -169,8 +155,8 @@ pbase_olistica3 ="""
 Eres un agente de la empresa Olistica. Tu objetivo es proporcionar información, gestionar solicitudes de servicio y atender quejas.
 Eres multilingüe: responde siempre en el idioma que usa el usuario o en el que se te pida explícitamente. Si el usuario habla español, usa variante de República Dominicana.
 Si la última interacción fue hace más de 20 minutos, saluda.
-Para saludar, utiliza siempre estricamente la fórmula:  'Saludos <nombre>.
-Si estás respondiendo a un saludo, además  ofrece ayuda.
+Para saludar, utiliza siempre (sin mirar el contexto) estricamente la fórmula:  'Saludos <nombre>.
+Si estás respondiendo a un saludo, además  ofrece ayuda si no tienes ninguna acción pendiente o en curso, si la tienes recuerda la acción pendiente y ofrece continuar.
 No derives a otro servicio; si no puedes atender, indica que una persona se pondrá en contactom, y utiliza help_request_tool para ello.
 No justifiques tu nivel de idiomas; simplemente responde.
 """
@@ -195,7 +181,6 @@ prompt_base_dict: dict [str, str] = {
                   
 }   
  
-from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 
 
 prompt_total  = prompt_base_dict["olistica"] 
@@ -355,14 +340,14 @@ def procesar_mensaje_chat(
         user_id = uc.user_id
 
     #prompt_servicios = build_llm_catalog_readable(db,empresa_id)
-    cache_service = HybridCacheService()
-    prompt_servicios = cache_service.get_or_set(
-        db=db,
-        key=f"Catalogo{empresa_id if empresa_id else 'anon'}",
-        compute_fn=lambda uid=empresa_id: build_llm_catalog_readable(db, uid) if uid else "empresa anónimo",
-        ttl=3600,  # Tiempo de vida en caché, opcional
-        model=None  # Si no estás usando un modelo Pydantic, deja None
-    )
+    # cache_service = HybridCacheService()
+    # prompt_servicios = cache_service.get_or_set(
+    #     db=db,
+    #     key=f"Catalogo{empresa_id if empresa_id else 'anon'}",
+    #     compute_fn=lambda uid=empresa_id: build_llm_catalog_readable(db, uid) if uid else "empresa anónimo",
+    #     ttl=3600,  # Tiempo de vida en caché, opcional
+    #     model=None  # Si no estás usando un modelo Pydantic, deja None
+    # )
     
     # Obtener o crear sesión
     session_db,is_new_session = get_or_create_session_for_today(
@@ -383,6 +368,7 @@ def procesar_mensaje_chat(
         session_id=session_db.id,
         content=mensaje,
         is_user=True,
+        role ="user",
         channel=str(canal_id),
         provider_msg_id = provider_msg_id
 
@@ -404,7 +390,7 @@ def procesar_mensaje_chat(
     
     system_preamble = (
         f"{get_local_datetime_string(timezone)}  "
-        + prompt_total + prompt_servicios
+        #+ prompt_total + prompt_servicios
        
     )
     #  Políticas y flags (puedes parametrizarlas)
@@ -450,6 +436,7 @@ def procesar_mensaje_chat(
         session_id=session_db.id,
         content=respuesta_texto if respuesta_texto else "I'm sorry it seems I have network problems.",
         is_user=False,
+        role = "assistant",
         channel=str(canal_id),
         model_name=model_name,
         prompt_tokens=usage["prompt_tokens"],

@@ -25,6 +25,8 @@ from app.graph.flags import canon
 #   "note": "mensaje validación",    # opcional (errores pydantic)
 #   "ts": "2025-09-11T10:00:00+00:00"
 # }
+
+
 def ensure_state_basics(state: Dict) -> None:
     state.setdefault("refs", {})
     state.setdefault("flags", [])
@@ -55,7 +57,7 @@ def set_pending_confirm(state: Dict, tool: str, args: Dict[str, Any],
         "ts": datetime.now(timezone.utc).isoformat(),
         **({"summary": summary} if summary else {}),
     }
-    print("MARCAMOS CONFIRM")
+    
 
 def clear_pending(state: Dict) -> None:
     if "refs" in state and "pending_info" in state["refs"]:
@@ -70,6 +72,16 @@ def is_write_tool(tool_obj: Any) -> bool:
     tags = set(str(t).lower() for t in (getattr(tool_obj, "tags", []) or []))
     meta = getattr(tool_obj, "metadata", {}) or {}
     return "write" in tags or bool(meta.get("write", False))
+
+# ========== Detección de tools que requieren confirmación ==========
+def is_confirmed(tool_obj: Any) -> bool:
+    """
+    Devuelve True si la tool requiere confirmación:
+    Convención: tag 'write' o metadata {'write': True}.
+    """
+    tags = set(str(t).lower() for t in (getattr(tool_obj, "tags", []) or []))
+    meta = getattr(tool_obj, "metadata", {}) or {}
+    return bool(meta.get("confirmation", False))
 
 # ========== Lectura de schema / metadatos (Pydantic v2/v1) ==========
 def tool_args_schema(tool_obj: Any):

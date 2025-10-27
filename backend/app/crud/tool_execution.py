@@ -120,7 +120,7 @@ class ToolExecutionCRUD:
         Devuelve True si hay una ejecución previa “exitosa” con el mismo fingerprint
         en el ámbito indicado (user|session). Si cooldown_seconds > 0, bloquea
         re-ejecuciones idénticas durante ese periodo.
-
+    
         NOTA: 'fingerprint' debe venir ya calculado por capas superiores  
         """
         if success_statuses is None:

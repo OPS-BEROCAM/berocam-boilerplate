@@ -122,7 +122,7 @@ class ClienteTools:
 
         # Vincular contacto al usuario
         try:
-            cto = Contacto(user_id=self.user_id, cliente_id=nuevo.id, empresa_id=self.empresa_id)
+            cto = Contacto(user_id=self.user_id, cliente_id=nuevo.id, email = args.email,telefono=args.telefono)
             if hasattr(Contacto, "principal"):
                 # Marca principal si es el primero del usuario
                 cto.principal = True if not self._get_cliente_ids_for_user() else False
@@ -229,7 +229,7 @@ class ClienteTools:
             raise
 
         # -------- ¿ES PRINCIPAL? --------
-        principal = self._get_principal_client()
+        principal = crud_cliente.get_principal_by_user_id(self.db, user_id=self.user_id, empresa_id=self.empresa_id)
         is_principal = bool(principal and getattr(principal, "id", None) == getattr(cliente, "id", None))
 
         return {
@@ -244,21 +244,7 @@ class ClienteTools:
             "updated_fields": changes,
         }   
 
-    def _get_principal_client(self) -> Optional[Cliente]:
-        """
-        Devuelve el cliente 'principal' del usuario en la empresa actual.
-        Si el modelo Contacto.principal existe, prioriza principal=True.
-        Si no existe o no hay principal marcado, devuelve el primero por fecha_alta asc.
-        """
-        q = (
-            self.db.query(Cliente)
-            .filter(
-                Cliente.empresa_id == self.empresa_id,
-                Cliente.is_principal == True
-            )
-        )
-        return q.first()
-
+    
 
     def _validate_principal(self, **kw) -> Dict[str, Any]:
 
@@ -273,7 +259,7 @@ class ClienteTools:
                 "error": "Falta user_id/empresa_id en el contexto",
             }
 
-        cliente = self._get_principal_client()
+        cliente = crud_cliente.get_principal_by_user_id(self.db, user_id=self.user_id, empresa_id=self.empresa_id)
         if not cliente:
             # No hay cliente asociado: se requiere creación
             return {
@@ -300,7 +286,7 @@ class ClienteTools:
         factura_oficial = bool(getattr(cliente, "factura_oficial", False))
         numero_documento = (getattr(cliente, "numero_documento", "") or "").strip()
         telefono = (getattr(cliente, "telefono", "") or "").strip()
-
+        
         # Reglas por tipo
         from app.schemas.cliente import TipoCliente
         if tipo == TipoCliente.persona:
@@ -359,11 +345,11 @@ class ClienteTools:
                 description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
                 func=self._select_client,
                 args_schema=SelectClienteArgs,
-                tags=["client", "read"],
+                tags=["client", "write"],
                 metadata={"domain":"client",
                           "allow": [],
                           "policy":[["client_not_selected" ]],
-                          "level":1,"priority":1,"confirmation":False},
+                          "level":1,"priority":2,"confirmation":False},
             ),
             StructuredTool.from_function(
                 name="tool_create_client",
@@ -390,7 +376,7 @@ class ClienteTools:
                           "allow": [],
                           "forbid": [],
                           "policy":["principal_not_validated"],
-                          "level":1,"priority":2,"confirmation":True},
+                          "level":1,"priority":3,"confirmation":True},
             ),
  
         ]

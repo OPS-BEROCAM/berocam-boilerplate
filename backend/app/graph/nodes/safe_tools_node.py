@@ -206,45 +206,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_status = payload.get("status", "")
                 continue
 
-            # Gating de políticas: bloquea si no se cumplen (excepto confirm_tool)
-            # if name != "confirm_tool":
-            #     flags_state: List[str] = state.get("flags") or []
-            #     ok, missing = _policies_met(tool, flags_state)
-            #     if not ok:
-            #         # Respuesta estandarizada para que post_tools_update capture 'message'
-            #         payload = {
-            #             "status": "policy_blocked",
-            #             "message": (
-            #                 f"No puedo ejecutar '{name}' todavía. "
-            #                 f"Faltan precondiciones/flags: {missing or ['requisitos previos']}."
-            #             ),
-            #             "missing_flags": missing,
-            #             # Guía al LLM para que proponga lo que falta
-            #             "set_flags": ["needs_proposal"],
-            #         }
-            #         # Sugerencia concreta si es create_orden_tool --> Eso se debe meter en la decricpción de
-            #         # if name == "create_orden_tool":
-            #         #     payload["hint"] = (
-            #         #         "Antes de crear la orden, propone upsert_orden_draft_tool "
-            #         #         "para registrar servicios, fecha y hora."
-            #         #     )
-            #         #     payload["suggest_tool"] = "upsert_orden_draft_tool"
-
-            #         out.append(
-            #             ToolMessage(
-            #                 tool_call_id=tid,
-            #                 name=name,
-            #                 content=_to_tool_content(payload),
-            #                 additional_kwargs={"name": name},
-            #             )
-            #         )
-            #         any_emitted = True
-            #         last_tool_name = name
-            #         last_tool_payload = payload
-            #         last_tool_status = payload.get("status", "")
-            #         # No ejecutar la tool
-            #         continue
-
+           
             dd = _dedupe_meta(tool)
             # ¿dedupe activado y ya hecho?
             if dd.get("enabled"):

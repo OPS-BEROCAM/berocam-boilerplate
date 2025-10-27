@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session
 
 from uuid import UUID
 from app.crud.user import get_user_by_id
-
 import logging
-logger = logging.getLogger(__name__)
+from  app.utils.logger import logger
+
 SENSITIVE_KEYS = {"token", "password", "secret", "authorization", "apikey", "apiKey"}
 
 def _sanitize(o: Any, max_str: int = 400, depth: int = 0, max_depth: int = 5) -> Any:
@@ -49,7 +49,6 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
         "path": ["refs", "address_ctx"],           # de dónde leer en state
         "keys": [                                   # qué campos incluir
             "selected_address_id",
-            "selected_client_id",
             "selected_address",
             "address_list",
             "address_list_raw",
@@ -63,7 +62,8 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
     },
     "client":  {
         "path": ["refs", "client_ctx"],           # de dónde leer en state
-        "keys": [                                   # qué campos incluir
+        "keys": [            
+            "selected_client_id",                       # qué campos incluir
             "client_list",
             "client_list_raw",
             
@@ -218,7 +218,7 @@ def build_llm_ctx(state: Dict) -> Dict:
     meta = state.get("meta") or {}
 
     llm_ctx = {"pending_info": pending_info, "views": views or None,"last_turn_indication": last_turn_indication,}
-    logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5))
+    logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
     return  llm_ctx
 
 

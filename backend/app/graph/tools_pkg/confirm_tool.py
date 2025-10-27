@@ -24,11 +24,14 @@ class ConfirmToolArgs(BaseModel):
       - yes    → confirma la propuesta vigente (si tool/args difieren, post_tools_update lo tratará como 'revise')
       - no     → cancela
       - revise → actualiza tool/args y seguirá pidiendo confirmación
+      - confirm -> 
+      - continue
     tool: opcional; si se indica, sobrescribe/ajusta la tool pendiente
     args: opcional; si se indican, sobrescriben/ajustan los argumentos pendientes
     """
-    decision: Literal["yes", "no", "revise"] = Field(..., description="Decisión del usuario")
+    decision: Literal["yes", "no", "revise","confirm","continue"] = Field(..., description="Decisión del usuario")
     tool: Optional[str] = Field(None, description="(Opcional) Nombre de la tool que se confirma/revisa")
+    message: Optional[str] = Field(None, description="(Opcional) Mensaje aclaratorio para el usuario")
     args: Optional[Dict[str, Any]] = Field(None, description="(Opcional) Argumentos actualizados para la tool")
 
 
@@ -36,9 +39,11 @@ from typing import Optional, Dict, Any, Literal
 
 def _confirm_tool_impl(
     *, 
-    decision: Literal["yes", "no", "revise"],
+    decision: Literal["yes", "no", "revise","confirm","continue"],
     tool: Optional[str] = None,
+    message: Optional[str] =None,
     args: Optional[Dict[str, Any]] = None
+    
 ) -> Dict[str, Any]:
     """
     Implementación pura: NO persiste ni toca estado.
@@ -51,6 +56,7 @@ def _confirm_tool_impl(
         * Si NO vienen -> {"status":"confirmed"} (post_tools_update usará pending_info,
           y si no hay pending, lo degradará a needs_proposal)
     - "no" -> {"status":"cancelled"}
+     "confirm" requiere siempre tool + args -> {"}
     """
     d = (decision or "").lower()
 
@@ -70,8 +76,12 @@ def _confirm_tool_impl(
             out["args"] = canon(args)
         return out
     
-    if  d== "confirm":
-        print ("AQUI ESTA EL PROBLEMA")
+    if d == "confirm":
+       return {"status": "confirm", "tool": tool, "args": canon(args),"message":message or None}    
+    
+    if d == "continue":
+       return {"status": "continue", "tool": tool, "args": canon(args),"message":message or None}    
+        
 
     return {"status": "error", "reason": "unknown_decision"}
 
@@ -88,7 +98,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         name="confirm_tool",
         description=(
             "Confirma, cancela o revisa la última acción de ESCRITURA pendiente. "
-            "Usa decision='yes'|'no'|'revise'. Con 'revise' puedes incluir tool y/o args."
+            "Usa decision='yes'|'no'|'revise'|'confirm'. Con 'revise' puedes incluir tool y/o args."
         ),
         func=_confirm_tool_impl,
         args_schema=ConfirmToolArgs,

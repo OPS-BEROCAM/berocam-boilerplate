@@ -40,6 +40,9 @@ from .direccion_cliente import crud_direccion_cliente
 from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
 from .help_request import crud_help_request
+from .prompt_block import crud_prompt_block, CRUDPromptBlock
+
+
 __all__ = [
     "get_user_by_email",
     "create_user",
@@ -68,8 +71,8 @@ __all__ = [
     "crud_recurso_disponibilidad",
     "crud_session_state",
     "crud_tool_execution",
-    "crud_help_request",]
-     
-    
-     
+    "crud_help_request", 
+    "crud_prompt_block",
+    "CRUDPromptBlock",
+]
 
