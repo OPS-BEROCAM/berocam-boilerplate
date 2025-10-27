@@ -16,7 +16,7 @@ from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
 from app.graph.state_io import from_snapshot_dict
 from app.graph.utils.node_logger import NodeLogHandler
-from app.graph.utils.history import load_history_from_db, last_n, build_messages_for_llm
+from app.graph.utils.history import load_history_from_db, last_n, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages
 from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensajes del grafo
 
 from app.crud.session_state import crud_session_state
@@ -28,9 +28,7 @@ import app.graph.tools_pkg.cuentas_facturacion as CTF
 
 # Control de log
 import logging
-log = logging.getLogger("app.graph")
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+from app.utils.logger import logger
 
 
 def _compute_user_flags_from_db(db, user_id, session_id):
@@ -99,17 +97,15 @@ def run_turn(
     messages_snap, context, policy, flags, meta, refs, memory, pdt = from_snapshot_dict(snap)
     refs_n = deepcopy(refs)
 
-    
     if first_in_session:
         # No hay mensajes previos, obtener los últimos mensajes de la sesión anteorior, si es del día anterior
         history_all = load_history_from_db(db, session_id) #@ FEATURE_TO_ADD
-        history = last_n(history_all, n=16)
-        
-
-        
-        
+        history = history_all
+        if snap.get("memory" or {}):
+            snap["memory"] =Noneñlpp
     else:
         history = last_n(messages_snap,n=15)
+    logger.info("HISTÓRICO DE MENSAJES:%s",history,extra={"pretty":True,"topic":"history"})
 
     # Contexto compartido para build_tools(ctx)
     ctx: Dict[str, Any] = {
@@ -130,21 +126,36 @@ def run_turn(
     adt = ADT.AddressTools(ctx)
     ctf = CTF.ClienteTools(ctx)
     payload_ctf = ctf._list_clients( ) or []
-    log.info("PAYLOAD CTF:%s",payload_ctf)
+    logger.info("PAYLOAD CTF:%s",payload_ctf)
     payload = adt._list_addresses() or {}
     refs_n["address_ctx"]=payload.get("address_ctx",{})
     refs_n["user_ctx"]=user_ctx
     refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
 
-    rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
+    #rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "") Lo incorporará llm_node
+    rolling_summary = ""
 
     # Construir messages que verá el LLM
-    messages = build_messages_for_llm(
-        system_prompt=system_preamble or "",
+    messages  = build_messages_for_llm(
+         system_prompt=system_preamble or "",
+         rolling_summary=rolling_summary or None,
+         history_msgs=history,
+         user_text=None,
+     )
+    
+    
+
+    # Construir messages compactos para el LLM
+    messages_old  = build_messages_for_llm_compact(
+        system_preamble=system_preamble or "",
         rolling_summary=rolling_summary or None,
         history_msgs=history,
-        user_text=None,
+        user_text=None,   # el helper ya evita duplicar el último HumanMessage
     )
+
+    inspect_messages("antes", messages)
+    inspect_messages("despues", messages_old)
+
     # Añadir el user_text SOLO si es distinto del último HumanMessage
     if user_text and not (history and isinstance(history[-1], HumanMessage) and _norm(history[-1].content) == _norm(user_text)):
         messages.append(HumanMessage(content=user_text))
@@ -160,19 +171,18 @@ def run_turn(
     if  val.get("needs_update"):
         principal_validation = "principal_not_validated"
     else:
-        principal_validation ="" 
+        principal_validation =None
 
-    print(f"validate PRINCIPAL:{val}")
-    
-
+     
     user_ctx_safe = refs_n.get("user_ctx") or {}
     nombre_ok = _filled(user_ctx_safe.get("nombre"))
     apellido_ok = _filled(user_ctx_safe.get("apellido_1"))
 
     user_flag = "with_user_contact" if (nombre_ok and apellido_ok) else "without_user_contact"
     address_flag = f.ADDR_HAS_ANY if (dirs > 0) else f.ADDR_NOT_ANY
-    derived = [user_flag, address_flag,principal_validation]
-
+    derived = [user_flag, address_flag] 
+    if principal_validation:
+        derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)
     flags = merge_flags(flags, derived, flags_updates)
 
@@ -201,10 +211,7 @@ def run_turn(
         "pending_tool_calls": pdt or [],
     })
 
-    print(f'Ejecutando turno {session_id} ({canal}): {len(messages)} mensajes, context={context}, policy={policy}, flags={initial_state["flags"]}')
-    # print("[RUN] LLM window len:", len(messages))
-    # print("[RUN] First:", type(messages[0]).__name__)
-    # print("[RUN] Last:", type(messages[-1]).__name__)
+ 
 
     final_state: LGState = APP_GRAPH.invoke(
         initial_state,
