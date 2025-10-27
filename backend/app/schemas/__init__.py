@@ -60,6 +60,16 @@ from .help_request import (
     HelpRequestOut,
     HelpRequestsOut
 )
+from .prompt_block import (
+    PBKind,
+    MergeMode,
+    PromptBlockBase,
+    PromptBlockCreate,
+    PromptBlockUpdate,
+    PromptBlockOut,
+    PromptBlockQuery,
+    PromptLookupRequest,
+)
 
 __all__ = [
     "UserCreate",
@@ -128,5 +138,12 @@ __all__ = [
     "UnifiedSessionItem",
     "UnifiedSessionResponse",
     "HelpRequestsOut",
-
+    "PBKind",
+    "MergeMode",
+    "PromptBlockBase",
+    "PromptBlockCreate",
+    "PromptBlockUpdate",
+    "PromptBlockOut",
+    "PromptBlockQuery",
+    "PromptLookupRequest",
 ]

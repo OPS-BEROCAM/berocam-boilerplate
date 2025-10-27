@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 # CRUD / Schemas (create)
 from sqlalchemy.exc import IntegrityError
-from app.utils import send_email, generate_new_service_email
+from app.utils.utils import send_email, generate_new_service_email
 from app.schemas.cliente import ClienteConContactoCreate
 from app.schemas.direccion_cliente import DireccionClienteCreate
 from app.schemas.detalle_orden_servicio import DetalleOrdenServicioCreate

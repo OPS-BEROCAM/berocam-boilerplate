@@ -276,7 +276,7 @@ def get_session_messages(db: Session, session_id: UUID) -> list[ChatMessage]:
             ChatMessage.turn_index.asc(),
             ChatMessage.message_seq.asc(),
             ChatMessage.created_at.asc(),
-            ChatMessage.id.asc(),
+                
         )
     )
     return db.execute(stmt).scalars().all()

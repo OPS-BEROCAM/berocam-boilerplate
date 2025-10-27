@@ -27,8 +27,9 @@ class HelpRequestTools:
 
         # session/empresa desde el contexto (no confiamos en que el LLM los pase)
         # admite que el contexto venga como ids o como objetos
-        self.session_id: UUID = UUID(str(ctx["session_id"]))
-        self.empresa_id: UUID = UUID(str(ctx.get("empresa_id") or ctx["empresa"].id))
+
+        self.session_id: Optional[UUID] = ctx["session_id"]
+        self.empresa_id: Optional[UUID ]= ctx["empresa_id"] 
 
         # user_id del canal (puede ser None; igualmente se permite pasarlo en args)
         self.user_id: Optional[UUID] = ctx.get("user_id")
@@ -107,7 +108,8 @@ class HelpRequestTools:
                 "aliases": ["help_request_tool"],
                 "level": 1,
                 "priority": 0, 
-                "confirmation": False,    } 
+                "write": True,
+                "confirmation": True,    } 
         )
         return [request_help_tool]
 

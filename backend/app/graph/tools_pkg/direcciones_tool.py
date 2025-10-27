@@ -402,7 +402,7 @@ class AddressTools:
                 ],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
                 "level": 1,
-                "priority":1,
+                "priority":2,
                 "confirmation": True,
                 
             },

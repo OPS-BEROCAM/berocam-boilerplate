@@ -1,37 +1,91 @@
 #!/bin/bash
-cd ./backend/app
-mjml email-templates/src/*.mjml -o email-templates/build
+set -euo pipefail
 
-cd ../..
+# ---------------- helpers ----------------
+restore_tty() {
+  # Restaura la consola por si curses dejó el terminal “raro”
+  stty sane 2>/dev/null || true
+  tput rmcup 2>/dev/null || true
+  tput rs1   2>/dev/null || true
+}
 
-#Arranca backend en segundo plano
-echo
-lsof -ti :8000 | xargs kill -9 2>/dev/null
-lsof -ti :5173 | xargs kill -9 2>/dev/null
+kill_group() {
+  # kill_group <PID>  → mata todo el grupo (padre + hijos, p.ej. reloader y vite)
+  local pid="${1:-}"
+  [[ -z "$pid" ]] && return 0
+  local pgid
+  pgid="$(ps -o pgid= -p "$pid" | tr -d ' ' || true)"
+  if [[ -n "$pgid" ]]; then
+    kill -TERM -"${pgid}" 2>/dev/null || true
+    sleep 0.5
+    kill -KILL -"${pgid}" 2>/dev/null || true
+  else
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 0.5
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+}
 
+cleanup() {
+  echo
+  echo "🛑 Apagando procesos…"
+  [[ -n "${BACKEND_PID:-}"  ]] && kill_group "$BACKEND_PID"
+  [[ -n "${FRONTEND_PID:-}" ]] && kill_group "$FRONTEND_PID"
+  restore_tty
+}
+trap cleanup INT TERM EXIT
+
+# ---------------- proyecto ----------------
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+# Compilar MJML (ignorar si no hay plantillas)
+if [[ -d backend/app/email-templates/src ]]; then
+  ( cd backend/app && mjml email-templates/src/*.mjml -o email-templates/build ) || true
+fi
+
+# Matar procesos previos por puertos (best-effort)
+lsof -ti :8000 | xargs -r kill -9 2>/dev/null || true
+lsof -ti :5173 | xargs -r kill -9 2>/dev/null || true
+
+# Activar venv
 source venv/bin/activate
+
+# Backend
 cd backend
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000  --log-config logging.ini&
+mkdir -p logs
+LOG_FILE="$(pwd)/logs/backend_$(date +'%Y-%m-%d_%H-%M-%S').log"
+: > "$LOG_FILE"
+echo "📜 Guardando logs del backend en: $LOG_FILE"
+
+# Lanzar backend en su propio grupo y SIN stdin del TTY
+setsid bash -lc 'exec uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 >> "'"$LOG_FILE"'" 2>&1' </dev/null &
 BACKEND_PID=$!
+
 cd ..
 
-# Paso 2: Modificar/asegurar USE_REACT_BUILD=true en .env
-echo "⚙️  Asegurando USE_REACT_BUILD=true en .env..."
-
-if grep -q "GENERATE_OPEN_API=" .env; then
+# Ajuste .env
+if grep -q "^GENERATE_OPEN_API=" .env; then
   sed -i.bak 's/^GENERATE_OPEN_API=.*/GENERATE_OPEN_API=false/' .env
 else
   echo "GENERATE_OPEN_API=false" >> .env
 fi
-if grep -q "USE_REACT_BUILD=" .env; then
+if grep -q "^USE_REACT_BUILD=" .env; then
   sed -i.bak 's/^USE_REACT_BUILD=.*/USE_REACT_BUILD=false/' .env
 else
   echo "USE_REACT_BUILD=false" >> .env
 fi
-# Arranca frontend en segundo plano
-cd frontend
-npm run dev &
-FRONTEND_PID=$!
 
-# Espera a que ambos terminen (Ctrl+C mata ambos)
-wait $BACKEND_PID $FRONTEND_PID
+# Frontend (Vite) en su propio grupo y SIN stdin
+cd frontend
+setsid bash -lc 'exec npm run dev >/dev/null 2>&1' </dev/null &
+FRONTEND_PID=$!
+cd ..
+
+# -------- lnav en PRIMER PLANO (curses) --------
+# -t: tail-mode; cuando pulses Ctrl-C o 'q', lnav sale y se dispara el trap (cleanup)
+echo "🔍 Abriendo LNAV (Ctrl-C o 'q' para salir)…"
+lnav -t "$LOG_FILE"
+
+# Si lnav termina, el trap hará cleanup automáticamente
+exit 0

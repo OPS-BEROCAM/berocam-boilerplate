@@ -20,7 +20,7 @@ def _serialize_message(msg: BaseMessage) -> Dict[str, Any]:
     Soporta Human, AI (incl. tool_calls), System y ToolMessage.
     """
     base = {
-        "typ": msg.type,                  # "human" | "ai" | "system" | "tool" | ...
+        "type": msg.type,                  # "human" | "ai" | "system" | "tool" | ...
         "content": msg.content,
         "name": getattr(msg, "name", None),
         "additional_kwargs": getattr(msg, "additional_kwargs", {}) or {},

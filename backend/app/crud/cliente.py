@@ -81,6 +81,16 @@ class CRUDCliente:
             .all()
     
         )
+    
+    def get_principal_by_user_id(self, db: Session, user_id: UUID, empresa_id: UUID) -> Optional[Cliente]:
+        return (
+            db.query(Cliente)
+            .join(Cliente.contactos)
+            .filter(Contacto.user_id == user_id, Cliente.empresa_id == empresa_id, Cliente.is_principal==True)
+            .first()
+    
+        )
+    
     def dar_de_baja(db: Session, cliente: Cliente):
         cliente.fecha_baja = datetime.utcnow()
         db.commit()

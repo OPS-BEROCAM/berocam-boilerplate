@@ -1,31 +1,206 @@
-# app/gra    print(f"Tools Permitidas: %{permitidas} por los flags: {flags}")ph/make_tools.py
 from __future__ import annotations
 
 import importlib
 import logging
+from app.utils.logger import logger
 import pkgutil
-from typing import Any, Dict, List, Optional, Iterable, Callable
+import threading
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Iterable, Callable, Tuple
 from uuid import UUID
+
 from sqlalchemy.orm import Session
-import logging
+from typing import Union
+ 
+
 
 # Paquete donde residen los módulos de tools (cada módulo expone build_tools(ctx) -> List[Tool])
 TOOLS_PACKAGE = "app.graph.tools_pkg"
 
+# ============================================================
+# ============ CACHÉ GLOBAL: CATÁLOGO + BUILDERS ============
+# ============================================================
 
-# ---------------- Descubrimiento de módulos ----------------
+@dataclass(frozen=True)
+class ToolSpec:
+    """Entrada estática de catálogo para una Tool (sin instanciar)."""
+    name: str
+    module_name: str
+    metadata: Dict[str, Any]
+    # builder: recibe ctx del turno y devuelve la instancia real de la tool
+    builder: Callable[[Dict[str, Any]], Any]
 
-def _iter_modules(pkg_name: str):
-    """
-    Devuelve los nombres completos de los submódulos (archivos .py) dentro de pkg_name.
-    """
+# Caché thread-safe
+_CATALOG_LOCK = threading.RLock()
+_MODULES_CACHED: Optional[List[str]] = None
+_SPECS_CACHED: Optional[List[ToolSpec]] = None
+_META_BY_NAME: Optional[Dict[str, Dict[str, Any]]] = None  # para utilidades como is_confirmed
+
+
+# ============================================================
+# ================== UTILIDADES DE CATALÓGO ==================
+# ============================================================
+
+def _iter_module_names(pkg_name: str) -> List[str]:
+    """Lista nombres completos de submódulos (archivos .py) dentro de un paquete."""
     pkg = importlib.import_module(pkg_name)
-    for m in pkgutil.iter_modules(pkg.__path__, pkg.__name__ + "."):
-        if not m.ispkg:
-            yield m.name  # p.ej.: "app.graph.tools_pkg.upsert_drafts_tools"
+    return [m.name for m in pkgutil.iter_modules(pkg.__path__, pkg.__name__ + ".") if not m.ispkg]
 
 
-# ---------------- Helpers de flags y DNF ----------------
+def _tool_name(tool: Any) -> str:
+    """Extrae nombre lógico de la tool (name -> metadata['name'] -> nombre de clase)."""
+    for attr in ("name", "tool_name", "id"):
+        if hasattr(tool, attr) and getattr(tool, attr):
+            return str(getattr(tool, attr))
+    meta = getattr(tool, "metadata", {}) or {}
+    if isinstance(meta, dict) and meta.get("name"):
+        return str(meta["name"])
+    return getattr(tool, "__class__", type(tool)).__name__
+
+
+def _to_list(x) -> List[Any]:
+    return list(x) if isinstance(x, (list, tuple)) else ([] if x is None else [x])
+
+
+def _to_dnf(value) -> List[List[str]]:
+    """
+    Normaliza allow/forbid/policies (que a veces llegan como [], ["flag"] o [["a","b"]]) a DNF.
+    - []           -> []
+    - ["a"]        -> [["a"]]
+    - [["a"],["b"]]-> [["a"],["b"]]
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        return [[str(value)]]
+    if not value:
+        return []
+    # Si ya parece DNF (lista de listas)
+    if all(isinstance(v, list) for v in value):
+        return [[str(f) for f in conj] for conj in value]
+    # Si es lista plana de flags -> cada flag es una conjunción de 1 elemento
+    return [[str(v)] for v in value]
+
+
+def _extract_metadata(tool: Any) -> Dict[str, Any]:
+    """Metadata normalizada (tags/allow/forbid/policies en DNF; booleanos bien tipados)."""
+    raw = getattr(tool, "metadata", {}) or {}
+    meta: Dict[str, Any] = dict(raw)  # copia superficial
+
+    # Normaliza tags
+    tags = meta.get("tags", []) or []
+    meta["tags"] = [str(t) for t in (tags if isinstance(tags, (list, tuple)) else [tags])]
+
+    # Normaliza allow/forbid/policies (acepta 'policy' por compatibilidad)
+    allow = meta.get("allow", [])
+    forbid = meta.get("forbid", [])
+    policies = meta.get("policies", meta.get("policy", []))
+
+    meta["allow"] = _to_dnf(allow)
+    meta["forbid"] = _to_dnf(forbid)
+    meta["policies"] = _to_dnf(policies)
+
+    # Normaliza confirmation  
+    meta["confirmation"] = bool(meta.get("confirmation", "Runtime"))
+
+    # Nivel / prioridad si existen
+    if "level" in meta:
+        try:
+            meta["level"] = int(meta["level"])
+        except Exception:
+            pass
+    if "priority" in meta:
+        try:
+            meta["priority"] = int(meta["priority"])
+        except Exception:
+            pass
+
+    # Nombre lógico garantizado
+    if "name" not in meta or not meta["name"]:
+        meta["name"] = _tool_name(tool)
+
+    return meta
+
+
+def _ensure_catalog(logger: logging.Logger, *, force_reload: bool = False) -> List[ToolSpec]:
+    """
+    Construye UNA VEZ el catálogo estático:
+    - Descubre módulos con build_tools
+    - Ejecuta build_tools con ctx dummy para leer name/metadata (sin ligar contexto real)
+    - Crea un 'builder' por nombre que, con ctx REAL del turno, reconstruye y selecciona la tool correcta
+    """
+    global _MODULES_CACHED, _SPECS_CACHED, _META_BY_NAME
+    with _CATALOG_LOCK:
+        if _SPECS_CACHED is not None and not force_reload:
+            return _SPECS_CACHED
+
+        module_names = _iter_module_names(TOOLS_PACKAGE)
+        _MODULES_CACHED = module_names
+
+        specs: List[ToolSpec] = []
+        meta_by_name: Dict[str, Dict[str, Any]] = {}
+
+        # ctx dummy solo para introspección (NO debe atar estado)
+        dummy_ctx: Dict[str, Any] = {
+            "db": None,
+            "session_id": None,
+            "empresa_id": None,
+            "user_id": None,
+            "policy": {},
+            "flags": {},
+            "timezone": None,
+            "logger": logger,
+        }
+
+        for mod_name in module_names:
+            try:
+                mod = importlib.import_module(mod_name)
+            except Exception:
+                logger.exception("Error importando módulo de tools: %s", mod_name)
+                continue
+
+            if not hasattr(mod, "build_tools"):
+                logger.debug("Módulo %s sin build_tools(ctx); se ignora.", mod_name)
+                continue
+
+            try:
+                built = mod.build_tools(dummy_ctx)
+                tools_list = built if isinstance(built, list) else [built]
+            except Exception:
+                logger.exception("Error ejecutando build_tools (dummy) en %s", mod_name)
+                continue
+
+            # Crea builder por nombre
+            def make_builder(name: str, module_name: str) -> Callable[[Dict[str, Any]], Any]:
+                def _builder(ctx: Dict[str, Any]):
+                    try:
+                        _mod = importlib.import_module(module_name)
+                        _built = _mod.build_tools(ctx)
+                        _lst = _built if isinstance(_built, list) else [_built]
+                        for _t in _lst:
+                            if _tool_name(_t) == name:
+                                return _t
+                        return None
+                    except Exception:
+                        logger.exception("Error construyendo tool '%s' en %s", name, module_name)
+                        return None
+                return _builder
+
+            for t in tools_list:
+                name = _tool_name(t)
+                meta = _extract_metadata(t)
+                builder = make_builder(name, mod_name)
+                specs.append(ToolSpec(name=name, module_name=mod_name, metadata=meta, builder=builder))
+                meta_by_name[name] = meta
+
+        _SPECS_CACHED = specs
+        _META_BY_NAME = meta_by_name
+        return specs
+
+
+# ============================================================
+# ================== FILTRADO Y CLASIFICACIÓN ================
+# ============================================================
 
 def _has_flag_pred(flags: Any) -> Callable[[str], bool]:
     """
@@ -41,7 +216,6 @@ def _has_flag_pred(flags: Any) -> Callable[[str], bool]:
     raise TypeError("flags debe ser dict o colección de strings")
 
 
-
 def eval_dnf(dnf: List[List[str]], has_flag: Callable[[str], bool]) -> bool:
     """
     dnf: lista de listas (DNF). Cada sublista es un AND, la lista externa es OR.
@@ -51,27 +225,13 @@ def eval_dnf(dnf: List[List[str]], has_flag: Callable[[str], bool]) -> bool:
     return any(all(has_flag(flag) for flag in conj) for conj in dnf)
 
 
-def _tool_name(tool: Any) -> str:
+def _match_tags_meta(meta: Dict[str, Any], allow: set[str], deny: set[str]) -> bool:
     """
-    Extrae un nombre/ID amigable de la tool.
-    Prioriza: tool.name -> tool.metadata['name'] -> nombre de clase.
-    """
-    for attr in ("name", "tool_name", "id"):
-        if hasattr(tool, attr) and getattr(tool, attr):
-            return str(getattr(tool, attr))
-    meta = getattr(tool, "metadata", {}) or {}
-    if isinstance(meta, dict) and meta.get("name"):
-        return str(meta["name"])
-    return getattr(tool, "__class__", type(tool)).__name__
-
-
-def _match_tags(tool: Any, allow: set[str], deny: set[str]) -> bool:
-    """
-    Filtro por tags (opcionales) definidos en tool.metadata['tags'].
+    Filtro por tags (opcionales) definidos en metadata['tags'].
     - deny: si intersecta, se descarta.
     - allow: si se especifica, debe haber intersección para aceptar.
     """
-    tags = set((getattr(tool, "metadata", {}) or {}).get("tags", []) or [])
+    tags = set(meta.get("tags", []) or [])
     if deny and (tags & deny):
         return False
     if allow:
@@ -79,9 +239,12 @@ def _match_tags(tool: Any, allow: set[str], deny: set[str]) -> bool:
     return True
 
 
-def classify_tools(built_list: Iterable[Any], flags: Any, logger: Optional[logging.Logger] = None) -> tuple[List[Any], List[Any], List[Any]]:
+def classify_specs(
+    specs: Iterable[ToolSpec],
+    flags: Any
+) -> tuple[List[ToolSpec], List[ToolSpec], List[ToolSpec]]:
     """
-    Devuelve (permitidas, no_permitidas, obligadas) como listas de TOOLS (objetos).
+    Devuelve (permitidas, no_permitidas, obligadas) como listas de ToolSpec (no instanciadas).
     Reglas:
       - allow (DNF): si está vacío o ausente -> permitido por defecto.
       - forbid (DNF): si se cumple -> NO permitida (tiene prioridad).
@@ -89,12 +252,12 @@ def classify_tools(built_list: Iterable[Any], flags: Any, logger: Optional[loggi
     """
     has_flag = _has_flag_pred(flags)
 
-    permitidas: List[Any] = []
-    no_permitidas: List[Any] = []
-    obligadas: List[Any] = []
+    permitidas: List[ToolSpec] = []
+    no_permitidas: List[ToolSpec] = []
+    obligadas: List[ToolSpec] = []
 
-    for tool in built_list:
-        meta = getattr(tool, "metadata", {}) or {}
+    for spec in specs:
+        meta = spec.metadata or {}
         allow_dnf  = meta.get("allow", [])
         forbid_dnf = meta.get("forbid", [])
         policy_dnf = meta.get("policies", [])
@@ -104,21 +267,19 @@ def classify_tools(built_list: Iterable[Any], flags: Any, logger: Optional[loggi
         is_required = eval_dnf(policy_dnf, has_flag) if policy_dnf else False
 
         if is_forbid:
-            no_permitidas.append(tool)
+            no_permitidas.append(spec)
             continue
-
         if is_allowed:
-            permitidas.append(tool)
+            permitidas.append(spec)
             if is_required:
-                obligadas.append(tool)
-     
-    
+                obligadas.append(spec)
+
     return permitidas, no_permitidas, obligadas
 
 
-# ---------------- Constructor principal ----------------
-
-# ---------------- Constructor principal ----------------
+# ============================================================
+# ====================== make_tools ==========================
+# ============================================================
 
 def make_tools(
     *,
@@ -134,17 +295,33 @@ def make_tools(
     only_modules: Optional[List[str]] = None,   # p.ej. ["upsert_drafts_tools","orden_upsert_tool"]
     allow_tags: Optional[List[str]] = None,     # p.ej. ["read","write"]
     deny_tags: Optional[List[str]] = None,      # p.ej. ["admin"]
+    force_reload: bool = False,                 # hot-reload opcional en dev
 ):
     """
-    Descubre y carga tools desde todos los módulos de TOOLS_PACKAGE.
-    Devuelve: (permitidas, no_permitidas_nombres, obligadas)
-      - permitidas: lista de objetos Tool
-      - no_permitidas_nombres: lista de nombres (str) solo a modo informativo/log
-      - obligadas: lista de objetos Tool
-    """
-    logger = logger or logging.getLogger(__name__)
+    Descubre (una vez) y filtra tools basadas en metadata estática;
+    instancia solo las necesarias con el contexto REAL del turno.
 
-    # Contexto compartido para build_tools(ctx)
+    Devuelve: (permitidas, no_permitidas_nombres, obligadas)
+      - permitidas: lista de objetos Tool (instanciadas)
+      - no_permitidas_nombres: lista de nombres (str)
+      - obligadas: lista de objetos Tool (instanciadas)
+    """
+    specs = _ensure_catalog(logger, force_reload=force_reload)
+
+    # 1) Filtros por módulo y tags (sobre metadata, sin instanciar)
+    if only_modules:
+        only = set(only_modules)
+        specs = [s for s in specs if s.module_name.rsplit(".", 1)[-1] in only]
+
+    allow = set(allow_tags or [])
+    deny  = set(deny_tags  or [])
+    if allow or deny:
+        specs = [s for s in specs if _match_tags_meta(s.metadata, allow, deny)]
+
+    # 2) Clasificación por flags (sobre metadata, sin instanciar)
+    permitidas_specs, no_permitidas_specs, obligadas_specs = classify_specs(specs, flags)
+
+    # 3) Instanciación mínima: construir solo las seleccionadas
     ctx: Dict[str, Any] = {
         "db": db,
         "session_id": session_id,
@@ -156,70 +333,62 @@ def make_tools(
         "logger": logger,
     }
 
-    allow = set(allow_tags or [])
-    deny = set(deny_tags or [])
-
-    allowed_acc: List[Any] = []
-    forbidden_acc: List[Any] = []
-    mandatory_acc: List[Any] = []
-
-    # 1) Cargamos TODAS las tools de TODOS los módulos y aplicamos filtros por tags + dedupe
-    all_built: List[Any] = []
-    seen: set[str] = set()
-
-    for mod_name in _iter_modules(TOOLS_PACKAGE):
-        # Si se indicó only_modules, limitamos por nombre de archivo (sin el path)
-        # Si se indicó only_modules, limitamos por nombre de archivo (sin el path)
-        if only_modules and mod_name.rsplit(".", 1)[-1] not in only_modules:
-            continue
-
-        try:
-            mod = importlib.import_module(mod_name)
-        except Exception:
-            logger.exception("Error importando módulo de tools: %s", mod_name)
-            continue
-
-        if not hasattr(mod, "build_tools"):
-            logger.debug("Módulo %s sin build_tools(ctx); se ignora.", mod_name)
-            continue
-
-        try:
-            built = mod.build_tools(ctx)
-        except Exception:
-            logger.exception("Error ejecutando build_tools en %s", mod_name)
-            continue
-
-        if not built:
-            logger.debug("Módulo %s no devolvió tools.", mod_name)
-            continue 
-        
-            continue
-
-        built_list = built if isinstance(built, list) else [built]
-
-        for t in built_list:
-            # Filtro por tags
-            if not _match_tags(t, allow, deny):
+    def _instantiate(selected_specs: List[ToolSpec]) -> List[Any]:
+        out: List[Any] = []
+        seen: set[str] = set()
+        # Agrupar por módulo para amortizar llamadas si lo prefieres:
+        # aquí usamos el builder por spec (limpio y suficiente)
+        for spec in selected_specs:
+            if spec.name in seen:
                 continue
-            # Dedupe por nombre lógico
-            name = _tool_name(t)
-            if name in seen:
-                continue
-            seen.add(name)
-            all_built.append(t)
+            inst = spec.builder(ctx)
+            if inst is not None:
+                out.append(inst)
+                seen.add(spec.name)
+        return out
 
-    # 2) Clasificamos una sola vez sobre el conjunto agregado
-    permitidas, no_permitidas, obligadas = classify_tools(all_built, ctx["flags"])
+    permitidas = _instantiate(permitidas_specs)
+    obligadas  = _instantiate(obligadas_specs)
 
-    # 3) Logging amigable y retorno
-    def _names(lst: List[Any]) -> List[str]:
-        return [_tool_name(t) for t in lst]
+    def _names_tpl(lst: List[ToolSpec]) -> List[str]:
+        return [s.name for s in lst]
 
-    logger.debug("Tools permitidas: %s  flags=%s", _names(permitidas), ctx["flags"])
-    if no_permitidas:
-        logger.debug("Tools NO permitidas: %s", _names(no_permitidas))
-    if obligadas:
-        logger.debug("Tools obligadas: %s", _names(obligadas))
+    logger.debug("Tools permitidas: %s  flags=%s", _names_tpl(permitidas_specs), flags)
+    if no_permitidas_specs:
+        logger.debug("Tools NO permitidas: %s", _names_tpl(no_permitidas_specs))
+    if obligadas_specs:
+        logger.debug("Tools obligadas: %s", _names_tpl(obligadas_specs))
 
     # Por compatibilidad: devolvemos nombres para las no_permitidas
-    return permitidas, _names(no_permitidas), obligadas
+    return permitidas, _names_tpl(no_permitidas_specs), obligadas
+
+def _as_tool_name(x: Any) -> str | None:
+    """
+    Devuelve el nombre de la tool si existe, o None.
+    Acepta tanto strings como objetos con atributo `.name`.
+    """
+    if x is None:
+        return None
+    if isinstance(x, str):
+        return x
+    name = getattr(x, "name", None)
+    if isinstance(name, str):
+        return name
+    return str(x) if x else None
+
+
+def is_confirmed(tool_or_name: str | Any) -> bool:
+    """
+    Devuelve el modo de confirmación de la tool, siendo "Runtime" por defecto
+    Usa _META_BY_NAME indexado por nombre (str).
+         
+    """
+    name = _as_tool_name(tool_or_name)
+    if not name:
+        return "Runtime"
+
+    meta = (_META_BY_NAME or {}).get(name)
+    if not meta:
+        return "Runtime"
+
+    return not meta.get("confirmation", "Runtime")

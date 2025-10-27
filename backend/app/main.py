@@ -1,81 +1,47 @@
 import os
+import re
+import logging
 import sentry_sdk
+from uuid import uuid4
+
 from fastapi import FastAPI, Request
-from fastapi.routing import APIRoute    
-from fastapi.staticfiles import StaticFiles 
-from starlette.responses import FileResponse
+from fastapi.routing import APIRoute
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.openapi.utils import get_openapi
+from fastapi.openapi.docs import get_swagger_ui_html
 from starlette.middleware.cors import CORSMiddleware
+
+# ⚙️ Ajusta este import a tu módulo real de settings
 from app.core.config import settings
-from fastapi.openapi.docs import get_swagger_ui_html    
+
+# 🚀 Logger central (inicializa handlers y formato según .env)
+from app.utils.logger import logger
+from app.middleware.logging_middleware import AccessLogMiddleware
 
 from app.api.main import api_router
-from app.core.config import settings
-from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
-from fastapi.openapi.docs import get_swagger_ui_html
-from uuid import uuid4      
-from colorlog import ColoredFormatter
-import re
 
-import logging
-import sys
- 
+
 def custom_generate_unique_id(route: APIRoute):
     tag = route.tags[0] if route.tags else "default"
     return f"{tag}-{route.name}"
 
+
+# --- Sentry ---
 if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
     sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)
 
-#pp = FastAPI(
-#    title=settings.PROJECT_NAME,
-#    openapi_url=f"{settings.API_V1_STR}/openapi.json",
-#    generate_unique_id_function=custom_generate_unique_id,
-#)
-
-LOG_FORMAT = "%(log_color)s%(asctime)s [%(levelname)s]%(reset)s %(name)s: %(message)s"
-DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
-
-
-import colorama
-
-colorama.just_fix_windows_console()  # necesario en Windows
-
-log_colors = {
-    "DEBUG": "cyan",
-    "INFO": "white",
-    "WARNING": "yellow",
-    "ERROR": "red",
-    "CRITICAL": "bold_red",
-}
- 
-
-formatter = ColoredFormatter(
-    LOG_FORMAT,
-    datefmt=DATE_FORMAT,
-    log_colors=log_colors,
-    secondary_log_colors={},
-    style="%",
-    reset=True,
-)
-
-handler = logging.StreamHandler(sys.stdout)
-handler.setFormatter(formatter)
-
-logging.basicConfig(
-    level=logging.INFO,
-    handlers=[handler],
-)
-
-# Opcional: bajar el nivel de log de librerías ruidosas
+# 🔇 silenciar librerías ruidosas (ajusta a tu gusto)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
+
+# --- App ---
 if settings.GENERATE_OPEN_API:
     app = FastAPI(
         title=settings.PROJECT_NAME,
-        root_path= None,  # Esto permite que el OpenAPI funcione sin un prefijo de ruta
-        generate_unique_id_function=custom_generate_unique_id
+        root_path=None,  # OpenAPI sin prefijo
+        generate_unique_id_function=custom_generate_unique_id,
     )
 else:
     if settings.ENVIRONMENT == "local":
@@ -83,7 +49,7 @@ else:
             title=settings.PROJECT_NAME,
             generate_unique_id_function=custom_generate_unique_id,
             redoc_url=None,
-            docs_url=None,          
+            docs_url=None,
             open_api_url=None,
         )
 
@@ -94,51 +60,48 @@ else:
                 version="1.0.0",
                 routes=app.routes,
             )
-           # 🔐 Añadir esquema de seguridad Bearer (para botón Authorize)
+            # 🔐 Esquema de seguridad Bearer
             schema.setdefault("components", {}).setdefault("securitySchemes", {})["BearerAuth"] = {
                 "type": "http",
                 "scheme": "bearer",
-                "bearerFormat": "JWT"
+                "bearerFormat": "JWT",
             }
             schema["security"] = [{"BearerAuth": []}]
 
-             # 🔁 Actualizar tokenUrl dinámicamente según el dominio
+            # (opcional) actualizar tokenUrl dinámicamente
             try:
                 flows = schema["components"]["securitySchemes"]["OAuth2PasswordBearer"]["flows"]
                 flows["password"]["tokenUrl"] = f"/api/v1/{dominio}/login/access-token"
             except KeyError:
-                pass  # no hay esquema definido, o lo defines tú manualmente
+                pass
 
-            # 🔄 Actualizar todos los paths para incluir el domini  o
-            print(f"✅ OpenAPI generado para dominio: {dominio}")
+            logger.info("✅ OpenAPI generado para dominio", extra={"dominio": dominio})
             return JSONResponse(
                 content=schema,
                 headers={
                     "Cache-Control": "no-cache, no-store, must-revalidate",
                     "Pragma": "no-cache",
-                    "Expires": "0"
-                }
+                    "Expires": "0",
+                },
             )
 
         @app.get("/api/v1/{dominio}/docs", include_in_schema=False)
         async def swagger_ui_por_dominio(dominio: str):
             return get_swagger_ui_html(
                 openapi_url=f"/api/v1/{dominio}/openapi.json?nocache={uuid4()}",
-                title=f"Documentación API - {dominio}"
+                title=f"Documentación API - {dominio}",
             )
-
-         
     else:
         app = FastAPI(
-            title=settings.PROJECT_NAME,    
+            title=settings.PROJECT_NAME,
             redoc_url=None,
-            docs_url=None,          
+            docs_url=None,
             open_api_url=None,
-            generate_unique_id_function=custom_generate_unique_id
+            generate_unique_id_function=custom_generate_unique_id,
         )
 
 
-#CORS
+# --- CORS ---
 if settings.all_cors_origins:
     app.add_middleware(
         CORSMiddleware,
@@ -148,20 +111,20 @@ if settings.all_cors_origins:
         allow_headers=["*"],
     )
 
+# --- Ruta OpenAPI sin {dominio} cuando GENERATE_OPEN_API=True ---
 if settings.GENERATE_OPEN_API:
     @app.get("/api/v1/openapi.json", include_in_schema=False)
-    async def custom_openapi_route(request: Request):
-        dominio_fijo = "pepe"  # Cambia esto si necesitas otro dominio
+    async def custom_openapi_route(_: Request):
+        dominio_fijo = "pepe"  # ajusta si necesitas otro dominio fijo
 
-        # 1. Generar el esquema original
-        openapi_schema = get_openapi(
+        schema = get_openapi(
             title=app.title,
             version="1.0.0",
             routes=app.routes,
         )
 
-        # 3. Eliminar el parámetro de ruta "dominio" en cada método
-        for path_item in openapi_schema["paths"].values():
+        # Eliminar parámetro de ruta "dominio"
+        for path_item in schema["paths"].values():
             for method in path_item.values():
                 if "parameters" in method:
                     method["parameters"] = [
@@ -169,45 +132,49 @@ if settings.GENERATE_OPEN_API:
                         if not (p.get("name") == "dominio" and p.get("in") == "path")
                     ]
 
-        # 4. Eliminar el schema residual "Dominio" si existe en components
-        if "components" in openapi_schema:
-            schemas = openapi_schema["components"].get("schemas", {})
+        # Eliminar schema residual "Dominio" si existe
+        if "components" in schema:
+            schemas = schema["components"].get("schemas", {})
             if "Dominio" in schemas:
                 del schemas["Dominio"]
-        print("🚀 OpenAPI generado con dominio fijo:", dominio_fijo )
-        return JSONResponse(openapi_schema)
 
-# API
+        logger.info("🚀 OpenAPI generado con dominio fijo", extra={"dominio_fijo": dominio_fijo})
+        return JSONResponse(schema)
+
+# --- API routers ---
 if settings.GENERATE_OPEN_API:
-    print("🚀Generando OpenAPI")
-    app.include_router(api_router,  responses={404: {"description": "Not found"}})
-    
-else:   
+    logger.info("🚀 Generando OpenAPI (modo estático)")
+    app.include_router(api_router, responses={404: {"description": "Not found"}})
+else:
     app.include_router(api_router, prefix="/api/v1/{dominio}", responses={404: {"description": "Not found"}})
     if app.openapi_url is not None:
-       print(f"🚀OpenAPI en: {app.openapi_url}, se usará el prefijo"+"/api/v1/{dominio} para las rutas")
+        logger.info("🚀 OpenAPI habilitado", extra={"openapi_url": app.openapi_url, "prefijo": "/api/v1/{dominio}"})
     else:
-       print("🚀No se expone OpenAPI, se usará el prefijo /api/v1/{dominio} para las rutas y no se generará el esquema OpenAPI")
+        logger.info(
+            "🚀 OpenAPI no expuesto",
+            extra={"detalle": "Se usa prefijo /api/v1/{dominio} en rutas sin generar esquema OpenAPI"},
+        )
 
-# SERVIR FRONTEND REACT SPA CONDICIONALMENTE
+# --- Middleware de acceso (logs de request/response) ---
+app.add_middleware(AccessLogMiddleware)
+
+# --- Servir frontend React SPA (si procede) ---
 if settings.USE_REACT_BUILD:
-
-    API_PREFIX_RE = re.compile(r"^/api(?:/|$)", re.IGNORECASE)  
+    API_PREFIX_RE = re.compile(r"^/api(?:/|$)", re.IGNORECASE)
 
     current_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_path = os.path.abspath(os.path.join(current_dir, "..", "..", "frontend", "dist"))
     assets_path = os.path.join(frontend_path, "assets")
 
-    # Asegúrate de que la ruta existe (y lanza un error más claro si no)
     if not os.path.exists(frontend_path):
         raise RuntimeError(f"❌ No se encontró el directorio frontend/dist en {frontend_path}")
-    
+
     app.mount("/assets", StaticFiles(directory=assets_path, html=True), name="assets")
-    
+
     @app.get("/")
     @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_spa(request: Request, full_path: str):
+    async def serve_spa(_: Request, full_path: str):
         index_file = os.path.join(frontend_path, "index.html")
-        print(f"🚀 Sirviendo SPA desde: {index_file}")
+        logger.info("🚀 Sirviendo SPA", extra={"index": index_file})
         return FileResponse(index_file)
-    
+

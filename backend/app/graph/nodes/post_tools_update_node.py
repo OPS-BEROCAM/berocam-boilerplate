@@ -45,6 +45,7 @@ from langchain_core.messages import AIMessage, ToolMessage, BaseMessage
 from app.graph.state_types import LGState
 from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _payload_dict
 from app.graph.confirm_flow import get_pending, canon
+from copy import deepcopy
 
 logger = logging.getLogger(__name__)
 
@@ -52,16 +53,16 @@ logger = logging.getLogger(__name__)
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
-        "type": "tool_call",
+        "type": "tool",
         "name": tool,
         "id": f"call_{uuid4().hex[:8]}",
-        "args": canon(args),
+        "args": canon(deepcopy(args)),
     }]
 
 
 def _clean_flags_after_confirm(flags: List[str]) -> List[str]:
     """Limpia flags de confirmación/parametrización tras confirmar o cancelar."""
-    return [f for f in flags if f not in ("confirmed", "needs_confirmation", "needs_params", "needs_proposal")]
+    return [f for f in flags if f not in ("confirmed", "needs_confirmation", "needs_params", "needs_proposal","decision_analysis")]
 
 
 def _capture_indication_from_payload(payload: Dict[str, Any], refs: Dict[str, Any], tool_name: str):
@@ -116,7 +117,7 @@ def _handle_generic_tool_error(
     else:
         # Mantener hint previo si ya existe; si no, crear uno genérico
         if not refs["pending_info"].get("hint"):
-            refs["pending_info"]["hint"] = "La operación no pudo completarse. Aporta los datos que faltan o propone otra ejecución."
+            refs["pending_info"]["hint"] = "La operación no pudo completarse. Aporta los datos que faltan o propon otra ejecución."
 
     # ask_spec / missing_fields orientan hacia needs_params
     ask_spec = p.get("ask_spec")
@@ -144,6 +145,55 @@ def _handle_generic_tool_error(
     return flags, refs
 
 
+def _exta_tool(
+    state: LGState,
+    name: str,
+    flags: List[str],
+    refs: Dict[str, Any],
+    payload: Dict[str, Any],
+    pending_tool_calls: List[Dict[str, Any]],
+) -> tuple[List[str], Dict[str, Any], List[Dict[str, Any]]]:
+    """
+    Manejo genérico de otras tools sin particularizar por tipo de herramienta:
+    No añade/normaliza argumentos según 'tool'; se limita a:
+      - needs_more_data  -> pasa a collecting en pending_info
+      - ok,error,alredy_current: limpiar pending info y flags
+      - require_confirmation: 
+    """
+    p = get_pending(state) or {}
+    st = (payload or {}).get("status")
+    tool = (payload or {}).get("tool") or p.get("tool")
+    args = (payload or {}).get("args") or p.get("args")
+
+    if st == "needs_more_data":
+        refs["pending_info"] = {
+             "stage": "collecting",
+             "tool": tool,
+             "args": canon(deepcopy(args)),
+        }
+    elif st in ["ok","error","already_current"]:
+        refs["pending_info"] = None
+        flags = _clean_flags_after_confirm(flags)
+        
+    elif st == "require_confirmation":
+        refs["pending_info"] = {
+             "stage": "confirm",
+             "tool": tool,
+             "args": canon(deepcopy(args)),
+      
+        }
+        if "needs_confirmation" in flags:
+            flags.append("needs_confirmation")
+
+    try:
+        _capture_indication_from_payload(payload, refs, name)
+    except Exception:
+        logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
+
+    return flags, refs, pending_tool_calls
+
+
+
 def _pt_confirm_tool(
     state: LGState,
     name: str,
@@ -161,46 +211,48 @@ def _pt_confirm_tool(
     """
     p = get_pending(state) or {}
     st = (payload or {}).get("status")
-    tool = (payload or {}).get("tool")
-    args = (payload or {}).get("args")
+    tool = (payload or {}).get("tool") or p.get("tool")
+    args = (payload or {}).get("args") or p.get("args")
 
     if st == "confirmed":
-        if isinstance(tool, str) and isinstance(args, dict) and args:
-            # Confirmación con propuesta explícita (tool+args) → ejecutar ya
-            pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
-            logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
-            refs["pending_info"] = None
-            flags = _clean_flags_after_confirm(flags)
-        elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-            # Confirmación referenciando propuesta guardada previamente
-            pending_tool_calls.extend(_inject_confirmed_tool(p["tool"], p["args"]))
-            refs["pending_info"] = None
-            flags = _clean_flags_after_confirm(flags)
-        else:
-            # Confirmación sin propuesta → pedir al LLM que emita revise (propuesta)
-            _ensure_pending_info_dict(refs)
-            refs["pending_info"]["hint"] = "Confirma qué tool del catálogo y con qué args quieres ejecutar."
-            if "needs_proposal" not in flags:
-                flags.append("needs_proposal")
-
+        print(f"ARGS:{args}")
+        pending_tool_calls = _inject_confirmed_tool(tool, args)
+        logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
+        refs["pending_info"] = None
+        flags = _clean_flags_after_confirm(flags)
+            
     elif st == "revised":
-        # El LLM propone tool+args pero NO ejecuta. Deja pending en stage=confirm
-        if isinstance(tool, str) and isinstance(args, dict):
-            refs["pending_info"] = {
-                "stage": "confirm",
-                "tool": tool,
-                "args": canon(args),
-            }
-            if "needs_confirmation" not in flags:
-                flags.append("needs_confirmation")
-            # Asegura que no quede needs_params si ahora ya hay propuesta completa
-            flags = [f for f in flags if f != "needs_params"]
-
+        refs["pending_info"] = {
+             "stage": "collecting",
+             "tool": tool,
+             "args": canon(deepcopy(args)),
+        }
     elif st == "cancelled":
         refs["pending_info"] = None
         flags = _clean_flags_after_confirm(flags)
 
-    # capturar 'message' si vino en el payload de confirm_tool
+
+    elif st == "continue":
+        refs["pending_info"] = {
+             "stage": "continue",
+             "tool": tool,
+             "args": canon(deepcopy(args)),
+      
+        }
+        if not "needs_confirmation" in flags:
+            flags.append("needs_confirmation")
+
+
+    elif st == "confirm":
+        refs["pending_info"] = {
+             "stage": "confirm",
+             "tool": tool,
+             "args": canon(deepcopy(args)),
+      
+        }
+        if not "needs_confirmation" in flags:
+            flags.append("needs_confirmation")
+
     try:
         _capture_indication_from_payload(payload, refs, name)
     except Exception:
@@ -210,12 +262,13 @@ def _pt_confirm_tool(
 
 
 def post_tools_update_node(state: LGState) -> Dict[str, Any]:
+    
     # Copias mutables del estado
     flags: List[str] = list(state.get("flags") or [])
     refs: Dict[str, Any] = dict(state.get("refs") or {})
     pending_tool_calls: List[Dict[str, Any]] = []
 
-    # ============================== FAST PATH ==================================
+    # ============================== FAST PATH: had_tool_messages==================================
     ltd = state.get("meta", {}).get("last_tool", {})
     if ltd.get("had_tool_messages"):
         name = (ltd.get("last_tool_name") or "")
@@ -258,11 +311,20 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                     except Exception:
                         logger.exception("[post_tools_update][fast] generic error mapping failed for %s", name)
 
+            
             # Capturar indicación genérica si la tool devolvió 'message'
             try:
                 _capture_indication_from_payload(payload, refs, name)
             except Exception:
                 logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
+
+            flags, refs, pending_tool_calls = _exta_tool(
+                state=state,
+                name=name,
+                flags=flags,
+                refs=refs,
+                payload=payload,
+                pending_tool_calls=pending_tool_calls)
 
         refs = _clear_last_turn_indication(refs)
         delta: Dict[str, Any] = {"flags": flags, "refs": refs, "meta": {"last_tool": {}}}
@@ -310,42 +372,18 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             continue
 
         if name == "confirm_tool":
-            p = get_pending(state) or {}
-            st = payload.get("status")
-            tool = payload.get("tool")
-            args = payload.get("args")
-
-            if st == "confirmed":
-                if isinstance(tool, str) and isinstance(args, dict) and args:
-                    pending_tool_calls.extend(_inject_confirmed_tool(tool, args))
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
-                    logger.info("post_tools_update: confirmed (fallback) with explicit proposal %s %s", tool, args)
-                elif p.get("stage") == "confirm" and p.get("tool") and p.get("args"):
-                    pending_tool_calls.extend(_inject_confirmed_tool(p["tool"], p["args"]))
-                    refs["pending_info"] = None
-                    flags = _clean_flags_after_confirm(flags)
-                else:
-                    _ensure_pending_info_dict(refs)
-                    refs["pending_info"]["hint"] = "Confirma qué tool del catálogo y con qué args quieres ejecutar."
-                    if "needs_proposal" not in flags:
-                        flags.append("needs_proposal")
-
-            elif st == "revised":
-                if isinstance(tool, str) and isinstance(args, dict):
-                    refs["pending_info"] = {
-                        "stage": "confirm",
-                        "tool": tool,
-                        "args": canon(args),
-                    }
-                    if "needs_confirmation" not in flags:
-                        flags.append("needs_confirmation")
-                    flags = [f for f in flags if f != "needs_params"]
-
-            elif st == "cancelled":
-                refs["pending_info"] = None
-                flags = _clean_flags_after_confirm(flags)
-
+            
+            flags, refs, ptc = _pt_confirm_tool(
+                state=state,
+                name=name,
+                flags=flags,
+                refs=refs,
+                payload=payload,
+                pending_tool_calls=pending_tool_calls,
+            )
+            if isinstance(ptc, list) and ptc:
+                pending_tool_calls = [ptc]
+            
         else:
             handler = POST_TOOL_HANDLERS.get(name)
             if handler:
@@ -367,6 +405,13 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                     except Exception:
                         logger.exception("[post_tools_update][scan] generic error mapping failed for %s", name)
 
+            flags, refs, pending_tool_calls = _exta_tool(
+                state=state,
+                name=name,
+                flags=flags,
+                refs=refs,
+                payload=payload,
+                pending_tool_calls=pending_tool_calls)
             try:
                 _capture_indication_from_payload(payload, refs, name)
             except Exception:

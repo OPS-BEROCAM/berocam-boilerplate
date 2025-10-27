@@ -294,41 +294,6 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     return _ret(flags_n, refs_n)
 
 
-# =========================================
-# Handler: confirm_tool (sistema / no write)
-# =========================================
-def on_confirm_tool(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Pliega el resultado de confirm_tool sin añadir argumentos:
-      - cancelled → limpia pending y flags
-      - revised   → pasa a collecting con tool/args nuevos; strip revalidará
-      - confirmed → marca 'confirmed'; strip permitirá la write si coincide tool+args
-    """
-    flags = list(flags or [])
-    refs = dict(refs or {})
-    status = (payload or {}).get("status")
-
-    state_view = {"refs": refs, "flags": flags}
-
-    if status == "cancelled":
-        clear_pending(state_view)
-        del_flag(state_view, "confirmed")
-        del_flag(state_view, "needs_confirmation")
-        del_flag(state_view, "needs_params")
-
-    elif status == "revised":
-        p = get_pending(state_view) or {}
-        new_tool = payload.get("tool", p.get("tool", ""))
-        new_args = payload.get("args", p.get("args", {}))
-        set_pending_collecting(state_view, new_tool, new_args, missing=[])
-        del_flag(state_view, "confirmed")
-
-    elif status == "confirmed":
-        add_flag(state_view, "confirmed")
-        add_flag(state_view, "needs_confirmation")
-        del_flag(state_view, "needs_params")
-
-    return _ret(flags, refs)
 
 
 # ===== Handlers de órdenes (sin inyección de argumentos) =====

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.servicio import Servicio
 from app.models.opcion_servicio import OpcionServicio
 from app.models.zona_geografica import ZonaGeografica
-
+from app.utils.logger import logger
 
 # ---------------------------
 # Helpers
@@ -174,7 +174,7 @@ def build_llm_catalog_readable(
         condiciones   = _nz(getattr(s, "condiciones_especiales", None)) or "—"
 
         bloque: List[str] = []
-        bloque.append("───────────────────────────────")
+        bloque.append("+-+")
         bloque.append(f"Servicio: {_nz(getattr(s, 'nombre', None))}  [svc_id: {getattr(s, 'id', '')}]")
         bloque.append(f"Descripción: {_nz(getattr(s, 'descripcion', None)) or '—'}")
         if vigencia:
@@ -206,5 +206,5 @@ def build_llm_catalog_readable(
         out_lines.extend(bloque)
 
     result = "\n".join(out_lines).rstrip() if out_lines else "No hay servicios activos."
-    print(result)  # imprime el catálogo completo generado
+    logger.info("CATALOGO:\n {results}", extra = {"topic":"service_cat"})
     return result

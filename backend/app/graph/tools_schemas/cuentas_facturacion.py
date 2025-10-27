@@ -42,17 +42,17 @@ class CreateClienteArgs(BaseModel):
     """
     model_config = ConfigDict(extra="forbid")
 
-    tipo_cliente: TipoCliente = Field(..., description="persona | empresa.")
-    nombre: Optional[str] = Field(None, max_length=120, description="Nombre o razón social (obligatorio según tipo).")
+    tipo_cliente: TipoCliente = Field(..., description="persona | empresa. obligatorio")
+    nombre: Optional[str] = Field(None, max_length=120, description="Nombre o razón social.")
     apellido_1: Optional[str] = Field(None, max_length=128, description="Primer apellido (obligatorio si persona).")
-    apellido_2: Optional[str] = Field(None, max_length=128, description="Segundo apellido (opcional).")
+    apellido_2: Optional[str] = Field(None, max_length=128, description="Segundo apellido (opcional, solo en persona).")
 
-    telefono: Optional[str] = Field(None, max_length=500, description="Teléfono de contacto (recomendado si factura oficial).")
+    telefono: Optional[str] = Field(None, max_length=500, description="Teléfono de contacto (obligatorio).")
     email: EmailStr = Field(..., description="Correo de contacto (obligatorio).")
 
-    factura_oficial: bool = Field(False, description="Si True, se emitirá factura oficial (requiere NIF).")
+    factura_oficial: bool = Field(False, description="Obligatorio. ¿Requiere facturación oficial? Si es True el tipo de documento fiscal y el documento fiscacl son obligatorios.")
     tipo_documento: Optional[str] = Field(None, max_length=120, description="Tipo de documento fiscal (ej. NIF/RNC).")
-    numero_documento: Optional[str] = Field(None, max_length=40, description="NIF/RNC (obligatorio si factura_oficial=True).")
+    numero_documento: Optional[str] = Field(None, max_length=40, description="NIF/RNC (obligatorio solo si factura_oficial=True).")
     
     sexo: Optional[str] = Field(None, max_length=40, description="Inferido del nombre, no preguntar al usuario")
     nacionalidad: Optional[str] = Field(None, max_length=120, description="Nacionalidad, preguntar amablemente si no está presente")

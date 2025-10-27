@@ -20,7 +20,8 @@ if TYPE_CHECKING:
     from .cliente import Cliente
     from .servicio import Servicio
     from .direccion_cliente import DireccionCliente
-    from .detalle_orden_servicio import DetalleOrdenServicio    
+    from .detalle_orden_servicio import DetalleOrdenServicio   
+    from .prompt_blocks import PromptBlock
     
 
 class Empresa(Base):
@@ -51,6 +52,11 @@ class Empresa(Base):
     ordenes: Mapped[List["OrdenServicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     help_requests: Mapped[list["HelpRequest"]] = relationship(back_populates="empresa")
+     # Relación con bloques de prompt
+    prompt_blocks: Mapped[list["PromptBlock"]] = relationship(
+        back_populates="empresa",
+        cascade="all, delete-orphan"
+    )
 
 # --- Configuración Meta ---
     whatsapp_phone_number_id: Mapped[str | None] = mapped_column(String, nullable=True)

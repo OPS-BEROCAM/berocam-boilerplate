@@ -1,0 +1,69 @@
+
+# app/models/prompt_block.py
+from __future__ import annotations
+
+from typing import Optional
+from uuid import uuid4, UUID
+from datetime import datetime
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Index
+from app.models.base import Base
+from typing import TYPE_CHECKING, List
+
+if TYPE_CHECKING:
+    # Importación solo para comprobación de tipos, evita referencia circular en tiempo de ejecución
+    from .empresa import Empresa
+
+
+# Valores válidos para tipo de bloque de prompt
+PB_KINDS = ("system_core", "style", "tactical", "service_catalog", "tools_catalog", "system_extra")
+
+class PromptBlock(Base):
+    """
+    Almacena un fragmento de prompt parametrizable por empresa y por locale.
+
+    Ejemplos de kind:
+      - system_core: reglas fijas del agente
+      - style: tono/comunicación
+      - tactical: heurísticas de decisión/actuación
+      - service_catalog: conocimiento del negocio del tenant
+      - tools_catalog: JSON de herramientas disponibles del tenant
+      - system_extra: añade reglas específicas sobre system_core
+
+    Lookup:
+      Si empresa_id = NULL → bloque base (genérico para todos los tenants)
+      Si empresa_id = X     → bloque específico de ese tenant
+    """
+    __tablename__ = "prompt_block"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+
+    # Tenant propietario del bloque (NULL = bloque base genérico)
+    empresa_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("empresa.id"), nullable=True)
+
+    # Tipo de bloque
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+
+    # Locale específico del bloque (ej. "es-DO", "es", None)
+    locale: Mapped[Optional[str]] = mapped_column(String(16))
+
+    # Permite versionado manual del bloque (por si hay rollback)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+    # Soft delete / vigencia sin perder histórico
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    # Contenido del bloque de prompt (texto o JSON según kind)
+    content: Mapped[str] = mapped_column()
+
+    # Auditoría
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    # Relación inversa con Empresa
+    empresa: Mapped[Optional["Empresa"]] = relationship(back_populates="prompt_blocks")
+
+    __table_args__ = (
+        # Índice optimizado para búsquedas por empresa/kind/locale/version
+        Index("IX_prompt_block_lookup", "empresa_id", "kind", "is_active", "locale", "version", "updated_at"),
+    )
