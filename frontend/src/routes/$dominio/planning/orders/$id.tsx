@@ -107,6 +107,47 @@ function Panel({
   )
 }
 
+/** Partes para "Cuenta de facturación" (tipo en negrita)
+ * Formato: tipo_cliente/nombre + (Persona -> apellido_1 apellido_2) | (Empresa -> numero_documento)
+ */
+const cuentaFacturacionParts = (c?: any) => {
+  if (!c) return { tipo: "", nombre: "—", extra: "" }
+  const tipo = String(c?.tipo_cliente ?? "").trim()
+  const nombre = (String(c?.nombre ?? "").trim() || "-")
+  const ap1 = String(c?.apellido_1 ?? "").trim()
+  const ap2 = String(c?.apellido_2 ?? "").trim()
+  const doc = String(c?.numero_documento ?? "").trim()
+  let extra = ""
+  let tipoCuenta = ""
+  if (tipo.toLowerCase() === "persona") {
+    tipoCuenta = "Persona"
+    extra = [ap1, ap2].filter(Boolean).join(" ")
+  } else if (tipo.toLowerCase() === "empresa") {
+    tipoCuenta = "Empresa"
+    extra = doc
+  }
+  return { tipoCuenta, nombre, extra }
+}
+
+function formatDireccion(d?: any): string {
+  if (!d) return "—"
+  const calleNum = [d?.calle, d?.numero_calle != null && d?.numero_calle !== "" ? String(d.numero_calle) : ""]
+    .filter(Boolean)
+    .join(" ")
+  const parts = [
+    calleNum,
+    d?.referencia,
+    d?.sector,
+    d?.poblacion,
+    d?.provincia,
+    d?.codigo_postal,
+  ]
+    .map((x) => (x ?? "").toString().trim())
+    .filter(Boolean)
+  return parts.length ? parts.join(", ") : (String(d?.etiqueta ?? "").trim() || "—")
+}
+
+
 function OrderDetailPage() {
   const { id } = DominioPlanningOrderDetailRoute.useParams()
   const navigate = useNavigate()
@@ -528,10 +569,10 @@ function OrderDetailPage() {
   }, [orden?.detalles])
 
   const opcionDeDetalle = (d: any) => {
-  if (d?.opcion_servicio) return d.opcion_servicio
-  const oid = opcionIdFromDetalle(d)
-  return oid ? opcionesById.get(oid) ?? null : null
-}
+    if (d?.opcion_servicio) return d.opcion_servicio
+    const oid = opcionIdFromDetalle(d)
+    return oid ? opcionesById.get(oid) ?? null : null
+  }
 
 
   // ---- Renders condicionales ----
@@ -550,7 +591,7 @@ function OrderDetailPage() {
     )
   }
 
-  const idShort = String(orden.id).slice(-6)
+  const cf = cuentaFacturacionParts((orden as any)?.cliente)
 
   return (
     <Container maxW="full" py={6}>
@@ -563,9 +604,23 @@ function OrderDetailPage() {
           gap={1}
         >
           <Box flex="1 1 auto">
-            <Heading size="lg" mb={1}>Orden #{idShort}</Heading>
+            <Heading size="lg" mb={1}>Orden {orden.id}</Heading>
             <Text color="fg.muted">
-              Cliente: {(orden as any)?.cliente?.nombre ?? "—"} · Dirección: {(orden as any)?.direccion?.etiqueta ?? "—"}
+              {/* Cuenta de facturación*/}
+              <Text as="span" textDecoration="underline">Cuenta de facturación:</Text>{" "}
+              {cf.tipoCuenta ? (
+                <>
+                  <Text as="span" fontWeight="bold">{cf.tipoCuenta}</Text>
+                  {` - ${cf.nombre}${cf.extra ? ` ${cf.extra}` : ""}`}
+                </>
+              ) : (
+                `${cf.nombre}${cf.extra ? ` ${cf.extra}` : ""}`
+              )}
+              <br />
+              <Text as="span" textDecoration="underline">
+                Dirección
+              </Text>
+              {`: ${formatDireccion((orden as any)?.direccion)}`}
             </Text>
           </Box>
 

@@ -328,7 +328,7 @@ export function ClienteModal({
       <Dialog.Positioner>
         <Dialog.Content maxW="6xl" bg="white">
           <Dialog.Header>
-            <Dialog.Title>{initialData ? "Editar Cliente" : "Nuevo Cliente"}</Dialog.Title>
+            <Dialog.Title>{initialData ? "Editar Cuenta de facturación" : "Nueva cuenta de facturación"}</Dialog.Title>
           </Dialog.Header>
 
           {!isOpen ? (
@@ -435,7 +435,7 @@ export function ClienteModal({
 
                     {/* Factura oficial obligatoria */}
                     <Field.Root>
-                      <Field.Label>Factura oficial obligatoria</Field.Label>
+                      <Field.Label>Factura oficial</Field.Label>
                       <Controller
                         name="factura_oficial"
                         control={control}

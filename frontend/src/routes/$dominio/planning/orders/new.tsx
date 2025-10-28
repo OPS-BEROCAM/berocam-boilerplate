@@ -1,6 +1,6 @@
 // =============================
-// src/routes/$dominio/flanning/orders/new.tsx
-// Wizard: Usuario → Cliente → Dirección → Servicios → Agenda (+ modal asignación)
+// src/routes/$dominio/planning/orders/new.tsx
+// Wizard: Usuario → Cuenta de facturación → Dirección → Servicios → Agenda (+ modal asignación)
 // =============================
 
 import { createRoute, useNavigate } from "@tanstack/react-router"
@@ -8,7 +8,7 @@ import { DominioLayoutRoute } from "../../_layout"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   chakra, Box, Button, Container, Heading, HStack, VStack, Input, Spinner, Text,
-  Tabs, Table, Alert, Flex, Dialog
+  Tabs, Table, Alert, Flex, Dialog, Popover, Icon
 } from "@chakra-ui/react"
 import {
   UsersService,
@@ -25,6 +25,7 @@ import { Field } from "@/components/ui/field"
 import { useEffect, useMemo, useState } from "react"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useDominio } from "@/hooks/useDominio"
+import { FiChevronDown, FiSearch } from "react-icons/fi"
 
 const CSelect = chakra("select")
 type UUID = string
@@ -159,6 +160,152 @@ function pickServicioBase(lineas: Linea[], catalogoServicios: any[]): string {
 // para servicios activos (bool, 0/1,"0"/"1","true")
 const isActive = (v: any) => v === true || v === 1 || v === "1" || v === "true";
 
+// ============================
+// Seleccionable con búsqueda (selección única)
+// ============================
+function SearchableSelect({
+  label,
+  placeholder = "— Seleccionar —",
+  options,
+  value,
+  onChange,
+  minW = "260px",
+  disabled = false,
+  isLoading = false,
+}: {
+  label?: string
+  placeholder?: string
+  options: { id: string; descripcion: React.ReactNode; searchableText?: string }[]
+  value: string
+  onChange: (id: string) => void
+  minW?: string | number
+  disabled?: boolean
+  isLoading?: boolean
+}) {
+  const [query, setQuery] = useState("")
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return options
+    return options.filter((o) => {
+      const txt =
+        typeof o.descripcion === "string"
+          ? o.descripcion
+          : (o.searchableText || "")
+      return txt.toLowerCase().includes(q)
+    })
+  }, [query, options])
+
+  const selectedLabel = useMemo(
+    () => options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
+    [options, value]
+  )
+
+  return (
+    <Box minW={minW} whiteSpace="normal" opacity={disabled ? 0.6 : 1}>
+      {label ? (
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {label}
+        </Text>
+      ) : null}
+
+      <Popover.Root>
+        <Popover.Trigger disabled={disabled}>
+          <Button
+            variant="outline"
+            size="sm"
+            w="full"
+            disabled={disabled}
+            loading={isLoading}
+          >
+            <HStack w="full" justify="space-between">
+              <Text
+                color={selectedLabel ? "inherit" : "gray.500"}
+                css={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  display: "block",
+                  maxWidth: "calc(100% - 18px)",
+                }}
+              >
+                {selectedLabel || placeholder}
+              </Text>
+              <Icon as={FiChevronDown} />
+            </HStack>
+          </Button>
+        </Popover.Trigger>
+
+        <Popover.Positioner>
+          <Popover.Content w={{ base: "xs", sm: "sm", md: "md" }}>
+            <Popover.Body>
+              <HStack mb={2}>
+                <Icon as={FiSearch} />
+                <Input
+                  size="sm"
+                  placeholder="Buscar..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </HStack>
+
+              <Box maxH="240px" overflowY="auto" pr={1}>
+                {filtered.length === 0 ? (
+                  <Text color="gray.500" fontSize="sm">
+                    Sin resultados
+                  </Text>
+                ) : (
+                  filtered.map((opt) => (
+                    <Popover.CloseTrigger key={opt.id} asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        w="full"
+                        justifyContent="flex-start"
+                        onClick={() => onChange(opt.id)}
+                      >
+                        <HStack gap={2}>
+                          <Box
+                            w="10px"
+                            h="10px"
+                            borderRadius="full"
+                            borderWidth="1px"
+                            borderColor="gray.300"
+                            bg={String(opt.id) === String(value) ? "gray.700" : "transparent"}
+                          />
+                          <Text>{opt.descripcion}</Text>
+                        </HStack>
+                      </Button>
+                    </Popover.CloseTrigger>
+                  ))
+                )}
+              </Box>
+
+              <HStack mt={3} justify="space-between">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    onChange("")
+                    setQuery("")
+                  }}
+                >
+                  Limpiar
+                </Button>
+                <Popover.CloseTrigger asChild>
+                  <Button size="xs" variant="subtle">
+                    Hecho
+                  </Button>
+                </Popover.CloseTrigger>
+              </HStack>
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Popover.Root>
+    </Box>
+  )
+}
+
 export const DominioPlanningOrdersNewRoute = createRoute({
   path: "/planning/orders/new",
   getParentRoute: () => DominioLayoutRoute,
@@ -208,13 +355,13 @@ function OrderWizardPage() {
   const [userId, setUserId] = useState<string>("")
 
   // -------------------
-  // PASO 2: CLIENTE ligado al usuario
+  // PASO 2: Cuenta de facturación ligado al usuario
   // -------------------
   const {
-    data: clientesDeUsuario = [],
+    data: cuentasFacturacionDeUsuario = [],
     isFetching: fetchingClientes,
   } = useQuery({
-    queryKey: ["clientesByUser", userId],
+    queryKey: ["cuentasByUser", userId],
     enabled: !!userId,
     queryFn: ({ queryKey }) => {
       const _userId = queryKey[1] as string
@@ -225,9 +372,43 @@ function OrderWizardPage() {
   const [clienteId, setClienteId] = useState<string>("")
   const [clienteModalOpen, setClienteModalOpen] = useState(false)
 
+  // Helper: mismo formato que en la lista/detalle
+  const cuentaFacturacionLabel = (c: any) => {
+    const tipo = String(c?.tipo_cliente ?? "").trim()
+    const nombre = (String(c?.nombre ?? "").trim() || "-")
+    const ap1 = String(c?.apellido_1 ?? "").trim()
+    const ap2 = String(c?.apellido_2 ?? "").trim()
+    const doc = String(c?.numero_documento ?? "").trim()
+    const isPersona = tipo.toLowerCase() === "persona"
+    const isEmpresa = tipo.toLowerCase() === "empresa"
+    const extra = isPersona ? [ap1, ap2].filter(Boolean).join(" ") : (isEmpresa ? doc : "")
+    const text = `${tipo || "-"}\/${nombre}${extra ? ` ${extra}` : ""}`
+    const node = (
+      <>
+        <Text as="span" fontWeight="bold">{tipo || "—"}</Text>
+        {` - ${nombre}${extra ? ` ${extra}` : ""}`}
+      </>
+    )
+    return { node, search: text }
+  }
+
   // -------------------
   // PASO 3: DIRECCIÓN (por cliente)
   // -------------------
+  // === helper: dirección en formato bonito (igual que lista/detalle) ===
+  const formatDireccion = (d?: any) => {
+    if (!d) return "—"
+    const parts: string[] = []
+    if (d.calle) parts.push(`${d.calle}${d.numero_calle ? ` ${d.numero_calle}` : ""}`)
+    if (d.referencia) parts.push(d.referencia)
+    if (d.sector) parts.push(d.sector)
+    if (d.poblacion) parts.push(d.poblacion)
+    if (d.provincia) parts.push(d.provincia)
+    if (d.codigo_postal) parts.push(d.codigo_postal)
+    const composed = parts.join(", ")
+    return composed || d.etiqueta || "—"
+  }
+
   const {
     data: direcciones = [],
     isFetching: fetchingDirs,
@@ -620,12 +801,12 @@ function OrderWizardPage() {
   return (
     <Container maxW="full" pb={6}>
       <Heading size="lg" mb={2}>Nueva Orden</Heading>
-      <Text mb={4}>Usuario → Cliente → Dirección → Servicios → Agenda.</Text>
+      <Text mb={4}>Usuario → Cuenta de facturación → Dirección → Servicios → Agenda.</Text>
 
       <Tabs.Root defaultValue="usuario" variant="subtle">
         <Tabs.List>
           <Tabs.Trigger value="usuario">Usuario</Tabs.Trigger>
-          <Tabs.Trigger value="cliente" disabled={!userId}>Cliente</Tabs.Trigger>
+          <Tabs.Trigger value="cliente" disabled={!userId}>Cuenta de facturación</Tabs.Trigger>
           <Tabs.Trigger value="direccion" disabled={!clienteId}>Dirección</Tabs.Trigger>
           <Tabs.Trigger value="servicios" disabled={!clienteId || !direccionId}>Servicios</Tabs.Trigger>
           <Tabs.Trigger
@@ -648,69 +829,79 @@ function OrderWizardPage() {
                     : "Error cargando usuarios."}
                 </Alert.Description>
               </Alert.Root>
-            ) : loadingUsuarios ? (
-              <Spinner />
             ) : (
               <>
                 <Heading size="sm" mb={2}>Seleccionar usuario</Heading>
                 <HStack gap={2} wrap="wrap">
-                  <CSelect
+                  <SearchableSelect
+                    placeholder="— Seleccionar —"
+                    options={usuarios.map((u: any) => ({
+                      id: String(u.id),
+                      descripcion: u.full_name ?? u.name ?? u.email ?? u.username ?? String(u.id),
+                    }))}
                     value={userId}
-                    onChange={(e) => {
-                      setUserId(e.target.value)
+                    onChange={(id) => {
+                      setUserId(id)
                       setClienteId("")
                       setDireccionId("")
                     }}
-                    maxW="xs"
-                  >
-                    <option value="">— Seleccionar —</option>
-                    {usuarios.map((u: any) => (
-                      <option key={u.id} value={u.id}>
-                        {u.full_name ?? u.name ?? u.email ?? u.username ?? u.id}
-                      </option>
-                    ))}
-                  </CSelect>
-                  <Button variant="subtle" onClick={() => setUserId("")}>Limpiar</Button>
+                    minW="320px"
+                    disabled={!!errorUsuarios}
+                    isLoading={loadingUsuarios}
+                  />
+                  <Button variant="subtle" onClick={() => {
+                    setUserId("")
+                    setClienteId("")
+                    setDireccionId("")
+                  }}>
+                    Limpiar
+                  </Button>
                 </HStack>
               </>
             )}
           </Box>
         </Tabs.Content>
 
-        {/* Paso 2: Cliente */}
+        {/* Paso 2: Cuenta de Facturación */}
         <Tabs.Content value="cliente">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             {!userId ? (
               <Text>Selecciona un usuario primero.</Text>
             ) : (
               <>
-                <Heading size="sm" mb={2}>Cliente del usuario</Heading>
+                <Heading size="sm" mb={2}>Cuenta de facturación del usuario</Heading>
                 {fetchingClientes ? (
                   <Spinner />
-                ) : clientesDeUsuario.length > 0 ? (
+                ) : (cuentasFacturacionDeUsuario as any[]).length > 0 ? (
                   <HStack gap={2} wrap="wrap" mb={3}>
-                    <CSelect
+                    <SearchableSelect
+                      placeholder="— Seleccionar —"
+                      options={(cuentasFacturacionDeUsuario as any[]).map((c: any) => {
+                        const { node, search } = cuentaFacturacionLabel(c)
+                        return {
+                          id: String(c.id),
+                          descripcion: node,
+                          searchableText: search,
+                        }
+                      })}
                       value={clienteId}
-                      onChange={(e) => {
-                        setClienteId(e.target.value)
+                      onChange={(id) => {
+                        setClienteId(id)
                         setDireccionId("")
                       }}
-                      maxW="xs"
-                    >
-                      <option value="">— Seleccionar —</option>
-                      {clientesDeUsuario.map((c: any) => (
-                        <option key={c.id} value={c.id}>
-                          {c.nombre ?? c.numero_documento ?? c.email ?? c.id}
-                        </option>
-                      ))}
-                    </CSelect>
-                    <Button variant="subtle" onClick={() => setClienteId("")}>Limpiar</Button>
-                    <Button onClick={() => setClienteModalOpen(true)}>Nuevo cliente…</Button>
+                      minW="360px"
+                      disabled={fetchingClientes}
+                    />
+                    <Button variant="subtle" onClick={() => {
+                      setClienteId("")
+                      setDireccionId("")
+                    }}>Limpiar</Button>
+                    <Button onClick={() => setClienteModalOpen(true)}>Nueva cuenta de facturación…</Button>
                   </HStack>
                 ) : (
                   <HStack gap={3}>
-                    <Text color="fg.muted">Este usuario aún no tiene clientes asociados.</Text>
-                    <Button onClick={() => setClienteModalOpen(true)}>Nuevo cliente…</Button>
+                    <Text color="fg.muted">Este usuario aún no tiene cuentas de facturación asociadas.</Text>
+                    <Button onClick={() => setClienteModalOpen(true)}>Nueva cuenta de facturación…</Button>
                   </HStack>
                 )}
 
@@ -719,7 +910,7 @@ function OrderWizardPage() {
                   onClose={() => {
                     setClienteModalOpen(false)
                     if (userId) {
-                      qc.invalidateQueries({ queryKey: ["clientesByUser", userId] })
+                      qc.invalidateQueries({ queryKey: ["cuentasByUser", userId] })
                     }
                   }}
                 />
@@ -740,14 +931,18 @@ function OrderWizardPage() {
                   <Spinner />
                 ) : (
                   <HStack gap={2} wrap="wrap" mb={3}>
-                    <CSelect value={direccionId} onChange={(e) => setDireccionId(e.target.value)} maxW="xs">
-                      <option value="">— Seleccionar —</option>
-                      {direcciones.map((d: any) => (
-                        <option key={d.id} value={d.id}>
-                          {d.etiqueta ?? d.calle ?? d.id}
-                        </option>
-                      ))}
-                    </CSelect>
+                    <SearchableSelect
+                      placeholder="— Seleccionar —"
+                      options={(direcciones as any[]).map((d: any) => ({
+                        id: String(d.id),
+                        descripcion: formatDireccion(d),
+                        searchableText: formatDireccion(d),
+                      }))}
+                      value={direccionId}
+                      onChange={(id) => setDireccionId(id)}
+                      minW="360px"
+                    />
+
                     <Button variant="subtle" onClick={() => setDireccionId("")}>Limpiar</Button>
                   </HStack>
                 )}
@@ -1105,6 +1300,7 @@ function LineaPicker({
   const [servicioId, setServicioId] = useState<string>("")
   const [opcionId, setOpcionId] = useState<string>("")
   const [opciones, setOpciones] = useState<any[]>([])
+  const [loadingOpciones, setLoadingOpciones] = useState<boolean>(false)
   const [cantidad, setCantidad] = useState<number>(1)
   const [descripcion, setDescripcion] = useState<string>("")
   const [precioUnitario, setPrecioUnitario] = useState<number>(0)
@@ -1132,22 +1328,25 @@ function LineaPicker({
     setOpcionId("")
     setOpciones([])
     if (!servicioId) return
-    ; (async () => {
-      try {
-        const data = await OpcionesServicioService
-          .opcionesServicioListarOpcionesPorServicio(servicioId)
-        const arr = Array.isArray(data) ? data : []
+      ; (async () => {
+        try {
+          setLoadingOpciones(true)
+          const data = await OpcionesServicioService
+            .opcionesServicioListarOpcionesPorServicio(servicioId)
+          const arr = Array.isArray(data) ? data : []
 
-        if (!cancel) {
-          setOpciones(arr)
-          if (initialOpcionId && arr.some((o: any) => String(o.id) === String(initialOpcionId))) {
-            setOpcionId(String(initialOpcionId))    // <-- preselección real
+          if (!cancel) {
+            setOpciones(arr)
+            if (initialOpcionId && arr.some((o: any) => String(o.id) === String(initialOpcionId))) {
+              setOpcionId(String(initialOpcionId))    // <-- preselección real
+            }
           }
+        } catch {
+          if (!cancel) setOpciones([])
+        } finally {
+          if (!cancel) setLoadingOpciones(false)
         }
-      } catch {
-        if (!cancel) setOpciones([])
-      }
-    })()
+      })()
     return () => { cancel = true }
   }, [servicioId, initialOpcionId])
 
@@ -1156,16 +1355,17 @@ function LineaPicker({
       {/* IZQUIERDA: Servicio + Opción + Detalles */}
       <HStack gap={2} flex="1" minW={0}>
         <VStack align="stretch" gap={1} w="260px" flexShrink={0}>
-          {/* Servicio */}
-          <CSelect
+          {/* Servicio (Searchable) */}
+          <SearchableSelect
+            placeholder="— Seleccionar servicio —"
+            options={(servicios ?? []).map((s: any) => ({
+              id: String(s.id),
+              descripcion: s.nombre ?? String(s.id),
+            }))}
             value={servicioId}
-            onChange={(e) => setServicioId(e.target.value)}
-          >
-            <option value="">— Seleccionar servicio —</option>
-            {(servicios ?? []).map((s: any) => (
-              <option key={s.id} value={s.id}>{s.nombre}</option>
-            ))}
-          </CSelect>
+            onChange={(id) => setServicioId(id)}
+            minW="260px"
+          />
 
           {/* Texto informativo del servicio (solo si no hay opción elegida) */}
           {servicioSeleccionado && !opcionId && servicioRepText(servicioSeleccionado) && (
@@ -1173,21 +1373,23 @@ function LineaPicker({
               {servicioRepText(servicioSeleccionado)}
             </Text>
           )}
-          {/* selector de opción/tramo si el servicio tiene opciones */}
+
+          {/* Selector de opción/tramo si el servicio tiene opciones */}
           {opciones.length > 0 && (
             <>
-              <CSelect
+              <SearchableSelect
+                placeholder="— Seleccionar opción/tramo —"
+                options={(opciones ?? []).map((o: any) => ({
+                  id: String(o.id),
+                  descripcion: `${o.descripcion ?? o.nombre ?? o.id}${o?.activo === false ? " · (inactiva)" : ""}`,
+                }))}
                 value={opcionId}
-                onChange={(e) => setOpcionId(e.target.value)}
-              >
-                <option value="">— Seleccionar opción/tramo —</option>
-                {opciones.map((o: any) => (
-                  <option key={o.id} value={o.id}>
-                    {o.descripcion ?? o.nombre ?? o.id}
-                    {o?.activo === false ? " · (inactiva)" : ""}
-                  </option>
-                ))}
-              </CSelect>
+                onChange={(id) => setOpcionId(id)}
+                minW="260px"
+                disabled={opciones.length === 0}
+                isLoading={loadingOpciones}
+              />
+
               {opciones.length > 0 && !opcionId && (
                 <Text fontSize="xs" color="fg.muted">
                   Selecciona un tramo/opción para poder añadir el servicio.
