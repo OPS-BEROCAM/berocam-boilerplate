@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.graph.state_types import LGState
 from app.graph.utils.llm_ctx import get_user_ctx
+from app.graph.utils.orders_ctx import build_orders_ctx
+
 from app.graph.flags import derive_flags_from_db, merge_flags, VALID_FLAGS as f
 from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
@@ -134,7 +136,15 @@ def run_turn(
     refs_n["user_ctx"]=user_ctx
     refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
 
-    #rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "") Lo incorporará llm_node
+    # órdenes vigentes (no canceladas, no vencidas) con TODAS sus asignaciones futuras
+    refs_n.setdefault("orders_ctx", {})
+    refs_n["orders_ctx"]["orders"] = build_orders_ctx(
+        db=db,
+        empresa_id=str(empresa_id),
+        user_id=str(user_id),
+    )
+        
+    #rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
     rolling_summary = ""
 
     # Construir messages que verá el LLM

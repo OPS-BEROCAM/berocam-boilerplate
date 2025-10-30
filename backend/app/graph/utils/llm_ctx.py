@@ -84,6 +84,16 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
              },
          "caps":{}
     },
+    # Espera que state.refs.orders_ctx sea un dict con {"orders": [...]}
+    "orders": {
+        "path": ["refs", "orders_ctx"],
+        "keys": [
+            "orders",   # lista de órdenes no vencidas (cada una con sus asignaciones futuras)
+        ],
+        "caps": {
+            "orders": 12,  # limitar número de órdenes expuestas al LLM
+        },
+    },
     # "agenda": {...},  # ejemplo para añadir más dominios
 }
 
