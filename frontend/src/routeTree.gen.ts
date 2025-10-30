@@ -30,6 +30,7 @@ import { Route as DominioPlanningCalendarImport } from './routes/$dominio/planni
 import { Route as DominioPlanningAvailabilityImport } from './routes/$dominio/planning/availability'
 import { Route as DominioPlanningAssignmentModalImport } from './routes/$dominio/planning/AssignmentModal'
 import { Route as DominioChatMonitorImport } from './routes/$dominio/chat/monitor'
+import { Route as DominioAccionesResultadoImport } from './routes/$dominio/acciones/resultado'
 import { Route as DominioPlanningOrdersIndexImport } from './routes/$dominio/planning/orders/index'
 import { Route as DominioPlanningOrdersNewImport } from './routes/$dominio/planning/orders/new'
 import { Route as DominioPlanningOrdersIdImport } from './routes/$dominio/planning/orders/$id'
@@ -133,6 +134,11 @@ const DominioChatMonitorRoute = DominioChatMonitorImport.update({
   getParentRoute: () => rootRoute,
 } as any)
 
+const DominioAccionesResultadoRoute = DominioAccionesResultadoImport.update({
+  path: '/$dominio/acciones/resultado',
+  getParentRoute: () => rootRoute,
+} as any)
+
 const DominioPlanningOrdersIndexRoute = DominioPlanningOrdersIndexImport.update(
   {
     path: '/$dominio/planning/orders/',
@@ -198,6 +204,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioIndexImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/acciones/resultado': {
+      preLoaderRoute: typeof DominioAccionesResultadoImport
+      parentRoute: typeof rootRoute
+    }
     '/$dominio/chat/monitor': {
       preLoaderRoute: typeof DominioChatMonitorImport
       parentRoute: typeof rootRoute
@@ -259,6 +269,7 @@ export const routeTree = rootRoute.addChildren([
   DominioSettingsEmpresaRoute,
   DominioSignupRoute,
   DominioIndexRoute,
+  DominioAccionesResultadoRoute,
   DominioChatMonitorRoute,
   DominioPlanningAssignmentModalRoute,
   DominioPlanningAvailabilityRoute,

@@ -40,6 +40,7 @@ from app.models.direccion_cliente import DireccionCliente
 from app.graph.flags import VALID_FLAGS as f
 
 from app.helpers.email import notify_operadores_orden_creada
+from app.helpers.scheduled_confirmation import schedule_pre_confirmation_on_create
 
 # ---------- Helper JSON-safe ----------
 from uuid import UUID
@@ -1290,6 +1291,12 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             notify_operadores_orden_creada(db, orden, echo=echo)
         except Exception:
             logger.exception("Error notificando operadores tras crear la orden %s", getattr(orden, "id", None))
+
+        # Programar confirmación (mayor de ahora o planificada-24h) con canal según origen
+        try:
+            schedule_pre_confirmation_on_create(db, orden)
+        except Exception:
+            logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
 
 
         return _jsonable({
