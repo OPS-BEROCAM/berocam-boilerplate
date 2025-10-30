@@ -28,7 +28,7 @@ export function ClientesPage() {
       <Flex justifyContent="space-between" alignItems="center" pt={12}>
        {/* <Heading size="lg">Datos de clientes gestionados</Heading> */}
         <Button colorScheme="teal" onClick={abrirNuevoCliente}>
-          Nueva Cuenta
+          Nueva Cuenta de facturación
         </Button>
       </Flex>
 

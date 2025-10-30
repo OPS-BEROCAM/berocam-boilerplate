@@ -165,15 +165,6 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
         _remove_flag(flags_n, f.ADDR_NOT_ANY)
 
-        # --- CAMBIO MÍNIMO: propagar selección de cliente desde la dirección ---
-        cid = add_ctx.get("selected_client_id")
-        if cid:
-            refs_n.setdefault("client_ctx", {})
-            refs_n["client_ctx"]["selected_client_id"] = str(cid)
-            _add_flag(flags_n, f.CLIENT_SELECTED)
-            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
-        # ----------------------------------------------------------------------
-
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
@@ -186,7 +177,6 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             _add_flag(flags_n, f.ADDR_NOT_ANY)
 
     return _ret(flags_n, refs_n)
-
 
 
 def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -354,6 +344,7 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, "pending_confirmation")
             _remove_flag(flags_n, "awaiting_user_input")
             _add_flag(flags_n, "orden_creada")
+            _add_flag(flags_n, "client_available")
             _add_flag(flags_n, "address_available")
             _add_flag(flags_n, "order_available")
 
@@ -422,6 +413,12 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         if not isinstance(container, dict):
             return
 
+        if container.get("draft_cliente"):
+                    refs_n["draft_cliente"] = container["draft_cliente"]
+                    _add_flag(flags_n, "client_available")
+        if container.get("draft_direccion"):
+            refs_n["draft_direccion"] = container["draft_direccion"]
+            _add_flag(flags_n, "address_available")
         # Solo orden + servicios
         if container.get("draft_orden"):
             refs_n["draft_orden"] = container["draft_orden"]
@@ -432,7 +429,11 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             refs_n["draft_servicios"] = ds
             _add_flag(flags_n, "order_available")
 
-        # Respeta set_flags genéricos que vengan del payload
+        sid = container.get("selected_direccion_id") or container.get("direccion_id")
+        if sid and "draft_direccion" not in refs_n:
+            refs_n["draft_direccion"] = {"id": str(sid)}
+            _add_flag(flags_n, "address_available")
+            
         for fl in (container.get("set_flags") or []):
             if isinstance(fl, str):
                 _add_flag(flags_n, fl)
@@ -472,7 +473,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, "awaiting_user_input")
 
             _add_flag(flags_n, "orden_creada")
-            # Estos flags reflejan el estado real tras crear la orden:
+            _add_flag(flags_n, "client_available")
             _add_flag(flags_n, "address_available")
             _add_flag(flags_n, "order_available")
 

@@ -21,7 +21,6 @@ from zoneinfo import ZoneInfo
 
 # CRUD / Schemas (create)
 from sqlalchemy.exc import IntegrityError
-from app.utils.utils import send_email, generate_new_service_email
 from app.schemas.cliente import ClienteConContactoCreate
 from app.schemas.direccion_cliente import DireccionClienteCreate
 from app.schemas.detalle_orden_servicio import DetalleOrdenServicioCreate
@@ -40,9 +39,14 @@ from app.models.direccion_cliente import DireccionCliente
 
 from app.graph.flags import VALID_FLAGS as f
 
+from app.helpers.email import notify_operadores_orden_creada
+from app.helpers.scheduled_confirmation import schedule_pre_confirmation_on_create
+
 # ---------- Helper JSON-safe ----------
 from uuid import UUID
 from datetime import datetime, date as _ddate, time as _dtime
+
+from app.utils import logger
 
 def _jsonable(o):
     """Convierte objetos no-JSON (date, time, datetime, UUID) a str; recursivo en dict/list."""
@@ -1284,18 +1288,16 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         }
 
         try:
-            email_to = "jesusvelasquezg@icloud.com"
-            texto_servicio = (
-                f"Orden {echo['orden']['id']} registrada para {echo['cliente'].get('nombre','')} "
-                f"{echo['cliente'].get('apellido_1','')} {echo['cliente'].get('apellido_2') or ''}. "
-                f"Programado: {echo['asignacion'].get('fecha','')} "
-                f"{echo['asignacion'].get('hora_inicio','')}. "
-                f"Dirección: {echo['direccion'].get('etiqueta') or ((echo['direccion'].get('calle') or '') + ' ' + str(echo['direccion'].get('numero_calle') or ''))}."
-            ).strip()
-            email_data = generate_new_service_email(email_to=email_to, texto_servicio=texto_servicio)
-            send_email(email_to=email_to, subject="Registro de solicitud de Servicio", html_content=email_data.html_content)
+            notify_operadores_orden_creada(db, orden, echo=echo)
         except Exception:
-            pass
+            logger.exception("Error notificando operadores tras crear la orden %s", getattr(orden, "id", None))
+
+        # Programar confirmación (mayor de ahora o planificada-24h) con canal según origen
+        try:
+            schedule_pre_confirmation_on_create(db, orden)
+        except Exception:
+            logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
+
 
         return _jsonable({
             "status": "ok",

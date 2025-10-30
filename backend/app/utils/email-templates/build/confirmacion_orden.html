@@ -1,0 +1,32 @@
+<!-- confirmacion_orden_simple.html -->
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Confirma tu orden #{{order_id}}</title>
+  </head>
+  <body style="font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:#111; line-height:1.4">
+    <h2 style="margin:0 0 8px">Confirma tu orden #{{order_id}}</h2>
+    <p style="margin:0 0 12px">
+      Tienes una orden pendiente de confirmar programada para
+      <strong>{{scheduled_at}}</strong>.
+    </p>
+    <p style="margin:0 0 16px">¿Puedes confirmar que te viene bien?</p>
+
+    <p style="margin:0 0 24px">
+      <a href="{{confirm_url}}"
+         style="display:inline-block;background:#16a34a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600">
+        Sí, confirmar
+      </a>
+    </p>
+    <p style="margin:0 0 24px">
+      <a href="{{cancel_url}}"
+         style="display:inline-block;background:#ef4444;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600">
+        No, cancelar
+      </a>
+    </p>
+    <p style="color:#555;font-size:13px">
+      Si no puedes en ese horario, responde a este correo y te ayudamos a reprogramarlo.
+    </p>
+  </body>
+</html>

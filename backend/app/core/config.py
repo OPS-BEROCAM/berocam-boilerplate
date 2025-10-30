@@ -1,12 +1,13 @@
 from __future__ import annotations
 import secrets
 import warnings
-from typing import Annotated, Any, Literal, Dict
+from typing import Annotated, Any, Literal, Dict, Optional
 
 from pydantic import (
     AnyUrl,
     BeforeValidator,
     EmailStr,
+    Field,
     HttpUrl,
     computed_field,
     model_validator,
@@ -86,12 +87,17 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = secrets.token_urlsafe(32)
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
+    BACKEND_URL: str = "http://localhost:8000"
     FRONTEND_HOST: str = "http://localhost:5173"
     ENVIRONMENT: Literal["local", "staging", "production"] = "local"
     USE_REACT_BUILD: bool = True
     GENERATE_OPEN_API: bool = False
     BACKEND_CORS_ORIGINS: Annotated[list[AnyUrl] | str, BeforeValidator(parse_cors)] = []
-
+    CRON_SECRET: str = Field(default="", env="CRON_SECRET")
+    CRON_DOMINIO: Optional[str] = Field(default=None, env="CRON_DOMINIO")
+    CRON_ENDPOINT_URL: Optional[str] = Field(default=None, env="CRON_ENDPOINT_URL")
+    DEBUG_EMAIL_COPY: Optional[str] = Field(default=None, env="DEBUG_EMAIL_COPY")
+    
     @computed_field  # type: ignore[prop-decorator]
     @property
     def all_cors_origins(self) -> list[str]:
