@@ -18,14 +18,14 @@ def _blank_to_none(v: Optional[str]) -> Optional[str]:
 # ---------- Listar ----------
 class ListClientesArgs(BaseModel):
     """Lista las cuentas de facturación (clientes) del usuario actual."""
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
 # ---------- Seleccionar ----------
 class SelectClienteArgs(BaseModel):
     """Selecciona una cuenta de facturación del usuario."""
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
     cliente_id: UUID = Field(..., description="ID de cliente a seleccionar.")
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
@@ -40,7 +40,7 @@ class CreateClienteArgs(BaseModel):
       - email obligatorio (formato válido)
       - factura_oficial=True  => numero_documento (NIF) obligatorio; teléfono recomendado (no obligatorio)
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
 
     tipo_cliente: TipoCliente = Field(..., description="persona | empresa. obligatorio")
     nombre: Optional[str] = Field(None, max_length=120, description="Nombre o razón social.")
@@ -99,7 +99,7 @@ class CreateClienteArgs(BaseModel):
     
 
 class UpdateClienteInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
 
     # --- Identificador ---
     cliente_id: UUID = Field(..., description="ID del cliente a actualizar.")
@@ -267,7 +267,7 @@ class ValidateClientePrincipalArgs(BaseModel):
     Valida la cuenta de facturación principal del usuario.
     No requiere argumentos: usa el contexto (user_id, empresa_id).
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 

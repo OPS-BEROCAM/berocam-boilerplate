@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from langchain_core.tools import StructuredTool
-
+from app.graph.flags import VALID_FLAGS as f
 # Args schema de la tool (Pydantic)
 from app.graph.tools_schemas.help_request import RequestHelpArgs  # → summary:str, kind: Literal['user_request','bot_issue'], user_id?:UUID
 
@@ -81,10 +81,10 @@ class HelpRequestTools:
         request_help_tool = StructuredTool.from_function(
             name="request_help_tool",
             description=(
-                "Registra una solicitud de contacto con una persona-"
-                "Invocar sólo cuando el usuario lo solicita o cuando tienes errores en la ejecución y no pudedes continuar"
-                "Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional). "
-                "session_id y empresa_id se toman del contexto."
+                "Registra una solicitud de contacto con una persona.  "
+                " Invocar sólo cuando el usuario lo solicita o cuando tienes errores en la ejecución y no puedes continuar"
+                " Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional). "
+                " session_id y empresa_id se toman del contexto."
             ),
             func=self._request_help,
             args_schema=RequestHelpArgs,
@@ -102,9 +102,9 @@ class HelpRequestTools:
                     "success_statuses": ["ok"],
                 },
                  
-                "allow": [],
+                "allow":[[[f.USR_HAS_DATA_CONTACT]]],
                 "forbid": [],  # p.ej. [["no_empresa_ctx"]]
-                "policies": [],
+                "policies": [[f.USR_HAS_DATA_CONTACT]],
                 "aliases": ["help_request_tool"],
                 "level": 1,
                 "priority": 0, 

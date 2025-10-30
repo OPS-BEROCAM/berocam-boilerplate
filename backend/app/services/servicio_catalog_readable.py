@@ -120,8 +120,8 @@ def build_llm_catalog_readable(
         "La cobertura de servicios puede ser distinta por zona; es necesaria la zona asociada a la dirección de servicio para tarificar.",
         "Las restricciones de cobertura indican zonas excluidas u horarios restringidos por zona.",
         "Las condiciones especiales deben considerarse en el cálculo de precios.",
-        "La regla de precio puede ir especificada por zona. Si no hay zona específica, aplica a todas las zonas de cobertura.",
-        "───────────────────────────────",
+        "La regla de precio puede ir especificada por zona. Si no hay zona específica, aplica a todas las zonas de cobertura. ",
+        "++",
     ]
     out_lines.extend(intro_lines)
 
@@ -179,7 +179,7 @@ def build_llm_catalog_readable(
         bloque.append(f"Descripción: {_nz(getattr(s, 'descripcion', None)) or '—'}")
         if vigencia:
             bloque.append(f"Vigencia: {vigencia}")
-        bloque.append(f"Restricciones de cobertura: {restricciones}")
+        bloque.append(f"Restricciones cobertura: {restricciones}")
         bloque.append(f"Condiciones especiales: {condiciones}")
 
         if opciones:

@@ -328,35 +328,35 @@ class AddressTools:
     # ---------- Exportación como tools ----------
 
     def as_tools(self) -> List[Any]:
-        list_tool = StructuredTool.from_function(
-            name="tool_list_user_addresses",
-            description="Obtiene las direcciones registradas para el usuario actual.",
-            func=self._list_addresses,
-            args_schema=ListDireccionesArgs,
-            tags=["address", "read"],
-            metadata={
-                "version": "v1",
-                "domain": "address",
-                "dedupe": {
-                    "enabled": True,
-                    "strategy": "address_list_v1",
-                    "scope": "user",
-                    "cooldown_seconds": 60,
-                    "success_statuses": ["ok"],
-                },
-                "allow": [["required_by_user"], [f.USR_HAS_DATA_CONTACT]],
-                "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
-                "policy":[[f.ADDR_NOT_SELECTED]],
-                "level": 1,
-                "priority": 0,
-                "confirmation": True,
-            },
-        )
+        # list_tool = StructuredTool.from_function(
+        #     name="tool_list_user_addresses",
+        #     description="Obtiene las direcciones registradas para el usuario actual. Usar sólo por demanda explícita del cliente.",
+        #     func=self._list_addresses,
+        #     args_schema=ListDireccionesArgs,
+        #     tags=["address", "read"],
+        #     metadata={
+        #         "version": "v1",
+        #         "domain": "address",
+        #         "dedupe": {
+        #             "enabled": True,
+        #             "strategy": "address_list_v1",
+        #             "scope": "user",
+        #             "cooldown_seconds": 60,
+        #             "success_statuses": ["ok"],
+        #         },
+        #         "allow": [["required_by_user"], [f.USR_HAS_DATA_CONTACT]],
+        #         "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
+        #         "policy":[[f.ADDR_NOT_SELECTED]],
+        #         "level": 1,
+        #         "priority": 0,
+        #         "confirmation": True,
+        #     },
+        # )
 
         select_tool = StructuredTool.from_function(
             name="tool_select_address",
             description=
-            "Es necesario invocarla cuando el usuario elige una dirección ya listada. "
+            "Es necesario invocarla para contratar si se reutiliza una de las direcciones registradas "
             "Debes buscar en llm_ctx.views.address.address_list el elemento al que se refiere "
             "y pasar su 'direccion_id'. NO crees una nueva si ya existe."
             "OBJETIVO RELACIONADO: Contratación de servicios, creación de ordenes, presupuestos...",
@@ -385,7 +385,7 @@ class AddressTools:
 
         create_tool = StructuredTool.from_function(
             name="tool_create_address",
-            description="Crea una nueva dirección y la asocia a la primera cuenta de facturación del usuario (prioriza principal si existe)." \
+            description="Crea una nueva dirección. Imprescindible para contratar si la dirección no estaba registrada previamente." \
             "Úsala SOLO si el usuario pide explícitamente crear una nueva o si no hay ninguna registrada."
             "OBJETIVO RELACIONADO: Contratación de servicios, creación de ordenes, presupuestos...",
             func=self._create_address,
@@ -396,9 +396,7 @@ class AddressTools:
                 "write": True,
                 "domain": "address",
                 "dedupe": {"enabled": False},
-                "allow": [
-                    [f.USR_HAS_DATA_CONTACT, f.ADDR_NOT_ANY],
-                    [f.USR_HAS_DATA_CONTACT, "ADDR_EXPLICIT_CREATE"],
+                "allow": [[f.USR_HAS_DATA_CONTACT]       
                 ],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
                 "level": 1,
@@ -410,7 +408,7 @@ class AddressTools:
 
         update_tool = StructuredTool.from_function(
             name="tool_update_address",
-            description="Permite actualizar loss datos una dirección previamente registrada. Debes seleccionar como argumento  direccion_id" \
+            description="Permite actualizar los datos una dirección previamente registrada. Debes seleccionar como argumento  direccion_id" \
             "al campo id del  llm_ctx.views.address.address_list que el cliente haya seleccionado.",
 
             func=self._update_address,
@@ -428,15 +426,15 @@ class AddressTools:
                     "cooldown_seconds": 30,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED]],
-                "forbid":[[f.ADDR_NOT_SELECTED]],
+                "allow": [[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_ANY],[f.USR_HAS_DATA_CONTACT,f.ADDR_HAS_SELECTED]],
+                "forbid":[],
                 "level": 1,         
                 "priority": 2,
                 "confirmation": True,
             },  
         )
 
-        return [ list_tool, select_tool, create_tool, update_tool]
+        return [  select_tool, create_tool, update_tool]
 
 
 # Punto de entrada para autoload desde make_tools(...)

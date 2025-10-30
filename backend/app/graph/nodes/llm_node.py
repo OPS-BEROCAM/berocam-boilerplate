@@ -8,14 +8,14 @@ from typing import List,Union
 from app.utils.logger import logger
 import json,logging
 from app.graph.utils.llm_ctx import build_llm_ctx
-from app.graph.utils.llm_policy import POLICY_CONFIRMATION ,POLICY_CONFIRMATION_POST_TOOLS, SYSTEM_CORE_BASE, STYLE_BASE,TACTICAL_BASE
+from app.graph.utils.llm_policy import SYSTEM_CORE_BASE, STYLE_BASE,TACTICAL_BASE
 from pydantic import BaseModel
 from app.graph.confirm_flow import   is_write_tool
 from app.utils.logger import logger 
 from app.graph.utils.prompt_vars   import  build_prompt_vars_phase_cached
 from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 from app.services.cache_service import CacheCentral  
-
+from pprint import pprint
     
 
 # --- DEBUG HELPERS -----------------------------------------------------------
@@ -28,7 +28,7 @@ def _pending_str(pi: dict | None) -> str:
     return f"{pi.get('stage')}:{pi.get('tool')} args={pi.get('args')}"
  
 def _eval_policies(policies: list[list[str]] | None, flags: list[str] | None) -> tuple[bool, list[list[str]]]:
-    """DNF: es elegible si existe una sublista cuyos flags ⊆ flags actuales."""
+    """DNF: es obligatoria si existe una sublista cuyos flags ⊆ flags actuales."""
     flags = set(flags or [])
     lines = [set(l) for l in (policies or []) if l]
     if not lines:  # sin policies => no restringe
@@ -85,7 +85,7 @@ def _select_mode(state) -> str:
     if last_tool and getattr(last_tool, "name", None) != "confirm_tool":
         return "summarize_last_tool"
     return "general_reply"
-
+ 
 def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
     # devuelve (system, human)
     if mode == "ask_confirmation":
@@ -104,8 +104,8 @@ def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
     if mode == "ask_missing_fields":
         p = ctx.get("pending_info") or {}
         ask = (p.get("ask_spec") or {}).get("missing_fields") or []
-        sys = "No llames herramientas. Pide SOLO los campos faltantes, en una o dos frases, idioma de la conversación."
-        human = f"Campos faltantes: {', '.join(map(str, ask)) or 'desconocidos'}"
+        sys = "No llames herramientas. Pide la corrección de los errores, en una o dos frases, idioma de la conversación."
+        human = f"Campos afectados: {', '.join(map(str, ask)) or 'desconocidos'}"
         return sys, human
 
     if mode == "summarize_last_tool":
@@ -121,7 +121,7 @@ def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
     human = f"<<LLM_CTX>>{json.dumps(ctx, ensure_ascii=False)}<</LLM_CTX>>"
     return sys, human
 
-def build_write_tool_catalog(allowed_tools) -> str:
+def build_write_tool_catalog(allowed_tools,flags) -> str:
     catalog = []
     count =  0
     for t in allowed_tools:
@@ -133,6 +133,7 @@ def build_write_tool_catalog(allowed_tools) -> str:
         # intenta sacar schema Pydantic si existe
          #--- extrae y normaliza policies ---
         policies = _coerce_policies(meta.get("policies"))
+        ok, _m = _eval_policies(policies, flags)
         schema = {}
         try:
             schema_model: BaseModel = getattr(t, "args_schema", None)
@@ -157,7 +158,7 @@ def build_write_tool_catalog(allowed_tools) -> str:
         catalog.append({
              "name": getattr(t, "name", ""),
              "purpose": getattr(t, "description", ""),
-             'policies' : policies,
+             'mandatory' : "True"if ok else "False",
              "schema": schema,
             #  "example_confirm_revise": {
             #      "decision": "revise",
@@ -250,6 +251,7 @@ def post_invoke_handle_confirmation(
     Devuelve (ai_msg_modificado, state_modificado).
     """
     text = _content_get_text(ai_msg.content) or ""
+    logger.info("CONTENIDO A CONFIRMAR:%s",text)
     if not CONFIRM_TAG_RE.search(text):
         # Nada que hacer
         return ai_msg, state
@@ -260,14 +262,18 @@ def post_invoke_handle_confirmation(
     logger.info("LLM pidió confirmación; limpiando texto y actualizando estado.")
 
 
-    # 2) Actualiza flags
-    flags = [f for f in (state.get("flags") or []) if f != "needs_confirmation"]
-    if "decision_analisys" not in flags:
-        flags.append("decision_analisys")
+    pending = deepcopy(state.get("refs", {}).get("pending_info", {})) or {}
+    if pending:
+        # 2) Actualiza flags
+        flags = [f for f in (state.get("flags") or []) if f != "needs_confirmation"]
+        if "decision_analisys" not in flags:
+            flags.append("decision_analisys")
 
-    # 3) Actualiza pending_info.stage
-    pending = deepcopy(state.get("refs", {}).get("pending_info", {}))
-    pending["stage"] = "confirm_asked"
+        # 3) Actualiza pending_info.stage
+        pending["stage"] = "confirm_asked"   #ESTA LLEGANDO AQUI SIN PENDING ¿es posible?
+
+    else:
+        flags = []
 
     # 4) Construye nuevo AIMessage preservando metadatos
     new_ai = AIMessage(
@@ -286,6 +292,52 @@ def post_invoke_handle_confirmation(
     return new_ai, new_state
  
 
+from pprint import pformat
+import builtins
+import inspect
+
+def dump_llm_object(obj, depth: int = 2) -> str:
+    """
+    Devuelve un string legible con todos los atributos relevantes del LLM bindeado.
+    Incluye _bound_tools, invocation params y el __dict__ completo.
+    depth controla cuán profundo se inspeccionan objetos anidados.
+    """
+    out = {}
+    # 1. Básicos
+    out["type"] = type(obj).__name__
+    out["repr"] = repr(obj)
+
+    # 2. Invocation params (LangChain)
+    try:
+        out["invocation_params"] = obj._get_invocation_params({})
+    except Exception as e:
+        out["invocation_params_error"] = str(e)
+
+    # 3. Tools bindeadas
+    for attr in ("_bound_tools", "bound_tools"):
+        if hasattr(obj, attr):
+            try:
+                out["bound_tools"] = getattr(obj, attr)
+            except Exception as e:
+                out["bound_tools_error"] = str(e)
+            break
+
+    # 4. Todos los atributos visibles (sin sombrear vars)
+    try:
+        out["__dict__"] = builtins.vars(obj)
+    except Exception:
+        try:
+            out["__dict__"] = obj.__dict__
+        except Exception:
+            out["__dict__"] = "no accesible"
+
+    # 5. Métodos y miembros si quieres ver TODO
+    try:
+        out["members"] = [n for n, _ in inspect.getmembers(obj)]
+    except Exception:
+        pass
+
+    return pformat(out, depth=depth, width=160)
 
  
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -337,11 +389,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             vals = [tools[k] for k in tools.keys()]
         else:
             vals = list(tools or [])
-       
+        flags = state.get("flags") or []
         nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(tools, dict) and all(isinstance(k, str) for k in tools)) else list(vals)
         logger.info("LLM - TOOLS RAW: %s", ", ".join(nombres) if (allow_tools and vals) else "<none>") 
         if allow_tools:
-            logger.info(f"LLM - FLAGS:{state.get('flags')}")
+            logger.info(f"LLM - FLAGS:{flags}")
             #log.info("LLM - TO : %s", ", ".join(nombres))
         else:
             logger.info("LLM - AFTER TOOLS: %s", ", ".join(nombres) if nombres else "<none>")
@@ -367,17 +419,20 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.info("BOUND TOOLS: %s", ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
             logger.info("TOOLS IN CATALOG:%s", nombres_wt)
             # Construye el catálogo SOLO cuando se permiten tools
-            write_catalog_json,count_cat = build_write_tool_catalog(write_tools)
+            write_catalog_json,count_cat = build_write_tool_catalog(write_tools,flags)
             #sys_catalog = SystemMessage(
             #    content="<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
             #)
             sys_catalog = "<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
             logger.info(f"WRITE-CATALOG: {count_cat} elementos.\n{write_catalog_json}",extra ={"topic":"write_cat"})
+
         else:
             # No construimos catálogo ni lo inyectamos cuando no se permiten tools
             sys_catalog = ""
+            
+
+        msgs: List[BaseMessage] = deepcopy(state["messages"])
         
-        msgs: List[BaseMessage] = state["messages"]
  
         #        # 2) Política de confirmación (siempre)
         # if allow_tools:
@@ -421,16 +476,21 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.info(f"LLM POST TOOLS: - MODO SELECCIONADO: {mode}")
             sys, human = _build_scaffold(mode, state, llm_ctx)
             #msgs = _upsert_dynamic_system(msgs, sys, logger, tag="dyn_order_v1")
-            msgs = msgs 
-            user_msg = [HumanMessage(content=human)]
+            user_msg = human
         else:
             user_msg = msgs.pop()
-            
+        
 
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
          
         if allow_tools and tools_for_llm:
             model = llm.bind_tools(tools_for_llm) 
+            logger.info("TOOLS BINDEADAS")
+            logger.info(dump_llm_object(model, depth=10),
+                        extra={"topic": "bounded_tools", "pretty": False}
+)
+
+
         else:
             # SIN herramientas vinculadas cuando no se permiten
             model = llm
@@ -440,7 +500,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.debug("[llm_node] No messages to process, returning empty AIMessage")
         else:
             logger.debug("[llm_node]  %s ",state["messages"][-1].content if state["messages"] else "No messages")
- 
+
         collector = UsageTokenCollector()
         # Importante: pasamos callbacks por config para este run
          # --- FLOW SNAPSHOT (ANTES DEL LLM) ------------------------------------------
@@ -466,7 +526,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
      
         #logger.info("LLM - MODEL: %s", getattr(model, "model_name", None) or getattr(model, "deployment_name", None) or "<unknown>"        )
         
+
         # 6.  Ejecuta el LLM
+        
         if allow_tools:
             vars = build_prompt_vars_phase_cached (
                 phase="normal",                   # "normal" o "post_tools"
@@ -482,6 +544,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             )
             prompt_msgs = PROMPT.format_messages(**vars,messages = msgs, user_input = user_msg)
             logger.info("PROMPT COMPLETO %s",prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
+            logger.info("LLM: Invocando LLM con tools")
 
             ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
         else:
@@ -495,7 +558,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 llm_ctx_text= sys_llmctx,
                 summary_text="",
                 cache_ttl_seconds=3600,
-                add_service_catalog_from_db=False,  # déjalo en True si quieres sumar el de BD
+                add_service_catalog_from_db=False,  
             )
             prompt_msgs = PROMPT.format_messages(**vars,messages = msgs, user_input = user_msg)
             logger.info("PROMPT COMPLETO %s",prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
@@ -529,16 +592,16 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.warning("ALERTA: El LLM devolvió múltiples tool_calls en un mismo turno: %s", w_names)
 
         # 3) Si propone una write no elegible por policies:
-        for c in tool_calls:
-            name = c.get("name")
-            if not name:
-                continue
-            wt = next((t for t in write_tools if getattr(t, "name", "") == name), None)
-            if wt:
-                pol = _coerce_policies(getattr(wt, "metadata", {}).get("policies"))
-                ok, _m = _eval_policies(pol, flags)
-                if not ok:
-                    logger.warning("ALERTA: LLM propuso '%s' sin cumplir policies %s con flags %s", name, pol, flags)
+        # for c in tool_calls:
+        #     name = c.get("name")
+        #     if not name:
+        #         continue
+        #     wt = next((t for t in write_tools if getattr(t, "name", "") == name), None)
+        #     if wt:
+        #         pol = _coerce_policies(getattr(wt, "metadata", {}).get("policies"))
+        #         ok, _m = _eval_policies(pol, flags)
+        #         if not ok:
+        #             logger.warning("ALERTA: LLM propuso '%s' sin cumplir policies %s con flags %s", name, pol, flags)
 
         
         # Escribimos métricas y modelo en el estado

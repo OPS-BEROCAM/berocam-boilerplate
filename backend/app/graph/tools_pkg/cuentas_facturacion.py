@@ -7,7 +7,7 @@ from langchain_core.tools import StructuredTool
 from app.graph.tools_schemas.cuentas_facturacion import ValidateClientePrincipalArgs
 from pydantic import EmailStr, ValidationError,TypeAdapter
 from sqlalchemy.exc import IntegrityError
-
+from app.graph.flags import VALID_FLAGS as f
 from app.graph.tools_schemas.cuentas_facturacion import (
     ListClientesArgs, SelectClienteArgs, CreateClienteArgs, UpdateClienteInput,ValidateClientePrincipalArgs
 )
@@ -142,6 +142,48 @@ class ClienteTools:
             "updated_fields": ["created"],
         }
 
+    def _repair_principal(self, **kw) -> dict:
+        """
+        Actualiza el CLIENTE PRINCIPAL del usuario actual reutilizando _update_client.
+        Reutiliza el esquema UpdateClienteInput: añade el cliente_id del principal
+        y delega en _update_client. Ignora cualquier cliente_id entrante.
+        """
+        # --- contexto ---
+        if not self.user_id or not self.empresa_id:
+            return {
+                "status": "error",
+                "kind": "client_update",
+                "error_code": "ctx_missing",
+                "error": "Falta user_id/empresa_id",
+            }
+
+        # --- localizar principal ---
+        principal = crud_cliente.get_principal_by_user_id(
+            self.db, user_id=self.user_id, empresa_id=self.empresa_id
+        )
+        if not principal or not getattr(principal, "id", None):
+            return {
+                "status": "error",
+                "kind": "client_update",
+                "error_code": "principal_not_found",
+                "error": "No existe cliente principal para este usuario.",
+            }
+
+        # --- construir payload y delegar ---
+        # 1) Nunca confiar en un cliente_id entrante: lo eliminamos si vino
+        kw.pop("cliente_id", None)
+
+        # 2) Añadimos el id del principal y reutilizamos toda la validación de _update_client
+        payload = {**kw, "cliente_id": str(principal.id)}
+
+        # (Opcional) si quieres fallar antes con el mismo esquema:
+        # from pydantic import ValidationError
+        # try:
+        #     UpdateClienteInput.model_validate(payload)  # misma validación que usa _update_client
+        # except ValidationError as e:
+        #     return {... como en _update_client ...}
+
+        return self._update_client(**payload)
 
 
     def _update_client(self, **kw) -> dict:
@@ -244,7 +286,8 @@ class ClienteTools:
             "updated_fields": changes,
         }   
 
-    
+
+        
 
     def _validate_principal(self, **kw) -> Dict[str, Any]:
 
@@ -291,20 +334,20 @@ class ClienteTools:
         from app.schemas.cliente import TipoCliente
         if tipo == TipoCliente.persona:
             if not nombre:
-                missing.append("nombre (persona)")
+                missing.append("falta nombre (persona) ")
             if not apellido_1:
-                missing.append("apellido_1 (persona)")
+                missing.append("falta apellido_1 (persona) ")
         elif tipo == TipoCliente.empresa:
             if not nombre:
-                missing.append("nombre (empresa)")
+                missing.append("falta nombre (empresa)")
         else:
             # Si por cualquier motivo no hay tipo, pedimos al menos nombre
             if not nombre:
-                missing.append("nombre")
+                missing.append("falta nombre")
 
         # Email obligatorio + formato válido
         if not email:
-            missing.append("email (obligatorio)")
+            missing.append("falta email (obligatorio)")
         else:
             try:
                 email_adapter = TypeAdapter(EmailStr)
@@ -340,14 +383,14 @@ class ClienteTools:
     # -------- export --------
     def as_tools(self):
         return [
-              StructuredTool.from_function(  # <- añade el list
-                name="tool_list_clients",
-                description="Lista las cuentas de facturación del usuario.",
-                func=self._list_clients,
-                args_schema=ListClientesArgs,
-                tags=["client", "read"],
-                metadata={"domain":"client","level":1,"priority":0,"confirmation":False},
-            ),
+            #   StructuredTool.from_function(  # <- añade el list
+            #     name="tool_list_clients",
+            #     description="Lista las cuentas de facturación del usuario.Usar solo si el usuario lo pide explícitamente.",
+            #     func=self._list_clients,
+            #     args_schema=ListClientesArgs,
+            #     tags=["client", "read"],
+            #     metadata={"domain":"client","level":1,"priority":0,"confirmation":False},
+            # ),
               StructuredTool.from_function(
                 name="tool_select_client",
                 description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
@@ -355,22 +398,22 @@ class ClienteTools:
                 args_schema=SelectClienteArgs,
                 tags=["client", "write"],
                 metadata={"domain":"client",
-                          "allow": [],
-                          "policy":[["client_not_selected" ]],
+                          "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
+                          "policy":[[f.CLIENT_NOT_SELECTED,f.PRINCIPAL_VALIDATED,f.USR_HAS_DATA_CONTACT]],
                           "level":1,"priority":2,"confirmation":False},
             ),
             StructuredTool.from_function(
-                name="tool_create_client",
-                description="Crea una cuenta de facturación (valida persona/empresa, email obligatorio y NIF si factura oficial).",
-                func=self._create_client,
-                args_schema=CreateClienteArgs,
+                name="tool_validate_principal_client",
+                description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
+                func=self._repair_principal,
+                args_schema=UpdateClienteInput,
                 tags=["client", "write"],
                 metadata={"domain":"client",
-                          "allow": [],
-                          "forbid": ["client_selected"],
-                          "policy":["client_not_selected"],
-                          "level":1,"priority":2,"confirmation":True},
+                          "allow": [[f.PRINCIPAL_NOT_VALIDATED,f.USR_HAS_DATA_CONTACT]],
+                          "policy":[[f.PRINCIPAL_NOT_VALIDATED,f.USR_HAS_DATA_CONTACT]],
+                          "level":1,"priority":2,"confirmation":False},
             ),
+           
             StructuredTool.from_function(
                 name="tool_update_client",
                 description="Actualiza una cuenta de facturación (valida con estado efectivo)." \
@@ -381,12 +424,25 @@ class ClienteTools:
                 args_schema=UpdateClienteInput,
                 tags=["client", "write"],
                 metadata={"domain":"client",
-                          "allow": ["principal_not_validated"],
+                          "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
                           "forbid": [],
-                          "policy":["principal_not_validated"],
+                          "write": True,
+                          "policy":[],
                           "level":1,"priority":3,"confirmation":True},
             ),
- 
+            StructuredTool.from_function(
+                name="tool_create_client",
+                description="Crea una cuenta de facturación (valida persona/empresa, email obligatorio y NIF si factura oficial)." \
+                "Antes de crear una nueva cuenta ofrécele al usuario seleccionar una de las existentes.",
+                func=self._create_client,
+                args_schema=CreateClienteArgs,
+                tags=["client", "write"],
+                metadata={"domain":"client",
+                          "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
+                          "forbid": [],
+                          "policy":[],
+                          "level":1,"priority":2,"confirmation":True},
+            ),
         ]
 
 def build_tools(ctx: Dict[str, Any]):

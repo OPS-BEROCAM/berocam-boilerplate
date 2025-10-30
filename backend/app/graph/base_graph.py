@@ -109,28 +109,7 @@ def get_tools_from_state(state: LGState):
                         timezone=ctx["timezone"],
                         logger = ctx["logger"])
     
-    # try:
-    #     draft_tools = build_draft_tools(ctx)  # usa db/empresa_id del ctx
-    #     if isinstance(permitidas, dict):
-    #         for t in draft_tools:
-    #             name = getattr(t, "name", type(t).__name__)
-    #             if name not in permitidas:
-    #                 permitidas[name] = t
-    #     else:
-    #         # fallback si permitidas no es dict
-    #         existing = {getattr(t, "name", type(t).__name__): True for t in (permitidas or [])}
-    #         for t in draft_tools:
-    #             name = getattr(t, "name", type(t).__name__)
-    #             if name not in existing:
-    #                 permitidas.append(t)
-    #                 existing[name] = True
-    # except Exception as e:
-    #     logger.exception("No se pudieron cargar draft tools: %s", e)
     
-    # vals = permitidas.values() if isinstance(permitidas, dict) and not all(isinstance(k, str) for k in permitidas) else (permitidas if not isinstance(permitidas, dict) else permitidas.keys())
-    # nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(permitidas, dict) and all(isinstance(k, str) for k in permitidas)) else list(vals)
-   
-    # # o con logger:
 
     return permitidas,prohibidas,mandatory
 

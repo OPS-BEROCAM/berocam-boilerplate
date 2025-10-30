@@ -17,6 +17,13 @@ class VALID_FLAGS (enumerate):
     ADDR_NOT_ANY = "ADDR_NOT_ANY"
     CLIENT_SELECTED = "client_selected"
     CLIENT_NOT_SELECTED = "client_not_selected"
+    ORDER_SELECTED = "ORDER_SELECTED"
+    ORDER_HAS_ANY = "with_orders"
+    ORDER_NOT_ANY = "without_orders"
+    PRINCIPAL_NOT_VALIDATED="principal_not_validated"
+    PRINCIPAL_VALIDATED="principal_validated"
+   
+
 
 
 # ==== Derivadores desde BD (implementa con tus modelos/servicios) ====

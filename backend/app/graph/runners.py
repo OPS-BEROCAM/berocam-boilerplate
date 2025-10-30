@@ -16,7 +16,7 @@ from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
 from app.graph.state_io import from_snapshot_dict
 from app.graph.utils.node_logger import NodeLogHandler
-from app.graph.utils.history import load_history_from_db, last_n_keep_last_tools, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages
+from app.graph.utils.history import load_history_from_db, last_n_keep_last_tools, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages,debug_dump_selection
 from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensajes del grafo
 
 from app.crud.session_state import crud_session_state
@@ -106,6 +106,7 @@ def run_turn(
             snap["memory"] =None
     else:
         history = last_n_keep_last_tools(messages_snap,n=15)
+        logger.info("REDUCCIÓN DE MENSAJES %s",debug_dump_selection(messages_snap, history))
     
     logger.info("HISTÓRICO DE MENSAJES:%s",history,extra={"pretty":True,"topic":"history"})
 
@@ -128,7 +129,6 @@ def run_turn(
     adt = ADT.AddressTools(ctx)
     ctf = CTF.ClienteTools(ctx)
     payload_ctf = ctf._list_clients( ) or []
-    logger.info("PAYLOAD CTF:%s",payload_ctf)
     payload = adt._list_addresses() or {}
     refs_n["address_ctx"]=payload.get("address_ctx",{})
     refs_n["user_ctx"]=user_ctx
@@ -160,7 +160,10 @@ def run_turn(
 
     # Añadir el user_text SOLO si es distinto del último HumanMessage
     if user_text and not (history and isinstance(history[-1], HumanMessage) and _norm(history[-1].content) == _norm(user_text)):
+        logger.info("AÑADO MENSAJE DE USUARIO")
         messages.append(HumanMessage(content=user_text))
+    else:
+        logger.info(f"NO AÑADO MENSAJE {user_text} no añadido, history = {history}",extra ={"pretty":True})
 
     # 2) Actualizar context si hay updates
     if context_updates:
@@ -171,9 +174,9 @@ def run_turn(
     dirs = len(addr_ctx.get("address_list") or [])
     val = ctf._validate_principal()
     if  val.get("needs_update"):
-        principal_validation = "principal_not_validated"
+        principal_validation = f.CLIENT_NOT_SELECTED
     else:
-        principal_validation =None
+        principal_validation =f.CLIENT_NOT_SELECTED
 
      
     user_ctx_safe = refs_n.get("user_ctx") or {}

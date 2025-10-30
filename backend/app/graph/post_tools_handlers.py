@@ -161,7 +161,7 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     if status == "ok":
         refs_n["address_ctx"] = add_ctx
         _add_flag(flags_n, f.ADDR_HAS_SELECTED)
-        _add_flag(flags_n, f.ADDR_HAS_ANY)
+        _remove_flag(flags_n, f.ADDR_HAS_ANY)
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
         _remove_flag(flags_n, f.ADDR_NOT_ANY)
 
@@ -178,10 +178,12 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
-        _add_flag(flags_n, f.ADDR_NOT_SELECTED)
-        if (add_ctx.get("address_list") or []):
+        if add_ctx.get("address_list"):
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
             _add_flag(flags_n, f.ADDR_HAS_ANY)
+        else:
+            _remove_flag(flags_n, f.ADDR_HAS_ANY)
+            _add_flag(flags_n, f.ADDR_NOT_ANY)
 
     return _ret(flags_n, refs_n)
 
@@ -243,6 +245,33 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     return _ret(flags_n, refs_n)
 
 
+def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Espera: {"status":"ok","kind":"client_select","client_ctx":{...}}
+    Activa únicamente client_selected (selección explícita/alta).
+    """
+    flags_n = list(flags)
+    refs_n = copy.deepcopy(refs)
+
+    status = payload.get("status")
+    add_ctx = payload.get("client_ctx", {}) or {}
+
+    if status == "ok":
+        refs_n["client_ctx"] = add_ctx
+        _add_flag(flags_n, f.CLIENT_SELECTED)
+        _add_flag(flags_n, f.PRINCIPAL_VALIDATED)
+        _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
+        _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
+
+    elif status == "error":
+        refs_n["last_error_kind"] = payload.get("kind")
+        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+        _remove_flag(flags_n, f.CLIENT_SELECTED)
+        _add_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED),
+        _remove_flag(flags_n, f.PRINCIPAL_VALIDATED)
+
+
+    return _ret(flags_n, refs_n)
 def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"client_select","client_ctx":{...}}
@@ -256,13 +285,13 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
 
     if status == "ok":
         refs_n["client_ctx"] = add_ctx
-        _add_flag(flags_n, "client_selected")
-        _remove_flag(flags_n, "client_not_selected")
+        _add_flag(flags_n, f.CLIENT_SELECTED)
+        _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, "client_selected")
-        _add_flag(flags_n, "client_not_selected")
+        _remove_flag(flags_n, f.CLIENT_SELECTED)
+        _add_flag(flags_n, f.CLIENT_NOT_SELECTED)
 
     return _ret(flags_n, refs_n)
 
@@ -281,15 +310,15 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
 
     if status == "ok":
         refs_n["client_ctx"] = add_ctx
-        _add_flag(flags_n, "client_selected")
-        _remove_flag(flags_n, "client_not_selected")
+        _add_flag(flags_n, f.CLIENT_SELECTED)
+        _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
         if principal:
-            _remove_flag(flags_n, "principal_not_validated")
+            _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, "client_selected")
-        _add_flag(flags_n, "client_not_selected")
+        _remove_flag(flags_n, f.CLIENT_SELECTED)
+        _add_flag(flags_n, f.CLIENT_NOT_SELECTED)
 
     return _ret(flags_n, refs_n)
 
@@ -344,6 +373,39 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     # Si registras este handler para una tool concreta, y quieres limpiar pending en 'ok':
     # _cleanup_after_write_if_ok("<NOMBRE_DE_TU_TOOL>", payload, flags_n, refs_n)
     return {"flags": flags_n, "refs": refs_n}
+
+def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler opcional para una tool de creación de orden.
+    Solo refleja el payload en flags/refs. No sintetiza ni añade args.
+    """
+    status = (payload.get("status") or "").lower()
+    flags_n = list(flags)
+    refs_n = copy.deepcopy(refs)
+
+    
+
+    if status =="ok" :
+        _add_flag(flags_n,f.ORDER_SELECTED )
+        _remove_flag(flags_n, f.ORDER_HAS_ANY)
+        add_ctx = payload.get("order_ctx", {})
+        refs_n["order_ctx"] = add_ctx
+        
+        
+    elif refs_n["order_ctx"].ger("order_list",{}):
+        add_flag(flags_n,f.ORDER_HAS_ANY)
+         
+        _remove_flag(flags_n, f.ORDER_NOT_ANY)
+    else:
+        _remove_flag(flags_n, f.ORDER_HAS_ANY)
+        _add_flag(flags_n,f.ORDER_NOT_ANY)
+         
+  
+        
+            
+    return {"flags": flags_n, "refs": refs_n}
+
+
 
 
 def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -450,9 +512,12 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "tool_select_client": on_select_client,   # activa client_selected
     "tool_update_client": on_update_client,   # activa client_selected
     "tool_create_client": on_select_client,   # alta → marca seleccionado
+    "tool_validate_principal_client": on_validate_client,   # alta → marca seleccionado
 
     # Órdenes (unificada)
-    "orden_upsert_tool": on_orden_upsert,
+    "tool_create_order": on_create_orden,
+    "update_orden_tool": on_create_orden,
+    "order_select_tool": on_orden_select,
 
     # Si usas una tool de creación distinta, podrías registrar:
     # "tool_create_order": on_create_orden,  # <- solo si existe en tu catálogo

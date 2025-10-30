@@ -39,7 +39,7 @@ class UsuarioCanal(Base):
 
 
     __table_args__ = (
-        UniqueConstraint("canal", "canal_id", name="uq_user_canal_id"),
+        UniqueConstraint("canal", "canal_id", "empresa_id", name="uq_user_canal_id"),
     )
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     empresa: Mapped["Empresa"] = relationship()

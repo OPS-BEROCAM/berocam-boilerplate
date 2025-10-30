@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 from sqlalchemy import update as sa_update
 from zoneinfo import ZoneInfo
+from app.graph.flags import VALID_FLAGS as f
 
 # modelos / crud ya usados en create
 from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
@@ -535,7 +536,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     tool.metadata = {
         "write": True,
         "confirmation": True,
-        "allow": [],
+        "allow": [[f.USR_HAS_DATA_CONTACT,f.ORDER_SELECTED]],
         "policies": [],
         "returns": {"status": "ok|already_current|need_more_data|error"},
     }

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List
+from typing import List,Set
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, BaseMessage
 from app.utils.logger import logger
 from app.crud import get_session_messages  # devuelve objetos con .is_user, .content
@@ -43,75 +43,175 @@ def inspect_messages(label: str, msgs):
 from typing import List
 from langchain_core.messages import BaseMessage, AIMessage, HumanMessage, ToolMessage
 
-def last_n_keep_last_tools(messages: List[BaseMessage], n: int) -> List[BaseMessage]:
+from typing import Any, List, Optional, Tuple, Set
+
+
+# ---------- Detectores robustos ----------
+
+from typing import Any, List, Optional, Tuple, Set
+
+# utils/messages_window.py  (o donde lo tengas)
+
+# NOTA: evitamos genéricos parametrizados en anotaciones.
+# Usamos solo tipos built-in sin subscript: list, set, dict, str, int, bool.
+# No dependemos de clases de langchain en los type hints.
+
+try:
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # type: ignore
+except Exception:
+    class AIMessage:  # type: ignore
+        pass
+    class HumanMessage:  # type: ignore
+        pass
+    class ToolMessage:  # type: ignore
+        pass
+
+
+# --------- helpers de rol / contenido / tools ---------
+
+def _get_role(m):
+    r = getattr(m, "role", None)
+    if r:
+        return str(r).lower()
+    if isinstance(m, dict):
+        r = m.get("role")
+        if r:
+            return str(r).lower()
+    return None
+
+def _get_content(m):
+    c = getattr(m, "content", None)
+    if c is None and isinstance(m, dict):
+        c = m.get("content")
+    return c
+
+def _tool_calls_of(m):
+    tcs = getattr(m, "tool_calls", None)
+    if tcs:
+        return list(tcs)
+    if isinstance(m, dict):
+        tcs = m.get("tool_calls")
+        if tcs:
+            return list(tcs)
+    return []
+
+def _is_tool_msg(m):
+    if isinstance(m, ToolMessage):
+        return True
+    return _get_role(m) == "tool"
+
+def _is_ai(m):
+    if isinstance(m, AIMessage):
+        return True
+    return _get_role(m) in {"assistant", "ai"}
+
+def _is_human(m):
+    if isinstance(m, HumanMessage):
+        return True
+    return _get_role(m) in {"human", "user"}
+
+def _is_system(m):
+    return _get_role(m) == "system"
+
+
+# --------- localizar último bloque de tools ---------
+
+def _find_last_tools_block(messages):
     """
-    Devuelve un historial donde:
-      - Se conserva solo el ÚLTIMO bloque de tools (assistant con tool_calls y sus tool messages).
-      - Se eliminan todos los bloques de tools anteriores.
-      - Además, se incluyen hasta n mensajes Human/Assistant (los ToolMessage no cuentan).
-      - SystemMessage se ignoran.
+    Devuelve (start_idx, end_idx) del último bloque:
+    - start_idx: índice del AI que trae tool_calls
+    - end_idx: último ToolMessage contiguo después de ese AI
+    Si no hay bloque, retorna None.
     """
-    if n <= 0 or not messages:
-      return []
+    n = len(messages)
+    for i in range(n - 1, -1, -1):
+        m = messages[i]
+        if _is_ai(m) and _tool_calls_of(m):
+            end = i
+            j = i + 1
+            while j < n and _is_tool_msg(messages[j]):
+                end = j
+                j += 1
+            return (i, end)
+    return None
 
-    kept_rev: List[BaseMessage] = []
-    human_ai_count = 0
 
-    last_tools_captured = False
-    need_ids = set()  # tool_call_ids del último bloque que aún requieren su assistant(tool_calls)
+# --------- selector principal ---------
 
-    i = len(messages) - 1
-    while i >= 0 and (human_ai_count < n or need_ids):
+def last_n_keep_last_tools(messages, n):
+    """
+    - Conserva SOLO el último bloque de tools (AI con tool_calls + ToolMessages contiguos), si existe.
+      *Ese bloque NO consume el cupo n*.
+    - Añade además los últimos n mensajes de usuario/assistant SIN tool_calls.
+    - Ignora system y ToolMessage fuera del último bloque.
+    - Si NO hay bloque de tools, devuelve los últimos n user/assistant normales.
+    - Mantiene el orden original.
+    """
+    if not messages or n <= 0:
+        return []
+
+    kept_idx = set()
+
+    # 1) Bloque de tools (si existe)
+    block = _find_last_tools_block(messages)
+    if block:
+        start, end = block
+        for k in range(start, end + 1):
+            kept_idx.add(k)
+
+    # 2) Últimos n Human/Assistant normales (sin tool_calls)
+    count = 0
+    for i in range(len(messages) - 1, -1, -1):
+        if i in kept_idx:
+            continue
         m = messages[i]
 
-        # --- ToolMessage: solo del ÚLTIMO bloque ---
-        if isinstance(m, ToolMessage):
-            if not last_tools_captured:
-                kept_rev.append(m)  # los tool no cuentan para n
-                tcid = getattr(m, "tool_call_id", None)
-                if tcid:
-                    need_ids.add(tcid)
-            # si ya capturamos el último bloque, se omiten tools antiguos
+        if _is_system(m):
+            continue
+        if _is_tool_msg(m):
+            continue
+        if _is_ai(m) and _tool_calls_of(m):
+            continue  # AI con tool_calls (no es el del bloque) → fuera
 
-        # --- AIMessage ---
-        elif isinstance(m, AIMessage):
-            tcs = getattr(m, "tool_calls", None) or []
+        if (_is_human(m) or _is_ai(m)) and count < n:
+            kept_idx.add(i)
+            count += 1
 
-            if tcs:
-                # Assistant con tool_calls: pertenece a un bloque de tools
-                if not last_tools_captured:
-                    # hay que incluirlo para cerrar el bloque del tail
-                    kept_rev.append(m)
-                    human_ai_count += 1  # assistant cuenta para n
-                    # satisface ids pendientes
-                    for tc in tcs:
-                        tid = getattr(tc, "id", None) or (tc.get("id") if isinstance(tc, dict) else None)
-                        if tid in need_ids:
-                            need_ids.discard(tid)
-                    # si ya no faltan ids, marcamos bloque capturado
-                    if not need_ids:
-                        last_tools_captured = True
-                # si ya capturamos el bloque, no incluimos tool_calls antiguos
-            else:
-                # Assistant normal: cuenta para n
-                if human_ai_count < n:
-                    kept_rev.append(m)
-                    human_ai_count += 1
+    # 3) Salida ordenada
+    return [messages[i] for i in range(len(messages)) if i in kept_idx]
 
-        # --- HumanMessage ---
-        elif isinstance(m, HumanMessage):
-            if human_ai_count < n:
-                kept_rev.append(m)
-                human_ai_count += 1
 
-        # --- System/otros: omitir ---
+# --------- debug opcional ---------
+
+def debug_dump_selection(messages, kept_list):
+    kept_ids = {id(x) for x in kept_list}
+
+    def _lab(m):
+        role = _get_role(m) or m.__class__.__name__
+        tag = "TC" if (_is_ai(m) and _tool_calls_of(m)) else ""
+        content = _get_content(m)
+        if isinstance(content, str):
+            preview = content
         else:
-            pass
+            preview = repr(content)
+        if preview is None:
+            preview = ""
+        preview = preview.replace("\n", "\\n")
+        if len(preview) > 120:
+            preview = preview[:117] + "..."
+        return f"{role.upper():>9} {tag:<2} | {preview}"
 
-        i -= 1
+    orig = "\n".join(f"{i:04d}  {_lab(m)}" for i, m in enumerate(messages))
+    kept_lines = "\n".join(
+        f"{i:04d}  {_lab(m)}" for i, m in enumerate(messages) if id(m) in kept_ids
+    )
+    return f"--- ALL ---\n{orig}\n\n--- KEPT ---\n{kept_lines}\n"
 
-    kept_rev.reverse()
-    return kept_rev
+
+# ---------- Detectores robustos ----------
+
+
+# ---------- Debug opcional (muy útil) ----------
 
 
 def last_n(messages: List[BaseMessage], n: int = 16) -> List[BaseMessage]:

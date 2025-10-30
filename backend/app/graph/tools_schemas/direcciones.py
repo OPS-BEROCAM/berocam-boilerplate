@@ -41,12 +41,12 @@ def _blank_to_none(v: Optional[str]) -> Optional[str]:
 
 class CreateDireccionArgs(BaseModel):
     """
-    Crea una dirección en el PRIMER cliente del usuario (prioriza el cliente principal si existe).
+    Crea una nueva dirección para el usuario. Necesaria para contratar/reservar servicios si no existe nignuna previa o es la primera vez que se solicita servicio sobre ella.
     Reglas:
       - Requeridos (no vacíos): etiqueta, calle, poblacion.
       - Debe informarse numero_calle (≥1) o referencia no vacía.
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     etiqueta: Optional[str] = Field(
@@ -134,7 +134,7 @@ class UpdateDireccionArgs(BaseModel):
         ('numero_calle' ≥ 1 o 'referencia' no vacía) para evitar dejar ambas vacías a la vez.
       - Se rechazan payloads sin cambios (ningún campo updatable enviado).
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)  # <- clave
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     # Identificador

@@ -11,6 +11,7 @@ Logger central con:
 - Caso especial: msg con '%s' y uno o varios args → prefijo (msg sin %s) + bloques pretty de cada arg.
 - Archivo rotativo opcional.
 - Middleware: extra.single_line == True → siempre 1 línea (ignora pretty).
+- Si LOG_TRUNCATE_CHARS = 0 o None → no se recortan cadenas largas.
 """
 
 import logging
@@ -90,6 +91,7 @@ def _parse_silenced_topics(v: Any) -> Set[str]:
 
 _SILENCED: Set[str] = _parse_silenced_topics(getattr(settings, "LOG_SILENCED_TOPICS", None))
 
+
 class TopicSilenceFilter(logging.Filter):
     """
     ÚNICA REGLA:
@@ -101,6 +103,26 @@ class TopicSilenceFilter(logging.Filter):
         if topic is None:
             topic = getattr(record, "_topic", None)  # compat anterior
         return not (topic is not None and str(topic) in _SILENCED)
+
+
+# =========================
+#   Helper para truncado
+# =========================
+def _truncate_len() -> int | None:
+    """
+    Interpreta settings.LOG_TRUNCATE_CHARS:
+    - ausente / None / "" / 0 / "0" / <=0  => sin truncar (None)
+    - >0                                    => truncar a ese número de caracteres
+    """
+    v = getattr(settings, "LOG_TRUNCATE_CHARS", None)
+    if v is None:
+        return None
+    try:
+        n = int(str(v).strip())
+        return None if n <= 0 else n
+    except Exception:
+        # valor inválido -> mejor no truncar
+        return None
 
 
 # =========================
@@ -126,13 +148,11 @@ def _try_parse_json_str(s: str):
     """
     s = _strip_llm_markers(s).strip()
 
-    # Intento directo
     try:
         return json.loads(s)
     except Exception:
         pass
 
-    # Buscar sub-bloque JSON
     open_idx = None
     close_idx = None
     i1, j1 = s.find("{"), s.rfind("}")
@@ -194,26 +214,16 @@ def _normalize(obj: Any, depth: int = 0, max_depth: int = 8) -> Any:
         json.dumps(obj)
         return obj
     except Exception:
-        return pretty(obj, truncate=settings.LOG_TRUNCATE_CHARS)
+        return pretty(obj, truncate=_truncate_len())
 
 def _json_str_block(obj: Any) -> str:
-    """
-    Devuelve el JSON indentado (texto) tras normalizar.
-    No añade colores; el color se aplica luego si está habilitado.
-    """
     norm = _normalize(obj)
     try:
         return json.dumps(norm, ensure_ascii=False, indent=2)
     except Exception:
-        return pretty(norm, truncate=settings.LOG_TRUNCATE_CHARS)
+        return pretty(norm, truncate=_truncate_len())
 
 def _colorize_json_block(text: str) -> str:
-    """
-    Aplica color al bloque JSON si:
-      - LOG_PRETTY_COLOR no es False, y
-      - pygments está disponible.
-    La cabecera NO se colorea aquí: solo el bloque JSON.
-    """
     use_color = getattr(settings, "LOG_PRETTY_COLOR", True)
     if not use_color or not _HAS_PYGMENTS:
         return text
@@ -226,10 +236,6 @@ def _pretty_block(obj: Any) -> str:
     return _colorize_json_block(_json_str_block(obj))
 
 def _maybe_pretty_message(record: logging.LogRecord) -> Optional[str]:
-    """
-    Si extra.pretty == True, devuelve el JSON bonito del MENSAJE (tras normalizar).
-    - Si msg es string y usas '%s', se gestiona en el caso especial de placeholder(s).
-    """
     if not getattr(record, "pretty", False):
         return None
     msg = record.msg
@@ -241,11 +247,6 @@ def _maybe_pretty_message(record: logging.LogRecord) -> Optional[str]:
         return None
 
 def _render_pretty_placeholders(prefix_msg: str, args: Iterable[Any]) -> str:
-    """
-    Dado un mensaje con placeholders '%s' y N args:
-      - 'prefix' = msg sin todos los '%s' (espacios finales recortados).
-      - Devuelve 'prefix' + '\n' + pretty(arg1) + ('\n' + pretty(arg2)) + ...
-    """
     prefix = prefix_msg.replace("%s", "").rstrip()
     blocks = []
     for a in args:
@@ -258,43 +259,28 @@ def _render_pretty_placeholders(prefix_msg: str, args: Iterable[Any]) -> str:
 #   FORMATTERS
 # =========================
 class HumanFormatter(logging.Formatter):
-    """
-    Formato legible:
-    YYYY-mm-dd HH:MM:SS [LEVEL] logger.name: Mensaje
-    Reglas:
-      - single_line=True → ignora pretty.
-      - pretty=True:
-          * Caso especial: msg con '%s' y uno o varios args → prefijo + bloques pretty.
-          * Caso general: si el MENSAJE es JSON-izable → bloque JSON (no extras).
-    """
     def format(self, record: logging.LogRecord) -> str:
         ts = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
         head = f"{ts} [{record.levelname}] {record.name}: "
 
-        # 1) Línea única forzada (middleware u otros)
         if getattr(record, "single_line", False):
             return f"{head}{record.getMessage()}"
 
-        # 2) Caso especial: pretty + '%s' con args (>=1) → prefijo + bloques pretty
         if getattr(record, "pretty", False) and isinstance(record.msg, str) and record.args and "%s" in record.msg:
-            composed = _render_pretty_placeholders(record.msg, record.args if isinstance(record.args, tuple) else [record.args])
+            composed = _render_pretty_placeholders(
+                record.msg,
+                record.args if isinstance(record.args, tuple) else [record.args]
+            )
             return f"{head}{composed}"
 
-        # 3) Caso general pretty sobre el MENSAJE
         prettified = _maybe_pretty_message(record)
         if prettified:
             return f"{head}\n{prettified}"
 
-        # 4) Normal
         return f"{head}{record.getMessage()}"
 
 
 class JsonFormatter(logging.Formatter):
-    """
-    Formato JSON. Si pretty=True y msg es dict/list → 'message' como objeto.
-    Si pretty=True y patrón %s con N args → 'message' será el prefijo (msg sin %s)
-    y 'data' será una lista con cada arg normalizado (si N==1, 'data' será un solo objeto).
-    """
     def format(self, record: logging.LogRecord) -> str:
         payload: Dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created).isoformat(),
@@ -316,7 +302,7 @@ class JsonFormatter(logging.Formatter):
                 normalized = [_normalize(a) for a in args]
                 payload["data"] = normalized[0] if len(normalized) == 1 else normalized
             except Exception:
-                payload["data"] = [pretty(a, truncate=settings.LOG_TRUNCATE_CHARS) for a in args]
+                payload["data"] = [pretty(a, truncate=_truncate_len()) for a in args]
         else:
             prettified = _maybe_pretty_message(record)
             if prettified and isinstance(record.msg, (dict, list)):
@@ -330,24 +316,20 @@ class JsonFormatter(logging.Formatter):
 
 
 def _color_formatter() -> logging.Formatter:
-    # Si estás en modo JSON global, el handler ya usa JsonFormatter fuera de aquí.
-    if settings.LOG_JSON:
+    if getattr(settings, "LOG_JSON", False):
         return HumanFormatter()
 
     DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
-    # Activar ANSI en Windows (inofensivo en Linux/macOS)
     try:
         import colorama  # type: ignore
         colorama.just_fix_windows_console()
     except Exception:
         pass
 
-    # Si hay colorlog y quieres color, usa ColoredFormatter como base
-    if settings.LOG_COLOR and _HAS_COLORLOG:
-        from colorlog import ColoredFormatter  # type: ignore
+    if getattr(settings, "LOG_COLOR", True) and _HAS_COLORLOG:
         LOG_FORMAT_FULL   = "%(asctime)s [%(log_color)s%(levelname)s%(reset)s] %(name)s: %(message)s"
-        LOG_FORMAT_HEADER = "%(asctime)s [%(log_color)s%(levelname)s%(reset)s] %(name)s:"  # <- SIN %(message)s
+        LOG_FORMAT_HEADER = "%(asctime)s [%(log_color)s%(levelname)s%(reset)s] %(name)s:"
 
         log_colors = {
             "DEBUG": "cyan",
@@ -361,38 +343,29 @@ def _color_formatter() -> logging.Formatter:
         base_header = ColoredFormatter(LOG_FORMAT_HEADER, datefmt=DATE_FORMAT, log_colors=log_colors, style="%")
 
         class _ColorWithPretty(logging.Formatter):
-            """
-            Mantiene la CABECERA coloreada de colorlog y, cuando hay pretty,
-            NO imprime el mensaje plano: usa cabecera sola + bloques pretty.
-            """
             def format(self, record: logging.LogRecord) -> str:
-                # 1) single_line → respetar salida directa completa
                 if getattr(record, "single_line", False):
                     return base_full.format(record)
 
                 has_pretty = bool(getattr(record, "pretty", False))
 
-                # 2) pretty + '%s' con args (>=1) → prefijo + bloques pretty
                 if has_pretty and isinstance(record.msg, str) and record.args and "%s" in record.msg:
-                    head = base_header.format(record)  # cabecera con color, SIN mensaje
+                    head = base_header.format(record)
                     composed = _render_pretty_placeholders(
                         record.msg,
                         record.args if isinstance(record.args, tuple) else [record.args]
                     )
                     return f"{head} {composed}"
 
-                # 3) pretty general (msg es objeto) → cabecera coloreada + bloque pretty
                 prettified = _maybe_pretty_message(record)
                 if prettified:
-                    head = base_header.format(record)  # cabecera con color, SIN mensaje
+                    head = base_header.format(record)
                     return f"{head}\n{prettified}"
 
-                # 4) sin pretty → salida normal coloreada (incluye %(message)s)
                 return base_full.format(record)
 
         return _ColorWithPretty()
 
-    # Fallback sin colorlog
     return HumanFormatter()
 
 
@@ -401,9 +374,9 @@ def _color_formatter() -> logging.Formatter:
 # =========================
 def _build_console_handler() -> logging.Handler:
     h = logging.StreamHandler(sys.stdout)
-    h.setLevel(_levelno(settings.LOG_LEVEL))
-    h.addFilter(TopicSilenceFilter())  # ← deny-list de topics
-    if settings.LOG_JSON:
+    h.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
+    h.addFilter(TopicSilenceFilter())
+    if getattr(settings, "LOG_JSON", False):
         h.setFormatter(JsonFormatter())
     else:
         h.setFormatter(_color_formatter())
@@ -411,33 +384,30 @@ def _build_console_handler() -> logging.Handler:
 
 
 def _build_file_handler() -> Optional[logging.Handler]:
-    if not settings.LOG_FILE:
+    if not getattr(settings, "LOG_FILE", None):
         return None
     h = RotatingFileHandler(
         filename=settings.LOG_FILE,
-        maxBytes=settings.LOG_MAX_BYTES,
-        backupCount=settings.LOG_BACKUPS,
+        maxBytes=getattr(settings, "LOG_MAX_BYTES", 5_000_000),
+        backupCount=getattr(settings, "LOG_BACKUPS", 3),
         encoding="utf-8",
     )
-    h.setLevel(_levelno(settings.LOG_LEVEL))
-    h.addFilter(TopicSilenceFilter())  # ← deny-list también en fichero
-    h.setFormatter(JsonFormatter() if settings.LOG_JSON else HumanFormatter())
+    h.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
+    h.addFilter(TopicSilenceFilter())
+    h.setFormatter(JsonFormatter() if getattr(settings, "LOG_JSON", False) else HumanFormatter())
     return h
 
 
 def _ensure_logger() -> logging.Logger:
-    """
-    Configura un logger 'app' independiente (no usa root).
-    """
     logger = logging.getLogger("app")
-    logger.setLevel(_levelno(settings.LOG_LEVEL))
+    logger.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
 
     if not logger.handlers:
         logger.addHandler(_build_console_handler())
         fh = _build_file_handler()
         if fh:
             logger.addHandler(fh)
-        logger.propagate = False  # evita duplicados con root
+        logger.propagate = False
     return logger
 
 
@@ -445,11 +415,8 @@ logger = _ensure_logger()
 
 
 def reload_logger() -> None:
-    """
-    Reconfigura handlers si cambian settings en runtime.
-    """
     global logger, _SILENCED
-    logger.setLevel(_levelno(settings.LOG_LEVEL))
+    logger.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
 
     for h in list(logger.handlers):
         try:
@@ -458,7 +425,6 @@ def reload_logger() -> None:
         except Exception:
             pass
 
-    # Recalcular deny-list desde settings (por si cambió)
     _SILENCED = _parse_silenced_topics(getattr(settings, "LOG_SILENCED_TOPICS", None))
 
     logger.addHandler(_build_console_handler())
@@ -472,11 +438,9 @@ def reload_logger() -> None:
 #   (Compat) TOPICS antiguos
 # =========================
 def set_topic(topic: str, enabled: bool) -> None:
-    # Sin efecto (filtrado global por deny-list)
     pass
 
 def is_enabled(topic: str) -> bool:
-    # visible si no está silenciado
     return str(topic) not in _SILENCED
 
 def _fmt_topic(topic: str, msg: str) -> str:
@@ -485,7 +449,7 @@ def _fmt_topic(topic: str, msg: str) -> str:
 def log(topic: str, data: Any, level: str = "info") -> None:
     if not is_enabled(topic):
         return
-    txt = pretty(data, truncate=settings.LOG_TRUNCATE_CHARS)
+    txt = pretty(data, truncate=_truncate_len())
     logger.log(_levelno(level), _fmt_topic(topic, txt))
 
 def log_json(topic: str, data: Any, level: str = "info") -> None:
@@ -494,7 +458,7 @@ def log_json(topic: str, data: Any, level: str = "info") -> None:
     try:
         txt = json.dumps(data, ensure_ascii=False, indent=2)
     except Exception:
-        txt = pretty(data, truncate=settings.LOG_TRUNCATE_CHARS)
+        txt = pretty(data, truncate=_truncate_len())
     logger.log(_levelno(level), _fmt_topic(topic, txt))
 
 def log_text(topic: str, text: str, level: str = "info") -> None:

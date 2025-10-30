@@ -83,6 +83,16 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
             "apellido_2"
              },
          "caps":{}
+    
+    },
+    "order": {
+        "path": ["refs", "order_ctx"],
+         "keys": {
+            "selected_order_id",
+            "order_list",
+             },
+         "caps":{}
+    
     },
     # "agenda": {...},  # ejemplo para añadir más dominios
 }
@@ -184,7 +194,6 @@ def build_llm_ctx_summary(llm_ctx: Dict[str, Any], cutoff_level: int = 3) -> Dic
     return summarized
 
 
-
 def build_llm_ctx(state: Dict) -> Dict:
     """
     Devuelve un objeto compacto para el LLM con:
@@ -218,7 +227,7 @@ def build_llm_ctx(state: Dict) -> Dict:
     meta = state.get("meta") or {}
 
     llm_ctx = {"pending_info": pending_info, "views": views or None,"last_turn_indication": last_turn_indication,}
-    logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
+    #logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
     return  llm_ctx
 
 

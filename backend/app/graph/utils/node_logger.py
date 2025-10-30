@@ -53,3 +53,5 @@ class NodeLogHandler(BaseCallbackHandler):
         err = kw.get("error") or (a[1] if len(a) > 1 else None)
         prefix = f"✗ Error en {name}" if name else "✗ Error en chain"
         log.exception(f"{prefix}: {err}")
+
+

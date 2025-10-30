@@ -86,7 +86,7 @@ def build_prompt_vars_phase_cached(
     style_block = _concat(STYLE_BASE, db_blocks.get("style"))
     tactical_base = TACTICAL_BASE_POST_TOOL if phase == "post_tools" else TACTICAL_BASE
     tactical_block = _concat(tactical_base, db_blocks.get("tactical"))
-    logger.info("TACTICAL:%s",tactical_block)
+    #logger.info("TACTICAL:%s",tactical_block)
 
     # catálogos (entradas)
     tools_catalog_block = (tools_catalog_text or "").strip()

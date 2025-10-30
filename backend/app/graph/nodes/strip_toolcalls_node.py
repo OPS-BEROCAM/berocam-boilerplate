@@ -21,8 +21,7 @@ from app.graph.confirm_flow import (
     clear_pending
 )
 
-# ← preferir prerequisitos: 1) primero tool_select_address, 2) quitar create_orden si viene con draft
-#ESTO DEBE RESOLVERSE CON METADATA EN LAS HERRAMIENTAS , METER GRUOPO Y
+#RESOLUCIÓN DE PRIORIDAD MEDIASNTE level y priority de los metadatatos asociados a la tool
 def _prefer_prereq_write(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Reordena/filtra tool_calls mínimos cuando el LLM devuelve varias WRITE a la vez, según nivel y prioridad
@@ -51,7 +50,6 @@ def _prefer_prereq_write(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     calls[:] = pri_filtered
     return calls
      
-
 
 def strip_toolcalls_node_factory(get_tools_from_state):
     """
@@ -91,6 +89,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 return "revise"
             else:
                 return dec
+            
         def _new_tool_id(prefix="tc"):
             return f"{prefix}_{uuid4().hex}"
         
@@ -158,18 +157,21 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             # Si el pending no es de la misma herramienta, mandamos directamente a confirmación
             
 
-            if pending.get("tool") == call["args"].get("tool"):
-                return (_get_new_decission( wt_name, wt_args, state,id))
+            if pending.get("tool"):
+                if  pending.get("tool") == call["args"].get("tool") :
+                    return (_get_new_decission( wt_name, wt_args, state,id))
+                else:
+                     return { 
+                        "id": _new_tool_id(),
+                        "name": "confirm_tool",
+                        "args": {
+                        "decision": 'continue',
+                        "tool": wt_name,
+                        "args": canon(wt_args)},
+                    }
             else:
-                return { 
-                    "id": _new_tool_id(),
-                    "name": "confirm_tool",
-                    "args": {
-                    "decision": 'continue',
-                    "tool": wt_name,
-                    "args": canon(wt_args)},
-                }
-
+                return (_get_new_decission( wt_name, wt_args, state,id))
+        
         # FIN DEL BLOQUE DE HELPERS INTERNOS
 
         
@@ -259,23 +261,21 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     #Si me viene lectura  distinta de confirm_tool, y hay pending, descarto la lectura 
                     if pending.get("stage"):
                         logger.info(f"READ ignorada por política 1-por-turno: {name}")
-                        continue
+                    
                     else:
                         if call.get("name") in allowed_names and gated_count == 0:
-                            write_seen = True
                             gated.append(call)
                             gated_count += 1
+                continue
 
                         
              # WRITE → Solo la primera del turno, si no hubo lanzamiento de lecturas
-            if write_seen:
+            if write_seen or gated_count > 0:
                 ignored_writes.append({"tool": name, "args": canon(raw_args)})
                 logger.info(f"WRITE ignorada por política 1-por-turno: {name}")
                 continue
 
             write_seen = True
-            # WRITE → nunca pasa directo; empujamos confirm_tool
-            
             res = _get_new_decission(name,raw_args,state,call.get("id"))
             if res:
                 logger.info(f"TOOL WRITE guiada: {name} con args={raw_args}")

@@ -2,6 +2,9 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Tuple, Optional
 
+import json
+
+
 from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
@@ -10,47 +13,106 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
+from langchain_core.messages import (
+    BaseMessage,
+    messages_to_dict,
+    messages_from_dict,
+)
+from typing import List, Dict, Any
+
 # ---------------------------------------------------------------------
 # Serialización robusta de mensajes (independiente de helpers internos)
 # ---------------------------------------------------------------------
 
+
+
+from langchain_core.messages import (
+    BaseMessage,
+    HumanMessage,
+    AIMessage,
+    SystemMessage,
+    ToolMessage,
+)
+
+# -------- helpers --------
+
+def _to_str_content(x: Any) -> str:
+    if x is None:
+        return ""
+    if isinstance(x, str):
+        return x
+    try:
+        return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        return str(x)
+
+def _norm_tool_calls(tcs: Any) -> List[Dict[str, Any]]:
+    """
+    Normaliza tool_calls a una lista de dicts con claves estables:
+    - id (str), name (str), arguments (str JSON).
+    Acepta variantes con 'args' dict, o formato OpenAI {'function':{...}}.
+    """
+    out: List[Dict[str, Any]] = []
+    if not tcs:
+        return out
+    for tc in tcs:
+        if tc is None:
+            continue
+        # posibles formas
+        if isinstance(tc, dict):
+            tid = tc.get("id")
+            # OpenAI style: {"type":"function","function":{"name":...,"arguments":...}}
+            if "function" in tc and isinstance(tc["function"], dict):
+                name = tc["function"].get("name")
+                arguments = tc["function"].get("arguments")
+                if not isinstance(arguments, str):
+                    arguments = _to_str_content(arguments)
+            else:
+                # nombre/args sueltos (args puede ser dict)
+                name = tc.get("name")
+                args = tc.get("args") or tc.get("arguments")
+                arguments = args if isinstance(args, str) else _to_str_content(args)
+            out.append({"id": tid, "name": name, "arguments": arguments})
+        else:
+            # objeto con atributos .id, .name, .args/.arguments
+            tid = getattr(tc, "id", None)
+            name = getattr(tc, "name", None)
+            args = getattr(tc, "args", None) or getattr(tc, "arguments", None)
+            arguments = args if isinstance(args, str) else _to_str_content(args)
+            out.append({"id": tid, "name": name, "arguments": arguments})
+    return out
+
+
+# -------- serializer --------
+
 def _serialize_message(msg: BaseMessage) -> Dict[str, Any]:
     """
-    Convierte un BaseMessage en un dict serializable estable.
-    Soporta Human, AI (incl. tool_calls), System y ToolMessage.
+    Dict estable: no es el esquema oficial de LC, pero es consistente
+    para BD y rehidratación local.
     """
-    base = {
-        "type": msg.type,                  # "human" | "ai" | "system" | "tool" | ...
+    base: Dict[str, Any] = {
+        "type": msg.type,  # "human" | "ai" | "system" | "tool" | ...
         "content": msg.content,
         "name": getattr(msg, "name", None),
         "additional_kwargs": getattr(msg, "additional_kwargs", {}) or {},
     }
 
-    # AIMessage: preserva tool_calls si existen
     if isinstance(msg, AIMessage):
-        tool_calls = getattr(msg, "tool_calls", None)
-        if tool_calls:
-            # cada tool_call suele tener {"name","args","id"} (según proveedor)
-            base["tool_calls"] = [
-                {
-                    "name": tc.get("name"),
-                    "args": tc.get("args"),
-                    "id": tc.get("id"),
-                    # algunos providers añaden "type" o "function" → los dejamos pasar si vienen
-                    **{k: v for k, v in tc.items() if k not in {"name", "args", "id"}},
-                }
-                for tc in tool_calls
-            ]
-    # ToolMessage: guarda la referencia a tool_call_id si aplica
+        tcs = _norm_tool_calls(getattr(msg, "tool_calls", None))
+        if tcs:
+            base["tool_calls"] = tcs
+
     if isinstance(msg, ToolMessage):
         base["tool_call_id"] = getattr(msg, "tool_call_id", None)
+        # garantizamos string
+        base["content"] = _to_str_content(base["content"])
 
     return base
 
 
 def _deserialize_message(d: Dict[str, Any]) -> BaseMessage:
     """
-    Reconstruye un BaseMessage desde el dict serializado por _serialize_message().
+    Reconstruye mensajes a objetos LangChain.
     """
     mtype = d.get("type")
     content = d.get("content")
@@ -59,37 +121,36 @@ def _deserialize_message(d: Dict[str, Any]) -> BaseMessage:
 
     if mtype == "human":
         return HumanMessage(content=content, additional_kwargs=ak)
+
     if mtype == "system":
         return SystemMessage(content=content, additional_kwargs=ak)
+
     if mtype == "tool":
-        # ToolMessage(content=..., tool_call_id=..., name=optional)
         return ToolMessage(
-            content=content,
+            content=_to_str_content(content),
             tool_call_id=d.get("tool_call_id"),
             name=name,
             additional_kwargs=ak,
         )
-    if mtype == "ai":
-        # AIMessage(content=..., tool_calls=[...])
-        msg = AIMessage(content=content, additional_kwargs=ak)
-        tool_calls = d.get("tool_calls")
-        if tool_calls:
-            # dejamos la estructura tal cual; los modelos modernos la entienden
-            msg.tool_calls = tool_calls  # type: ignore[attr-defined]
-        # algunos providers usan "function_call" legacy; si existiera, puedes mapearlo aquí
-        return msg
 
-    # Fallback: si aparece un tipo nuevo, regrésalo como Human para no romper
-    # (o podrías crear una clase genérica, pero Human es aceptable como backup)
-    return HumanMessage(content=content, additional_kwargs=ak)
+    if mtype == "ai":
+        tcs = _norm_tool_calls(d.get("tool_calls"))
+        # AIMessage admite tool_calls como kw en versiones recientes de LC
+        return AIMessage(content=content or "", tool_calls=tcs, additional_kwargs=ak)  # type: ignore[arg-type]
+
+    # Fallback conservador
+    return HumanMessage(content=_to_str_content(content), additional_kwargs=ak)
 
 
 def _messages_to_wire(messages: List[BaseMessage]) -> List[Dict[str, Any]]:
-    return [_serialize_message(m) for m in messages]
+#   return [_serialize_message(m) for m in messages]
+    return messages_to_dict(messages)
+
 
 
 def _messages_from_wire(items: List[Dict[str, Any]]) -> List[BaseMessage]:
-    return [_deserialize_message(d) for d in items]
+ #  return [_deserialize_message(d) for d in items]
+    return messages_from_dict(items)
 
 
 # ---------------------------------------------------------------------

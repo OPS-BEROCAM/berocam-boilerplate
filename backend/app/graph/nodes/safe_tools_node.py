@@ -3,6 +3,8 @@ from __future__ import annotations
 from app.graph.utils.logger import log_messages_types
 from uuid import uuid4
 
+
+
 """
 Nodo de ejecución de tools con idempotencia y dedupe semántico.
 - Evita duplicar ToolMessage en memoria (misma tanda del último AI).
@@ -16,6 +18,7 @@ Nodo de ejecución de tools con idempotencia y dedupe semántico.
 """
 import json
 import logging
+from app.utils.logger import logger
 import uuid
 import re
 from datetime import datetime, timezone, timedelta
@@ -325,7 +328,9 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_status = payload.get("status", "")
                 continue
 
-        return {
+
+
+        result = {
             "messages": out,
             "pending_tool_calls": [],
             "meta": {
@@ -337,5 +342,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 }
             }
         }
+        logger.info("RESULTADOS SAFE TOOLS NODE:%s",result,extra={"pretty":True,"topic":"safe_node_results"})
 
+        return result
     return _node
