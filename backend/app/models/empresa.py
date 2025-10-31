@@ -62,6 +62,9 @@ class Empresa(Base):
     whatsapp_phone_number_id: Mapped[str | None] = mapped_column(String, nullable=True)
     whatsapp_business_account_id: Mapped[str | None] = mapped_column(String, nullable=True)
     whatsapp_access_token: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Plantilla por empresa para confirmación de reserva
+    whatsapp_template_confirm_name: Mapped[str | None] = mapped_column(String, nullable=True)  # p.ej. "orden_confirmacion_es"
+    whatsapp_template_confirm_lang: Mapped[str | None] = mapped_column(String, nullable=True)  # p.ej. "es"
 
     facebook_page_id: Mapped[str | None] = mapped_column(String, nullable=True)
     facebook_access_token: Mapped[str | None] = mapped_column(String, nullable=True)
