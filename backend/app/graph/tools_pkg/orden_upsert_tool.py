@@ -4,9 +4,10 @@ from langchain_core.tools import StructuredTool
 
 from sqlalchemy.orm import Session
 from uuid import UUID
+from traceback import format_exc
 
 # Drafts (solo orden)
-from pydantic import BaseModel, ValidationError, model_validator, ConfigDict
+from pydantic import BaseModel, ValidationError, model_validator, ConfigDict, Field      
 from app.models.servicio import Servicio
 from app.graph.tools_schemas.drafts import OrdenDraft
 
@@ -83,6 +84,9 @@ class CreateOrdenArgsLoose(BaseModel):
         Union[List[Union[Dict[str, Any], str]], Dict[str, Any], str]
     ] = None
     confirmado: bool = False
+    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+
+                       
 
     @model_validator(mode="before")
     @classmethod
@@ -1102,14 +1106,16 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         db: Session = self.ctx["db"]
         empresa_id: UUID = self.ctx["empresa_id"]
         user_id: Optional[UUID] = self.ctx.get("user_id")
+        
 
+        
         if not user_id:
             return {"status": "error", "message": "Falta user_id en el contexto."}
 
         c_in = _as_dict(kw.get("cliente") or {})
         d_in = _as_dict(kw.get("direccion") or {})
-        provided_cliente_id = c_in.get("id")
-        provided_direccion_id = d_in.get("id")
+        provided_cliente_id = c_in.get("id")  
+        provided_direccion_id = d_in.get("id") 
 
         mm = []
         if not provided_cliente_id:
@@ -1189,8 +1195,13 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 db.refresh(orden)
             except Exception:
                 pass
-        except Exception:
+        except Exception as e:
             db.rollback()
+            error_type = type(e).__name__
+            error_message = str(e)
+            tb = format_exc()
+            logger.error("Error al crear la orden:\n%s", tb)
+
             return {"status": "error", "message": "Fallo al confirmar la transacción de la orden."}
 
         try:
@@ -1401,13 +1412,12 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
 
     common_metadata = {
         "allow": [
-            [f.ADDR_HAS_SELECTED, f.CLIENT_SELECTED, f.USR_HAS_DATA_CONTACT],
-        ],
+            [f.ADDR_HAS_SELECTED, f.CLIENT_SELECTED, f.USR_HAS_DATA_CONTACT]],
         "forbid": [],
         "policies": [],
         "level": 3,
         "priority": 1,
-        "confirmation": True,
+        "confirmation": "Runtime",
         "dedupe": True,
         "write": True,
         "accepts_service_name": True,

@@ -1,6 +1,6 @@
 # app/graph/post_tools_handlers.py
 from __future__ import annotations
-
+from app.utils.logger import logger
 from typing import Any, Dict, List, Callable
 import copy
 
@@ -155,11 +155,12 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
 
-    status = payload.get("status")
-    add_ctx = payload.get("address_ctx", {}) or {}
+    status = payload.get("status") 
+    add_ctx = payload.get("selected_ctx", {}) 
+    logger.info("status:%s,selected_ctx:%s-payload:%s",status,add_ctx,payload,extra={"pretty":True})
 
     if status == "ok":
-        refs_n["address_ctx"] = add_ctx
+        refs_n["selected_ctx"] = add_ctx
         _add_flag(flags_n, f.ADDR_HAS_SELECTED)
         _remove_flag(flags_n, f.ADDR_HAS_ANY)
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
@@ -169,7 +170,7 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
-        if add_ctx.get("address_list"):
+        if add_ctx.get("selected_ctx"):
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
             _add_flag(flags_n, f.ADDR_HAS_ANY)
         else:
@@ -185,11 +186,11 @@ def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     """
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
-    add_ctx = payload.get("address_ctx", {}) or {}
+    add_ctx = payload.get("selected_ctx", {}) or {}
 
     status = payload.get("status")
     if status == "ok":
-        refs_n["address_ctx"] = add_ctx
+        refs_n["selected_ctx"] = add_ctx
         _add_flag(flags_n, f.ADDR_HAS_SELECTED)
         _add_flag(flags_n, f.ADDR_HAS_ANY)
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
@@ -200,7 +201,7 @@ def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
         _add_flag(flags_n, f.ADDR_NOT_SELECTED)
-        if (add_ctx.get("address_list") or []):
+        if (add_ctx.get("selected_ctx") or []):
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
             _add_flag(flags_n, f.ADDR_HAS_ANY)
 
@@ -213,11 +214,11 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     """
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
-    add_ctx = payload.get("address_ctx", {}) or {}
+    add_ctx = payload.get("selected_ctx", {}) or {}
 
     status = payload.get("status")
     if status == "ok":
-        refs_n["address_ctx"] = add_ctx
+        refs_n["selected_ctx"] = add_ctx
         _add_flag(flags_n, f.ADDR_HAS_SELECTED)
         _add_flag(flags_n, f.ADDR_HAS_ANY)
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
@@ -228,7 +229,7 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
         _add_flag(flags_n, f.ADDR_NOT_SELECTED)
-        if (add_ctx.get("address_list") or []):
+        if (add_ctx.get("selected_ctx") or []):
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
             _add_flag(flags_n, f.ADDR_HAS_ANY)
 
@@ -244,7 +245,7 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
     refs_n = copy.deepcopy(refs)
 
     status = payload.get("status")
-    add_ctx = payload.get("client_ctx", {}) or {}
+    add_ctx = payload.get("selected_ctx", {}) or {}
 
     if status == "ok":
         refs_n["client_ctx"] = add_ctx
@@ -257,11 +258,10 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         _remove_flag(flags_n, f.CLIENT_SELECTED)
-        _add_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED),
-        _remove_flag(flags_n, f.PRINCIPAL_VALIDATED)
-
+        
 
     return _ret(flags_n, refs_n)
+
 def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"client_select","client_ctx":{...}}
@@ -271,10 +271,11 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     refs_n = copy.deepcopy(refs)
 
     status = payload.get("status")
-    add_ctx = payload.get("client_ctx", {}) or {}
+    add_ctx = payload.get("selected_ctx", {}) or {}
+    
 
     if status == "ok":
-        refs_n["client_ctx"] = add_ctx
+        refs_n["selected_ctx"] = add_ctx
         _add_flag(flags_n, f.CLIENT_SELECTED)
         _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
     elif status == "error":
@@ -295,11 +296,11 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     refs_n = copy.deepcopy(refs)
 
     status = payload.get("status")
-    add_ctx = payload.get("client_ctx", {}) or {}
+    add_ctx = payload.get("selected_ctx", {}) or {}
     principal = payload.get("is_principal")
 
     if status == "ok":
-        refs_n["client_ctx"] = add_ctx
+        refs_n["selected_ctx"] = add_ctx
         _add_flag(flags_n, f.CLIENT_SELECTED)
         _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
         if principal:
@@ -307,8 +308,7 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     elif status == "error":
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, f.CLIENT_SELECTED)
-        _add_flag(flags_n, f.CLIENT_NOT_SELECTED)
+      
 
     return _ret(flags_n, refs_n)
 
@@ -379,21 +379,16 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     if status =="ok" :
         _add_flag(flags_n,f.ORDER_SELECTED )
         _remove_flag(flags_n, f.ORDER_HAS_ANY)
-        add_ctx = payload.get("order_ctx", {})
-        refs_n["order_ctx"] = add_ctx
-        
+        add_ctx = payload.get("selected_ctx", {})
+        refs_n["selected_ctx"] = add_ctx
         
     elif refs_n["order_ctx"].ger("order_list",{}):
         add_flag(flags_n,f.ORDER_HAS_ANY)
-         
         _remove_flag(flags_n, f.ORDER_NOT_ANY)
     else:
         _remove_flag(flags_n, f.ORDER_HAS_ANY)
         _add_flag(flags_n,f.ORDER_NOT_ANY)
          
-  
-        
-            
     return {"flags": flags_n, "refs": refs_n}
 
 

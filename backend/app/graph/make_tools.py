@@ -101,7 +101,7 @@ def _extract_metadata(tool: Any) -> Dict[str, Any]:
     meta["policies"] = _to_dnf(policies)
 
     # Normaliza confirmation  
-    meta["confirmation"] = bool(meta.get("confirmation", "Runtime"))
+    meta["confirmation"] = meta.get("confirmation", "Runtime")
 
     # Nivel / prioridad si existen
     if "level" in meta:
@@ -391,4 +391,4 @@ def is_confirmed(tool_or_name: str | Any) -> bool:
     if not meta:
         return "Runtime"
 
-    return not meta.get("confirmation", "Runtime")
+    return  meta.get("confirmation", "Runtime")

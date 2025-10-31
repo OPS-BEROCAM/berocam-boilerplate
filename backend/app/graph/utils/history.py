@@ -271,10 +271,10 @@ def build_messages_for_llm(
     if user_text:
         msgs.append(HumanMessage(content=user_text))
     
-    res = count_tokens_for_messages(msgs, model="gpt-4o-mini")
-    logger.info(res["total"])
-    for row in res["by_message"]:
-        logger.info(row)
+    #res = count_tokens_for_messages(msgs, model="gpt-4o-mini")
+    #logger.info(res["total"])
+    #for row in res["by_message"]:
+    #    logger.info(row)
 
     logger.info("MENSAJES QUE VE EL LLM\n %s",msgs,extra={"pretty":True,"topic":"llm_messages_full"})
     return msgs

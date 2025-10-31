@@ -114,6 +114,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             # Obtenemos la necesidad de confirmación de los metadatos de la tool
             logger.info("Tool %s - Preparada: %s", wt_name, ready )
             req_conf = is_confirmed(wt_name)
+            if req_conf not in {"Runtime","None","Tool"}:
+                print("AVISO ERROR COINCIDENCIA TIPO CONFIRMACION")
 
             print (f"ready:{ready}-required confirm:{req_conf}, decission={d}" )
             # Cálculo  de nueva decisión

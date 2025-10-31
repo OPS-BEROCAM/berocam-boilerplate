@@ -535,7 +535,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
 
     tool.metadata = {
         "write": True,
-        "confirmation": True,
+        "confirmation": "Runtime",
         "allow": [[f.USR_HAS_DATA_CONTACT,f.ORDER_SELECTED]],
         "policies": [],
         "returns": {"status": "ok|already_current|need_more_data|error"},

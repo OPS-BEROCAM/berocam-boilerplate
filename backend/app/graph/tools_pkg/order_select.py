@@ -143,7 +143,7 @@ class OrderSelectToolImpl:
         return {
             "status": "ok",
             "kind": "order_select",
-            "order_ctx": {
+            "selected_ctx": {
                 "selected_order_id": oid,
             },
             "echo": echo or {},
@@ -172,7 +172,7 @@ def build_tools(ctx: Dict[str, Any]):
 
     tool.metadata = {
         "write": True,
-        "confirmation": True,
+        "confirmation": "Runtime",
         "allow": [ [f.USR_HAS_DATA_CONTACT,f.ORDER_HAS_ANY  ]],
         "policies": [],
         "returns": {"status": "ok|error"},

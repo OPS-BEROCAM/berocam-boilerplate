@@ -81,7 +81,8 @@ def is_confirmed(tool_obj: Any) -> bool:
     """
     tags = set(str(t).lower() for t in (getattr(tool_obj, "tags", []) or []))
     meta = getattr(tool_obj, "metadata", {}) or {}
-    return bool(meta.get("confirmation", False))
+
+    return meta.get("confirmation", "None")
 
 # ========== Lectura de schema / metadatos (Pydantic v2/v1) ==========
 def tool_args_schema(tool_obj: Any):

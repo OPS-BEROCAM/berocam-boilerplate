@@ -10,7 +10,7 @@ from datetime import date, time, datetime
 
 class ClienteIn(BaseModel):
     """Datos mínimos para crear el cliente (cuenta)."""
-    id: Optional[UUID] = None
+    id: Optional[UUID] = None 
     nombre: str
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None

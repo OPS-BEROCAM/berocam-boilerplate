@@ -55,23 +55,17 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
             
         ],
         "caps": {                                   # límites por campo (opcional)
-            "address_list": 8,
-            "address_list_raw": 8,
-        },
+         },
 
     },
     "client":  {
         "path": ["refs", "client_ctx"],           # de dónde leer en state
         "keys": [            
-            "selected_client_id",                       # qué campos incluir
             "client_list",
             "client_list_raw",
-            
         ],
         "caps": {                                   # límites por campo (opcional)
-            "client_list": 8,
-            "client_list_raw": 8,
-        },
+          },
 
     },   
     "user": {
@@ -88,21 +82,18 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
     "order": {
         "path": ["refs", "order_ctx"],
          "keys": {
-            "selected_order_id",
             "order_list",
              },
          "caps":{}
     
     },
     # Espera que state.refs.orders_ctx sea un dict con {"orders": [...]}
-    "orders": {
-        "path": ["refs", "orders_ctx"],
-        "keys": [
-            "orders",   # lista de órdenes no vencidas (cada una con sus asignaciones futuras)
-        ],
-        "caps": {
-            "orders": 12,  # limitar número de órdenes expuestas al LLM
+    "selected": {
+        "path": ["refs", "selected_ctx"],
+        "keys": {
+            "selected_order_id", "selected_client_id","selected_address_id"   # lista de órdenes no vencidas (cada una con sus asignaciones futuras)
         },
+        "caps": { },
     },
     # "agenda": {...},  # ejemplo para añadir más dominios
 }

@@ -6,7 +6,7 @@ from langgraph.graph.message import add_messages
 import operator
 # Rutas cuya rama debe REEMPLAZARSE por completo (no deep-merge)
 DEFAULT_REPLACE_PATHS: Set[Tuple[str, ...]] = {
-    ("addres_ctx", "user_ctx"),
+    ("address_ctx", "user_ctx","order_ctx","client_ctx"),
     # añade aquí otras vistas volátiles si quieres:
     # ("views", "orders"),
     # ("views", "accounts"),

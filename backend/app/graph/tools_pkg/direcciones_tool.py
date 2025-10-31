@@ -225,11 +225,9 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_select",
-            "address_ctx":{
+            "selected_ctx":{
                 "selected_address_id": str(direccion.id),
-                "selected_client_id": str(direccion.cliente_id),
-                "selected_address": self._to_read(direccion)
-            
+             
             },
                 "updated_fields": [],
             }
@@ -263,10 +261,8 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_create",
-            "address_ctx":{
-                "selected_client_id": str(cliente_id),
+            "selected_ctx":{
                 "selected_address_id": str(nueva.id),
-                "selected_address": self._to_read(nueva)
             },
                 "updated_fields": ["created"],
             }
@@ -317,10 +313,9 @@ class AddressTools:
         return {
             "status": "ok",
             "kind": "address_update",
-            "address_ctx":{
+            "selected_ctx":{
                 "selected_address_id": str(updated.id),
-                "selected_client_id": str(updated.cliente_id),
-                "selected_address": self._to_read(updated)},
+            },
             "updated_fields": changes,
             
         }
@@ -349,7 +344,7 @@ class AddressTools:
         #         "policy":[[f.ADDR_NOT_SELECTED]],
         #         "level": 1,
         #         "priority": 0,
-        #         "confirmation": True,
+        #         "confirmation": "Runtime",
         #     },
         # )
 
@@ -378,7 +373,8 @@ class AddressTools:
                 "policy":[],
                 "level": 1,
                 "priority": 1,
-                "confirmation": False,
+                "write": True,
+                "confirmation": "None",
                 
             },
         )
@@ -396,12 +392,11 @@ class AddressTools:
                 "write": True,
                 "domain": "address",
                 "dedupe": {"enabled": False},
-                "allow": [[f.USR_HAS_DATA_CONTACT]       
-                ],
+                "allow": [[f.USR_HAS_DATA_CONTACT]],
                 "forbid":[[f.USR_WITHOUT_DATA_CONTACT]],
                 "level": 1,
                 "priority":2,
-                "confirmation": True,
+                "confirmation": "Runtime",
                 
             },
         )
@@ -430,7 +425,7 @@ class AddressTools:
                 "forbid":[],
                 "level": 1,         
                 "priority": 2,
-                "confirmation": True,
+                "confirmation": "Runtime",
             },  
         )
 

@@ -102,14 +102,14 @@ class HelpRequestTools:
                     "success_statuses": ["ok"],
                 },
                  
-                "allow":[[[f.USR_HAS_DATA_CONTACT]]],
+                "allow":[[f.USR_HAS_DATA_CONTACT]],
                 "forbid": [],  # p.ej. [["no_empresa_ctx"]]
                 "policies": [[f.USR_HAS_DATA_CONTACT]],
                 "aliases": ["help_request_tool"],
                 "level": 1,
                 "priority": 0, 
                 "write": True,
-                "confirmation": True,    } 
+                "confirmation": "Runtime",    } 
         )
         return [request_help_tool]
 

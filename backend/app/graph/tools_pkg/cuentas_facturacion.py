@@ -95,9 +95,8 @@ class ClienteTools:
         return {
             "status": "ok",
             "kind": "client_select",
-            "client_ctx": {
+            "selected_ctx": {
                 "selected_client_id": str(cliente.id),
-                "selected_client": self._to_read(cliente),
             },
             "updated_fields": [],
         }
@@ -135,9 +134,9 @@ class ClienteTools:
         return {
             "status": "ok",
             "kind": "client_create",
-            "client_ctx": {
+            "selected_ctx": {
                 "selected_client_id": str(nuevo.id),
-                "selected_client": self._to_read(nuevo),
+                
             },
             "updated_fields": ["created"],
         }
@@ -175,14 +174,7 @@ class ClienteTools:
 
         # 2) Añadimos el id del principal y reutilizamos toda la validación de _update_client
         payload = {**kw, "cliente_id": str(principal.id)}
-
-        # (Opcional) si quieres fallar antes con el mismo esquema:
-        # from pydantic import ValidationError
-        # try:
-        #     UpdateClienteInput.model_validate(payload)  # misma validación que usa _update_client
-        # except ValidationError as e:
-        #     return {... como en _update_client ...}
-
+ 
         return self._update_client(**payload)
 
 
@@ -277,9 +269,8 @@ class ClienteTools:
         return {
             "status": "ok",
             "kind": "client_update",
-            "client_ctx": {
+            "selected_ctx": {
                 "selected_client_id": str(updated.id),
-                "selected_client": self._to_read(updated),
             },
             "is_principal": is_principal,
             "is_valid": args.is_valid,
@@ -314,7 +305,7 @@ class ClienteTools:
                 "warnings": [],
                 "client_ctx": {
                     "principal_client_id": None,
-                    "principal_client": None,
+          
                 },
             }
 
@@ -370,9 +361,11 @@ class ClienteTools:
             "needs_update": needs_update,
             "missing_fields": missing,
             "warnings": warnings,
-            "client_ctx": {
+            "selected_ctx": {
                 "principal_client_id": str(cliente.id),
-                "principal_client": self._to_read(cliente),
+                
+
+                    
             },
             "message": (
                 "La cuenta principal requiere actualización." if needs_update
@@ -389,7 +382,7 @@ class ClienteTools:
             #     func=self._list_clients,
             #     args_schema=ListClientesArgs,
             #     tags=["client", "read"],
-            #     metadata={"domain":"client","level":1,"priority":0,"confirmation":False},
+            #     metadata={"domain":"client","level":1,"priority":0,"confirmation":"None"},
             # ),
               StructuredTool.from_function(
                 name="tool_select_client",
@@ -400,7 +393,7 @@ class ClienteTools:
                 metadata={"domain":"client",
                           "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
                           "policy":[[f.CLIENT_NOT_SELECTED,f.PRINCIPAL_VALIDATED,f.USR_HAS_DATA_CONTACT]],
-                          "level":1,"priority":2,"confirmation":False},
+                          "level":1,"priority":2,"confirmation":"None"},
             ),
             StructuredTool.from_function(
                 name="tool_validate_principal_client",
@@ -411,7 +404,7 @@ class ClienteTools:
                 metadata={"domain":"client",
                           "allow": [[f.PRINCIPAL_NOT_VALIDATED,f.USR_HAS_DATA_CONTACT]],
                           "policy":[[f.PRINCIPAL_NOT_VALIDATED,f.USR_HAS_DATA_CONTACT]],
-                          "level":1,"priority":2,"confirmation":False},
+                          "level":1,"priority":2,"confirmation":"None"},
             ),
            
             StructuredTool.from_function(
@@ -428,7 +421,7 @@ class ClienteTools:
                           "forbid": [],
                           "write": True,
                           "policy":[],
-                          "level":1,"priority":3,"confirmation":True},
+                          "level":1,"priority":3,"confirmation":"Runtime"},
             ),
             StructuredTool.from_function(
                 name="tool_create_client",
@@ -441,7 +434,7 @@ class ClienteTools:
                           "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
                           "forbid": [],
                           "policy":[],
-                          "level":1,"priority":2,"confirmation":True},
+                          "level":1,"priority":2,"confirmation":"Runtime"},
             ),
         ]
 

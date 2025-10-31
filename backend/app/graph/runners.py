@@ -20,7 +20,7 @@ from app.graph.state_io import from_snapshot_dict
 from app.graph.utils.node_logger import NodeLogHandler
 from app.graph.utils.history import load_history_from_db, last_n_keep_last_tools, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages,debug_dump_selection
 from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensajes del grafo
-
+ 
 from app.crud.session_state import crud_session_state
 from app.crud.user import has_valid_contact
 
@@ -103,12 +103,12 @@ def run_turn(
         # No hay mensajes previos, obtener los últimos mensajes de la sesión anteorior, si es del día anterior
         history_all = load_history_from_db(db, session_id) #@ FEATURE_TO_ADD
         history = history_all
-        logger.info("SNAP:%s",snap,extra={"pretty":True})
+        logger.info("STATE_IN:%s",snap,extra={"pretty":True,"topic":"state_in"})
         if (snap or {}).get("memory"):
             snap["memory"] =None
     else:
         history = last_n_keep_last_tools(messages_snap,n=15)
-        logger.info("REDUCCIÓN DE MENSAJES %s",debug_dump_selection(messages_snap, history))
+        logger.debug("REDUCCIÓN DE MENSAJES %s",debug_dump_selection(messages_snap, history))
     
     logger.info("HISTÓRICO DE MENSAJES:%s",history,extra={"pretty":True,"topic":"history"})
 
@@ -136,6 +136,8 @@ def run_turn(
     refs_n["user_ctx"]=user_ctx
     refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
 
+    #PENDING ORDERS CTX     
+
     # órdenes vigentes (no canceladas, no vencidas) con TODAS sus asignaciones futuras
     refs_n.setdefault("orders_ctx", {})
     refs_n["orders_ctx"]["orders"] = build_orders_ctx(
@@ -144,8 +146,8 @@ def run_turn(
         user_id=str(user_id),
     )
         
-    #rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
-    rolling_summary = ""
+    rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
+    
 
     # Construir messages que verá el LLM
     messages  = build_messages_for_llm(
@@ -157,24 +159,21 @@ def run_turn(
     
     
 
-    # Construir messages compactos para el LLM
-    messages_old  = build_messages_for_llm_compact(
-        system_preamble=system_preamble or "",
-        rolling_summary=rolling_summary or None,
-        history_msgs=history,
-        user_text=None,   # el helper ya evita duplicar el último HumanMessage
-    )
+    # # Construir messages compactos para el LLM
+    # messages_old  = build_messages_for_llm_compact(
+    #     system_preamble=system_preamble or "",
+    #     rolling_summary=rolling_summary or None,
+    #     history_msgs=history,
+    #     user_text=None,   # el helper ya evita duplicar el último HumanMessage
+    # )
 
-    inspect_messages("antes", messages)
-    inspect_messages("despues", messages_old)
+    #inspect_messages("antes", messages)
+    #inspect_messages("despues", messages_old)
 
     # Añadir el user_text SOLO si es distinto del último HumanMessage
     if user_text and not (history and isinstance(history[-1], HumanMessage) and _norm(history[-1].content) == _norm(user_text)):
-        logger.info("AÑADO MENSAJE DE USUARIO")
-        messages.append(HumanMessage(content=user_text))
-    else:
-        logger.info(f"NO AÑADO MENSAJE {user_text} no añadido, history = {history}",extra ={"pretty":True})
-
+         messages.append(HumanMessage(content=user_text))
+    
     # 2) Actualizar context si hay updates
     if context_updates:
         context.update(context_updates)
@@ -184,16 +183,16 @@ def run_turn(
     dirs = len(addr_ctx.get("address_list") or [])
     val = ctf._validate_principal()
     if  val.get("needs_update"):
-        principal_validation = f.CLIENT_NOT_SELECTED
+        principal_validation = f.PRINCIPAL_NOT_VALIDATED
     else:
-        principal_validation =f.CLIENT_NOT_SELECTED
+        principal_validation =f.PRINCIPAL_VALIDATED
 
      
     user_ctx_safe = refs_n.get("user_ctx") or {}
     nombre_ok = _filled(user_ctx_safe.get("nombre"))
     apellido_ok = _filled(user_ctx_safe.get("apellido_1"))
 
-    user_flag = "with_user_contact" if (nombre_ok and apellido_ok) else "without_user_contact"
+    user_flag = f.USR_HAS_DATA_CONTACT if (nombre_ok and apellido_ok) else f.USR_WITHOUT_DATA_CONTACT
     address_flag = f.ADDR_HAS_ANY if (dirs > 0) else f.ADDR_NOT_ANY
     derived = [user_flag, address_flag] 
     if principal_validation:
