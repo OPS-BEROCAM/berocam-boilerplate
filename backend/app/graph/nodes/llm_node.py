@@ -16,7 +16,8 @@ from app.graph.utils.prompt_vars   import  build_prompt_vars_phase_cached
 from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 from app.services.cache_service import CacheCentral  
 from pprint import pprint
-    
+
+
 
 # --- DEBUG HELPERS -----------------------------------------------------------
 def _flags_str(flags: list | None) -> str:
@@ -97,15 +98,19 @@ def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
           'No llames herramientas. Responde con UNA sola oración que comience EXACTAMENTE con '
           '"PETICIÓN DE CONFIRMACIÓN: ". Resume qué se ejecutará y pide confirmación explícita (sí/no). '
           'No inventes datos. Idioma: el de la conversación.'
+          f"Pide confirmación funcional de la operación descrita {json.dumps(args, ensure_ascii=False)}.{detalle}"      
         )
-        human = f"Confirmar ejecución de {tool} con {json.dumps(args, ensure_ascii=False)}.{detalle}"
+        if tool ==  "confirm_tool":
+            human = f"Solicitame confirmación funcional de la operación descrita {json.dumps(args, ensure_ascii=False)}.{detalle}"
+        else:
+            human = f"Solicitame confirmación funcional de la operación{json.dumps(args, ensure_ascii=False)}.{detalle}"
         return sys, human
 
     if mode == "ask_missing_fields":
         p = ctx.get("pending_info") or {}
         ask = (p.get("ask_spec") or {}).get("missing_fields") or []
         sys = "No llames herramientas. Pide la corrección de los errores, en una o dos frases, idioma de la conversación."
-        human = f"Campos afectados: {', '.join(map(str, ask)) or 'desconocidos'}"
+        human = f"Solicitame corrección de : {', '.join(map(str, ask)) or 'desconocidos'}"
         return sys, human
 
     if mode == "summarize_last_tool":
@@ -118,7 +123,8 @@ def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
 
     # general_reply
     sys = "No llames herramientas. Responde breve y útil usando el objeto LLM_CTX. Idioma de la conversación."
-    human = f"<<LLM_CTX>>{json.dumps(ctx, ensure_ascii=False)}<</LLM_CTX>>"
+    human = "Resumeme la situación a partir de tu contexto"
+    human = "Responde según tus políticas"
     return sys, human
 
 def build_write_tool_catalog(allowed_tools,flags) -> str:
@@ -243,7 +249,7 @@ def _content_set_text(original: Any, new_text: str) -> Any:
     return new_text
 
 def post_invoke_handle_confirmation(
-    ai_msg: AIMessage, state: Dict[str, Any]
+    ai_msg: AIMessage, state: Dict[str, Any],log_prefix="LLM"
 ) -> Tuple[AIMessage, Dict[str, Any]]:
     """
     Si ai_msg contiene 'PETICIÓN DE CONFIRMACIÓN:', limpia el texto
@@ -251,10 +257,14 @@ def post_invoke_handle_confirmation(
     Devuelve (ai_msg_modificado, state_modificado).
     """
     text = _content_get_text(ai_msg.content) or ""
-    logger.info("CONTENIDO A CONFIRMAR:%s",text)
+    
     if not CONFIRM_TAG_RE.search(text):
         # Nada que hacer
-        return ai_msg, state
+        return  state
+    else:
+       logger.info("%s: CONTENIDO A CONFIRMAR:%s",log_prefix,text)
+
+
 
     # 1) Limpia etiqueta del contenido
     cleaned_text = CONFIRM_TAG_RE.sub("", text, count=1).strip()
@@ -275,22 +285,33 @@ def post_invoke_handle_confirmation(
     else:
         flags = []
 
-    # 4) Construye nuevo AIMessage preservando metadatos
-    new_ai = AIMessage(
-        content=new_content,
-        additional_kwargs=getattr(ai_msg, "additional_kwargs", {}),
-        example=getattr(ai_msg, "example", False),
-        id=getattr(ai_msg, "id", None),
-        response_metadata=getattr(ai_msg, "response_metadata", None),
-    )
-
     new_state = dict(state)
     new_state["flags"] = flags
     new_state.setdefault("refs", {})  
     new_state["refs"]["pending_info"] = pending
     
-    return new_ai, new_state
+    return new_state
  
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import pytz
+
+def get_local_datetime_string(timezone_str: str) -> str:
+    try:
+        tz = pytz.timezone(timezone_str)
+    except pytz.UnknownTimeZoneError:
+        raise ValueError(f"Zona horaria no válida: {timezone_str}")
+    
+    from zoneinfo import ZoneInfo
+    #TODO: Implementar selección de zona horaria por empresa
+    #zona_empresa = ZoneInfo(timezone_str) if timezone_str else ZoneInfo("UTC
+    zona_empresa = ZoneInfo("America/Santo_Domingo")
+
+    local_dt = datetime.now(zona_empresa)
+    
+    return local_dt.strftime("Ultima interacción a las %H:%M:%S del %d/%m/%Y en la zona horaria %Z (%z)")
+
 
 from pprint import pformat
 import builtins
@@ -348,7 +369,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         db = state["runnable"]["db"]
         empresa_id = state["empresa_id"]
-
+        log_prefix = "LLM:" if allow_tools else "LLM PT:"
 
         cache = CacheCentral
         prompt_servicios = cache.get_or_set(
@@ -391,12 +412,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             vals = list(tools or [])
         flags = state.get("flags") or []
         nombres = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in vals] if not (isinstance(tools, dict) and all(isinstance(k, str) for k in tools)) else list(vals)
-        logger.info("LLM - TOOLS RAW: %s", ", ".join(nombres) if (allow_tools and vals) else "<none>") 
-        if allow_tools:
-            logger.info(f"LLM - FLAGS:{flags}")
-            #log.info("LLM - TO : %s", ", ".join(nombres))
-        else:
-            logger.info("LLM - AFTER TOOLS: %s", ", ".join(nombres) if nombres else "<none>")
+        
+        logger.info(f"{log_prefix}- FLAGS:{flags}")
+        logger.info("LLM - AFTER TOOLS: %s", ", ".join(nombres) if nombres else "<none>")
  
         # 1) SOLO exponer tools “invocables” al LLM (READ/SYSTEM). Excluye WRITE.
         # Whitelist de tools "write" que SÍ queremos exponer al LLM
@@ -424,7 +442,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             #    content="<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
             #)
             sys_catalog = "<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
-            logger.info(f"WRITE-CATALOG: {count_cat} elementos.\n{write_catalog_json}",extra ={"topic":"write_cat"})
+            logger.info(f"{log_prefix} WRITE-CATALOG: {count_cat} elementos.\n{write_catalog_json}",extra ={"topic":"write_cat"})
 
         else:
             # No construimos catálogo ni lo inyectamos cuando no se permiten tools
@@ -434,61 +452,37 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         msgs: List[BaseMessage] = deepcopy(state["messages"])
         
  
-        #        # 2) Política de confirmación (siempre)
-        # if allow_tools:
-        #     sys_policy = SystemMessage(content=POLICY_CONFIRMATION)
-        #     msgs = _upsert_dynamic_system(msgs, sys_policy, logger, tag="dyn_policy_v1")
-         
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
         ctx_txt = _render_context(state.get("context", {}))
         
-        #sys_ctx = SystemMessage(content=ctx_txt) if ctx_txt else None
-        # 
-        #if sys_ctx:
-        #    msgs = _upsert_dynamic_system(msgs, sys_ctx, logger, tag="dyn_ctx_v1")
- 
- 
-        # 2) Inserta el catálogo (para que “conozca” las WRITE pero no pueda llamarlas)
-       # if allow_tools and sys_catalog is not None:
-       #     msgs = _upsert_dynamic_system(msgs, sys_catalog, logger, tag="dyn_write_catalog_v1")
- 
-       # 4) LLM_CTX con pending_info/flags/etc.
- 
         llm_ctx = build_llm_ctx(state)  # {"pending_info": None|{...}, "views": {...}|None, "known_user_fields": {...}|None}
         llm_ctx["flags"]=state["flags"] or []
         llm_ctx["pending_calls"]=state["pending_tool_calls"] or []
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
-        #sys_llmctx = SystemMessage(
-        #    content=f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
-        #)
-        logger.info("[LLM_CTX]:%s",llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
+        logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
         
-        #msgs = _upsert_dynamic_system(msgs, sys_llmctx, logger,tag = "dyn_llmctx_v1")  
+       
 
         if not allow_tools:
-            # === Policy específica para la rama POST-TOOLS ===
-            #post_sys = SystemMessage(content=POLICY_CONFIRMATION_POST_TOOLS)
-            
             # Scaffold de la respuesta post-tools (confirmación, collecting, resumen…)
-            #msgs = _upsert_dynamic_system(msgs, post_sys, logger, tag="dyn_policy_post_v1")
             mode = _select_mode(state)
-            logger.info(f"LLM POST TOOLS: - MODO SELECCIONADO: {mode}")
+            logger.info(f"LL{log_prefix}: - MODO SELECCIONADO: {mode}")
             sys, human = _build_scaffold(mode, state, llm_ctx)
-            #msgs = _upsert_dynamic_system(msgs, sys, logger, tag="dyn_order_v1")
-            user_msg = human
+            user_msg = ""
         else:
-            user_msg = msgs.pop()
+            user_basemsg = msgs.pop()
+            user_msg = user_basemsg.content
+
         
 
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
          
         if allow_tools and tools_for_llm:
             model = llm.bind_tools(tools_for_llm) 
-            logger.info("TOOLS BINDEADAS")
-            logger.info(dump_llm_object(model, depth=10),
-                        extra={"topic": "bounded_tools", "pretty": False}
-)
+            logger.info(f"{log_prefix}: TOOLS BINDEADAS",extra={"topic": "bounded_tools", "pretty": False})
+            logger.info(f"{log_prefix}: {dump_llm_object(model, depth=10)}",
+                        extra={"topic": "bounded_tools", "pretty": False})
 
 
         else:
@@ -506,29 +500,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
          # --- FLOW SNAPSHOT (ANTES DEL LLM) ------------------------------------------
         flags = state.get("flags") or []
         pi = llm_ctx.get("pending_info")
-        logger.info("FLOW >> FLAGS=[%s] PENDING=%s", _flags_str(flags), _pending_str(pi))
+        logger.info("%s FLOW >> FLAGS=[%s] PENDING=%s",log_prefix, _flags_str(flags), _pending_str(pi))
  
-        # Lista rápida de WRITE tools elegibles según policies y flags
-        
-        # elig_lines = []
-        # for wt in write_tools:
-        #     meta = getattr(wt, "metadata", {}) or {}
-        #     pol = _coerce_policies(meta.get("policies"))
-        #     ok, matched = _eval_policies(pol, flags)
-        #     elig_lines.append({
-        #         "tool": getattr(wt, "name", ""),
-        #         "obligtorias": ok,
-        #         "policies": pol,
-        #         "matched": matched
-        #     })
-        # if elig_lines and allow_tools:
-        #     logger.debug("FLOW >> WRITE ELIGIBILITY: %s", json.dumps(elig_lines, ensure_ascii=False))
-     
-        #logger.info("LLM - MODEL: %s", getattr(model, "model_name", None) or getattr(model, "deployment_name", None) or "<unknown>"        )
-        
 
-        # 6.  Ejecuta el LLM
-        
         if allow_tools:
             vars = build_prompt_vars_phase_cached (
                 phase="normal",                   # "normal" o "post_tools"
@@ -540,11 +514,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 llm_ctx_text= sys_llmctx,
                 summary_text=((state or {}).get("memory") or {}).get("rolling_summary"),
                 cache_ttl_seconds=3600,
-                add_service_catalog_from_db=False,  # déjalo en True si quieres sumar el de BD
+                add_service_catalog_from_db=False,
+                confirmacion=""  # déjalo en True si quieres sumar el de BD
             )
             prompt_msgs = PROMPT.format_messages(**vars,messages = msgs, user_input = user_msg)
-            logger.info("PROMPT COMPLETO %s",prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
-            logger.info("LLM: Invocando LLM con tools")
+            logger.info("%s PROMPT COMPLETO %s",log_prefix,prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
 
             ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
         else:
@@ -558,18 +532,18 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 llm_ctx_text= sys_llmctx,
                 summary_text="",
                 cache_ttl_seconds=3600,
-                add_service_catalog_from_db=False,  
+                add_service_catalog_from_db=False,
+                confirmacion=sys 
             )
             prompt_msgs = PROMPT.format_messages(**vars,messages = msgs, user_input = user_msg)
-            logger.info("PROMPT COMPLETO %s",prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
-            logger.info("LLM POST TOOLS: Invocando LLM sin tools")
+            logger.info("%s PROMPT COMPLETO %s",log_prefix,prompt_msgs,extra={"pretty":True,"topic":"full_prompt1"})
 
             # ATENCIÓN: no mandamos la clave 'tools' ni 'tool_choice'
             ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
            
                            
         # 7. Post-proceso de confirmación (si aplica)           
-        ai_msg, state = post_invoke_handle_confirmation(ai_msg, state)
+        new_state = post_invoke_handle_confirmation(ai_msg, state,log_prefix)
 
 
         # --- RESULTADOS DEL LLM ------------------------------------------------------
@@ -578,8 +552,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.info("LLM RAW TEXT: %s", (ai_msg.content or "").strip()[:500])
         except Exception:
             pass
-        logger.info("LLM TOOL_CALLS: %s", json.dumps(tool_calls, ensure_ascii=False))
-        logger.info("Pending_info: " + str(state.get("refs", {}).get("pending_info", "{}")))
+
+
+        logger.info("LLM: TOOL_CALLS: %s", json.dumps(tool_calls, ensure_ascii=False))
+        logger.info("LLM: Pending_info IN: " + str(state.get("refs", {}).get("pending_info", "{}")))
 
         # --- ALERTAS DE FLUJO --------------------------------------------------------
         # 1) Estamos pidiendo confirmación pero el LLM NO pidió confirmación ni llamó confirm_tool
@@ -591,19 +567,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if len([n for n in (w_names or []) if n]) > 1:
             logger.warning("ALERTA: El LLM devolvió múltiples tool_calls en un mismo turno: %s", w_names)
 
-        # 3) Si propone una write no elegible por policies:
-        # for c in tool_calls:
-        #     name = c.get("name")
-        #     if not name:
-        #         continue
-        #     wt = next((t for t in write_tools if getattr(t, "name", "") == name), None)
-        #     if wt:
-        #         pol = _coerce_policies(getattr(wt, "metadata", {}).get("policies"))
-        #         ok, _m = _eval_policies(pol, flags)
-        #         if not ok:
-        #             logger.warning("ALERTA: LLM propuso '%s' sin cumplir policies %s con flags %s", name, pol, flags)
-
-        
+             
         # Escribimos métricas y modelo en el estado
         usage = {
             "prompt_tokens": collector.prompt_tokens or None,
@@ -615,22 +579,23 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             or getattr(model, "model_name", None)
             or getattr(model, "deployment_name", None)
         )
-        if allow_tools:
-            logger.info(f"AIMessage: {ai_msg.content}, {usage}  ")
-        else:
-            logger.info(f"AIMessage (no tools): {ai_msg.content}, {usage}")
+        logger.info(f"{log_prefix} {ai_msg.content}, {usage}  ")
+
         
         result = {
             "messages": [ai_msg],
             "usage": usage,
             "model_name": model_name,
-            "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)},  }
+            "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
+              }
 
-        if state.get("flags") is not None:
-            result["flags"] = state["flags"]
-        if state.get("refs") is not None:
-            result["refs"] = state["refs"]
-            
+        loc_time =get_local_datetime_string("UTC")
+
+        result["flags"] = state["flags"] or []
+        result["refs"] = state["refs"] or {}
+        result["refs"]["pending_info"]  =new_state["refs"].get("pending_info") or {}
+        result["refs"]["last_user_turn"]=loc_time
+        
         return result
        
     return _llm_node

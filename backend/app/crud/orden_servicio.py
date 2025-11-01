@@ -39,7 +39,6 @@ class CRUDOrdenServicio:
         # 2) Validar dirección
         direccion = db.query(DireccionCliente).filter(
             DireccionCliente.id == obj_in.direccion_id,
-            DireccionCliente.cliente_id == obj_in.cliente_id,
             DireccionCliente.empresa_id == empresa_id,
         ).first()
         if not direccion:

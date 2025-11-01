@@ -224,10 +224,14 @@ def build_llm_ctx(state: Dict) -> Dict:
         )
     else:
         last_turn_indication = None
+  
     # =======================================================
     meta = state.get("meta") or {}
+    
+    runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
+    last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
 
-    llm_ctx = {"pending_info": pending_info, "views": views or None,"last_turn_indication": last_turn_indication,}
+    llm_ctx = {"pending_info": pending_info, "views": views or None,"last_turn_indication": last_turn_indication,"runtime_message":runtime_message,"last_user_turn":last_user_turn}
     #logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
     return  llm_ctx
 

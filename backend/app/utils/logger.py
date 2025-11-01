@@ -1,4 +1,3 @@
-# app/utils/logger.py
 from __future__ import annotations
 """
 Logger central con:
@@ -7,11 +6,16 @@ Logger central con:
 - Pretty del MENSAJE: normaliza dicts, pydantic, dataclasses y cadenas que contengan JSON
   (incluidos envoltorios tipo <<TAG>> ... <</TAG>>), y lo imprime con indentación.
 - Coloreado tipo "syntax highlight" del bloque JSON pretty usando pygments (si disponible),
-  sin modificar la cabecera.
+  sin modificar la cabecera. ***Usa Terminal256Formatter con estilo de alto contraste***.
 - Caso especial: msg con '%s' y uno o varios args → prefijo (msg sin %s) + bloques pretty de cada arg.
 - Archivo rotativo opcional.
 - Middleware: extra.single_line == True → siempre 1 línea (ignora pretty).
 - Si LOG_TRUNCATE_CHARS = 0 o None → no se recortan cadenas largas.
+
+Cambios 2025-11-01:
+- Sustituido TerminalFormatter por Terminal256Formatter (Pygments) para mayor contraste.
+- Añadidos settings LOG_DARK_BG (bool) y LOG_PYGMENTS_STYLE (str) para forzar estilo.
+- Helper _pygments_style_for_contrast() para elegir monokai/xcode por defecto.
 """
 
 import logging
@@ -41,7 +45,7 @@ except Exception:
 try:
     from pygments import highlight  # type: ignore
     from pygments.lexers import JsonLexer  # type: ignore
-    from pygments.formatters import TerminalFormatter  # type: ignore
+    from pygments.formatters import Terminal256Formatter  # type: ignore
     _HAS_PYGMENTS = True
 except Exception:
     _HAS_PYGMENTS = False
@@ -63,6 +67,7 @@ _LEVELS = {
     "INFO": logging.INFO,
     "DEBUG": logging.DEBUG,
 }
+
 def _levelno(level: str) -> int:
     return _LEVELS.get(level.upper(), logging.INFO)
 
@@ -70,6 +75,7 @@ def _levelno(level: str) -> int:
 # =========================
 #   Deny-list de topics
 # =========================
+
 def _parse_silenced_topics(v: Any) -> Set[str]:
     """
     Admite lista Python, JSON array o CSV en settings.LOG_SILENCED_TOPICS
@@ -108,6 +114,7 @@ class TopicSilenceFilter(logging.Filter):
 # =========================
 #   Helper para truncado
 # =========================
+
 def _truncate_len() -> int | None:
     """
     Interpreta settings.LOG_TRUNCATE_CHARS:
@@ -128,6 +135,7 @@ def _truncate_len() -> int | None:
 # =========================
 #   Normalización / Pretty
 # =========================
+
 def _strip_llm_markers(s: str) -> str:
     """Quita envoltorios tipo <<LLM_CTX>> ... <</LLM_CTX>> si están presentes."""
     s = s.strip()
@@ -139,6 +147,7 @@ def _strip_llm_markers(s: str) -> str:
             lines.pop()
         return "\n".join(lines).strip()
     return s
+
 
 def _try_parse_json_str(s: str):
     """
@@ -171,6 +180,7 @@ def _try_parse_json_str(s: str):
             pass
 
     return s  # no parseable → tal cual
+
 
 def _normalize(obj: Any, depth: int = 0, max_depth: int = 8) -> Any:
     """
@@ -216,6 +226,7 @@ def _normalize(obj: Any, depth: int = 0, max_depth: int = 8) -> Any:
     except Exception:
         return pretty(obj, truncate=_truncate_len())
 
+
 def _json_str_block(obj: Any) -> str:
     norm = _normalize(obj)
     try:
@@ -223,17 +234,41 @@ def _json_str_block(obj: Any) -> str:
     except Exception:
         return pretty(norm, truncate=_truncate_len())
 
+
+# =========================
+#   High-contrast JSON color (Pygments 256c)
+# =========================
+
+def _pygments_style_for_contrast() -> str:
+    """
+    Devuelve un estilo con alto contraste según la preferencia/entorno.
+    Puedes sobrescribir con settings.LOG_PYGMENTS_STYLE.
+    Sugerencias:
+      - Fondo oscuro:  'monokai' (muy legible)
+      - Fondo claro:   'xcode' o 'paraiso-light'
+    """
+    style = getattr(settings, "LOG_PYGMENTS_STYLE", None)
+    if isinstance(style, str) and style.strip():
+        return style.strip()
+    dark_bg = getattr(settings, "LOG_DARK_BG", True)
+    return "monokai" if dark_bg else "xcode"
+
+
 def _colorize_json_block(text: str) -> str:
     use_color = getattr(settings, "LOG_PRETTY_COLOR", True)
     if not use_color or not _HAS_PYGMENTS:
         return text
     try:
-        return highlight(text, JsonLexer(), TerminalFormatter())
+        style = _pygments_style_for_contrast()
+        fmt = Terminal256Formatter(style=style)
+        return highlight(text, JsonLexer(), fmt)
     except Exception:
         return text
 
+
 def _pretty_block(obj: Any) -> str:
     return _colorize_json_block(_json_str_block(obj))
+
 
 def _maybe_pretty_message(record: logging.LogRecord) -> Optional[str]:
     if not getattr(record, "pretty", False):
@@ -245,6 +280,7 @@ def _maybe_pretty_message(record: logging.LogRecord) -> Optional[str]:
         return _pretty_block(msg)
     except Exception:
         return None
+
 
 def _render_pretty_placeholders(prefix_msg: str, args: Iterable[Any]) -> str:
     prefix = prefix_msg.replace("%s", "").rstrip()
@@ -258,6 +294,7 @@ def _render_pretty_placeholders(prefix_msg: str, args: Iterable[Any]) -> str:
 # =========================
 #   FORMATTERS
 # =========================
+
 class HumanFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         ts = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
@@ -332,11 +369,11 @@ def _color_formatter() -> logging.Formatter:
         LOG_FORMAT_HEADER = "%(asctime)s [%(log_color)s%(levelname)s%(reset)s] %(name)s:"
 
         log_colors = {
-            "DEBUG": "cyan",
-            "INFO": "green",
-            "WARNING": "yellow",
-            "ERROR": "red",
-            "CRITICAL": "bold_red",
+            "DEBUG":    "bold_white",
+            "INFO":     "bold_cyan",
+            "WARNING":  "bold_yellow",
+            "ERROR":    "bold_red",
+            "CRITICAL": "bold_white,bg_red",
         }
 
         base_full   = ColoredFormatter(LOG_FORMAT_FULL,   datefmt=DATE_FORMAT, log_colors=log_colors, style="%")
@@ -372,6 +409,7 @@ def _color_formatter() -> logging.Formatter:
 # =========================
 #   SETUP
 # =========================
+
 def _build_console_handler() -> logging.Handler:
     h = logging.StreamHandler(sys.stdout)
     h.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
@@ -437,6 +475,7 @@ def reload_logger() -> None:
 # =========================
 #   (Compat) TOPICS antiguos
 # =========================
+
 def set_topic(topic: str, enabled: bool) -> None:
     pass
 
@@ -467,9 +506,17 @@ def log_text(topic: str, text: str, level: str = "info") -> None:
     logger.log(_levelno(level), _fmt_topic(topic, text))
 
 def log_tools(data: Any, level: str = "info") -> None:      log("tools", data, level)
+
 def log_llm(data: Any, level: str = "info") -> None:        log("llm", data, level)
+
 def log_ctx(data: Any, level: str = "debug") -> None:       log("ctx", data, level)
+
 def log_ctx_full(data: Any, level: str = "debug") -> None:  log("ctx_full", data, level)
+
 def log_cost(data: Any, level: str = "info") -> None:       log("cost", data, level)
+
 def log_catalog(data: Any, level: str = "info") -> None:    log("catalog", data, level)
+
 def log_access(data: Any, level: str = "info") -> None:     log("access", data, level)
+
+

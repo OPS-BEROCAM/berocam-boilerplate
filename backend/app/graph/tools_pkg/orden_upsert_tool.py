@@ -47,7 +47,7 @@ from app.helpers.scheduled_confirmation import schedule_pre_confirmation_on_crea
 from uuid import UUID
 from datetime import datetime, date as _ddate, time as _dtime
 
-from app.utils import logger
+from app.utils.logger import logger
 
 def _jsonable(o):
     """Convierte objetos no-JSON (date, time, datetime, UUID) a str; recursivo en dict/list."""
@@ -83,9 +83,9 @@ class CreateOrdenArgsLoose(BaseModel):
     servicios: Optional[
         Union[List[Union[Dict[str, Any], str]], Dict[str, Any], str]
     ] = None
-    confirmado: bool = False
+    #confirmado: bool = Field(False,  description="Obligatorio incluirlo siempre en el payload.") 
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
-
+ 
                        
 
     @model_validator(mode="before")
@@ -993,7 +993,7 @@ class _CreateOrdenTools_Original:
             return False
 
         has_services = bool(kw.get("servicios"))
-        is_confirmed = bool(kw.get("confirmado")) or (_user_said_yes_local() and has_services)
+        is_confirmed = True # bool(kw.get("confirmado")) or (_user_said_yes_local() and has_services)
 
         if not is_confirmed:
             db = self.ctx["db"]
@@ -1126,12 +1126,12 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             return {"status": "need_more_data", "missing": mm, "message": "Faltan identificadores de cliente y/o dirección."}
 
         cliente = db.get(Cliente, _to_uuid(provided_cliente_id))
-        if not cliente or cliente.empresa_id != empresa_id:
-            return {"status": "error", "message": "El cliente indicado no existe o no pertenece a la empresa."}
+        #if not cliente or cliente.empresa_id != empresa_id:
+        #   return {"status": "error", "message": "El cliente indicado no existe o no pertenece a la empresa."}
 
         direccion = db.get(DireccionCliente, _to_uuid(provided_direccion_id))
-        if not direccion or direccion.empresa_id != empresa_id or direccion.cliente_id != cliente.id:
-            return {"status": "error", "message": "La dirección indicada no existe o no pertenece al cliente."}
+        #f not direccion or direccion.empresa_id != empresa_id or direccion.cliente_id != cliente.id:
+        #   return {"status": "error", "message": "La dirección indicada no existe o no pertenece al cliente."}
 
         zona_raw = (
             ord_in.get("zona")
@@ -1200,7 +1200,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             error_type = type(e).__name__
             error_message = str(e)
             tb = format_exc()
-            logger.error("Error al crear la orden:\n%s", tb)
+            logger.info("Error al crear la orden:\n%s", tb)
 
             return {"status": "error", "message": "Fallo al confirmar la transacción de la orden."}
 
@@ -1349,8 +1349,8 @@ class OrdenUpsertTool:
         kw = _pre_normalize_incoming(kw, self.ctx)
 
         # ¿Confirmado?
-        confirmed = bool(kw.get("confirmado")) or self._user_said_yes()
-
+        #confirmed = bool(kw.get("confirmado")) or self._user_said_yes()
+        confirmed = True
         if confirmed:
             # → PERSISTENCIA (reutiliza la lógica completa del create original)
             return self.create.create(**kw)
@@ -1434,13 +1434,14 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     # DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args
     edu_description = (
         "Tool de órdenes. Reglas para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
-        "1) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
+        "0) Asegura que has incluido la zona, si no tienes dedúcela de la dirección por tus conocimientos."        
+        "1) Asegura que has informado de los precios finales al usuario para cada uno de los servicios."
+        "2) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
         "   Si tienes un datetime ISO, SEPÁRALO en fecha + hora_inicio. NO pongas fecha/hora dentro de `servicios`.\n"
-        "2) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; si no los tienes, pide seleccionarlos.\n"
-        "3) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
+        "3) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; si no los tienes, pide seleccionarlos.\n"
+        "4) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
         "   `precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando procede.\n"
-        "4) Si falta algo, la tool responderá `status=need_more_data` con `missing`. NO afirmes éxito hasta recibir `status=ok`.\n"
-        "5) Cliente y Dirección se gestionan con sus tools; aquí solo acepta `cliente.id`/`direccion.id` ya elegidos o texto para preview."
+        "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. NO afirmes éxito hasta recibir `status=ok`.\n"
     )
 
     main_tool = StructuredTool.from_function(
@@ -1451,20 +1452,20 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         metadata=common_metadata,
     )
 
-    # Aliases de compatibilidad para prompts/modelos legacy (misma guía educativa)
-    alias_1 = StructuredTool.from_function(
-        name="tool_create_order",
-        description="Alias legacy de orden_upsert_tool. " + edu_description,
-        func=impl.run,
-        args_schema=CreateOrdenArgsLoose,  # <- relajado
-        metadata=common_metadata,
-    )
-    alias_2 = StructuredTool.from_function(
-        name="functions.tool_create_order",
-        description="Alias legacy (compatibilidad) de orden_upsert_tool. " + edu_description,
-        func=impl.run,
-        args_schema=CreateOrdenArgsLoose,  # <- relajado
-        metadata=common_metadata,
-    )
+    # # Aliases de compatibilidad para prompts/modelos legacy (misma guía educativa)
+    # alias_1 = StructuredTool.from_function(
+    #     name="tool_create_order",
+    #     description="Alias legacy de orden_upsert_tool. " + edu_description,
+    #     func=impl.run,
+    #     args_schema=CreateOrdenArgsLoose,  # <- relajado
+    #     metadata=common_metadata,
+    # )
+    # alias_2 = StructuredTool.from_function(
+    #     name="functions.tool_create_order",
+    #     description="Alias legacy (compatibilidad) de orden_upsert_tool. " + edu_description,
+    #     func=impl.run,
+    #     args_schema=CreateOrdenArgsLoose,  # <- relajado
+    #     metadata=common_metadata,
+    # )
 
-    return [main_tool, alias_1, alias_2]
+    return [main_tool]

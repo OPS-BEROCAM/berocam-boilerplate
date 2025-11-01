@@ -64,7 +64,8 @@ def build_prompt_vars_phase_cached(
     # control
     cache_ttl_seconds: int = 120,
     add_service_catalog_from_db: bool = False,  # sumar service_catalog de BD al knowledge
-    wrap_tags: bool = True,                     # envolver KNOWLEDGE/TOOLS/LLM_CTX con [TAG]
+    wrap_tags: bool = True,     
+    confirmacion: Optional[str]= None                # envolver KNOWLEDGE/TOOLS/LLM_CTX con [TAG]
 ) -> Dict[str, str]:
     """
     Devuelve los slots de tu ChatPromptTemplate.

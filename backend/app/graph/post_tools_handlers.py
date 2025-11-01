@@ -102,23 +102,24 @@ def on_update_user(payload: Dict[str, Any], flags: List[str], refs: Dict[str, An
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
 
-    if status == "ok":
-        _add_flag(flags_n, f.USR_HAS_DATA_CONTACT)
-        _remove_flag(flags_n, f.USR_WITHOUT_DATA_CONTACT)
+    if status != "already_current":
+        if status == "ok":
+            _add_flag(flags_n, f.USR_HAS_DATA_CONTACT)
+            _remove_flag(flags_n, f.USR_WITHOUT_DATA_CONTACT)
 
-        if cid := payload.get("contact_id"):
-            refs_n["contact_id"] = cid
+            if cid := payload.get("contact_id"):
+                refs_n["contact_id"] = cid
 
-        # Campos actualizados y vista user_ctx (si llega)
-        refs_n["user_updated_fields"] = payload.get("updated_fields", [])
-        add_ctx = payload.get("user_ctx", {})
-        refs_n["user_ctx"] = add_ctx
+            # Campos actualizados y vista user_ctx (si llega)
+            refs_n["user_updated_fields"] = payload.get("updated_fields", [])
+            add_ctx = payload.get("user_ctx", {})
+            refs_n["user_ctx"] = add_ctx
 
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
 
-    return _ret(flags_n, refs_n)
+        return _ret(flags_n, refs_n)
 
 
 def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -129,21 +130,22 @@ def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     refs_n = copy.deepcopy(refs)
 
     status = payload.get("status")
-    if status == "ok":
-        add_ctx = payload.get("address_ctx", {}) or {}
-        items = (add_ctx.get("address_list") or []) if isinstance(add_ctx, dict) else []
-        refs_n["address_ctx"] = add_ctx
+    if status != "already_current":
+        if status == "ok":
+            add_ctx = payload.get("address_ctx", {}) or {}
+            items = (add_ctx.get("address_list") or []) if isinstance(add_ctx, dict) else []
+            refs_n["address_ctx"] = add_ctx
 
-        if items:
-            _add_flag(flags_n, f.ADDR_HAS_ANY)
-            _remove_flag(flags_n, f.ADDR_NOT_ANY)
-        else:
-            _add_flag(flags_n, f.ADDR_NOT_ANY)
-            _remove_flag(flags_n, f.ADDR_HAS_ANY)
+            if items:
+                _add_flag(flags_n, f.ADDR_HAS_ANY)
+                _remove_flag(flags_n, f.ADDR_NOT_ANY)
+            else:
+                _add_flag(flags_n, f.ADDR_NOT_ANY)
+                _remove_flag(flags_n, f.ADDR_HAS_ANY)
 
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
 
     return _ret(flags_n, refs_n)
 
@@ -159,23 +161,24 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     add_ctx = payload.get("selected_ctx", {}) 
     logger.info("status:%s,selected_ctx:%s-payload:%s",status,add_ctx,payload,extra={"pretty":True})
 
-    if status == "ok":
-        refs_n["selected_ctx"] = add_ctx
-        _add_flag(flags_n, f.ADDR_HAS_SELECTED)
-        _remove_flag(flags_n, f.ADDR_HAS_ANY)
-        _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
-        _remove_flag(flags_n, f.ADDR_NOT_ANY)
-
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
-        if add_ctx.get("selected_ctx"):
-            _remove_flag(flags_n, f.ADDR_NOT_ANY)
-            _add_flag(flags_n, f.ADDR_HAS_ANY)
-        else:
+    if status != "already_current":
+        if status == "ok":
+            refs_n["selected_ctx"] = add_ctx
+            _add_flag(flags_n, f.ADDR_HAS_SELECTED)
             _remove_flag(flags_n, f.ADDR_HAS_ANY)
-            _add_flag(flags_n, f.ADDR_NOT_ANY)
+            _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
+            _remove_flag(flags_n, f.ADDR_NOT_ANY)
+
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
+            if add_ctx.get("selected_ctx"):
+                _remove_flag(flags_n, f.ADDR_NOT_ANY)
+                _add_flag(flags_n, f.ADDR_HAS_ANY)
+            else:
+                _remove_flag(flags_n, f.ADDR_HAS_ANY)
+                _add_flag(flags_n, f.ADDR_NOT_ANY)
 
     return _ret(flags_n, refs_n)
 
@@ -217,21 +220,22 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     add_ctx = payload.get("selected_ctx", {}) or {}
 
     status = payload.get("status")
-    if status == "ok":
-        refs_n["selected_ctx"] = add_ctx
-        _add_flag(flags_n, f.ADDR_HAS_SELECTED)
-        _add_flag(flags_n, f.ADDR_HAS_ANY)
-        _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
-        _remove_flag(flags_n, f.ADDR_NOT_ANY)
-
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
-        _add_flag(flags_n, f.ADDR_NOT_SELECTED)
-        if (add_ctx.get("selected_ctx") or []):
-            _remove_flag(flags_n, f.ADDR_NOT_ANY)
+    if status != "already_current":
+        if status == "ok":
+            refs_n["selected_ctx"] = add_ctx
+            _add_flag(flags_n, f.ADDR_HAS_SELECTED)
             _add_flag(flags_n, f.ADDR_HAS_ANY)
+            _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
+            _remove_flag(flags_n, f.ADDR_NOT_ANY)
+
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
+            _add_flag(flags_n, f.ADDR_NOT_SELECTED)
+            if (add_ctx.get("selected_ctx") or []):
+                _remove_flag(flags_n, f.ADDR_NOT_ANY)
+                _add_flag(flags_n, f.ADDR_HAS_ANY)
 
     return _ret(flags_n, refs_n)
 
@@ -246,19 +250,21 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
 
     status = payload.get("status")
     add_ctx = payload.get("selected_ctx", {}) or {}
+    
+    if status != "already_current":
 
-    if status == "ok":
-        refs_n["client_ctx"] = add_ctx
-        _add_flag(flags_n, f.CLIENT_SELECTED)
-        _add_flag(flags_n, f.PRINCIPAL_VALIDATED)
-        _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
-        _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
+        if status == "ok":
+            refs_n["client_ctx"] = add_ctx
+            _add_flag(flags_n, f.CLIENT_SELECTED)
+            _add_flag(flags_n, f.PRINCIPAL_VALIDATED)
+            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
+            _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
 
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, f.CLIENT_SELECTED)
-        
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            _remove_flag(flags_n, f.CLIENT_SELECTED)
+            
 
     return _ret(flags_n, refs_n)
 
@@ -273,16 +279,16 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     status = payload.get("status")
     add_ctx = payload.get("selected_ctx", {}) or {}
     
-
-    if status == "ok":
-        refs_n["selected_ctx"] = add_ctx
-        _add_flag(flags_n, f.CLIENT_SELECTED)
-        _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        _remove_flag(flags_n, f.CLIENT_SELECTED)
-        _add_flag(flags_n, f.CLIENT_NOT_SELECTED)
+    if status != "already_current":
+        if status == "ok":
+            refs_n["selected_ctx"] = add_ctx
+            _add_flag(flags_n, f.CLIENT_SELECTED)
+            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            _remove_flag(flags_n, f.CLIENT_SELECTED)
+            _add_flag(flags_n, f.CLIENT_NOT_SELECTED)
 
     return _ret(flags_n, refs_n)
 
@@ -299,16 +305,17 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     add_ctx = payload.get("selected_ctx", {}) or {}
     principal = payload.get("is_principal")
 
-    if status == "ok":
-        refs_n["selected_ctx"] = add_ctx
-        _add_flag(flags_n, f.CLIENT_SELECTED)
-        _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
-        if principal:
-            _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
-    elif status == "error":
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-      
+    if status != "already_current":
+        if status == "ok":
+            refs_n["selected_ctx"] = add_ctx
+            _add_flag(flags_n, f.CLIENT_SELECTED)
+            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
+            if principal:
+                _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
+        elif status == "error":
+            refs_n["last_error_kind"] = payload.get("kind")
+            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+        
 
     return _ret(flags_n, refs_n)
 
@@ -325,7 +332,6 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
     refs_n = copy.deepcopy(refs)
-
     if status in {"require_confirmation", "pending_confirmation"}:
         _add_flag(flags_n, "pending_confirmation")
         _add_flag(flags_n, "awaiting_user_input")
@@ -375,19 +381,19 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     refs_n = copy.deepcopy(refs)
 
     
-
-    if status =="ok" :
-        _add_flag(flags_n,f.ORDER_SELECTED )
-        _remove_flag(flags_n, f.ORDER_HAS_ANY)
-        add_ctx = payload.get("selected_ctx", {})
-        refs_n["selected_ctx"] = add_ctx
-        
-    elif refs_n["order_ctx"].ger("order_list",{}):
-        add_flag(flags_n,f.ORDER_HAS_ANY)
-        _remove_flag(flags_n, f.ORDER_NOT_ANY)
-    else:
-        _remove_flag(flags_n, f.ORDER_HAS_ANY)
-        _add_flag(flags_n,f.ORDER_NOT_ANY)
+    if status != "already_current":
+        if status =="ok" :
+            _add_flag(flags_n,f.ORDER_SELECTED )
+            _remove_flag(flags_n, f.ORDER_HAS_ANY)
+            add_ctx = payload.get("selected_ctx", {})
+            refs_n["selected_ctx"] = add_ctx
+            
+        elif refs_n["order_ctx"].ger("order_list",{}):
+            add_flag(flags_n,f.ORDER_HAS_ANY)
+            _remove_flag(flags_n, f.ORDER_NOT_ANY)
+        else:
+            _remove_flag(flags_n, f.ORDER_HAS_ANY)
+            _add_flag(flags_n,f.ORDER_NOT_ANY)
          
     return {"flags": flags_n, "refs": refs_n}
 
@@ -511,7 +517,7 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "tool_validate_principal_client": on_validate_client,   # alta → marca seleccionado
 
     # Órdenes (unificada)
-    "tool_create_order": on_create_orden,
+    "orden_upsert_tool": on_create_orden,
     "update_orden_tool": on_create_orden,
     "order_select_tool": on_orden_select,
 

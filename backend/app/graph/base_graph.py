@@ -119,6 +119,7 @@ def _route_after_strip(state):
     
     meta = state.get("meta") or {}
     msgs= state.get("messages") or []
+    refs= state.get("refs") or {}
     if len(meta.get("pending_tool_calls",{})) > 0:
         logger.info(f"meta indicates {len(meta.get('pending_tool_calls'))} tool calls: {meta}")
         logger.info(f"Routing to tools because tool calls were made.")
@@ -128,7 +129,11 @@ def _route_after_strip(state):
     if has_calls:
         logger.info(f"Routing to tools because last message has tool calls.")
     else:
-        logger.info(f"Routing to summary because no tool calls detected.")
+        if refs.get("runtime_message"):
+            logger.info(f"Back to llm tools filtered.")    
+            return "tools"  
+        else:        
+            logger.info(f"Routing to summary because no tool calls detected.")
     return "tools" if has_calls else "summary"
 
 from langchain_core.runnables import RunnableLambda
