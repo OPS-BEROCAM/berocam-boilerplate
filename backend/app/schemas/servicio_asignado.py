@@ -41,6 +41,7 @@ class ServicioAsignadoEstadoConfirmacionUpdate(BaseModel):
 class ServicioAsignadoRead(ServicioAsignadoBase):
     id: UUID
     empresa_id: UUID
+    orden_codigo: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -10,6 +10,7 @@ export type OrdenServicioUpdate = {
     observaciones?: (string | null);
     metodo_pago?: (string | null);
     resumen?: (string | null);
+    cotizacion?: (string | null);
     codigo?: (string | null);
     estado?: (EstadoOrden | null);
     detalles?: (Array<DetalleOrdenServicioCreate> | null);

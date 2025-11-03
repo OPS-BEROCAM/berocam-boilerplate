@@ -36,3 +36,10 @@ class ServicioAsignado(Base):
     
     zona: Mapped["ZonaGeografica"] = relationship(back_populates="servicios_asignados")
     orden: Mapped["OrdenServicio"] = relationship(back_populates="asignaciones")  
+
+    @property
+    def orden_codigo(self) -> str | None:
+        """Código legible de la orden asociada (OLI-000001, etc.)."""
+        if self.orden is None:
+            return None
+        return getattr(self.orden, "codigo", None)

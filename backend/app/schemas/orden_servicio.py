@@ -1,6 +1,6 @@
 # app/schemas/orden_servicio.py
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 from datetime import datetime, date, time
 from typing import Optional, List
@@ -25,10 +25,36 @@ class EstadoOrden(str, Enum):
 class OrdenServicioBase(BaseModel):
     cliente_id: UUID
     direccion_id: UUID
-    observaciones: Optional[str] = None
-    metodo_pago: Optional[str] = None
-    resumen: Optional[str] = None
+
+    observaciones: Optional[str] = Field(
+        default=None,
+        description=(
+            "Indicaciones del usuario para el servicio. "
+            "Puede ser una cadena vacía si el usuario no añadió nada."
+        ),
+    )
+    metodo_pago: Optional[str] = Field(
+        default=None,
+        description=(
+            "Método de pago elegido por el cliente (ej. efectivo, tarjeta, transferencia, bizum, etc.)."
+        ),
+    )
+    resumen: Optional[str] = Field(
+        default=None,
+        description=(
+            "Resumen de confirmación que genera el LLM y se lee al usuario antes de crear la orden."
+        ),
+    )
+    cotizacion: Optional[str] = Field(
+        default=None,
+        description=(
+            "Cotización o razonamiento de precios generado por el LLM, explicando cómo se calcula el importe."
+        ),
+    )
+
+    # Código legible de la orden (ej. NNN--000001)
     codigo: Optional[str] = None
+
 
 
 # ---------- Crear ----------
@@ -62,6 +88,7 @@ class OrdenServicioUpdate(BaseModel):
     observaciones: Optional[str] = None
     metodo_pago: Optional[str] = None
     resumen: Optional[str] = None
+    cotizacion: Optional[str] = None
     codigo: Optional[str] = None
     estado: Optional[EstadoOrden] = None
     # Permitir reemplazar detalles (entero)

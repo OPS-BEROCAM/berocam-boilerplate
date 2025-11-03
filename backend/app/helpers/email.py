@@ -69,15 +69,47 @@ def notify_operadores_orden_creada(db: Session, orden, echo: Optional[dict] = No
 
         # Texto como el que montabas en la tool
         if echo:
+            ord_info = echo.get("orden", {}) or {}
+            cli_info = echo.get("cliente", {}) or {}
+            dir_info = echo.get("direccion", {}) or {}
+            asig_info = echo.get("asignacion", {}) or {}
+
+            # priorizar código legible; si no, id
+            codigo = (
+                ord_info.get("codigo")
+                or ord_info.get("order_number")
+                or ord_info.get("id", "")
+            )
+
+            nombre_cliente = " ".join(
+                x
+                for x in [
+                    cli_info.get("nombre") or "",
+                    cli_info.get("apellido_1") or "",
+                    cli_info.get("apellido_2") or "",
+                ]
+                if x
+            ).strip() or "cliente sin nombre"
+
+            direccion_str = (
+                dir_info.get("etiqueta")
+                or " ".join(
+                    x
+                    for x in [
+                        dir_info.get("calle") or "",
+                        str(dir_info.get("numero_calle") or "").strip(),
+                    ]
+                    if x
+                )
+                or "dirección sin datos"
+            )
+
             texto_servicio = (
-                f"Orden {echo.get('orden', {}).get('id','')} registrada para "
-                f"{echo.get('cliente', {}).get('nombre','')} "
-                f"{echo.get('cliente', {}).get('apellido_1','')} "
-                f"{echo.get('cliente', {}).get('apellido_2') or ''}. "
-                f"Programado: {echo.get('asignacion', {}).get('fecha','')} "
-                f"{echo.get('asignacion', {}).get('hora_inicio','')}. "
-                f"Dirección: {echo.get('direccion', {}).get('etiqueta') or ((echo.get('direccion', {}).get('calle') or '') + ' ' + str(echo.get('direccion', {}).get('numero_calle') or ''))}."
+                f"Orden {codigo} registrada para {nombre_cliente}. "
+                f"Programado: {asig_info.get('fecha', '')} {asig_info.get('hora_inicio', '')}. "
+                f"Dirección: {direccion_str}."
             ).strip()
+
         else:
             texto_servicio = f"Orden {getattr(orden, 'id', '')} registrada."
 

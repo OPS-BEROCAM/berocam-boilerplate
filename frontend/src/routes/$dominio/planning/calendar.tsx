@@ -334,6 +334,7 @@ function PlanningCalendar() {
           resource: {
             ...a,
             _ordenId: (a as any).orden_id,
+            _ordenCodigo: (a as any).orden_codigo,
             _zonaLabel: zonaName(String(a.zona_id)),
             _tipoLabel: servicioName(String(a.tipo_servicio_id)),
           },
@@ -741,7 +742,7 @@ function PlanningCalendar() {
                     const hora = moment(ev.start).format("HH:mm")
                     const { bg, border } = colorsFor(ev)
                     const ordenId = ev?.resource?._ordenId ? String(ev.resource._ordenId) : null
-                    const ordenShort = ordenId ? `#${ordenId.slice(-6)}` : null
+                    const ordenCodigo = ev?.resource?._ordenCodigo ? String(ev.resource._ordenCodigo) : null
                     return (
                       <Box
                         key={String(ev.id)}
@@ -769,9 +770,9 @@ function PlanningCalendar() {
                         <Separator my={2} />
                         <Text fontSize="xs">Zona: {ev.resource?._zonaLabel}</Text>
                         <Text fontSize="xs">Estado: {ev.resource?.estado_confirmacion}</Text>
-                        {ordenShort && (
+                        {ordenId && (
                           <HStack justify="space-between" mt={1}>
-                            <Text fontSize="xs">Orden: {ordenShort}</Text>
+                            <Text fontSize="xs">Orden: {ordenCodigo}</Text>
                             <Button
                               size="2xs"
                               variant="subtle"

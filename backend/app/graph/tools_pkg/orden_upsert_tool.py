@@ -138,17 +138,39 @@ class CreateOrdenArgsLoose(BaseModel):
                         pass
             data["servicios"] = [item]
 
-        # Condición de pago → observaciones
-        pay_cond = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
-        if pay_cond:
-            o2 = data.setdefault("orden", {})
-            obs = (o2.get("observaciones") or "").strip()
-            o2["observaciones"] = (obs + ("\n" if obs else "") + f"Condición de pago: {pay_cond}").strip()
-
         # --- orden: si llega como string, úsalo como observaciones
         o = data.get("orden")
         if isinstance(o, str) and o.strip():
             data["orden"] = {"observaciones": o.strip()}
+
+        # Condición de pago → metodo_pago (y también observaciones, para compatibilidad)
+        pay_cond = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
+        if pay_cond:
+            o2 = data.setdefault("orden", {})
+            if not isinstance(o2, dict):
+                o2 = {}
+                data["orden"] = o2
+            # Si el LLM ya puso metodo_pago, no lo pisamos
+            if not o2.get("metodo_pago"):
+                o2["metodo_pago"] = str(pay_cond).strip()
+            # Además lo dejamos anotado en observaciones
+            obs = (o2.get("observaciones") or "").strip()
+            note = f"Condición de pago: {pay_cond}".strip()
+            if note:
+                o2["observaciones"] = (obs + ("\n" if obs else "") + note).strip()
+
+        # Alias top-level para resumen y cotizacion si vinieran sueltos
+        resumen_top = data.pop("resumen", None)
+        cotizacion_top = data.pop("cotizacion", None)
+        if resumen_top is not None or cotizacion_top is not None:
+            o2 = data.setdefault("orden", {})
+            if not isinstance(o2, dict):
+                o2 = {}
+                data["orden"] = o2
+            if resumen_top is not None and not o2.get("resumen"):
+                o2["resumen"] = resumen_top
+            if cotizacion_top is not None and not o2.get("cotizacion"):
+                o2["cotizacion"] = cotizacion_top
 
         # --- servicios:
         #   - si llega string -> [{"servicio_id": <str>, "cantidad": 1}]
@@ -428,15 +450,29 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
         if norm:
             data["servicios"] = norm
 
-    o = data.get("orden")
-    if isinstance(o, str) and o.strip():
-        data["orden"] = {"observaciones": o.strip()}
-    data.setdefault("orden", {})
-    # Condición de pago → observaciones (alias)
-    pay_cond2 = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
-    if pay_cond2:
-        obs = (data["orden"].get("observaciones") or "").strip()
-        data["orden"]["observaciones"] = (obs + ("\n" if obs else "") + f"Condición de pago: {pay_cond2}").strip()
+        o = data.get("orden")
+        if isinstance(o, str) and o.strip():
+            data["orden"] = {"observaciones": o.strip()}
+
+        data.setdefault("orden", {})
+        # Condición de pago → metodo_pago y observaciones (alias)
+        pay_cond2 = data.pop("payment_condition", None) or data.pop("condicion_pago", None)
+        if pay_cond2:
+            if not data["orden"].get("metodo_pago"):
+                data["orden"]["metodo_pago"] = str(pay_cond2).strip()
+            obs = (data["orden"].get("observaciones") or "").strip()
+            note = f"Condición de pago: {pay_cond2}".strip()
+            if note:
+                data["orden"]["observaciones"] = (obs + ("\n" if obs else "") + note).strip()
+
+        # Alias top-level para resumen/cotizacion si llegan fuera de orden
+        resumen_top = data.pop("resumen", None)
+        cotizacion_top = data.pop("cotizacion", None)
+        if resumen_top is not None and not data["orden"].get("resumen"):
+            data["orden"]["resumen"] = resumen_top
+        if cotizacion_top is not None and not data["orden"].get("cotizacion"):
+            data["orden"]["cotizacion"] = cotizacion_top
+
 
     if "fecha" in data or "hora_inicio" in data or any(
         k in data for k in ("zona", "zona_id", "zona_nombre")
@@ -1059,7 +1095,10 @@ class _CreateOrdenTools_Original:
                     "orden": {
                         "fecha": str(fecha_prog),
                         "hora_inicio": str(hora_prog),
+                        "metodo_pago": raw_orden.get("metodo_pago"),
+                        "resumen": raw_orden.get("resumen"),
                         "observaciones": raw_orden.get("observaciones"),
+                        "cotizacion": raw_orden.get("cotizacion"),
                         "zona": raw_orden.get("zona"),
                     },
                     "servicios": servicios_preview,
@@ -1069,7 +1108,7 @@ class _CreateOrdenTools_Original:
         return _CreateOrdenTools_Full(self.ctx)._create_orden_persist(**kw)
 
 
-# === Copia de tu create “persistencia completa” (rama confirmada) ===
+# === Persistencia completa (rama confirmada) ===
 class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
     def _create_orden_persist(self, **kw) -> Dict[str, Any]:
         ord_in = (kw.get("orden") or {}) if isinstance(kw, dict) else {}
@@ -1093,6 +1132,9 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                           else "Falta la hora de inicio para programar la orden.")
                 ),
                 "draft_orden": {
+                    "metodo_pago": (ord_in or {}).get("metodo_pago"),
+                    "resumen": (ord_in or {}).get("resumen"),
+                    "cotizacion": (ord_in or {}).get("cotizacion"),
                     "observaciones": (ord_in or {}).get("observaciones"),
                     "servicios": servicios_in,
                     "fecha": str(fecha_prog) if fecha_prog else None,
@@ -1181,6 +1223,9 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             hora_inicio=hora_inicio_orden,
             zona_id=zona_id_orden,
             observaciones=ord_in.get("observaciones"),
+            metodo_pago=ord_in.get("metodo_pago"),
+            resumen=ord_in.get("resumen"),
+            cotizacion=ord_in.get("cotizacion"),
             detalles=detalles,
         )
         try:
@@ -1203,6 +1248,12 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             logger.info("Error al crear la orden:\n%s", tb)
 
             return {"status": "error", "message": "Fallo al confirmar la transacción de la orden."}
+        
+        # Obtener código legible de la orden (order_number), p.ej. NNN--000001
+        try:
+            order_number = getattr(orden, "codigo", None) or getattr(orden, "order_number", None)
+        except Exception:
+            order_number = None
 
         try:
             exists = (
@@ -1275,7 +1326,13 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             },
             "orden": {
                 "id": str(getattr(orden, "id", "")),
+                # código legible para que el LLM lo cante
+                "order_number": str(order_number or ""),
+                "codigo": str(order_number or ""),
+                "metodo_pago": ord_in.get("metodo_pago"),
+                "resumen": ord_in.get("resumen"),
                 "observaciones": ord_in.get("observaciones"),
+                "cotizacion": ord_in.get("cotizacion"),
                 "fecha": str(getattr(orden, "fecha", fecha_orden)),
                 "hora_inicio": str(getattr(orden, "hora_inicio", hora_inicio_orden)),
                 "zona_id": str(zona_id_orden),
@@ -1316,6 +1373,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             "contacto_id": "",
             "direccion_id": str(direccion.id),
             "orden_id": str(orden.id),
+            "order_number": str(order_number or ""),
             "asignacion_id": asignacion_id,
             "echo": echo,
         })
@@ -1393,7 +1451,10 @@ class OrdenUpsertTool:
                     "orden": {
                         "fecha": str(dord.get("fecha") or ""),
                         "hora_inicio": str(dord.get("hora_inicio") or ""),
+                        "metodo_pago": dord.get("metodo_pago"),
+                        "resumen": dord.get("resumen"),
                         "observaciones": dord.get("observaciones"),
+                        "cotizacion": dord.get("cotizacion"),
                     },
                     "servicios": out.get("servicios") or out.get("draft_servicios") or [],
                 },
@@ -1428,6 +1489,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "set_flags": "list",
             "echo": "obj (cuando status=ok confirmado)",
             "orden_id": "UUID (cuando confirmado)",
+            "order_number": "string (código legible de la orden, p.ej. NNN--000001, cuando confirmado)",
         },
     }
 
@@ -1442,6 +1504,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "4) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
         "   `precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando procede.\n"
         "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. NO afirmes éxito hasta recibir `status=ok`.\n"
+        "6) Cuando la orden se crea correctamente, la tool devuelve también order_number con el código legible (ej. NNN--000001). Debes leerlo al usuario explícitamente."
     )
 
     main_tool = StructuredTool.from_function(
