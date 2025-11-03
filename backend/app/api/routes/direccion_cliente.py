@@ -50,7 +50,7 @@ def crear_direccion(
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db)
 ):
-    print(f"Empresa ID: {empresa.id}")
+     
     return crud_direccion_cliente.create(db,direccion_in, empresa.id )
 
 

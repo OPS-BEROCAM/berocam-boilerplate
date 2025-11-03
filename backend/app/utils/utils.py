@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any,Optional 
-
+from app.utils.logger import logger
 import emails  # type: ignore
 import jwt
 from jinja2 import Template
@@ -48,14 +48,14 @@ def get_graph_token() -> str:
     raise Exception(f"Error obtaining token: {result.get('error_description') or result}")
 
 def send_email(*, email_to: str, subject: str = "", html_content: str = "") -> None:
-    print(f"Enviando correo a {email_to} con asunto '{subject}'")
+    logger.info(f"[UTILS]: Enviando correo a {email_to} con asunto '{subject}'")
     if (
         settings.MICROSOFT_CLIENT_ID and
         settings.MICROSOFT_CLIENT_SECRET and
         settings.MICROSOFT_TENANT_ID and
         settings.EMAILS_FROM_EMAIL
     ):
-        logger.info("✉️ Enviando correo vía Microsoft Graph API")
+        logger.info("[UTILS]: ✉️ Enviando correo vía Microsoft Graph API")
         access_token = get_graph_token()
 
         payload = {
@@ -82,13 +82,13 @@ def send_email(*, email_to: str, subject: str = "", html_content: str = "") -> N
         )
 
         if response.status_code >= 400:
-            logger.error(f"❌ Error enviando correo con Graph API: {response.status_code} - {response.text}")
+            logger.error(f"[UTILS]: ❌ Error enviando correo con Graph API: {response.status_code} - {response.text}")
             raise Exception(f"Graph API error {response.status_code}: {response.text}")
 
-        logger.info("✅ Correo enviado correctamente vía Graph API")
+        logger.info("[UTILS]: ✅ Correo enviado correctamente vía Graph API")
 
     elif settings.SMTP_HOST and settings.EMAILS_FROM_EMAIL:
-        logger.info("✉️ Enviando correo vía SMTP clásico")
+        logger.info("[UTILS]: ✉️ Enviando correo vía SMTP clásico")
 
         message = emails.Message(
             subject=subject,
@@ -110,12 +110,12 @@ def send_email(*, email_to: str, subject: str = "", html_content: str = "") -> N
         response = message.send(to=email_to, smtp=smtp_options)
 
         if not response.success:
-            logger.error(f"❌ Error enviando correo vía SMTP: {response.error}")
+            logger.error(f"[UTILS]: ❌ Error enviando correo vía SMTP: {response.error}")
             raise Exception(f"SMTP send error: {response.error}")
 
-        logger.info("✅ Correo enviado correctamente vía SMTP")
+        logger.info("[UTILS]: ✅ Correo enviado correctamente vía SMTP")
     else:
-        raise Exception("❌ No hay configuración válida para enviar correos: falta SMTP o credenciales Graph API")
+        raise Exception("[UTILS]: ❌ No hay configuración válida para enviar correos: falta SMTP o credenciales Graph API")
 
 def generate_new_service_email(email_to: str, texto_servicio: str) -> EmailData:
     subject = "SOLICITUD DE SERVICIO"

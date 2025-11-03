@@ -1,0 +1,43 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+/**
+ * Payload para crear un bloque.
+ * - Recomendación de negocio: si insertas un bloque 'activo' para (empresa,kind,locale),
+ * desactiva los activos anteriores (hazlo en capa de servicio/trigger).
+ */
+export type PromptBlockCreate = {
+    /**
+     * NULL = bloque base genérico
+     */
+    empresa_id?: (string | null);
+    kind: PromptBlockCreate.kind;
+    /**
+     * Ej. 'es-DO', 'es' o None
+     */
+    locale?: (string | null);
+    /**
+     * Versionado manual (>=1)
+     */
+    version?: number;
+    /**
+     * Soft enable/disable para lookup
+     */
+    is_active?: boolean;
+    /**
+     * Texto del bloque o JSON (tools_catalog)
+     */
+    content: string;
+};
+export namespace PromptBlockCreate {
+    export enum kind {
+        SYSTEM_CORE = 'system_core',
+        STYLE = 'style',
+        TACTICAL = 'tactical',
+        SERVICE_CATALOG = 'service_catalog',
+        TOOLS_CATALOG = 'tools_catalog',
+        SYSTEM_EXTRA = 'system_extra',
+    }
+}
+

@@ -6,9 +6,10 @@ from app.graph.state_io import pack_persistent_state
 from app.graph.utils.logger import log_messages_types   
 import logging, json
 from app.utils.logger import logger
+log_prefix = "PERSIST:"
 def persist_node_factory():
     """
-    Persistimos el snapshot del estado en tu tabla 'sesiones'.
+    Persistimos el snapshot del estado en tabla 'sesiones'.
     (Guardado de ChatMessage del bot se hará fuera o en otro nodo específico).
     """
     from app.graph.state_io import to_snapshot_dict
@@ -41,10 +42,7 @@ def persist_node_factory():
             state=snap,   
         )
         crud_session_state.upsert_state(db, payload)
-        logger.info(state, extra={"pretty":True,"topic":"state_full"})
-        log_messages_types(state)
-        logger.debug("Mi contexto actual es: %s y voy a añadir %d mensajes a los %d iniciales",json.dumps(state["context"], ensure_ascii=False), 0,len(state["messages"]))
-        logger.debug(f"Persisted state for session {state['session_id']}")
+        logger.info("%s ESTADO: %s",log_prefix,state, extra={"pretty":True,"topic":"state_full"})
         return {}
         
     return _persist_node   

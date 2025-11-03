@@ -155,7 +155,7 @@ def listar_sesiones_unificadas_srv(
     for key, val in params.items():
         query_final = query_final.replace(f":{key}", repr(val))
 
-    print(str(compiled))
+    
     rows = db.execute(sql_page, params).mappings().all()
 
     sql_count = text(f"""

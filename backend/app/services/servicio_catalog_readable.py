@@ -129,7 +129,6 @@ def build_llm_catalog_readable(
     zonas_block = _render_zonas(db, empresa_id)
     if max_chars > 0 and len("\n".join(out_lines + zonas_block)) > max_chars:
         result = "\n".join(out_lines).rstrip()
-        print(result)  # imprime el resultado visible hasta donde cabe
         return result
     out_lines.extend(zonas_block)
 

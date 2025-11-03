@@ -22,7 +22,7 @@ def inspect_messages(label: str, msgs):
         s = x if isinstance(x, str) else str(x)
         return len(s)
     total = 0
-    print(f"\n=== {label} ===")
+    logger.info(f"[HISTORY] \n=== {label} ===")
     for i, m in enumerate(msgs):
         c = m.content if hasattr(m, "content") else ""
         ak = getattr(m, "additional_kwargs", {})
@@ -36,7 +36,7 @@ def inspect_messages(label: str, msgs):
             total += tc_size
         logger.info(f"{i:02d} {m.__class__.__name__}: content={size_c} additional_kwargs={size_ak}" + (f" ({', '.join(extra)})" if extra else ""))
         total += size_c + size_ak
-    print(f"TOTAL chars ≈ {total}\n")
+    logger.info(f"[HISTORY] TOTAL chars ≈ {total}\n")
 
 
 # utils/history_clip.py

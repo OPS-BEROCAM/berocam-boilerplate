@@ -21,7 +21,7 @@ from app.services.meta_service import send_meta_message
 from fastapi.responses import PlainTextResponse
 from app.services.whatsapp_dedupe import dedupe_service
 from app.services.chatsession import listar_sesiones_unificadas_srv
-
+from app.utils.logger import logger
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 # Requiere get_empresa_actual con dominio como parámetro de ruta
@@ -44,7 +44,7 @@ def send_question(
     #canal_id = current_user.email
     canal_id = current_user.email if current_user else session_id
     if current_user:
-        print(f"USER: {current_user.email}")
+        logger.info(f"[CHAT API]USER: {current_user.email}")
 
     if not canal_id:
         raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos") 
@@ -152,11 +152,11 @@ VERIFY_TOKEN = "CHBOTBEROCAMTOKEN202508"  # Debe coincidir con el configurado en
 
 @router.get("/meta/webhook")
 async def verify_meta_webhook(request: Request):
-    print("Verificando webhook de Meta...")
+    logger.info("[CHAT API]Verificando webhook de Meta...")
     mode = request.query_params.get("hub.mode")
     token = request.query_params.get("hub.verify_token")
     challenge = request.query_params.get("hub.challenge")   
-    print(f"Verifying Meta webhook: mode={mode}, token={token}, challenge={challenge}") 
+    logger.info(f"[CHAT API] Verifying Meta webhook: mode={mode}, token={token}, challenge={challenge}") 
     if mode == "subscribe" and token == VERIFY_TOKEN:
         return PlainTextResponse(content=challenge, status_code=200)
     else:
@@ -176,7 +176,7 @@ async def meta_webhook(
     - Devuelve una respuesta automática con 'send_meta_message'.
     """
     try:
-        print("Verificando webhook de Meta...")
+        logger.info("[CHAT API]Verificando webhook de Meta...")
         data = await request.json()
         entries = data.get("entry", [])
         if not entries:
@@ -202,12 +202,12 @@ async def meta_webhook(
 
                     if not canal_id or not text:
                         continue
-                    print(f"Nuevo mensaje en {canal} de {canal_id}: {text}")
+                    logger.info(f"[CHAT API]Nuevo mensaje en {canal} de {canal_id}: {text}")
                     # Dedupe de mensajes WhatsApp   
                     if canal == "whatsapp":
                         wamid = msg.get("id")
                         if not wamid or not dedupe_service.is_new_message(wamid):
-                            print(f"Mensaje duplicado WhatsApp ignorado: {wamid}")
+                            logger.info(f"[CHAT API]Mensaje duplicado WhatsApp ignorado: {wamid}")
                             continue
 
                     # Procesar el mensaje con el motor de chat
@@ -230,7 +230,7 @@ async def meta_webhook(
         return {"status": "ok"}
 
     except Exception as e:
-        print(f"Error en webhook Meta: {e}")
+        logger.info(f"[CHAT API]Error en webhook Meta: {e}")
         raise HTTPException(status_code=500, detail=f"Error en webhook Meta: {e}")
 
 @router.get("/sesiones/unificadas", response_model=UnifiedSessionResponse)

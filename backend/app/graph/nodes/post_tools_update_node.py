@@ -50,13 +50,14 @@ from copy import deepcopy
 logger = logging.getLogger(__name__)
 
 
-def _inject_confirmed_tool(tool: str, args: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _inject_confirmed_tool(tool: str, args: Dict[str, Any],why) -> List[Dict[str, Any]]:
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
         "type": "tool",
         "name": tool,
         "id": f"call_{uuid4().hex[:8]}",
         "args": canon(deepcopy(args)),
+        #"why": why
     }]
 
 
@@ -213,10 +214,10 @@ def _pt_confirm_tool(
     st = (payload or {}).get("status")
     tool = (payload or {}).get("tool") or p.get("tool")
     args = (payload or {}).get("args") or p.get("args")
+    why =  (payload or {}).get("args") or p.get("why")
 
     if st == "confirmed":
-        print(f"ARGS:{args}")
-        pending_tool_calls = _inject_confirmed_tool(tool, args)
+        pending_tool_calls = _inject_confirmed_tool(tool, args,why)
         logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
         refs["pending_info"] = None
         flags = _clean_flags_after_confirm(flags)
@@ -226,6 +227,7 @@ def _pt_confirm_tool(
              "stage": "collecting",
              "tool": tool,
              "args": canon(deepcopy(args)),
+             "why":why
         }
     elif st == "cancelled":
         refs["pending_info"] = None
@@ -237,6 +239,7 @@ def _pt_confirm_tool(
              "stage": "continue",
              "tool": tool,
              "args": canon(deepcopy(args)),
+             "why":why
       
         }
         if not "needs_confirmation" in flags:
@@ -248,6 +251,7 @@ def _pt_confirm_tool(
              "stage": "confirm",
              "tool": tool,
              "args": canon(deepcopy(args)),
+             "why":why
       
         }
         if not "needs_confirmation" in flags:

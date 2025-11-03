@@ -17,5 +17,6 @@ export type ClienteCreate = {
     email?: (string | null);
     fecha_baja?: (string | null);
     factura_oficial?: (boolean | null);
+    is_principal?: (boolean | null);
 };
 

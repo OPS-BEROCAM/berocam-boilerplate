@@ -12,6 +12,7 @@ from app.services.llm import llm_summarizer
 import logging
 from app.utils.logger import logger
 
+log_prefix = "SUMMARIZE:"
 # --- helpers ---
 
 def _is_system_like(m) -> bool:
@@ -151,7 +152,7 @@ def summary_node_factory(
 
             # Log (si quieres, reduce verbosidad para evitar falsos positivos del filtro)
             try:
-                logger.info("Summarizer prompt (bloque)", extra={"topic": "summary", "pretty": False})
+                logger.info("%sSummarizer prompt (bloque) %s",log_prefix,prompt, extra={"topic": "summary", "pretty": False})
             except Exception:
                 pass
 
@@ -163,7 +164,7 @@ def summary_node_factory(
             except Exception as e:
                 # Si un bloque falla, seguimos con el siguiente manteniendo el summary actual
                 try:
-                    logger.error("Error en resumen de bloque", extra={"topic": "summary_err", "error": repr(e)})
+                    logger.error("%s Error en resumen de bloque",log_prefix, extra={"topic": "summary_err", "error": repr(e)})
                 except Exception:
                     pass
 

@@ -1,6 +1,7 @@
 from app.core.config import settings
 import requests
 from app.models import Empresa
+from app.utils.logger import logger
 
 def _meta_headers(token: str) -> dict:
     return {
@@ -19,7 +20,7 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
     """
     if canal == "whatsapp":
         endpoint = _wa_endpoint(empresa)
-        print(f"Enviando mensaje a WhatsApp: {endpoint}")
+        logger.info(f"[META SERVICE] Enviando mensaje a WhatsApp: {endpoint}")
         token = empresa.whatsapp_access_token
         product = "whatsapp"
 
@@ -41,7 +42,7 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
         "to": to,
         "text": {"body": message}
     }
-    print(f"Payload para enviar: {payload}")
+    logger.info(f"[META SERVICE] Payload para enviar: {payload}")
     response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
     if response.status_code != 200:
         raise Exception(f"Error enviando mensaje a {canal}: {response.text}")

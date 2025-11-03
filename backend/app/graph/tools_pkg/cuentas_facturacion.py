@@ -372,8 +372,8 @@ class ClienteTools:
                 else "La cuenta principal cumple los requisitos."
             ),
         }
-
-    # -------- export --------
+     
+    # --------   --------
     def as_tools(self):
         return [
             #   StructuredTool.from_function(  # <- añade el list
@@ -397,7 +397,9 @@ class ClienteTools:
             ),
             StructuredTool.from_function(
                 name="tool_validate_principal_client",
-                description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
+                description=("Permite actualizar la cuenta de facturación principal, parcialmente creada para el usuario. "
+                             "Esta cuenta debe estar correctamente cumplimientada antes de poder contratar, o crear nuevas cuentas"  
+                            ),
                 func=self._repair_principal,
                 args_schema=UpdateClienteInput,
                 tags=["client", "write"],

@@ -42,19 +42,7 @@ def _compute_user_flags_from_db(db, user_id, session_id):
         user_ok = has_valid_contact(db, user_id)  # nombre+apellido_1+email registrados
     return {"user_data_exist": bool(user_ok)}
 
-
-def _dbg_dump_initial(state: dict):
-    msgs = state.get("messages")
-    print("[DBG] initial keys:", list(state.keys()))
-    if msgs is None:
-        print("[DBG] messages: None")
-    else:
-        print("[DBG] messages len:", len(msgs))
-        if msgs:
-            print("[DBG] types:", [type(m).__name__ for m in msgs[:3]])
-            # asegura que son BaseMessage:
-            assert all(isinstance(m, BaseMessage) for m in msgs), "messages debe contener BaseMessage"
-
+ 
 
 # HELPERS BÁSICOS
 def _norm(s: str) -> str:
@@ -140,11 +128,16 @@ def run_turn(
 
     # órdenes vigentes (no canceladas, no vencidas) con TODAS sus asignaciones futuras
     refs_n.setdefault("orders_ctx", {})
-    refs_n["orders_ctx"]["orders"] = build_orders_ctx(
-        db=db,
-        empresa_id=str(empresa_id),
-        user_id=str(user_id),
-    )
+    
+    ord = build_orders_ctx(
+            db=db,
+            empresa_id=str(empresa_id),
+            user_id=str(user_id),
+        )
+    
+    logger.info("RUNNER: ORDENES VIVAS %s",ord,extra={"pretty":True})
+
+    refs_n["orders_ctx"]["orders"] = ord
         
     rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
     

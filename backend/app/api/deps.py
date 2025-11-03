@@ -19,6 +19,7 @@ from app.models import User
 from app.schemas import TokenPayload, ChatRequest
 from app.crud import crud_empresa
 from jwt.exceptions import InvalidTokenError
+from app.utils.logger import logger
 
 # OAuth2 setup
 reusable_oauth2 = OAuth2PasswordBearer(
@@ -92,11 +93,11 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 # Superusuario
 def get_current_active_superuser(current_user: CurrentUser, db: SessionDep) -> User:
     if not is_admin(current_user, db):
-        print("Usuario no es superusuario:", current_user.email)
+        logger.info("[DB:] Usuario no es superusuario:%s", current_user.email)
         raise HTTPException(
             status_code=403, detail="El usuario no tiene privilegios suficientes"
         )
-    print("Usuario superusuario:", current_user.email)
+    logger.info("[DB:] Usuario es superusuario:%s", current_user.email)
     return current_user
 
 # ✅ Parsear FormData y crear ChatRequest manualmente

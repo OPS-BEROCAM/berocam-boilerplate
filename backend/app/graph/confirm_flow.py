@@ -36,24 +36,26 @@ def get_pending(state: Dict) -> Optional[Dict[str, Any]]:
     return state["refs"].get("pending_info")
 
 def set_pending_collecting(state: Dict, tool: str, args: Dict[str, Any],
-                           missing: List[str], summary: Optional[str] = None) -> None:
+                           missing: List[str], summary: Optional[str] = None,reason="INTENT=desconocida | OBJECT=- | REASON=-") -> None:
     ensure_state_basics(state)
     state["refs"]["pending_info"] = {
         "stage": "collecting",
         "tool": tool,
         "args": canon(args),
         "missing": list(missing),
+        "why":reason,
         "ts": datetime.now(timezone.utc).isoformat(),
         **({"summary": summary} if summary else {}),
     }
 
 def set_pending_confirm(state: Dict, tool: str, args: Dict[str, Any],
-                        summary: Optional[str] = None) -> None:
+                        summary: Optional[str] = None,reason="INTENT=desconocida | OBJECT=- | REASON=-") -> None:
     ensure_state_basics(state)
     state["refs"]["pending_info"] = {
         "stage": "confirm",
         "tool": tool,
         "args": canon(args),
+        "why": reason ,
         "ts": datetime.now(timezone.utc).isoformat(),
         **({"summary": summary} if summary else {}),
     }

@@ -1,9 +1,8 @@
 # app/graph/nodes/safe_tools_node.py
 from __future__ import annotations
-from app.graph.utils.logger import log_messages_types
 from uuid import uuid4
 
-
+log_prefix = "EXEC:"
 
 """
 Nodo de ejecución de tools con idempotencia y dedupe semántico.
@@ -29,7 +28,6 @@ from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, HumanMe
 from app.crud.tool_execution import crud_tool_execution as crud
 from app.graph.utils.dedup import compute_fingerprint  # registry de estrategias
 
-log = logging.getLogger(__name__)
 
 # --- utilidades locales -----------------------------------------------
 
@@ -45,6 +43,7 @@ def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
     return {t.name: t for t in tools}
 
 def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
+    logger.info(f"{log_prefix}:Tool call:{tc}",extra={"pretty":True})
     tid = tc.get("id") or tc.get("tool_call_id") or f"gen_{uuid.uuid4().hex}"
     if "function" in tc:
         fn = tc["function"] or {}
@@ -58,19 +57,43 @@ def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
         try:
             args = json.loads(raw)
         except Exception:
-            log.warning("arguments no es JSON válido (tid=%s): %r", tid, raw)
+            logger.warning("%s arguments no es JSON válido (tid=%s): %r",log_prefix, tid, raw)
             args = {}
     else:
         args = raw if isinstance(raw, dict) else {}
 
     return name, args, tid
 
-def _call_tool(tool: Any, args: Dict[str, Any],refs) -> Any:
+def _clean_why( name, args: Dict[str, Any]) -> Any:
+    
+    if name != "confirm_tool":
+        if isinstance(args, dict):
+            args.pop("_why", None) 
+            args.pop("why", None)  
+            inner = args.get("args")
+            if isinstance(inner, dict):
+                inner.pop("_why", None)   
+                inner.pop("why", None)    
+                args["args"] = inner     
+    return args
+
+def _call_tool(name:str, tool: Any, args: Dict[str, Any],refs) -> Any:
+    # Eliminación del why, salvo que sea confirm_tool
+    
+     
+    args =  _clean_why(name,args)   
+
+    logger.info(f"{log_prefix} : {args}")
+
     if hasattr(tool, "invoke"):
         return tool.invoke(args)
     if hasattr(tool, "run"):
         return tool.run(**args)
+    
     return tool(**args)
+
+
+ 
 
 def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
     md = getattr(tool_obj, "metadata", {}) or {}
@@ -153,7 +176,7 @@ def safe_tools_node_factory(get_tools_from_state):
         else:
             # Caso B: flujo normal: tomar tool_calls del último AIMessage (sólo lectura)
             if not msgs or not isinstance(msgs[-1], AIMessage) or not (msgs[-1].tool_calls or []):
-                log.debug("[tools] No hay tool_calls (ni pending_tool_calls); no se ejecutan tools.")
+                logger.debug("%s[tools] No hay tool_calls (ni pending_tool_calls); no se ejecutan tools.",log_prefix)
                 return {"messages": []}
             ai = msgs[-1]
             tool_calls_source = ai.tool_calls or []
@@ -189,7 +212,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 continue
 
             if tid in already:
-                log.debug("[tools] Ya existe ToolMessage para %s; se omite duplicado.", tid)
+                logger.debug("%s  Ya existe ToolMessage para %s; se omite duplicado.",log_prefix, tid)
                 continue
 
             tool = tools_by_name.get(name)
@@ -209,11 +232,19 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_status = payload.get("status", "")
                 continue
 
-           
+            #aqui: permitir forzar ejecución saltando dedupe con flag 'force' en args
+            force = False
+            if isinstance(args, dict):                        
+                force = bool(args.pop("force", False))        
+                # limpieza defensiva por si _why/why alcanzan este punto
+                args = _clean_why(name,args)
+                
             dd = _dedupe_meta(tool)
             # ¿dedupe activado y ya hecho?
-            if dd.get("enabled"):
+            if dd.get("enabled") and not force:               
                 fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
+                #aqui: el dedupe solo considera 'success_statuses' (ok, already_current, etc.)
+                #     -> si el último fue 'error', NO se hace skip (permitimos re-ejecución)
                 if crud.already_done(
                     db,
                     tool_name=name,
@@ -224,7 +255,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     success_statuses=dd.get("success_statuses", ["ok", "already_current"]),
                     cooldown_seconds=int(dd.get("cooldown_seconds", 0)),
                 ):
-                    
+                    logger.info("%s [dedupe] skip tool=%s tid=%s fp=%s", log_prefix, name, tid, fp)  
                     payload = {
                         "status": "already_current",
                         "kind": name.replace("tool_", ""),
@@ -270,7 +301,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     reused = json.loads(rec.result_json)
                 except Exception:
                     reused = {"status": "ok", "result": rec.result_json}
-                log.info("[tools] Cache hit tool=%s tid=%s", name, tid)
+                logger.info("[tools] Cache hit tool=%s tid=%s", name, tid)
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -287,9 +318,9 @@ def safe_tools_node_factory(get_tools_from_state):
 
             # Ejecutar la tool
             try:
-                log.info("[tools] Ejecutando tool=%s tid=%s args=%s", name, tid, args)
+                logger.info("%s Ejecutando tool=%s tid=%s args=%s",log_prefix, name, tid, args)
                 refs = state.get("refs") or {}
-                result = _call_tool(tool, args, refs )
+                result = _call_tool(name,tool, args, refs )
                 # Guardar resultado (con fingerprint si aplica)
                 if dd.get("enabled"):
                     fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
@@ -311,9 +342,10 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_payload = result
                 last_tool_status = (result.get("status") if isinstance(result, dict) else "") or ""
             except Exception as e:
-                log.exception("[tools] Error ejecutando tool=%s tid=%s", name, tid)
+                logger.exception("%s Error ejecutando tool=%s tid=%s", log_prefix, name, tid)
                 payload = {"status": "error", "error": str(e)}
-                crud.finish(db, rec=rec, result=payload, status="error", user_id=user_id)
+                #aqui: registramos status='error' -> NO provocará skip en próximos turnos
+                crud.finish(db, rec=rec, result=payload, status="error", user_id=user_id)  
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -342,7 +374,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 }
             }
         }
-        logger.info("RESULTADOS SAFE TOOLS NODE:%s",result,extra={"pretty":True,"topic":"safe_node_results"})
+        logger.info("%s INFO LAST TOOL  :%s",log_prefix,result,extra={"pretty":True,"topic":"safe_node_results"})
 
         return result
     return _node
