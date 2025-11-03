@@ -604,7 +604,7 @@ function OrderDetailPage() {
           gap={1}
         >
           <Box flex="1 1 auto">
-            <Heading size="lg" mb={1}>Orden {orden.id}</Heading>
+            <Heading size="lg" mb={1}>Orden {orden.codigo}</Heading>
             <Text color="fg.muted">
               {/* Cuenta de facturación*/}
               <Text as="span" textDecoration="underline">Cuenta de facturación:</Text>{" "}

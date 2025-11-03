@@ -60,6 +60,9 @@ class CRUDOrdenServicio:
             direccion_id=obj_in.direccion_id,
             empresa_id=empresa_id,
             observaciones=obj_in.observaciones,
+            metodo_pago=obj_in.metodo_pago,
+            resumen=obj_in.resumen,
+            codigo=obj_in.codigo,
         )
         db.add(orden)
         db.flush()  # para obtener orden.id

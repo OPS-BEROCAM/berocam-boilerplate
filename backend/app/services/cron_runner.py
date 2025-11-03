@@ -120,6 +120,7 @@ def _maybe_send_dev_copy(*, subject: str, html: str, to_hint: str | None = None)
 def _only_digits(s: Any) -> str:
     return "".join(ch for ch in str(s or "") if ch.isdigit())
 
+
 def _resolve_email_for_user(db: Session, empresa_id: str, user: Optional[User]) -> Optional[str]:
     """
     Prioriza user.email; si no hay, intenta canal 'web' (canal_id = email).
@@ -141,6 +142,7 @@ def _resolve_email_for_user(db: Session, empresa_id: str, user: Optional[User]) 
     log_email = getattr(uc, "canal_id", None) if uc else None
     logger.info(f"[CRON] Destino por canal web → user_id={getattr(user, 'id', '-') } email={log_email or '-'}")
     return uc.canal_id if uc and uc.canal_id else None
+
 
 def _resolve_phone_for_user(db: Session, empresa_id: str, user_id: str) -> Optional[str]:
     """
@@ -188,8 +190,13 @@ def _build_confirm_url(ev: ScheduledEvent, user: User, empresa_id: str, dominio:
 
 def _build_cancel_url(ev: ScheduledEvent, user: User, empresa_id: str, dominio: str, order_id: str, *, channel: str) -> str:
     t = create_action_token(
-        user_id=str(user.id), empresa_id=str(empresa_id), orden_id=str(order_id),
-        dominio=dominio, action="cancel", expires_minutes=24*60, ev_id=str(ev.id),
+        user_id=str(user.id),
+        empresa_id=str(empresa_id),
+        orden_id=str(order_id),
+        dominio=dominio,
+        action="cancel",
+        expires_minutes=24 * 60,
+        ev_id=str(ev.id),
     )
     base = f"{settings.BACKEND_URL}/api/v1/{dominio}/actions"
     return f"{base}/cancel?{urlencode({'token': t, 'ev_id': str(ev.id), 'ch': channel})}"
@@ -334,8 +341,10 @@ def process_due_events(
                 if not dry_run:
                     ev.sent = True
                     ev.sent_at = datetime.utcnow()
-                    db.add(ev); db.commit()
-                if debug or dry_run: details.append(info)
+                    db.add(ev)
+                    db.commit()
+                if debug or dry_run:
+                    details.append(info)
                 continue
 
             # -------- Rama WhatsApp (plantilla si existe; si no, texto) --------
@@ -362,18 +371,18 @@ def process_due_events(
                                 send_whatsapp_order_confirmation(
                                     empresa=empresa,
                                     to=to_phone,
-                                    template_name=tpl_name,
-                                    lang=tpl_lang,
-                                    variables={
-                                        # Ajusta claves a lo que espera tu meta_service/template
-                                        "order_id": order_id,
-                                        "scheduled_at": scheduled_at,
-                                        "confirm_url": confirm_url,
-                                        "cancel_url": cancel_url,
-                                        "project_name": settings.PROJECT_NAME,
-                                    },
+                                    nombre=user.full_name or user.email or "",
+                                    scheduled_at=scheduled_at,
+                                    confirm_url=confirm_url,
+                                    cancel_url=cancel_url,
                                 )
-                                logger.info(f"[CRON] WA(template) → user_id={ev.user_id} phone={to_phone} tpl={tpl_name}/{tpl_lang}")
+                                logger.info(
+                                    "[CRON] WA(template) → user_id=%s phone=%s tpl=%s/%s",
+                                    ev.user_id,
+                                    to_phone,
+                                    tpl_name,
+                                    tpl_lang,
+                                )
                                 _maybe_send_dev_copy(
                                     subject=f"WhatsApp (TPL {tpl_name}) orden #{order_id}",
                                     html=(
@@ -398,11 +407,14 @@ def process_due_events(
                                     f"✔ Confirmar: {confirm_url}\n"
                                     f"✖ Cancelar: {cancel_url}"
                                 )
-                                # Usa servicio Meta genérico (Graph API)
                                 if empresa:
-                                    send_meta_message(empresa=empresa, canal="whatsapp", to=to_phone, message=text)
+                                    send_meta_message(
+                                        empresa=empresa,
+                                        canal="whatsapp",
+                                        to=to_phone,
+                                        message=text,
+                                    )
                                 else:
-                                    # Último fallback (no debería ocurrir si hay empresa)
                                     raise RuntimeError("Empresa no encontrada para envío por WhatsApp")
 
                                 _maybe_send_dev_copy(
@@ -410,11 +422,17 @@ def process_due_events(
                                     html=f"<p>Se envió por WhatsApp a {to_phone}:</p><pre>{text}</pre>",
                                     to_hint=None,
                                 )
-                                logger.info(f"[CRON] WA(text) → user_id={ev.user_id} phone={to_phone}")
+                                logger.info(
+                                    "[CRON] WA(text) → user_id=%s phone=%s",
+                                    ev.user_id,
+                                    to_phone,
+                                )
+
                             # Marcar como enviado
                             ev.sent = True
                             ev.sent_at = datetime.utcnow()
-                            db.add(ev); db.commit()
+                            db.add(ev)
+                            db.commit()
                             processed += 1
                         except Exception as e:
                             # Si la plantilla falla, intentar fallback a texto una vez
@@ -429,18 +447,29 @@ def process_due_events(
                                         f"✖ Cancelar: {cancel_url}"
                                     )
                                     if empresa:
-                                        send_meta_message(empresa=empresa, canal="whatsapp", to=to_phone, message=text)
+                                        send_meta_message(
+                                            empresa=empresa,
+                                            canal="whatsapp",
+                                            to=to_phone,
+                                            message=text,
+                                        )
                                     else:
                                         raise RuntimeError("Empresa no encontrada para envío por WhatsApp")
+
                                     _maybe_send_dev_copy(
                                         subject=f"WhatsApp (fallback texto) orden #{order_id}",
                                         html=f"<p>Fallback texto a {to_phone}:</p><pre>{text}</pre>",
                                         to_hint=None,
                                     )
-                                    logger.info(f"[CRON] WA(fallback-text) → user_id={ev.user_id} phone={to_phone}")
+                                    logger.info(
+                                        "[CRON] WA(fallback-text) → user_id=%s phone=%s",
+                                        ev.user_id,
+                                        to_phone,
+                                    )
                                     ev.sent = True
                                     ev.sent_at = datetime.utcnow()
-                                    db.add(ev); db.commit()
+                                    db.add(ev)
+                                    db.commit()
                                     processed += 1
                                 except Exception:
                                     db.rollback()
@@ -472,13 +501,20 @@ def process_due_events(
                 if not dry_run:
                     ev.sent = True
                     ev.sent_at = datetime.utcnow()
-                    db.add(ev); db.commit()
-                if debug or dry_run: details.append(info)
+                    db.add(ev)
+                    db.commit()
+                if debug or dry_run:
+                    details.append(info)
                 continue
 
             # Construir correo
             subject, html = _build_confirmation_email(
-                ev=ev, user=user, empresa_id=empresa_id, dominio=dominio, db=db, channel=preferred_channel or "email"
+                ev=ev,
+                user=user,
+                empresa_id=empresa_id,
+                dominio=dominio,
+                db=db,
+                channel=preferred_channel or "email",
             )
 
             if not dry_run:
@@ -487,17 +523,20 @@ def process_due_events(
                 logger.info(f"[CRON] Email → user_id={ev.user_id} email={to_email}")
                 ev.sent = True
                 ev.sent_at = datetime.utcnow()
-                db.add(ev); db.commit()
+                db.add(ev)
+                db.commit()
                 processed += 1
 
             info.update({"status": "sent" if not dry_run else "dry", "channel": "email"})
-            if debug or dry_run: details.append(info)
+            if debug or dry_run:
+                details.append(info)
 
         except Exception as e:
             db.rollback()
             info.update({"status": "error", "error": str(e)})
             logger.exception("[CRON] Error en ev_id=%s", getattr(ev, "id", None))
-            if debug or dry_run: details.append(info)
+            if debug or dry_run:
+                details.append(info)
             continue
 
     out = {"processed": processed, "count": len(eventos)}

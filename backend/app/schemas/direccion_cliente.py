@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field,ConfigDict
 
 class DireccionClienteBase(BaseModel):
     etiqueta: Optional[str] = Field(None, max_length=120)
+    descripcion: Optional[str] = Field(None)
     calle: Optional[str] = Field(None, max_length=128)
     numero_calle: Optional[int]
     referencia: Optional[str] = Field(None, max_length=128)
@@ -13,6 +14,7 @@ class DireccionClienteBase(BaseModel):
     poblacion: Optional[str] = Field(None, max_length=128)
     provincia: Optional[str] = Field(None, max_length=128)
     codigo_postal: Optional[str] = Field(None, max_length=20)
+    zona_asignada: Optional[UUID] = None
 
 
 class DireccionClienteCreate(DireccionClienteBase):
@@ -22,6 +24,7 @@ class DireccionClienteCreate(DireccionClienteBase):
 
 class DireccionClienteUpdate(DireccionClienteBase):
     etiqueta: Optional[str] = None
+    descripcion: Optional[str] = None
     calle: Optional[str] = None
     numero_calle: Optional[int] = None
     referencia: Optional[str] = None
@@ -29,6 +32,7 @@ class DireccionClienteUpdate(DireccionClienteBase):
     poblacion: Optional[str] = None
     provincia: Optional[str] = None
     codigo_postal: Optional[str] = None
+    zona_asignada: Optional[UUID] = None
 
 
 class DireccionClienteRead(DireccionClienteBase):

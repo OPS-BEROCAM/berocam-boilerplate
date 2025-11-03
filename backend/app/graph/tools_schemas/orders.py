@@ -84,7 +84,22 @@ class DetalleServicioIn(BaseModel):
 
 
 class OrdenIn(BaseModel):
-    observaciones: Optional[str] = None
+    metoto_pago: str = Field(
+        ...,
+        description="Método de pago elegido por el cliente (ej. efectivo, tarjeta, transferencia, bizum, etc.)",
+    )
+    resumen: str = Field(
+        ...,
+        description="Resumen de confirmación que el asistente genera y lee al usuario antes de crear la orden.",
+    )
+    observaciones: str = Field(
+        ...,
+        description="Indicaciones del usuario para el servicio. Puede ser una cadena vacía si el usuario no añadió nada.",
+    )
+    cotizacion: str = Field(
+        ...,
+        description="Cotización o razonamiento de precios generado por el asistente, explicando cómo se calcula el importe.",
+    )
     fecha: Optional[Union[date, str]] = None
     hora_inicio: Optional[Union[time, str]] = None
     @field_validator("fecha", mode="before")

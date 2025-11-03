@@ -280,7 +280,7 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
           <Box position="absolute" left="10px" top="50%" transform="translateY(-50%)" pointerEvents="none">
           </Box>
           <Input
-            placeholder="#orden, cuenta facturación o dirección…"
+            placeholder="Orden, cuenta facturación o dirección…"
             value={v.q}
             onChange={(e) => onChange({ ...v, q: e.currentTarget.value })}
             size="sm"
@@ -418,13 +418,14 @@ function OrdersListPage() {
     const toD = applied.toDate ? new Date(`${applied.toDate}T23:59:59`).getTime() : undefined
 
     const keep = (o: any) => {
-      // unificado: #orden, cuenta (formateada), dirección
+      // unificado: orden, cuenta (formateada), dirección
       if (q) {
-        const idText = `#${String(o.id)}`
+        //const idText = `#${String(o.id)}`
+        const codigoText = o.codigo
         const dirText = formatDireccion(o?.direccion).toLowerCase()
         const { texto: cuentaText } = cuentaFacturacionNodeYTexto(o?.cliente ?? {})
         const hay =
-          idText.toLowerCase().includes(q) ||
+          codigoText.toLowerCase().includes(q) ||
           dirText.includes(q) ||
           cuentaText.toLowerCase().includes(q)
         if (!hay) return false
@@ -513,7 +514,7 @@ function OrdersListPage() {
           <Table.Root>
             <Table.Header>
               <Table.Row>
-                <Table.ColumnHeader>#Orden</Table.ColumnHeader>
+                <Table.ColumnHeader>Orden</Table.ColumnHeader>
                 <Table.ColumnHeader>Cuenta de facturación</Table.ColumnHeader>
                 <Table.ColumnHeader>Dirección</Table.ColumnHeader>
                 <Table.ColumnHeader>Fecha/Hora creación</Table.ColumnHeader>
@@ -524,7 +525,8 @@ function OrdersListPage() {
             </Table.Header>
             <Table.Body>
               {ordenesFiltradas.map((o: any) => {
-                const idShort = String(o.id).slice(-9)
+                //const idShort = String(o.id).slice(-9)
+                const codigo = o.codigo
                 const fecha = o.fecha_creacion?.slice(0, 10)
                 const hora = o.fecha_creacion?.slice(11, 16) ?? ""
                 const serviciosIds = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
@@ -532,7 +534,7 @@ function OrdersListPage() {
 
                 return (
                   <Table.Row key={o.id} _hover={{ bg: "gray.50" }}>
-                    <Table.Cell><Text fontWeight="semibold">#{idShort}</Text></Table.Cell>
+                    <Table.Cell><Text fontWeight="semibold" whiteSpace="nowrap">{codigo}</Text></Table.Cell>
                     <Table.Cell>{cuentaNode}</Table.Cell>
                     <Table.Cell>{formatDireccion(o?.direccion)}</Table.Cell>
                     <Table.Cell>{fecha}{hora ? ` · ${hora}` : ""}</Table.Cell>

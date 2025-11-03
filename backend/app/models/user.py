@@ -26,6 +26,8 @@ class User(Base):
     apellido_1: Mapped[Optional[str]] = mapped_column(String, default=None)
     apellido_2: Mapped[Optional[str]] = mapped_column(String, default=None)
   
+    telefono_contacto: Mapped[Optional[str]] = mapped_column(String(50), default=None)
+
     hashed_password: Mapped[str] = mapped_column(String)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 

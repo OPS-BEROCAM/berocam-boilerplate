@@ -54,6 +54,11 @@ class OrdenServicio(Base):
     estado: Mapped[EstadoOrden] = mapped_column(Enum(EstadoOrden), default=EstadoOrden.pendiente)
     observaciones: Mapped[Optional[str]] = mapped_column(Text)
 
+    # Nuevos campos
+    metodo_pago: Mapped[Optional[str]] = mapped_column(Text)
+    resumen: Mapped[Optional[str]] = mapped_column(Text)
+    codigo: Mapped[Optional[str]] = mapped_column(Text)
+
     # Relación con los servicios solicitados
     detalles: Mapped[List["DetalleOrdenServicio"]] = relationship(
         back_populates="orden",

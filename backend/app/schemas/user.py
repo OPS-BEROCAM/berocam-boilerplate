@@ -11,6 +11,7 @@ class UserBase(BaseModel):
     nombre: Optional[str] = None
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
+    telefono_contacto: Optional[str] = None
 
 
 # Esquema para creación de usuarios
@@ -35,6 +36,7 @@ class UserUpdate(BaseModel):
     nombre: Optional[str] = None
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
+    telefono_contacto: Optional[str] = None
     role_id: Optional[uuid.UUID] = None
     is_active: Optional[bool] = True
 
@@ -45,6 +47,7 @@ class UserUpdateMe(BaseModel):
     nombre: Optional[str] = None
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
+    telefono_contacto: Optional[str] = None
     is_active: Optional[bool] = True
 
 # Esquema para actualizar contraseña

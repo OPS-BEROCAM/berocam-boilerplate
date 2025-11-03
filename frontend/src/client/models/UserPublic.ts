@@ -9,6 +9,7 @@ export type UserPublic = {
     nombre?: (string | null);
     apellido_1?: (string | null);
     apellido_2?: (string | null);
+    telefono_contacto?: (string | null);
     id: string;
     role_name?: (string | null);
     dominio?: (string | null);

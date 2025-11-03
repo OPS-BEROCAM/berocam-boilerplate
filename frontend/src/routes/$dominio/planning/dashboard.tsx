@@ -330,7 +330,7 @@ function PlanningDashboardPage() {
                     <Table.ColumnHeader>Hora</Table.ColumnHeader>
                     {/* (No mostrar columna de Validación) */}
                     <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                    <Table.ColumnHeader>Orden ID</Table.ColumnHeader>
+                    <Table.ColumnHeader>Orden</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="center">Acciones</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
@@ -359,7 +359,7 @@ function PlanningDashboardPage() {
                         </Box>
                       </Table.Cell>
                       <Table.Cell>
-                        {!!(a as any).orden_id ? `#${String((a as any).orden_id).slice(-6)}` : "-"}
+                        {!!(a as any).orden_codigo ? `${String((a as any).orden_codigo)}` : "-"}
                       </Table.Cell>
                       <Table.Cell>
                         <HStack gap={2} justify="center">

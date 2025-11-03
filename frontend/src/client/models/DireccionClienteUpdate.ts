@@ -4,6 +4,7 @@
 /* eslint-disable */
 export type DireccionClienteUpdate = {
     etiqueta?: (string | null);
+    descripcion?: (string | null);
     calle?: (string | null);
     numero_calle?: (number | null);
     referencia?: (string | null);
@@ -11,5 +12,6 @@ export type DireccionClienteUpdate = {
     poblacion?: (string | null);
     provincia?: (string | null);
     codigo_postal?: (string | null);
+    zona_asignada?: (string | null);
 };
 
