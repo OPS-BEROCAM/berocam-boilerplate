@@ -24,6 +24,7 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
         nombre=user_create.nombre,          
         apellido_1=user_create.apellido_1,
         apellido_2=user_create.apellido_2,
+        telefono_contacto=user_create.telefono_contacto,
         role_id=user_create.role_id,
 
         # añade otros campos según tu modelo

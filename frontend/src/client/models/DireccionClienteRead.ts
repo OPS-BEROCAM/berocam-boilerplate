@@ -4,6 +4,7 @@
 /* eslint-disable */
 export type DireccionClienteRead = {
     etiqueta?: (string | null);
+    descripcion?: (string | null);
     calle?: (string | null);
     numero_calle: (number | null);
     referencia?: (string | null);
@@ -11,6 +12,7 @@ export type DireccionClienteRead = {
     poblacion?: (string | null);
     provincia?: (string | null);
     codigo_postal?: (string | null);
+    zona_asignada?: (string | null);
     id: string;
     cliente_id: string;
     empresa_id: string;

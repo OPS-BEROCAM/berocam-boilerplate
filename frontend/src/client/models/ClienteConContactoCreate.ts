@@ -17,6 +17,7 @@ export type ClienteConContactoCreate = {
     email?: (string | null);
     fecha_baja?: (string | null);
     factura_oficial?: (boolean | null);
+    is_principal?: (boolean | null);
     user_id?: (string | null);
 };
 

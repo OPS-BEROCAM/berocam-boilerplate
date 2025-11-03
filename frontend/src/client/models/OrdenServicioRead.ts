@@ -10,6 +10,9 @@ export type OrdenServicioRead = {
     cliente_id: string;
     direccion_id: string;
     observaciones?: (string | null);
+    metodo_pago?: (string | null);
+    resumen?: (string | null);
+    codigo?: (string | null);
     id: string;
     estado: EstadoOrden;
     user_id: string;

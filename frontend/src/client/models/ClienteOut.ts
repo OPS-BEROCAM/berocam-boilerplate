@@ -17,6 +17,7 @@ export type ClienteOut = {
     email?: (string | null);
     fecha_baja?: (string | null);
     factura_oficial?: (boolean | null);
+    is_principal?: (boolean | null);
     id: string;
     fecha_alta: string;
     empresa_id: string;

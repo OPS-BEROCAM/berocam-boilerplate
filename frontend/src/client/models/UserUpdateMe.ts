@@ -7,6 +7,7 @@ export type UserUpdateMe = {
     nombre?: (string | null);
     apellido_1?: (string | null);
     apellido_2?: (string | null);
+    telefono_contacto?: (string | null);
     is_active?: (boolean | null);
 };
 

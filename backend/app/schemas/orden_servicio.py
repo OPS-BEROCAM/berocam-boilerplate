@@ -26,6 +26,9 @@ class OrdenServicioBase(BaseModel):
     cliente_id: UUID
     direccion_id: UUID
     observaciones: Optional[str] = None
+    metodo_pago: Optional[str] = None
+    resumen: Optional[str] = None
+    codigo: Optional[str] = None
 
 
 # ---------- Crear ----------
@@ -57,6 +60,9 @@ class OrdenServicioUpdate(BaseModel):
     cliente_id: Optional[UUID] = None
     direccion_id: Optional[UUID] = None
     observaciones: Optional[str] = None
+    metodo_pago: Optional[str] = None
+    resumen: Optional[str] = None
+    codigo: Optional[str] = None
     estado: Optional[EstadoOrden] = None
     # Permitir reemplazar detalles (entero)
     detalles: Optional[List[DetalleOrdenServicioCreate]] = None

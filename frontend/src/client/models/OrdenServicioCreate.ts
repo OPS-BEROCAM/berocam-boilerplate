@@ -7,6 +7,9 @@ export type OrdenServicioCreate = {
     cliente_id: string;
     direccion_id: string;
     observaciones?: (string | null);
+    metodo_pago?: (string | null);
+    resumen?: (string | null);
+    codigo?: (string | null);
     fecha: string;
     hora_inicio: string;
     zona_id: string;
