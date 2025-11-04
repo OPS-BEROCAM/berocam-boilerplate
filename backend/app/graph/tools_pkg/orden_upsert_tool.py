@@ -1356,13 +1356,13 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         }
 
         try:
-            notify_operadores_orden_creada(db, orden, echo=echo)
+            notify_operadores_orden_creada(db, orden, order_number, echo=echo)
         except Exception:
-            logger.exception("Error notificando operadores tras crear la orden %s", getattr(orden, "id", None))
+            logger.exception("Error notificando operadores tras crear la orden %s con id %s", order_number, getattr(orden, "id", None))
 
         # Programar confirmación (mayor de ahora o planificada-24h) con canal según origen
         try:
-            schedule_pre_confirmation_on_create(db, orden)
+            schedule_pre_confirmation_on_create(db, orden, order_number)
         except Exception:
             logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
 

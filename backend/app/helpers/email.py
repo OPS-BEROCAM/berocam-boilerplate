@@ -56,7 +56,7 @@ def _get_operador_emails(db: Session, empresa_id) -> list[str]:
 
 
 # Pipeline de email: generate_new_service_email + send_email
-def notify_operadores_orden_creada(db: Session, orden, echo: Optional[dict] = None) -> int:
+def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optional[dict] = None) -> int:
     """
     Envía un email a TODOS los operadores de la empresa cuando se crea una orden.
     Usa tu plantilla actual (generate_new_service_email). Devuelve nº de correos.
@@ -73,13 +73,6 @@ def notify_operadores_orden_creada(db: Session, orden, echo: Optional[dict] = No
             cli_info = echo.get("cliente", {}) or {}
             dir_info = echo.get("direccion", {}) or {}
             asig_info = echo.get("asignacion", {}) or {}
-
-            # priorizar código legible; si no, id
-            codigo = (
-                ord_info.get("codigo")
-                or ord_info.get("order_number")
-                or ord_info.get("id", "")
-            )
 
             nombre_cliente = " ".join(
                 x
@@ -105,13 +98,13 @@ def notify_operadores_orden_creada(db: Session, orden, echo: Optional[dict] = No
             )
 
             texto_servicio = (
-                f"Orden {codigo} registrada para {nombre_cliente}. "
+                f"Orden {order_number} registrada para {nombre_cliente}. "
                 f"Programado: {asig_info.get('fecha', '')} {asig_info.get('hora_inicio', '')}. "
                 f"Dirección: {direccion_str}."
             ).strip()
 
         else:
-            texto_servicio = f"Orden {getattr(orden, 'id', '')} registrada."
+            texto_servicio = f"Orden {order_number} / {getattr(orden, 'id', '')} registrada."
 
         operadores = _get_operador_emails(db, empresa_id)
         if not operadores:
