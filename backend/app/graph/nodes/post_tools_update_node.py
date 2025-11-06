@@ -1,5 +1,6 @@
 # app/graph/nodes/post_tools_update_node.py
 from __future__ import annotations
+import json
 
 """
 post_tools_update_node
@@ -46,8 +47,8 @@ from app.graph.state_types import LGState
 from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, _payload_dict
 from app.graph.confirm_flow import get_pending, canon
 from copy import deepcopy
-
-logger = logging.getLogger(__name__)
+from app.utils.logger import logger      
+ 
 
 
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any],why) -> List[Dict[str, Any]]:
@@ -78,16 +79,18 @@ def _capture_indication_from_payload(payload: Dict[str, Any], refs: Dict[str, An
 
 def _clear_last_turn_indication(refs: Dict[str, Any]) -> Dict[str, Any]:
     """Pone a None la indicación del turno anterior si existe."""
+    refs_copy = deepcopy(refs)
     if isinstance(refs, dict) and refs.get("last_turn_indication") is not None:
-        refs = dict(refs)
-        refs["last_turn_indication"] = None
-    return refs
+        refs_copy = dict(refs_copy)
+        refs_copy["last_turn_indication"] = None
+    return refs_copy
 
 
 def _ensure_pending_info_dict(refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Garantiza que refs['pending_info'] exista y sea dict (no None) antes de mutarlo.
     """
+    
     if not isinstance(refs, dict):
         return {}
     if not isinstance(refs.get("pending_info"), dict):
@@ -214,8 +217,8 @@ def _pt_confirm_tool(
     st = (payload or {}).get("status")
     tool = (payload or {}).get("tool") or p.get("tool")
     args = (payload or {}).get("args") or p.get("args")
-    why =  (payload or {}).get("args") or p.get("why")
-
+    #logger.info("PT_CONFIRM_TOOL: payload=%s tool=%s args=%s",payload,tool,args)
+    why =  (payload or {}).get("why") or p.get("why")
     if st == "confirmed":
         pending_tool_calls = _inject_confirmed_tool(tool, args,why)
         logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
@@ -256,6 +259,10 @@ def _pt_confirm_tool(
         }
         if not "needs_confirmation" in flags:
             flags.append("needs_confirmation")
+    elif st == "error":
+        refs["pending_info"] = None
+        flags = _clean_flags_after_confirm(flags)
+
 
     try:
         _capture_indication_from_payload(payload, refs, name)
@@ -276,12 +283,14 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
     ltd = state.get("meta", {}).get("last_tool", {})
     if ltd.get("had_tool_messages"):
         name = (ltd.get("last_tool_name") or "")
+        payload2 = deepcopy(ltd.get("last_tool_payload", {}))
         payload = _payload_dict(ltd.get("last_tool_payload", {}))
-
+        safe_payload = payload2   
+       # safe_payload = json.loads(json.dumps(payload, default=str))
         logger.info(
-            "[post_tools_update][fast] name=%s status=%s BEFORE flags=%s refs=%s",
-            name, (payload or {}).get("status"), flags, list(refs.keys())
-        )
+            "[post_tools_update][fast] name=%s status=%s BEFORE flags=%s refs=%s,PAYLOAD:%s",
+            name, (payload or {}).get("status"), flags, list(refs.keys()),safe_payload)
+        
 
         if name == "confirm_tool":
             flags, refs, pending_tool_calls = _pt_confirm_tool(

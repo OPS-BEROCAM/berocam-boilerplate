@@ -27,6 +27,8 @@ class UserRegister(BaseModel):
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
     role_id: Optional[uuid.UUID] = None
+    telefono_contacto: Optional[str] = None
+
 
 
 # Esquema para actualizar cualquier campo del usuario

@@ -1,7 +1,7 @@
 # app/graph/nodes/safe_tools_node.py
 from __future__ import annotations
 from uuid import uuid4
-
+from copy import deepcopy
 log_prefix = "EXEC:"
 
 """
@@ -43,6 +43,7 @@ def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
     return {t.name: t for t in tools}
 
 def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
+    tc = deepcopy(tc)
     logger.info(f"{log_prefix}:Tool call:{tc}",extra={"pretty":True})
     tid = tc.get("id") or tc.get("tool_call_id") or f"gen_{uuid.uuid4().hex}"
     if "function" in tc:
@@ -51,7 +52,7 @@ def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
         raw = fn.get("arguments") or "{}"
     else:
         name = tc.get("name")
-        raw = tc.get("args") or "{}"
+        raw = deepcopy(tc.get("args")) or "{}"
 
     if isinstance(raw, str):
         try:

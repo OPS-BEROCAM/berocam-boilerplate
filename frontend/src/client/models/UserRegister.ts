@@ -9,5 +9,6 @@ export type UserRegister = {
     apellido_1?: (string | null);
     apellido_2?: (string | null);
     role_id?: (string | null);
+    telefono_contacto?: (string | null);
 };
 

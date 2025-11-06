@@ -8,8 +8,6 @@ import re
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from app.graph.flags import has_flag
-from app.graph.utils.logger import log_messages_types
 from app.graph.state_types import LGState
 from app.graph.make_tools import is_confirmed
 from app.utils.logger import logger
@@ -17,9 +15,7 @@ from app.utils.logger import logger
 # ⬇️ helpers del flujo de confirmación
 from app.graph.confirm_flow import (
     get_pending, set_pending_collecting, set_pending_confirm,
-    is_write_tool, validate_args_unified, build_ask_spec_from_schema, summarize_from_schema,
-    canon,
-    clear_pending
+    is_write_tool, validate_args_unified, build_ask_spec_from_schema, canon
 )
 
 log_prefix = "STRIP"
@@ -51,6 +47,7 @@ def _extract_why(call_args: Dict[str, Any] | None) -> str | None:
 
     inner = call_args.get("args") or {}
     v = inner.get("why")
+    logger.info(f"{log_prefix}:INNCER ARGS TOOL CALL: {call_args}")
     if isinstance(v, str) and v.strip():
         return v.strip()
  
@@ -109,18 +106,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
     def _node(state: LGState) -> Dict[str, Any]:
 
         # helpers internos
-        def _add_flag(flag: str):
-            if flag not in new_flags:
-                new_flags.append(flag)
-        def _del_flag(flag: str):
-            if flag in new_flags:
-                new_flags.remove(flag)
-        def _set_pending_collecting(name: str, args: Dict[str, Any], missing: List[str], note: str | None = None):
-            set_pending_collecting({"refs": new_refs, "flags": new_flags}, name, args, missing)
-            if note and isinstance(new_refs.get("pending_info"), dict):
-                new_refs["pending_info"]["note"] = note
-        def _set_pending_confirm(name: str, args: Dict[str, Any], summary: str | None = None):
-            set_pending_confirm({"refs": new_refs, "flags": new_flags}, name, args, summary=summary)
+  
 
         def _decision(tc):
             dec = ((tc.get("args") or {}).get("decision") or "").lower()
@@ -141,7 +127,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         # Corrige decisión y crea confirm_tool
         # -----------------------------------------------------------------
-        def _get_new_decission(wt_name, wt_args, state, id,reason):
+        def _get_new_decission(wt_name, wt_args, state, id, reason):
             tool = by_name.get(wt_name)
             ready, missing = _check_confirm_readiness(tool, wt_args, state, wt_name)
             d = _decision(call)
@@ -166,14 +152,13 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             # [WHY-FIX] extrae why
             #reason = _extract_why( wt_args)
+            
             payload_args = {
                 "decision": new_dec,
                 "tool": wt_name,
                 "args": canon(wt_args),
                 "why": reason
             }
-            if reason:
-                payload_args["why"] = reason
 
             return {
                 "id": _new_tool_id(),
@@ -185,22 +170,25 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # Procesa confirm_tool entrante o pendiente
         # -----------------------------------------------------------------
         def _process_confirm_tool(pending, call, state) -> dict:
-            if pending.get("stage") in {"confirm", "collecting", "confirm_asked"}:
+            if pending.get("stage"):
                 wt_name = pending.get("tool")
                 wt_args = pending.get("args")
-                reason = pending.get("reason")
-                logger.info(f"{log_prefix}:wt from pending")
+                reason = pending.get("why")
+                logger.info(f"{log_prefix}:wt from pending:{pending}",extra={"pretty":True})
+                logger.info(f"{log_prefix}:wt from pending:{reason}")
             else:
                 wt_name = call["args"].get("tool")
                 wt_args = call["args"].get("args")
                 reason = _extract_why(call["args"])
-                logger.info(f"{log_prefix}:wt from tool call")
+                logger.info(f"{log_prefix}:wt from tool call {reason}")
 
             id = call.get("id")
+            
             
 
             if pending.get("tool"):
                 if pending.get("tool") == call["args"].get("tool"):
+                    logger.info(f"{log_prefix}:wt from pending  2: {reason}")
                     nd, missing = _get_new_decission(wt_name, wt_args, state, id,reason)
                     return nd
                 else:
@@ -220,9 +208,9 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             nd, missing = _get_new_decission(wt_name, wt_args, state, id,reason)
             if wt_name == pending.get("tool"):
                 if nd["decision"] in ("confirm", "yes", "no"):
-                    set_pending_confirm(state, wt_name, wt_args, missing, "")
+                    set_pending_confirm(state, wt_name, wt_args, missing, reason)
                 else:
-                    set_pending_collecting(state, wt_name, wt_args, missing, "")
+                    set_pending_collecting(state, wt_name, wt_args, missing, reason)
             return nd
 
         # -----------------------------------------------------------------

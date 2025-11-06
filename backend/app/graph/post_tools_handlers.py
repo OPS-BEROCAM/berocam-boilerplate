@@ -61,6 +61,12 @@ def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: L
         del_flag(state_view, "confirmed")
         del_flag(state_view, "needs_confirmation")
         del_flag(state_view, "needs_params")
+        del_flag(state_view,f.ADDR_HAS_SELECTED)
+        del_flag(state_view,f.CLIENT_SELECTED)
+
+
+
+        
 
 
 def _ret(flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -119,6 +125,7 @@ def on_update_user(payload: Dict[str, Any], flags: List[str], refs: Dict[str, An
             refs_n["last_error_kind"] = payload.get("kind")
             refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
 
+
         return _ret(flags_n, refs_n)
 
 
@@ -172,7 +179,7 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         elif status == "error":
             refs_n["last_error_kind"] = payload.get("kind")
             refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-            _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
+            clear_pending({flags_n,refs_n})
             if add_ctx.get("selected_ctx"):
                 _remove_flag(flags_n, f.ADDR_NOT_ANY)
                 _add_flag(flags_n, f.ADDR_HAS_ANY)
@@ -200,6 +207,7 @@ def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         _remove_flag(flags_n, f.ADDR_NOT_ANY)
 
     elif status == "error":
+        clear_pending({flags_n,refs_n})
         refs_n["last_error_kind"] = payload.get("kind")
         refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
@@ -229,6 +237,7 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
 
         elif status == "error":
+            clear_pending({flags_n,refs_n})
             refs_n["last_error_kind"] = payload.get("kind")
             refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
             _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
@@ -261,6 +270,7 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
             _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
 
         elif status == "error":
+            clear_pending({flags_n,refs_n})
             refs_n["last_error_kind"] = payload.get("kind")
             refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
             _remove_flag(flags_n, f.CLIENT_SELECTED)
@@ -285,6 +295,7 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
             _add_flag(flags_n, f.CLIENT_SELECTED)
             _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
         elif status == "error":
+            clear_pending({flags_n,refs_n})
             refs_n["last_error_kind"] = payload.get("kind")
             refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
             _remove_flag(flags_n, f.CLIENT_SELECTED)
@@ -313,6 +324,7 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
             if principal:
                 _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
         elif status == "error":
+            clear_pending({flags_n,refs_n})
             refs_n["last_error_kind"] = payload.get("kind")
             refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
         
@@ -365,6 +377,9 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 
             if payload.get("echo"):
                 refs_n["create_orden_echo"] = payload["echo"]
+
+        elif status == 'error':
+            clear_pending()
 
     _after_status(flags_n, refs_n, status)
     # Si registras este handler para una tool concreta, y quieres limpiar pending en 'ok':
@@ -492,6 +507,11 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         _after_status(flags_n, refs_n, status)
         _cleanup_after_write_if_ok("orden_upsert_tool", payload, flags_n, refs_n)
         return {"flags": flags_n, "refs": refs_n}
+    elif status == 'error':
+        clear_pending({flags_n,refs_n})
+        del_flag(flags_n,f.ADDR_HAS_SELECTED)
+        del_flag(flags_n,f.CLIENT_SELECTED)
+
 
     _after_status(flags_n, refs_n, status)
     return {"flags": flags_n, "refs": refs_n}

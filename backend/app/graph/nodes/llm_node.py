@@ -555,7 +555,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
 
         logger.info("LLM: TOOL_CALLS: %s", json.dumps(tool_calls, ensure_ascii=False))
-        logger.info("LLM: Pending_info IN: " + str(state.get("refs", {}).get("pending_info", "{}")))
+        logger.info("LLM: Pending_info IN: " + str(state.get("refs", {}).get("pending_info", "{}")),extra={"pretty":True})
 
         # --- ALERTAS DE FLUJO --------------------------------------------------------
         # 1) Estamos pidiendo confirmación pero el LLM NO pidió confirmación ni llamó confirm_tool

@@ -16,5 +16,6 @@ export type ServicioAsignadoRead = {
     orden_id?: (string | null);
     id: string;
     empresa_id: string;
+    orden_codigo?: (string | null);
 };
 

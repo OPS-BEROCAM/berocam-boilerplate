@@ -253,28 +253,32 @@ def read_user_by_id(
     return user
 
 
-@router.patch("/{user_id}", dependencies=[Depends(get_current_active_superuser)], response_model=UserPublic, operation_id="usersUpdateUser")
+@router.patch(
+    "/{user_id}",
+    dependencies=[Depends(get_current_active_superuser)],
+    response_model=UserPublic,
+    operation_id="usersUpdateUser",
+)
 def update_user(
     *,
     session: SessionDep,
-    empresa=Depends(get_empresa_actual),
+    empresa = Depends(get_empresa_actual),
     user_id: uuid.UUID,
     user_in: UserUpdate,
 ) -> Any:
     db_user = session.get(User, user_id)
     if not db_user or db_user.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="El usuario no existe o no pertenece a la empresa actual")
+
     if user_in.email:
         existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
         if existing_user and existing_user.id != user_id:
             raise HTTPException(status_code=409, detail="Ya existe un usuario con este email")
-    user_data = user_in.model_dump(exclude_unset=True)
-    for key, value in user_data.items():
-        setattr(db_user, key, value)
-    session.add(db_user)
-    session.commit()
-    session.refresh(db_user)
+
+    # 👇 usa el CRUD que ya maneja el hash si viene "password"
+    db_user = crud.update_user(session=session, db_user=db_user, user_in=user_in)
     return db_user
+
 
 
 @router.delete("/{user_id}", dependencies=[Depends(get_current_active_superuser)], response_model=Message, operation_id="usersDeleteUser")
