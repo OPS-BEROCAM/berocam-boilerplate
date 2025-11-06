@@ -16,5 +16,8 @@ export type ServicioAsignadoRead = {
     orden_id?: (string | null);
     id: string;
     empresa_id: string;
+    orden_codigo?: (string | null);
+    qr_verified_at?: (string | null);
+    qr_last_value?: (string | null);
 };
 

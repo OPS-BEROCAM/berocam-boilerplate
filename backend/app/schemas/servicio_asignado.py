@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict
 from uuid import UUID
-from datetime import date, time
+from datetime import date, time, datetime
 from enum import Enum
 from typing import Optional
 
@@ -42,6 +42,22 @@ class ServicioAsignadoRead(ServicioAsignadoBase):
     id: UUID
     empresa_id: UUID
     orden_codigo: Optional[str] = None
+    
+    # Info de QR
+    qr_verified_at: Optional[datetime] = None
+    qr_last_value: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+    
+    
+# Modelos para la verificación de QR
 
+class QRVerificationRequest(BaseModel):
+    scanned_value: str
+
+class QRVerificationResponse(BaseModel):
+    ok: bool
+    reason: Optional[str] = None
+    expected_value: str
+    asignacion_id: UUID
+    qr_verified_at: Optional[datetime] = None
