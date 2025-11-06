@@ -421,6 +421,11 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo confirmar la asignación"),
   })
 
+  // --- Modal: enviar QR al operador ---
+  const [sendQrOpen, setSendQrOpen] = useState(false)
+  const [operadorTelefono, setOperadorTelefono] = useState("")
+
+
   // === Finalizar (resolver) con soporte de ?forzar= ===
   const resolverAsignacionActual = useMutation({
     mutationKey: ["resolver-asignacion-actual", id],
@@ -451,6 +456,27 @@ function OrderDetailPage() {
       showSuccessToast("Asignación resuelta")
     },
     onError: () => showErrorToast("No se pudo resolver la asignación"),
+  })
+
+  const enviarQrOperador = useMutation({
+    mutationKey: ["enviar-qr-operador", id],
+    mutationFn: async (telefono: string) =>
+      (OrdenServicioService as any).ordenServicioEnviarQrOperador(id, { telefono }),
+    onSuccess: (data) => {
+      if (data.ok) {
+        showSuccessToast("QR enviado al operador")
+        setSendQrOpen(false)
+        setOperadorTelefono("")
+      }
+      else {
+        showErrorToast(data.detail || "Se generó el enlace pero falló el envío por WhatsApp")
+      }
+    },
+    onError: (err: any) => {
+      showErrorToast(
+        (err?.body as any)?.detail || "Error inesperado al enviar el QR al operador"
+      )
+    },
   })
 
   const cambiarEstado = useMutation({
@@ -688,6 +714,15 @@ function OrderDetailPage() {
                   disabled={cambiarEstado.isPending || resolverAsignacionActual.isPending}
                 >
                   Finalizar
+                </Button>
+                {/* NUEVO: enviar QR al operador */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSendQrOpen(true)}
+                  disabled={!asignacionActual || enviarQrOperador.isPending}
+                >
+                  Enviar QR operador
                 </Button>
                 <Button
                   size="sm"
@@ -1196,6 +1231,44 @@ function OrderDetailPage() {
         </Dialog.Root>
       )}
 
+      {/* Modal: enviar QR al operador */}
+      <Dialog.Root open={sendQrOpen} onOpenChange={(d: any) => setSendQrOpen(!!d.open)}>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>Enviar QR al operador</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <VStack align="stretch" gap={3}>
+                <Text fontSize="sm" color="fg.muted">
+                  Introduce el número de teléfono del operador de campo. Se le enviará por WhatsApp
+                  un enlace para que pueda mostrar el código QR de acceso al cliente.
+                </Text>
+                <Input
+                  placeholder="Teléfono del operador"
+                  value={operadorTelefono}
+                  onChange={(e) => setOperadorTelefono(e.target.value)}
+                />
+              </VStack>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <HStack justify="end" w="full" gap={2}>
+                <Button variant="subtle" onClick={() => setSendQrOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={() => enviarQrOperador.mutate(operadorTelefono)}
+                  disabled={!operadorTelefono || enviarQrOperador.isPending}
+                >
+                  Enviar QR operador
+                </Button>
+              </HStack>
+            </Dialog.Footer>
+            <Dialog.CloseTrigger />
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Dialog.Root>
 
       {/* === Modal conflicto de validación (confirmar/finalizar) === */}
       {forceAsignacion && (

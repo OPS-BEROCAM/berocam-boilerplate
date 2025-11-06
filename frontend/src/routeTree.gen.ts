@@ -17,6 +17,7 @@ import { Route as DominioSettingsEmpresaImport } from './routes/$dominio/setting
 import { Route as DominioSettingsImport } from './routes/$dominio/settings'
 import { Route as DominioResetPasswordImport } from './routes/$dominio/reset-password'
 import { Route as DominioRecoverPasswordImport } from './routes/$dominio/recover-password'
+import { Route as DominioQrOperadorImport } from './routes/$dominio/qr-operador'
 import { Route as DominioLoginImport } from './routes/$dominio/login'
 import { Route as DominioItemsImport } from './routes/$dominio/items'
 import { Route as DominioHelprequestImport } from './routes/$dominio/help_request'
@@ -31,6 +32,7 @@ import { Route as DominioPlanningAvailabilityImport } from './routes/$dominio/pl
 import { Route as DominioPlanningAssignmentModalImport } from './routes/$dominio/planning/AssignmentModal'
 import { Route as DominioChatMonitorImport } from './routes/$dominio/chat/monitor'
 import { Route as DominioAccionesResultadoImport } from './routes/$dominio/acciones/resultado'
+import { Route as DominioAccesoAsignacionIdImport } from './routes/$dominio/acceso/$asignacionId'
 import { Route as DominioPlanningOrdersIndexImport } from './routes/$dominio/planning/orders/index'
 import { Route as DominioPlanningOrdersNewImport } from './routes/$dominio/planning/orders/new'
 import { Route as DominioPlanningOrdersIdImport } from './routes/$dominio/planning/orders/$id'
@@ -64,6 +66,11 @@ const DominioResetPasswordRoute = DominioResetPasswordImport.update({
 
 const DominioRecoverPasswordRoute = DominioRecoverPasswordImport.update({
   path: '/$dominio/recover-password',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioQrOperadorRoute = DominioQrOperadorImport.update({
+  path: '/$dominio/qr-operador',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -139,6 +146,11 @@ const DominioAccionesResultadoRoute = DominioAccionesResultadoImport.update({
   getParentRoute: () => rootRoute,
 } as any)
 
+const DominioAccesoAsignacionIdRoute = DominioAccesoAsignacionIdImport.update({
+  path: '/$dominio/acceso/$asignacionId',
+  getParentRoute: () => rootRoute,
+} as any)
+
 const DominioPlanningOrdersIndexRoute = DominioPlanningOrdersIndexImport.update(
   {
     path: '/$dominio/planning/orders/',
@@ -180,6 +192,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioLoginImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/qr-operador': {
+      preLoaderRoute: typeof DominioQrOperadorImport
+      parentRoute: typeof rootRoute
+    }
     '/$dominio/recover-password': {
       preLoaderRoute: typeof DominioRecoverPasswordImport
       parentRoute: typeof rootRoute
@@ -202,6 +218,10 @@ declare module '@tanstack/react-router' {
     }
     '/$dominio/': {
       preLoaderRoute: typeof DominioIndexImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/acceso/$asignacionId': {
+      preLoaderRoute: typeof DominioAccesoAsignacionIdImport
       parentRoute: typeof rootRoute
     }
     '/$dominio/acciones/resultado': {
@@ -263,12 +283,14 @@ export const routeTree = rootRoute.addChildren([
   DominioHelprequestRoute,
   DominioItemsRoute,
   DominioLoginRoute,
+  DominioQrOperadorRoute,
   DominioRecoverPasswordRoute,
   DominioResetPasswordRoute,
   DominioSettingsRoute,
   DominioSettingsEmpresaRoute,
   DominioSignupRoute,
   DominioIndexRoute,
+  DominioAccesoAsignacionIdRoute,
   DominioAccionesResultadoRoute,
   DominioChatMonitorRoute,
   DominioPlanningAssignmentModalRoute,

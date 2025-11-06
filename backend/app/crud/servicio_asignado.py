@@ -312,5 +312,17 @@ class CRUDServicioAsignado:
             q = q.where(ServicioAsignado.id != ignore_asignacion_id)
 
         return db.execute(q).scalar_one() > 0
+    
+    def set_qr_info(self, db: Session, asignacion: ServicioAsignado,
+                    *, qr_last_value: str,
+                    qr_verified_at: datetime | None,
+                    ) -> ServicioAsignado:
+        """Actualiza los campos de info de QR en la asignación."""
+        asignacion.qr_last_value = qr_last_value
+        asignacion.qr_verified_at = qr_verified_at
+        db.add(asignacion)
+        db.commit()
+        db.refresh(asignacion)
+        return asignacion    
 
 crud_servicio_asignado = CRUDServicioAsignado()

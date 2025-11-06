@@ -5,6 +5,7 @@ from app.api.deps import get_db, get_empresa_actual
 from app.models.empresa import Empresa
 from app.core.config import settings
 from app.services.cron_runner import process_due_events
+from app.services.chat_audit import run_chat_audit
 
 router = APIRouter(prefix="/cron", tags=["cron"])
 
@@ -26,5 +27,14 @@ def run_daily(
     if hdr != secret:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
-    metrics = process_due_events(db, empresa_id=empresa.id, dominio=dominio, debug=debug, dry_run=dry)
-    return metrics
+    # 1) Eventos programados
+    events_metrics = process_due_events(db, empresa_id=empresa.id, dominio=dominio, debug=debug, dry_run=dry)
+    
+    # 2) Auditoría de sesiones de chat
+    audit_metrics = run_chat_audit(db, empresa_id=empresa.id, dominio=dominio, debug=debug, dry_run=dry)
+    
+    # 3) Se devuelve ambas métricas juntas
+    return {
+        "scheduled_events": events_metrics,
+        "chat_audit": audit_metrics,
+    }

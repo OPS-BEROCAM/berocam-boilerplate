@@ -101,3 +101,15 @@ class OrdenCambioEstado(BaseModel):
     zona_id: Optional[UUID] = None
     fecha: Optional[date] = None
     hora_inicio: Optional[time] = None
+
+# ---------- Enviar QR a operador de campo ----------
+
+class EnviarQROperadorRequest(BaseModel):
+    telefono: str
+
+
+class EnviarQROperadorResponse(BaseModel):
+    ok: bool
+    detail: str
+    to: Optional[str] = None
+    qr_url: str

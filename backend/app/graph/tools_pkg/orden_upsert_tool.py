@@ -1,19 +1,17 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Optional, Union
 from langchain_core.tools import StructuredTool
-
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from uuid import UUID
 from traceback import format_exc
-
-# Drafts (solo orden)
+from uuid import UUID
+from datetime import datetime, date as _ddate, time as _dtime
 from pydantic import BaseModel, ValidationError, model_validator, ConfigDict, Field      
-from app.models.servicio import Servicio
-from app.graph.tools_schemas.drafts import OrdenDraft
 
-# Create (mantenemos el import por compatibilidad, pero usaremos un args_schema "loose")
+from app.graph.tools_schemas.drafts import OrdenDraft
 from app.graph.tools_schemas.orders import CreateOrdenArgs
-from sqlalchemy import select, func
+from app.graph.flags import VALID_FLAGS as f
 
 # ==== helpers mínimos que usaban los dos archivos ====
 import re
@@ -35,18 +33,17 @@ from app.crud.orden_servicio import crud_orden_servicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
 from app.models.zona_geografica import ZonaGeografica
+from app.models.servicio import Servicio
 from app.models.cliente import Cliente
 from app.models.direccion_cliente import DireccionCliente
-
-from app.graph.flags import VALID_FLAGS as f
+from app.models.empresa import Empresa
+from app.services.qr_utils import build_access_qr_value, build_reader_url
+from app.services.meta_service import send_meta_message
 
 from app.helpers.email import notify_operadores_orden_creada
 from app.helpers.scheduled_confirmation import schedule_pre_confirmation_on_create
 
-# ---------- Helper JSON-safe ----------
-from uuid import UUID
-from datetime import datetime, date as _ddate, time as _dtime
-
+from app.utils.utils import send_email
 from app.utils.logger import logger
 
 def _jsonable(o):
@@ -204,6 +201,12 @@ class CreateOrdenArgsLoose(BaseModel):
 
         return data
 
+class SendAccessReaderArgs(BaseModel):
+    """
+    Argumentos para enviar al cliente el enlace al lector de QR de acceso.
+    Debes pasar la orden ya creada (orden_id).
+    """
+    orden_id: UUID = Field(..., description="ID de la orden de servicio ya creada.")
 
 def _coerce_date(v):
     if isinstance(v, ddate):
@@ -319,6 +322,35 @@ def _ctx_email_phone(ctx: Dict[str, Any]) -> tuple[Optional[str], Optional[str]]
     email = email.strip() if isinstance(email, str) and email.strip() else None
     telefono = _normalize_phone(telefono)
     return email, telefono
+
+def _channel_hint_from_ctx(ctx: Dict[str, Any]) -> Optional[str]:
+    """
+    Intenta deducir el canal de contratación a partir del contexto.
+    Devuelve algo como 'whatsapp' o 'web' o None si no se puede.
+    """
+    try:
+        raw = (
+            ctx.get("entry_channel")
+            or ctx.get("channel")
+            or ctx.get("canal")
+            or (ctx.get("entrypoint") or {}).get("channel")
+        )
+    except Exception:
+        raw = None
+
+    if not raw:
+        return None
+
+    s = str(raw).lower().strip()
+    if s in {"whatsapp", "wa", "wp", "whastapp"}:
+        return "whatsapp"
+    if s in {"web", "site", "widget"}:
+        return "web"
+    if s in {"instagram", "ig"}:
+        return "instagram"
+    if s in {"facebook", "fb", "messenger"}:
+        return "facebook"
+    return s or None
 
 
 def _best_match_address_id_from_views(ctx: Dict[str, Any], raw: str) -> Optional[str]:
@@ -1356,13 +1388,13 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         }
 
         try:
-            notify_operadores_orden_creada(db, orden, echo=echo)
+            notify_operadores_orden_creada(db, orden, order_number, echo=echo)
         except Exception:
-            logger.exception("Error notificando operadores tras crear la orden %s", getattr(orden, "id", None))
+            logger.exception("Error notificando operadores tras crear la orden %s con id %s", order_number, getattr(orden, "id", None))
 
         # Programar confirmación (mayor de ahora o planificada-24h) con canal según origen
         try:
-            schedule_pre_confirmation_on_create(db, orden)
+            schedule_pre_confirmation_on_create(db, orden, order_number)
         except Exception:
             logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
 
@@ -1377,6 +1409,138 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             "asignacion_id": asignacion_id,
             "echo": echo,
         })
+
+class _SendAccessReaderImpl:
+    """
+    Implementación de la tool que envía al cliente el enlace del lector de QR
+    usando el mismo canal de contratación (si es posible).
+    """
+
+    def __init__(self, ctx: Dict[str, Any]):
+        self.ctx = ctx
+        self.log = ctx.get("logger")
+
+    def run(self, orden_id: UUID) -> Dict[str, Any]:
+        db: Session = self.ctx["db"]
+        empresa_id: UUID = self.ctx["empresa_id"]
+
+        # 1) Cargar empresa y orden
+        empresa = db.get(Empresa, empresa_id)
+        if not empresa:
+            return {"status": "error", "message": "Empresa no encontrada."}
+
+        orden = db.get(OrdenServicioModel, orden_id)
+        if not orden or orden.empresa_id != empresa_id:
+            return {"status": "error", "message": "Orden no encontrada para esta empresa."}
+
+        if not orden.codigo:
+            return {
+                "status": "error",
+                "message": "La orden no tiene código, no se puede generar el QR de acceso.",
+            }
+
+        # 2) Asignación principal de la orden (la que define fecha/hora)
+        asignacion = crud_servicio_asignado.get_by_orden(db, orden_id=orden.id)
+        if not asignacion:
+            return {
+                "status": "error",
+                "message": "La orden no tiene asignación de servicio programada.",
+            }
+
+        # 3) Valor del QR y URL del lector para el cliente
+        try:
+            qr_value = build_access_qr_value(empresa, orden)
+        except Exception as e:
+            if self.log:
+                self.log.exception("Error construyendo qr_value: %s", e)
+            return {
+                "status": "error",
+                "message": "No se ha podido construir el valor del QR de acceso.",
+            }
+
+        reader_url = build_reader_url(empresa, asignacion.id, qr_value)
+
+        # 4) Canal y contactos a partir del contexto
+        email_ctx, telefono_ctx = _ctx_email_phone(self.ctx)
+        channel_hint = _channel_hint_from_ctx(self.ctx)
+
+        email = email_ctx or getattr(orden.user, "email", None)
+        telefono = telefono_ctx
+
+        if not email and not telefono:
+            return {
+                "status": "error",
+                "message": "No tengo email ni teléfono del cliente para enviar el enlace.",
+            }
+
+        sent_via = None
+
+        # Normalizamos teléfono si hay
+        phone_norm = _normalize_phone(telefono) if telefono else None
+
+        # 5) Enviar por el MISMO canal de contratación cuando sea posible
+        try:
+            # Caso WhatsApp
+            if channel_hint == "whatsapp" and phone_norm:
+                text = (
+                    "Acceso a tu servicio de limpieza.\n\n"
+                    "Cuando llegue el equipo, abre este enlace para leer su código QR de acceso:\n"
+                    f"{reader_url}"
+                )
+                send_meta_message(
+                    empresa=empresa,
+                    canal="whatsapp",
+                    to=phone_norm,
+                    message=text,
+                )
+                sent_via = "whatsapp"
+
+            # Caso web / otros -> email, si lo tenemos
+            if sent_via is None and email:
+                subject = "Enlace para acceso al servicio"
+                html = (
+                    "<p>Hola,</p>"
+                    "<p>Cuando llegue el equipo de limpieza, abre este enlace para validar su QR de acceso:</p>"
+                    f'<p><a href="{reader_url}">{reader_url}</a></p>'
+                )
+                send_email(email_to=email, subject=subject, html_content=html)
+                sent_via = "email"
+
+            # Fallback: si teníamos teléfono pero no se ha enviado aún
+            if sent_via is None and phone_norm:
+                text = (
+                    "Acceso a tu servicio de limpieza.\n\n"
+                    "Cuando llegue el equipo, abre este enlace para leer su código QR de acceso:\n"
+                    f"{reader_url}"
+                )
+                send_meta_message(
+                    empresa=empresa,
+                    canal="whatsapp",
+                    to=phone_norm,
+                    message=text,
+                )
+                sent_via = "whatsapp"
+
+        except Exception as e:
+            if self.log:
+                self.log.exception("Error enviando lector de acceso: %s", e)
+            return {
+                "status": "error",
+                "message": "Error al enviar el enlace del lector de QR al cliente.",
+            }
+
+        if not sent_via:
+            return {
+                "status": "error",
+                "message": "No se ha podido determinar un canal válido para enviar el enlace.",
+            }
+
+        return {
+            "status": "ok",
+            "channel": sent_via,
+            "reader_url": reader_url,
+            "qr_value": qr_value,
+        }
 
 
 # ===========================================================
@@ -1489,7 +1653,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "set_flags": "list",
             "echo": "obj (cuando status=ok confirmado)",
             "orden_id": "UUID (cuando confirmado)",
-            "order_number": "string (código legible de la orden, p.ej. NNN--000001, cuando confirmado)",
+            "order_number": "string (código legible de la orden, p.ej. NNN-000001, cuando confirmado)",
         },
     }
 
@@ -1514,21 +1678,21 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección
         metadata=common_metadata,
     )
-
-    # # Aliases de compatibilidad para prompts/modelos legacy (misma guía educativa)
-    # alias_1 = StructuredTool.from_function(
-    #     name="tool_create_order",
-    #     description="Alias legacy de orden_upsert_tool. " + edu_description,
-    #     func=impl.run,
-    #     args_schema=CreateOrdenArgsLoose,  # <- relajado
-    #     metadata=common_metadata,
-    # )
-    # alias_2 = StructuredTool.from_function(
-    #     name="functions.tool_create_order",
-    #     description="Alias legacy (compatibilidad) de orden_upsert_tool. " + edu_description,
-    #     func=impl.run,
-    #     args_schema=CreateOrdenArgsLoose,  # <- relajado
-    #     metadata=common_metadata,
-    # )
-
-    return [main_tool]
+    
+    # === NUEVA TOOL: enviar lector de acceso por el mismo canal de contratación ===
+    access_impl = _SendAccessReaderImpl(ctx)
+    access_tool = StructuredTool.from_function(
+        name="enviar_lector_acceso_cliente",
+        description=(
+            "Envía al cliente el enlace al lector de QR de acceso para que pueda validar el QR "
+            "del equipo de limpieza. "
+            "Úsala después de crear la orden, pasando el `orden_id` devuelto por `orden_upsert_tool`. "
+            "La tool enviará el enlace por el mismo canal por el que se está realizando la contratación "
+            "cuando sea posible (por ejemplo, WhatsApp si la conversación es por WhatsApp; email si es por web)."
+        ),
+        func=access_impl.run,
+        args_schema=SendAccessReaderArgs,
+        metadata=common_metadata,
+    )
+    
+    return [main_tool, access_tool]

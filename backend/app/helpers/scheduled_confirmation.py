@@ -194,7 +194,7 @@ def _detect_origin_channel(orden) -> str:
 
 # ---------- API: programar evento en creación ----------
 
-def schedule_pre_confirmation_on_create(db: Session, orden) -> Optional[str]:
+def schedule_pre_confirmation_on_create(db: Session, orden, order_number) -> Optional[str]:
     """
     Programa un ScheduledEvent para solicitar confirmación al cliente en la mayor de:
       - ahora (momento de creación de la orden), y
@@ -238,6 +238,7 @@ def schedule_pre_confirmation_on_create(db: Session, orden) -> Optional[str]:
                     "type": "order_pre_confirmation",
                     "requires_confirmation": True,
                     "order_id": str(getattr(orden, "id", "")),
+                    "order_number": order_number,
                     "preferred_channel": channel,  # 'whatsapp' | 'email'
                     "text": "¿Puedes confirmar tu servicio? Responde SI o usa el enlace.",
                 },
@@ -253,9 +254,10 @@ def schedule_pre_confirmation_on_create(db: Session, orden) -> Optional[str]:
             pass
 
         logger.info(
-            "ScheduledEvent PRE-on-create creado: id=%s orden_id=%s run=%s %s canal=%s",
+            "ScheduledEvent PRE-on-create creado: id=%s orden_id=%s orden_number=%s run=%s %s canal=%s",
             getattr(ev, "id", None),
             getattr(orden, "id", None),
+            order_number,
             ev.run_date,
             ev.run_time,
             channel,
@@ -266,5 +268,5 @@ def schedule_pre_confirmation_on_create(db: Session, orden) -> Optional[str]:
             db.rollback()
         except Exception:
             pass
-        logger.exception("pre_on_create: error creando evento (orden_id=%s)", getattr(orden, "id", None))
+        logger.exception("pre_on_create: error creando evento (orden_id=%s, orden_number=%s) ", getattr(orden, "id", None), order_number)
         return None

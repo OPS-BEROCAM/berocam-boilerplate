@@ -10,6 +10,8 @@ from app.schemas.orden_servicio import (
     OrdenServicioUpdate,
     OrdenCambioEstado,
     EstadoOrden,
+    EnviarQROperadorRequest,
+    EnviarQROperadorResponse,
 )
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
@@ -27,7 +29,12 @@ from app.crud.servicio import crud_servicio
 from app.crud.opcion_servicio import crud_opcion_servicio
 from app.crud.tipo_servicio_recurso import crud_tipo_servicio_recurso
 
+from app.core.config import settings
 from app.services.recurrencia import expandir_recurrencia_asignacion
+from app.services.meta_service import send_meta_message
+from app.services.qr_utils import build_access_qr_value, build_operator_qr_url
+
+from app.utils.logger import logger
 
 router = APIRouter(
     prefix="/ordenes-servicio",
@@ -126,6 +133,11 @@ def _obtener_recurrencia_desde_opcion(
 
     return repetir_cada, fecha_fin_servicio
 
+def _normalize_phone(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    digits = "".join(ch for ch in str(raw) if ch.isdigit())
+    return digits or None
 
 # ---------------------------
 # Endpoints
@@ -269,6 +281,74 @@ def actualizar_orden_servicio(
         )
 
     return crud_orden_servicio.update(db, obj_in=orden_in, orden_id=orden_id, empresa_id=empresa.id)
+
+
+@router.post("/{orden_id}/enviar-qr-operador", response_model=EnviarQROperadorResponse,
+)
+def enviar_qr_operador(
+    orden_id: UUID = Path(...),
+    payload: EnviarQROperadorRequest = ...,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+):
+    """
+    Envía al OPERADOR DE CAMPO un enlace con el QR de acceso para esta orden.
+    De momento lo mandamos por WhatsApp al teléfono indicado.
+    """
+    orden = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
+    if not orden:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+
+    if not getattr(orden, "codigo", None):
+        raise HTTPException(
+            status_code=400,
+            detail="La orden no tiene código asignado para generar el QR",
+        )
+
+    phone = _normalize_phone(payload.telefono)
+    if not phone:
+        raise HTTPException(status_code=400, detail="Teléfono inválido")
+
+    # Valor que debe llevar el QR (lo que espera el lector del cliente)
+    try:
+        qr_value = build_access_qr_value(empresa=empresa, orden=orden)
+        qr_url = build_operator_qr_url(empresa=empresa, qr_value=qr_value)
+    except Exception as e:
+        logger.exception("Error construyendo QR de acceso para orden %s", orden_id)
+        raise HTTPException(status_code=500, detail="No se pudo construir el QR de acceso") 
+
+    text = (
+        "Código QR de acceso para el servicio de limpieza.\n\n"
+        "Cuando llegues a la ubicación del cliente, abre este enlace y muestra el QR "
+        "para que el cliente lo pueda escanear:\n"
+        f"{qr_url}\n\n"
+        "El QR identifica la orden para que el cliente verifique que eres el equipo correcto."
+    )
+
+    ok = True
+    detail = "QR enviado al operador correctamente." 
+    try:
+        send_meta_message(
+            empresa=empresa,
+            canal="whatsapp",
+            to=phone,
+            message=text,
+        )
+    except Exception:
+        ok = False
+        detail = "Se generó el enlace del QR, pero falló el envío por WhatsApp."
+        logger.exception(
+            "Error enviando WhatsApp con QR de acceso (orden_id=%s, to=%s)",
+            orden_id,
+            phone,
+        )
+    return EnviarQROperadorResponse(
+        ok=ok,
+        detail=detail,
+        to=phone,
+        qr_url=qr_url,
+    )
+
 
 
 @router.delete("/{orden_id}", status_code=204)

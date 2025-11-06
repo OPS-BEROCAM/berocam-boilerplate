@@ -2,6 +2,8 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { EnviarQROperadorRequest } from '../models/EnviarQROperadorRequest';
+import type { EnviarQROperadorResponse } from '../models/EnviarQROperadorResponse';
 import type { OrdenCambioEstado } from '../models/OrdenCambioEstado';
 import type { OrdenServicioCreate } from '../models/OrdenServicioCreate';
 import type { OrdenServicioRead } from '../models/OrdenServicioRead';
@@ -132,6 +134,33 @@ export class OrdenServicioService {
             path: {
                 'orden_id': ordenId,
             },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Enviar Qr Operador
+     * Envía al OPERADOR DE CAMPO un enlace con el QR de acceso para esta orden.
+     * De momento lo mandamos por WhatsApp al teléfono indicado.
+     * @param ordenId
+     * @param requestBody
+     * @returns EnviarQROperadorResponse Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioEnviarQrOperador(
+        ordenId: string,
+        requestBody: EnviarQROperadorRequest,
+    ): CancelablePromise<EnviarQROperadorResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/ordenes-servicio/{orden_id}/enviar-qr-operador',
+            path: {
+                'orden_id': ordenId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
