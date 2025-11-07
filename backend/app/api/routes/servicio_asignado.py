@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
 from datetime import datetime, timedelta
+from urllib.parse import urlparse, parse_qs, unquote  
 
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
@@ -20,12 +21,62 @@ from app.services.qr_utils import build_access_qr_value
 from app.api.deps import get_db, get_empresa_actual
 from app.crud.servicio import crud_servicio
 from app import crud
+from app.utils.logger import logger 
+from app.core.config import settings
 
 # Incluye {dominio} como parte de la ruta base
 router = APIRouter(prefix="/asignaciones", tags=["asignaciones"])
 
-QR_MARGIN_BEFORE_MINUTES = 30
-QR_MARGIN_AFTER_MINUTES = 30
+QR_MARGIN_BEFORE_MINUTES = settings.QR_MARGIN_BEFORE_MINUTES  # 24 horas antes
+QR_MARGIN_AFTER_MINUTES = settings.QR_MARGIN_AFTER_MINUTES    # 30 minutos después
+
+
+# helper para normalizar lo escaneado
+
+def _normalize_scanned_value(raw: str | None) -> str:
+    """
+    Normaliza el valor leído del QR o el valor esperado:
+      - quita espacios
+      - si es una URL, intenta extraer ?value=...
+      - si no, se queda con la PRIMERA línea / PRIMERA palabra
+    """
+    if not raw:
+        return ""
+    s = str(raw).strip()
+
+    logger.info("[QR] raw_scanned=%r", s)
+
+    candidate = s
+
+    # Si parece una URL, intentamos sacar el ?value=... o el path
+    if "://" in s:
+        try:
+            parsed = urlparse(s)
+            qs = parse_qs(parsed.query)
+            if "value" in qs and qs["value"]:
+                val = unquote(qs["value"][0])
+                logger.info("[QR] parsed from query ?value= -> %r", val)
+                candidate = val
+            else:
+                path_val = unquote(parsed.path.lstrip("/"))
+                logger.info("[QR] parsed from path -> %r", path_val)
+                candidate = path_val
+        except Exception:
+            # si falla, nos quedamos con s tal cual
+            candidate = s
+
+    candidate = candidate.strip()
+    candidate = candidate.replace("\\n", "\n").replace("\\r", "\r")
+    
+    if "\n" in candidate or "\r" in candidate:
+        candidate = candidate.splitlines()[0]
+    if " " in candidate:
+        candidate = candidate.split()[0]
+
+    candidate = candidate.strip()
+    logger.info("[QR] normalized -> %r", candidate)
+    return candidate
+
 
 # GET /{dominio}/asignaciones
 @router.get("/", response_model=List[ServicioAsignadoRead])
@@ -188,15 +239,18 @@ def verificar_qr_acceso(
 
     # 4) Chequear ventana de tiempo
     if now < window_start or now > window_end:
-        # guardamos igualmente el valor leído para trazabilidad
         asignacion.qr_last_value = payload.scanned_value
         db.add(asignacion)
         db.commit()
         db.refresh(asignacion)
         return build_response(False, "Fuera del horario permitido para el servicio.")
     
-    # 5) Comparar QR leído con el esperado
-    if payload.scanned_value != expected_value:
+    # 5) Comparar QR leído con el esperado (normalizados)
+    expected_norm = _normalize_scanned_value(expected_value)
+    scanned_norm = _normalize_scanned_value(payload.scanned_value)
+    logger.info("[QR] expected=%r scanned_norm=%r", expected_norm, scanned_norm)
+
+    if scanned_norm != expected_norm:
         asignacion.qr_last_value = payload.scanned_value
         db.add(asignacion)
         db.commit()
