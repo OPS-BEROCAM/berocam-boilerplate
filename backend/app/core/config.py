@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     CRON_DOMINIO: Optional[str] = Field(default=None, env="CRON_DOMINIO")
     CRON_ENDPOINT_URL: Optional[str] = Field(default=None, env="CRON_ENDPOINT_URL")
     DEBUG_EMAIL_COPY: Optional[str] = Field(default=None, env="DEBUG_EMAIL_COPY")
+    QR_MARGIN_BEFORE_MINUTES: int = Field(default=None, env="QR_MARGIN_BEFORE_MINUTES")  # 24 horas antes
+    QR_MARGIN_AFTER_MINUTES: int = Field(default=None, env="QR_MARGIN_AFTER_MINUTES")     # 30 minutos después
     
     @computed_field  # type: ignore[prop-decorator]
     @property

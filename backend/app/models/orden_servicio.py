@@ -9,6 +9,7 @@ from sqlalchemy import ForeignKey, DateTime, Text, Enum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+from app.models.recurso import Recurso
 
 if TYPE_CHECKING:
     from .user import User
@@ -54,20 +55,26 @@ class OrdenServicio(Base):
     estado: Mapped[EstadoOrden] = mapped_column(Enum(EstadoOrden), default=EstadoOrden.pendiente)
     observaciones: Mapped[Optional[str]] = mapped_column(Text)
 
-    # Nuevos campos
     metodo_pago: Mapped[Optional[str]] = mapped_column(Text)
     resumen: Mapped[Optional[str]] = mapped_column(Text)
     codigo: Mapped[Optional[str]] = mapped_column(Text)
-
+    
+    # responsable (recurso persona)
+    responsable_recurso_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("recurso.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    
     # Relación con los servicios solicitados
     detalles: Mapped[List["DetalleOrdenServicio"]] = relationship(
         back_populates="orden",
         cascade="all, delete-orphan"
     )
-
     # Relación 1-N con la asignaciones
     asignaciones: Mapped[Optional["ServicioAsignado"]] = relationship(
         back_populates="orden",
         uselist=False,
         cascade="all, delete-orphan"
     )
+    # Relación con el recurso responsable
+    responsable_recurso: Mapped["Recurso | None"] = relationship("Recurso")

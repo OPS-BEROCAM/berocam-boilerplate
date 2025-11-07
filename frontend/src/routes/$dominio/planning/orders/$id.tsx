@@ -20,8 +20,9 @@ import {
   ServicioAsignadoUpdate,
   EstadoConfirmacion,
   OpcionesServicioService,
+  RecursosService,
 } from "@/client"
-import { useState, useMemo, useEffect } from "react"   // <— añadido useEffect
+import { useState, useMemo, useEffect } from "react"
 import { useDominio } from "@/hooks/useDominio"
 import useCustomToast from "@/hooks/useCustomToast"
 
@@ -164,7 +165,7 @@ function OrderDetailPage() {
 
   const zonaNombre = useMemo(() => {
     const m = new Map<string, string>()
-      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: any) => {
       const key = String(id ?? "")
       if (!key) return "—"
@@ -176,6 +177,13 @@ function OrderDetailPage() {
   const { data: servicios } = useQuery({
     queryKey: ["servicios"],
     queryFn: () => ServiciosService.serviciosListarServicios(),
+    staleTime: 5 * 60_000,
+  })
+
+  // Catálogo de recursos (para responsables)
+  const { data: recursos = [] } = useQuery({
+    queryKey: ["recursos"],
+    queryFn: () => RecursosService.recursosListarRecursos(),
     staleTime: 5 * 60_000,
   })
 
@@ -279,9 +287,9 @@ function OrderDetailPage() {
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
-      ; (servicios ?? []).forEach((s: any) =>
-        m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
-      )
+    ;(servicios ?? []).forEach((s: any) =>
+      m.set(String(s.id), { nombre: s.nombre, descripcion: (s as any)?.descripcion ?? "" })
+    )
     return (sid?: string) =>
       sid ? m.get(String(sid)) ?? { nombre: String(sid).slice(0, 6), descripcion: "" } : undefined
   }, [servicios])
@@ -296,6 +304,24 @@ function OrderDetailPage() {
     const fecha = (asignacionActual && asignacionActual.fecha) || new Date().toISOString().slice(0, 10)
     return { zonaId, servicioId, fecha }
   }, [asignacionActual, orden])
+
+  // --- Recursos tipo "persona" y responsable actual ---
+  const recursosPersona = useMemo(
+    () => (recursos ?? []).filter((r: any) => (r as any).es_persona),
+    [recursos]
+  )
+
+  const responsableRecursoId =
+    (orden as any)?.responsable_recurso_id
+      ? String((orden as any).responsable_recurso_id)
+      : ""
+
+  const recursoResponsable = useMemo(() => {
+    if (!responsableRecursoId) return null
+    return (recursosPersona as any[]).find(
+      (r: any) => String(r.id) === responsableRecursoId
+    ) ?? null
+  }, [responsableRecursoId, recursosPersona])
 
   // ------- Alta rápida de línea -------
   const [nuevoServicioId, setNuevoServicioId] = useState<string>("")
@@ -313,16 +339,16 @@ function OrderDetailPage() {
     setOpciones([])
     if (!nuevoServicioId) return
 
-      ; (async () => {
-        try {
-          const data =
-            await (OpcionesServicioService as any)
-              .opcionesServicioListarOpcionesPorServicio(nuevoServicioId)
-          if (!cancel) setOpciones(Array.isArray(data) ? data : [])
-        } catch {
-          if (!cancel) setOpciones([])
-        }
-      })()
+    ;(async () => {
+      try {
+        const data =
+          await (OpcionesServicioService as any)
+            .opcionesServicioListarOpcionesPorServicio(nuevoServicioId)
+        if (!cancel) setOpciones(Array.isArray(data) ? data : [])
+      } catch {
+        if (!cancel) setOpciones([])
+      }
+    })()
 
     return () => { cancel = true }
   }, [nuevoServicioId])
@@ -421,6 +447,50 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo confirmar la asignación"),
   })
 
+  // --- Modal: enviar QR al operador ---
+  const [sendQrOpen, setSendQrOpen] = useState(false)
+  const [operadorTelefono, setOperadorTelefono] = useState("")
+
+  // --- Modal: asignar responsable (recurso persona) ---
+  const [assignRespOpen, setAssignRespOpen] = useState(false)
+  const [selectedResponsableId, setSelectedResponsableId] = useState<string>("")
+
+  useEffect(() => {
+    if (!assignRespOpen) return
+    const actualId = responsableRecursoId
+    const firstPersona =
+      (recursosPersona[0] as any)?.id
+        ? String((recursosPersona[0] as any).id)
+        : ""
+    setSelectedResponsableId(actualId || firstPersona || "")
+  }, [assignRespOpen, responsableRecursoId, recursosPersona])
+
+  const asignarResponsable = useMutation({
+    mutationKey: ["asignar-responsable", id],
+    mutationFn: async (recursoId: string) =>
+      (OrdenServicioService as any).ordenServicioAsignarResponsableOrden(id, {
+        recurso_id: recursoId,
+      }),
+    onSuccess: (data: any) => {
+      if (data?.ok === false) {
+        showErrorToast(
+          data.detail ||
+          "Se asignó el responsable, pero falló el envío por WhatsApp."
+        )
+      } else {
+        showSuccessToast("Responsable asignado y notificado.")
+        setAssignRespOpen(false)
+      }
+      qc.invalidateQueries({ queryKey: ["orden", id] })
+    },
+    onError: (err: any) => {
+      showErrorToast(
+        (err?.body as any)?.detail ||
+        "Error inesperado al asignar el responsable"
+      )
+    },
+  })
+
   // === Finalizar (resolver) con soporte de ?forzar= ===
   const resolverAsignacionActual = useMutation({
     mutationKey: ["resolver-asignacion-actual", id],
@@ -451,6 +521,27 @@ function OrderDetailPage() {
       showSuccessToast("Asignación resuelta")
     },
     onError: () => showErrorToast("No se pudo resolver la asignación"),
+  })
+
+  const enviarQrOperador = useMutation({
+    mutationKey: ["enviar-qr-operador", id],
+    mutationFn: async (telefono: string) =>
+      (OrdenServicioService as any).ordenServicioEnviarQrOperador(id, { telefono }),
+    onSuccess: (data) => {
+      if (data.ok) {
+        showSuccessToast("QR enviado al operador")
+        setSendQrOpen(false)
+        setOperadorTelefono("")
+      }
+      else {
+        showErrorToast(data.detail || "Se generó el enlace pero falló el envío por WhatsApp")
+      }
+    },
+    onError: (err: any) => {
+      showErrorToast(
+        (err?.body as any)?.detail || "Error inesperado al enviar el QR al operador"
+      )
+    },
   })
 
   const cambiarEstado = useMutation({
@@ -500,16 +591,16 @@ function OrderDetailPage() {
     setEditOpciones([])
     const sid = editLinea?.servicio_id ? String(editLinea.servicio_id) : ""
     if (!sid) return
-      ; (async () => {
-        try {
-          const data =
-            await (OpcionesServicioService as any)
-              .opcionesServicioListarOpcionesPorServicio(sid)
-          if (!cancel) setEditOpciones(Array.isArray(data) ? data : [])
-        } catch {
-          if (!cancel) setEditOpciones([])
-        }
-      })()
+    ;(async () => {
+      try {
+        const data =
+          await (OpcionesServicioService as any)
+            .opcionesServicioListarOpcionesPorServicio(sid)
+        if (!cancel) setEditOpciones(Array.isArray(data) ? data : [])
+      } catch {
+        if (!cancel) setEditOpciones([])
+      }
+    })()
     return () => { cancel = true }
   }, [editLinea?.servicio_id])
 
@@ -525,46 +616,44 @@ function OrderDetailPage() {
     onError: () => showErrorToast("No se pudo actualizar la línea"),
   })
 
-
-
   // === (NUEVO) Cache local de opciones por id para mostrar nombre/recurrencia en la tabla
   const [opcionesById, setOpcionesById] = useState<Map<string, any>>(new Map())
 
   useEffect(() => {
     let cancel = false
-      ; (async () => {
-        try {
-          const detalles: any[] = (orden?.detalles ?? []) as any[]
-          if (!detalles.length) {
-            if (!cancel) setOpcionesById(new Map())
-            return
-          }
-          const servicioIds = Array.from(
-            new Set(
-              detalles
-                .map(d => d?.servicio_id)
-                .filter(Boolean)
-                .map(String)
-            )
-          )
-          const listByService = await Promise.all(
-            servicioIds.map(sid =>
-              (OpcionesServicioService as any)
-                .opcionesServicioListarOpcionesPorServicio(sid)
-                .catch(() => [])
-            )
-          )
-          const map = new Map<string, any>()
-          listByService.forEach(arr => {
-            (arr ?? []).forEach((opt: any) => {
-              if (opt?.id) map.set(String(opt.id), opt)
-            })
-          })
-          if (!cancel) setOpcionesById(map)
-        } catch {
+    ;(async () => {
+      try {
+        const detalles: any[] = (orden?.detalles ?? []) as any[]
+        if (!detalles.length) {
           if (!cancel) setOpcionesById(new Map())
+          return
         }
-      })()
+        const servicioIds = Array.from(
+          new Set(
+            detalles
+              .map(d => d?.servicio_id)
+              .filter(Boolean)
+              .map(String)
+          )
+        )
+        const listByService = await Promise.all(
+          servicioIds.map(sid =>
+            (OpcionesServicioService as any)
+              .opcionesServicioListarOpcionesPorServicio(sid)
+              .catch(() => [])
+          )
+        )
+        const map = new Map<string, any>()
+        listByService.forEach(arr => {
+          (arr ?? []).forEach((opt: any) => {
+            if (opt?.id) map.set(String(opt.id), opt)
+          })
+        })
+        if (!cancel) setOpcionesById(map)
+      } catch {
+        if (!cancel) setOpcionesById(new Map())
+      }
+    })()
     return () => { cancel = true }
   }, [orden?.detalles])
 
@@ -621,6 +710,17 @@ function OrderDetailPage() {
                 Dirección
               </Text>
               {`: ${formatDireccion((orden as any)?.direccion)}`}
+              <br />
+              <Text as="span" textDecoration="underline">
+                Responsable
+              </Text>
+              {`: ${
+                recursoResponsable
+                  ? `${recursoResponsable.nombre}${
+                    recursoResponsable.telefono ? " · " + recursoResponsable.telefono : ""
+                  }`
+                  : "—"
+              }`}
             </Text>
           </Box>
 
@@ -688,6 +788,24 @@ function OrderDetailPage() {
                   disabled={cambiarEstado.isPending || resolverAsignacionActual.isPending}
                 >
                   Finalizar
+                </Button>
+                {/* NUEVO: asignar responsable (recurso persona) */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAssignRespOpen(true)}
+                  disabled={recursosPersona.length === 0 || asignarResponsable.isPending}
+                >
+                  Asignar responsable
+                </Button>
+                {/* NUEVO: enviar QR al operador */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSendQrOpen(true)}
+                  disabled={!asignacionActual || enviarQrOperador.isPending}
+                >
+                  Enviar QR operador
                 </Button>
                 <Button
                   size="sm"
@@ -1196,6 +1314,116 @@ function OrderDetailPage() {
         </Dialog.Root>
       )}
 
+      {/* Modal: asignar responsable (recurso persona) */}
+      <Dialog.Root open={assignRespOpen} onOpenChange={(d: any) => setAssignRespOpen(!!d.open)}>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>Asignar responsable</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              {recursosPersona.length === 0 ? (
+                <Text fontSize="sm" color="fg.muted">
+                  No hay recursos marcados como persona. Crea uno en el módulo de Recursos.
+                </Text>
+              ) : (
+                <VStack align="stretch" gap={3}>
+                  <Text fontSize="sm" color="fg.muted">
+                    Selecciona el recurso que será responsable de esta orden. Se actualizará la orden
+                    y se enviará por WhatsApp el QR de acceso al teléfono configurado.
+                  </Text>
+                  <CSelect
+                    value={selectedResponsableId}
+                    onChange={(e) => setSelectedResponsableId(e.target.value)}
+                  >
+                    <option value="">— Seleccionar responsable —</option>
+                    {recursosPersona.map((r: any) => (
+                      <option key={String(r.id)} value={String(r.id)}>
+                        {r.nombre}
+                        {r.telefono ? ` · ${r.telefono}` : ""}
+                      </option>
+                    ))}
+                  </CSelect>
+                  {(() => {
+                    const sel = recursosPersona.find(
+                      (r: any) => String(r.id) === selectedResponsableId
+                    )
+                    if (!sel) return null
+                    return (
+                      <Box fontSize="sm" color="fg.muted">
+                        <Text>
+                          Teléfono WhatsApp:{" "}
+                          <Text as="span" fontWeight="medium">
+                            {sel.telefono || "—"}
+                          </Text>
+                        </Text>
+                      </Box>
+                    )
+                  })()}
+                </VStack>
+              )}
+            </Dialog.Body>
+            <Dialog.Footer>
+              <HStack justify="end" w="full" gap={2}>
+                <Button variant="subtle" onClick={() => setAssignRespOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={() => asignarResponsable.mutate(selectedResponsableId)}
+                  disabled={
+                    !selectedResponsableId ||
+                    asignarResponsable.isPending ||
+                    recursosPersona.length === 0
+                  }
+                >
+                  Guardar y enviar WhatsApp
+                </Button>
+              </HStack>
+            </Dialog.Footer>
+            <Dialog.CloseTrigger />
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Dialog.Root>
+
+      {/* Modal: enviar QR al operador */}
+      <Dialog.Root open={sendQrOpen} onOpenChange={(d: any) => setSendQrOpen(!!d.open)}>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header>
+              <Dialog.Title>Enviar QR al operador</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <VStack align="stretch" gap={3}>
+                <Text fontSize="sm" color="fg.muted">
+                  Introduce el número de teléfono del operador de campo. Se le enviará por WhatsApp
+                  un enlace para que pueda mostrar el código QR de acceso al cliente.
+                </Text>
+                <Input
+                  placeholder="Teléfono del operador"
+                  value={operadorTelefono}
+                  onChange={(e) => setOperadorTelefono(e.target.value)}
+                />
+              </VStack>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <HStack justify="end" w="full" gap={2}>
+                <Button variant="subtle" onClick={() => setSendQrOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={() => enviarQrOperador.mutate(operadorTelefono)}
+                  disabled={!operadorTelefono || enviarQrOperador.isPending}
+                >
+                  Enviar QR operador
+                </Button>
+              </HStack>
+            </Dialog.Footer>
+            <Dialog.CloseTrigger />
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Dialog.Root>
 
       {/* === Modal conflicto de validación (confirmar/finalizar) === */}
       {forceAsignacion && (

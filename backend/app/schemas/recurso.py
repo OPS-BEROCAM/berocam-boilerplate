@@ -9,6 +9,9 @@ class RecursoBase(BaseModel):
     tipo_recurso: str
     periodo_inicio: date
     periodo_fin: date
+    
+    es_persona: bool = False
+    telefono: str | None = None
 
 
 class RecursoCreate(RecursoBase):

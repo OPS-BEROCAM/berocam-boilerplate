@@ -219,6 +219,7 @@ def _build_confirmation_email(
     """
     payload = _parse_payload(ev.payload)
     order_id = str(payload.get("orden_id") or payload.get("order_id") or "")
+    order_number = str(payload.get("order_number") or payload.get("codigo") or "")
     texto = payload.get("texto") or payload.get("text") or "Tienes una cita pendiente de confirmación."
 
     planned_dt = _get_planned_dt(db=db, orden_id=order_id)
@@ -231,6 +232,7 @@ def _build_confirmation_email(
         template_name="confirmacion_orden.html",
         context={
             "order_id": order_id,
+            "order_number": order_number,
             "scheduled_at": scheduled_at,
             "confirm_url": confirm_url,
             "cancel_url": cancel_url,
@@ -319,14 +321,17 @@ def process_due_events(
             "run_time": str(getattr(ev, "run_time", None)),
             "preferred_channel": None,
             "order_id": None,
+            "order_number": None,
             "status": "pending",
         }
 
         try:
             payload = _parse_payload(ev.payload)
             order_id = str(payload.get("orden_id") or payload.get("order_id") or "")
+            order_number = str(payload.get("order_number") or payload.get("codigo") or "")
             preferred_channel = (payload.get("preferred_channel") or "").lower().strip()
             info["preferred_channel"] = preferred_channel
+            info["order_number"] = order_number
             info["order_id"] = order_id
 
             # cargar usuario
@@ -390,6 +395,7 @@ def process_due_events(
                                         f"<ul>"
                                         f"<li>to: {to_phone}</li>"
                                         f"<li>template: {tpl_name} ({tpl_lang})</li>"
+                                        f"<li>order_number: {order_number}</li>"
                                         f"<li>order_id: {order_id}</li>"
                                         f"<li>scheduled_at: {scheduled_at}</li>"
                                         f"<li>confirm_url: {confirm_url}</li>"
@@ -402,7 +408,7 @@ def process_due_events(
                                 # Fallback: texto plano por Graph API
                                 text = (
                                     "✅ Confirmación de cita\n\n"
-                                    f"Orden: #{order_id}\n"
+                                    f"Orden: {order_number} / #{order_id}\n"
                                     f"Fecha y hora programadas: {scheduled_at}\n\n"
                                     f"✔ Confirmar: {confirm_url}\n"
                                     f"✖ Cancelar: {cancel_url}"
@@ -418,7 +424,7 @@ def process_due_events(
                                     raise RuntimeError("Empresa no encontrada para envío por WhatsApp")
 
                                 _maybe_send_dev_copy(
-                                    subject=f"WhatsApp (texto) orden #{order_id}",
+                                    subject=f"WhatsApp (texto) orden {order_number} / #{order_id}",
                                     html=f"<p>Se envió por WhatsApp a {to_phone}:</p><pre>{text}</pre>",
                                     to_hint=None,
                                 )
@@ -441,7 +447,7 @@ def process_due_events(
                                 try:
                                     text = (
                                         "✅ Confirmación de cita\n\n"
-                                        f"Orden: #{order_id}\n"
+                                        f"Orden: {order_number} / #{order_id}\n"
                                         f"Fecha y hora programadas: {scheduled_at}\n\n"
                                         f"✔ Confirmar: {confirm_url}\n"
                                         f"✖ Cancelar: {cancel_url}"
@@ -457,7 +463,7 @@ def process_due_events(
                                         raise RuntimeError("Empresa no encontrada para envío por WhatsApp")
 
                                     _maybe_send_dev_copy(
-                                        subject=f"WhatsApp (fallback texto) orden #{order_id}",
+                                        subject=f"WhatsApp (fallback texto) orden {order_number} / #{order_id}",
                                         html=f"<p>Fallback texto a {to_phone}:</p><pre>{text}</pre>",
                                         to_hint=None,
                                     )

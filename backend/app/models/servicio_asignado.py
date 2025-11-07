@@ -1,8 +1,10 @@
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import ForeignKey, Integer, Date, Time, Enum
-from datetime import date, time 
+from sqlalchemy import ForeignKey, Integer, Date, Time, Enum, DateTime, Text
+from datetime import date, time , datetime
 from uuid import UUID, uuid4
 from app.models.base import Base
+from app.models.zona_geografica import ZonaGeografica
+from app.models.orden_servicio import OrdenServicio
 import enum
 
 class EstadoValidacion(enum.Enum):
@@ -36,6 +38,18 @@ class ServicioAsignado(Base):
     
     zona: Mapped["ZonaGeografica"] = relationship(back_populates="servicios_asignados")
     orden: Mapped["OrdenServicio"] = relationship(back_populates="asignaciones")  
+    
+    # --- Campos para control de QR ---
+    qr_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+        comment="Momento en que se verificó correctamente el QR para esta asignación"
+    )
+    qr_last_value: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="Último valor de QR leído durante la verificación"
+    )
 
     @property
     def orden_codigo(self) -> str | None:
@@ -43,3 +57,10 @@ class ServicioAsignado(Base):
         if self.orden is None:
             return None
         return getattr(self.orden, "codigo", None)
+    
+    @property
+    def direccion_servicio(self) -> UUID | None:
+        """Dirección asociada a la orden de servicio."""
+        if self.orden is None:
+            return None
+        return self.orden.direccion

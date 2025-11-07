@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
+from datetime import datetime, timedelta
+from urllib.parse import urlparse, parse_qs, unquote  
 
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
@@ -9,16 +11,72 @@ from app.schemas.servicio_asignado import (
     ServicioAsignadoEstadoConfirmacionUpdate,
     ServicioAsignadoRead,
     EstadoValidacion,
+    QRVerificationRequest,
+    QRVerificationResponse,
 )
 
 from app.services.recurrencia import expandir_recurrencia_asignacion
+from app.services.qr_utils import build_access_qr_value
 
 from app.api.deps import get_db, get_empresa_actual
 from app.crud.servicio import crud_servicio
 from app import crud
+from app.utils.logger import logger 
+from app.core.config import settings
 
 # Incluye {dominio} como parte de la ruta base
 router = APIRouter(prefix="/asignaciones", tags=["asignaciones"])
+
+QR_MARGIN_BEFORE_MINUTES = settings.QR_MARGIN_BEFORE_MINUTES  # 24 horas antes
+QR_MARGIN_AFTER_MINUTES = settings.QR_MARGIN_AFTER_MINUTES    # 30 minutos después
+
+
+# helper para normalizar lo escaneado
+
+def _normalize_scanned_value(raw: str | None) -> str:
+    """
+    Normaliza el valor leído del QR o el valor esperado:
+      - quita espacios
+      - si es una URL, intenta extraer ?value=...
+      - si no, se queda con la PRIMERA línea / PRIMERA palabra
+    """
+    if not raw:
+        return ""
+    s = str(raw).strip()
+
+    logger.info("[QR] raw_scanned=%r", s)
+
+    candidate = s
+
+    # Si parece una URL, intentamos sacar el ?value=... o el path
+    if "://" in s:
+        try:
+            parsed = urlparse(s)
+            qs = parse_qs(parsed.query)
+            if "value" in qs and qs["value"]:
+                val = unquote(qs["value"][0])
+                logger.info("[QR] parsed from query ?value= -> %r", val)
+                candidate = val
+            else:
+                path_val = unquote(parsed.path.lstrip("/"))
+                logger.info("[QR] parsed from path -> %r", path_val)
+                candidate = path_val
+        except Exception:
+            # si falla, nos quedamos con s tal cual
+            candidate = s
+
+    candidate = candidate.strip()
+    candidate = candidate.replace("\\n", "\n").replace("\\r", "\r")
+    
+    if "\n" in candidate or "\r" in candidate:
+        candidate = candidate.splitlines()[0]
+    if " " in candidate:
+        candidate = candidate.split()[0]
+
+    candidate = candidate.strip()
+    logger.info("[QR] normalized -> %r", candidate)
+    return candidate
+
 
 # GET /{dominio}/asignaciones
 @router.get("/", response_model=List[ServicioAsignadoRead])
@@ -139,6 +197,75 @@ def actualizar_estado_confirmacion_asignacion(
     return crud.crud_servicio_asignado.update(
         db, db_obj=asignacion, obj_in={"estado_confirmacion": payload.estado_confirmacion}
     )
+    
+@router.post("/{asignacion_id}/qr-acceso", response_model=QRVerificationResponse)
+def verificar_qr_acceso(
+    asignacion_id: UUID,
+    payload: QRVerificationRequest,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual),
+):
+    # 1) Recuperar asignación
+    asignacion = crud.crud_servicio_asignado.get_by_empresa(db, asignacion_id, empresa.id)
+    if not asignacion:
+        raise HTTPException(status_code=404, detail="Asignación no encontrada")
+
+    # 2) Comprobar que hay orden asociada y tiene código
+    if not asignacion.orden:
+        raise HTTPException(status_code=400, detail="La asignación no tiene orden asociada")
+
+    codigo_orden = asignacion.orden_codigo
+    if not codigo_orden:
+        raise HTTPException(status_code=400, detail="La orden asociada no tiene código definido")
+
+    # 3) Valor de QR que esperamos leer
+    expected_value = build_access_qr_value(empresa=empresa, orden=asignacion.orden)
+
+    now = datetime.utcnow()
+    service_start = datetime.combine(asignacion.fecha, asignacion.hora_inicio)
+    service_end = service_start + timedelta(minutes=asignacion.duracion_total)
+
+    window_start = service_start - timedelta(minutes=QR_MARGIN_BEFORE_MINUTES)
+    window_end = service_end + timedelta(minutes=QR_MARGIN_AFTER_MINUTES)
+
+    def build_response(ok: bool, reason: str | None) -> QRVerificationResponse:
+        return QRVerificationResponse(
+            ok=ok,
+            reason=reason,
+            expected_value=expected_value,
+            asignacion_id=asignacion.id,
+            qr_verified_at=asignacion.qr_verified_at,
+        )
+
+    # 4) Chequear ventana de tiempo
+    if now < window_start or now > window_end:
+        asignacion.qr_last_value = payload.scanned_value
+        db.add(asignacion)
+        db.commit()
+        db.refresh(asignacion)
+        return build_response(False, "Fuera del horario permitido para el servicio.")
+    
+    # 5) Comparar QR leído con el esperado (normalizados)
+    expected_norm = _normalize_scanned_value(expected_value)
+    scanned_norm = _normalize_scanned_value(payload.scanned_value)
+    logger.info("[QR] expected=%r scanned_norm=%r", expected_norm, scanned_norm)
+
+    if scanned_norm != expected_norm:
+        asignacion.qr_last_value = payload.scanned_value
+        db.add(asignacion)
+        db.commit()
+        db.refresh(asignacion)
+        return build_response(False, "El QR leído no corresponde con esta ubicación.")
+
+    # 6) Caso OK: solo registramos verificación
+    asignacion.qr_last_value = payload.scanned_value
+    asignacion.qr_verified_at = now
+
+    db.add(asignacion)
+    db.commit()
+    db.refresh(asignacion)
+
+    return build_response(True, None)
     
 # DELETE /{dominio}/asignaciones/{asignacion_id}
 @router.delete("/{asignacion_id}")

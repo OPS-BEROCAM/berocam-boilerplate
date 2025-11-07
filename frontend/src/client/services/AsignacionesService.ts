@@ -2,6 +2,8 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { QRVerificationRequest } from '../models/QRVerificationRequest';
+import type { QRVerificationResponse } from '../models/QRVerificationResponse';
 import type { ServicioAsignadoCreate } from '../models/ServicioAsignadoCreate';
 import type { ServicioAsignadoEstadoConfirmacionUpdate } from '../models/ServicioAsignadoEstadoConfirmacionUpdate';
 import type { ServicioAsignadoRead } from '../models/ServicioAsignadoRead';
@@ -136,6 +138,31 @@ export class AsignacionesService {
         return __request(OpenAPI, {
             method: 'PATCH',
             url: '/asignaciones/{asignacion_id}/confirmacion',
+            path: {
+                'asignacion_id': asignacionId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Verificar Qr Acceso
+     * @param asignacionId
+     * @param requestBody
+     * @returns QRVerificationResponse Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesVerificarQrAcceso(
+        asignacionId: string,
+        requestBody: QRVerificationRequest,
+    ): CancelablePromise<QRVerificationResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/asignaciones/{asignacion_id}/qr-acceso',
             path: {
                 'asignacion_id': asignacionId,
             },
