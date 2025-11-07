@@ -12,6 +12,8 @@ from app.schemas.orden_servicio import (
     EstadoOrden,
     EnviarQROperadorRequest,
     EnviarQROperadorResponse,
+    OrdenAsignarResponsableRequest,
+    OrdenAsignarResponsableResponse
 )
 from app.schemas.servicio_asignado import (
     ServicioAsignadoCreate,
@@ -22,6 +24,7 @@ from app.api.deps import get_db, get_current_user, get_empresa_actual
 from app.models.user import User
 from app.models.empresa import Empresa
 from app.crud.orden_servicio import crud_orden_servicio
+from app.crud.recurso import crud_recurso
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.crud.cliente import crud_cliente
 from app.crud.direccion_cliente import crud_direccion_cliente
@@ -349,6 +352,82 @@ def enviar_qr_operador(
         qr_url=qr_url,
     )
 
+@router.post(
+    "/{orden_id}/asignar-responsable",
+    response_model=OrdenAsignarResponsableResponse,
+)
+def asignar_responsable_orden(
+    orden_id: UUID,
+    payload: OrdenAsignarResponsableRequest,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual),
+):
+    # 1) Recuperar orden de la empresa
+    orden = crud_orden_servicio.get_by_id(db, orden_id, empresa.id)
+    if not orden:
+        raise HTTPException(status_code=404, detail="Orden no encontrada")
+
+    # 2) Recuperar recurso
+    recurso = crud_recurso.get(db, payload.recurso_id)
+    if not recurso or recurso.empresa_id != empresa.id:
+        raise HTTPException(status_code=400, detail="Recurso no válido para esta empresa")
+
+    # Debe ser persona
+    if not getattr(recurso, "es_persona", False):
+        raise HTTPException(status_code=400, detail="El recurso seleccionado no es una persona")
+
+    telefono = getattr(recurso, "telefono", None)
+    if not telefono:
+        raise HTTPException(status_code=400, detail="El recurso no tiene teléfono configurado")
+
+    # 3) Asociar responsable a la orden
+    orden.responsable_recurso_id = recurso.id
+    db.add(orden)
+    db.commit()
+    db.refresh(orden)
+
+    # 4) Construir QR y URL para el operador (como en enviar-qr-operador)
+    qr_value = build_access_qr_value(empresa=empresa, orden=orden)
+    qr_url = build_operator_qr_url(empresa=empresa, qr_value=qr_value)
+
+    # 5) Texto del mensaje (de momento texto libre; luego se puede pasar a plantilla WA)
+    codigo = getattr(orden, "codigo", None) or str(orden.id)
+    descripcion = getattr(orden, "descripcion", None) or ""
+    mensaje = (
+        f"Hola {recurso.nombre}, se te ha asignado una nueva orden de servicio.\n\n"
+        f"Orden: {codigo}\n"
+        f"{descripcion}\n\n"
+        "Cuando llegues a la ubicación del cliente, abre este enlace y muestra el QR "
+        "para que el cliente pueda escanearlo:\n"
+        f"{qr_url}\n"
+    )
+
+    try:
+        send_meta_message(
+            empresa=empresa,
+            canal="whatsapp",
+            to=telefono,
+            message=mensaje,
+        )
+        return OrdenAsignarResponsableResponse(
+            ok=True,
+            detail="Responsable asignado y QR enviado por WhatsApp.",
+            to=telefono,
+            qr_url=qr_url,
+        )
+    except Exception:
+        logger.exception(
+            "Error enviando WhatsApp de asignación (orden_id=%s, recurso_id=%s, to=%s)",
+            orden_id,
+            recurso.id,
+            telefono,
+        )
+        return OrdenAsignarResponsableResponse(
+            ok=False,
+            detail="Responsable asignado, pero falló el envío por WhatsApp.",
+            to=telefono,
+            qr_url=qr_url,
+        )
 
 
 @router.delete("/{orden_id}", status_code=204)

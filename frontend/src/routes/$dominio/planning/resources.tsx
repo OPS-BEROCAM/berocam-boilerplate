@@ -118,6 +118,8 @@ type RecursoForm = {
   zona_id: string
   periodo_inicio: string // date (YYYY-MM-DD)
   periodo_fin: string // date (YYYY-MM-DD)
+  es_persona: boolean
+  telefono: string
 }
 
 type DispDiaForm = {
@@ -151,6 +153,8 @@ function RecursoModal({
     zona_id: recurso?.zona_id ?? "",
     periodo_inicio: toDateInput(recurso?.periodo_inicio) || "",
     periodo_fin: toDateInput(recurso?.periodo_fin) || "",
+    es_persona: (recurso as any)?.es_persona ?? false,
+    telefono: (recurso as any)?.telefono ?? "",
   })
 
   useEffect(() => {
@@ -160,6 +164,8 @@ function RecursoModal({
       zona_id: recurso?.zona_id ?? "",
       periodo_inicio: toDateInput(recurso?.periodo_inicio) || "",
       periodo_fin: toDateInput(recurso?.periodo_fin) || "",
+      es_persona: (recurso as any)?.es_persona ?? false,
+      telefono: (recurso as any)?.telefono ?? "",
     })
   }, [recurso])
 
@@ -242,6 +248,8 @@ function RecursoModal({
         zona_id: data.zona_id,
         periodo_inicio: fromDateInput(data.periodo_inicio),
         periodo_fin: fromDateInput(data.periodo_fin),
+        es_persona: data.es_persona,
+        telefono: data.telefono || null,
       } as any),
     onSuccess: async (created: RecursoRead) => {
       try {
@@ -266,6 +274,8 @@ function RecursoModal({
         zona_id: data.zona_id,
         periodo_inicio: fromDateInput(data.periodo_inicio),
         periodo_fin: fromDateInput(data.periodo_fin),
+        es_persona: data.es_persona,
+        telefono: data.telefono || null,
       } as any),
     onSuccess: async () => {
       try {
@@ -290,6 +300,10 @@ function RecursoModal({
       return showErrorToast("Indica el periodo completo")
     if (parseDateOnly(v.periodo_inicio) > parseDateOnly(v.periodo_fin))
       return showErrorToast("El inicio no puede ser mayor que el fin")
+    // si es persona, exigir teléfono
+    if (v.es_persona && !v.telefono.trim())
+      return showErrorToast("Indica un teléfono para la persona responsable")
+
     if (!validarDisponibilidad()) return
     if (recurso?.id) return updateMutation.mutate(v)
     return createMutation.mutate(v)
@@ -332,6 +346,36 @@ function RecursoModal({
                 ))}
               </Select>
             </Field>
+          </HStack>
+
+          {/* Marca si el recurso es una PERSONA */}
+          <HStack gap={4} wrap="wrap" mt={3}>
+            <Field label="¿Es persona?">
+              <HStack>
+                <input
+                  type="checkbox"
+                  checked={form.es_persona}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, es_persona: e.target.checked }))
+                  }
+                />
+                <Text fontSize="sm">
+                  Marca si este recurso es una persona (técnico / responsable)
+                </Text>
+              </HStack>
+            </Field>
+
+            {form.es_persona && (
+              <Field label="Teléfono (WhatsApp)">
+                <Input
+                  placeholder="Ej: 34644111222"
+                  value={form.telefono}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, telefono: e.target.value }))
+                  }
+                />
+              </Field>
+            )}
           </HStack>
 
           <HStack gap={4} wrap="wrap" mt={4}>
@@ -443,7 +487,6 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     retry: 1,
   })
 
-  // 🔧 Este hook debe ejecutarse SIEMPRE, independientemente del estado.
   const summary = useMemo(() => {
     if (!data || data.length === 0) return ""
     const dias = ["L", "M", "X", "J", "V", "S", "D"]
@@ -479,7 +522,7 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
   }, [data])
 
   if (isLoading) return <Text fontSize="xs" color="fg.muted">Cargando disponibilidad…</Text>
-  if (isError)   return <Text fontSize="xs" color="fg.muted">—</Text>
+  if (isError) return <Text fontSize="xs" color="fg.muted">—</Text>
 
   return (
     <Text fontSize="xs" color="fg.muted" title={summary || "Sin disponibilidad configurada"}>
@@ -528,7 +571,7 @@ function PlanningResourcesPage() {
   // label zona/empresa
   const zoneLabel = useMemo(() => {
     const map = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id) : "")
   }, [zonas])
 
@@ -557,7 +600,7 @@ function PlanningResourcesPage() {
 
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
-    ;(recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
+      ; (recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
     const arr = Array.from(set)
     arr.sort()
     return ["__all__", ...arr]
@@ -717,6 +760,7 @@ function PlanningResourcesPage() {
                 <Table.Row>
                   <Table.ColumnHeader>Nombre</Table.ColumnHeader>
                   <Table.ColumnHeader>Tipo</Table.ColumnHeader>
+                  <Table.ColumnHeader>Persona / Teléfono</Table.ColumnHeader>
                   <Table.ColumnHeader>Zona</Table.ColumnHeader>
                   <Table.ColumnHeader>Periodo/Disponibilidad</Table.ColumnHeader>
                   <Table.ColumnHeader>Empresa</Table.ColumnHeader>
@@ -724,51 +768,76 @@ function PlanningResourcesPage() {
                 </Table.Row>
               </Table.Header>
               <Table.Body>
-                {(recursosFiltrados ?? []).map((r) => (
-                  <Table.Row key={r.id}>
-                    <Table.Cell>
-                      <Text fontWeight="semibold">{r.nombre}</Text>
-                    </Table.Cell>
-                    <Table.Cell>{r.tipo_recurso}</Table.Cell>
-                    <Table.Cell>{zoneLabel(r.zona_id)}</Table.Cell>
-                    <Table.Cell>
-                      <VStack align="start" gap={1}>
-                        <Text fontSize="sm" color="fg.muted">
-                          {parseDateOnly(r.periodo_inicio).toLocaleDateString()} —{" "}
-                          {parseDateOnly(r.periodo_fin).toLocaleDateString()}
+                {(recursosFiltrados ?? []).map((r) => {
+                  const esPersona = (r as any).es_persona as boolean | undefined
+                  const telefono = (r as any).telefono as string | undefined
+                  return (
+                    <Table.Row key={r.id}>
+                      <Table.Cell>
+                        <Text fontWeight="semibold">
+                          {r.nombre}
+                          {esPersona && (
+                            <Badge ml={2} colorPalette="green">
+                              Persona
+                            </Badge>
+                          )}
                         </Text>
-                        {/* Resumen de disponibilidad semanal */}
-                        <RecursoDispCell recursoId={r.id} apiRoot={apiRoot} />
-                      </VStack>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <Badge>{empresaLabel(r.empresa_id)}</Badge>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <HStack justify="end" gap={2}>
-                        <IconButton
-                          aria-label="Editar"
-                          size="xs"
-                          variant="ghost"
-                          onClick={() => {
-                            setSelected(r)
-                            setIsOpen(true)
-                          }}
-                        >
-                          <FiEdit2 />
-                        </IconButton>
-                        <IconButton
-                          aria-label="Eliminar"
-                          size="xs"
-                          variant="ghost"
-                          onClick={() => deleteRecurso.mutate(r.id)}
-                        >
-                          <FiTrash2 />
-                        </IconButton>
-                      </HStack>
-                    </Table.Cell>
-                  </Table.Row>
-                ))}
+                      </Table.Cell>
+                      <Table.Cell>{r.tipo_recurso}</Table.Cell>
+                      <Table.Cell>
+                        <HStack gap={2}>
+                          <input
+                            type="checkbox"
+                            disabled
+                            checked={!!esPersona}
+                          />
+                          <Text fontSize="xs" color="fg.muted">
+                            {esPersona
+                              ? telefono || "Sin teléfono"
+                              : ""}
+                          </Text>
+                        </HStack>
+                      </Table.Cell>
+                      <Table.Cell>{zoneLabel(r.zona_id)}</Table.Cell>
+                      <Table.Cell>
+                        <VStack align="start" gap={1}>
+                          <Text fontSize="sm" color="fg.muted">
+                            {parseDateOnly(r.periodo_inicio).toLocaleDateString()} —{" "}
+                            {parseDateOnly(r.periodo_fin).toLocaleDateString()}
+                          </Text>
+                          {/* Resumen de disponibilidad semanal */}
+                          <RecursoDispCell recursoId={r.id} apiRoot={apiRoot} />
+                        </VStack>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <Badge>{empresaLabel(r.empresa_id)}</Badge>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <HStack justify="end" gap={2}>
+                          <IconButton
+                            aria-label="Editar"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => {
+                              setSelected(r)
+                              setIsOpen(true)
+                            }}
+                          >
+                            <FiEdit2 />
+                          </IconButton>
+                          <IconButton
+                            aria-label="Eliminar"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => deleteRecurso.mutate(r.id)}
+                          >
+                            <FiTrash2 />
+                          </IconButton>
+                        </HStack>
+                      </Table.Cell>
+                    </Table.Row>
+                  )
+                })}
               </Table.Body>
             </Table.Root>
 

@@ -53,6 +53,8 @@ export type { Message } from './models/Message';
 export type { NewPassword } from './models/NewPassword';
 export type { OpcionServicioRead } from './models/OpcionServicioRead';
 export type { OpcionServicioUpdate } from './models/OpcionServicioUpdate';
+export type { OrdenAsignarResponsableRequest } from './models/OrdenAsignarResponsableRequest';
+export type { OrdenAsignarResponsableResponse } from './models/OrdenAsignarResponsableResponse';
 export type { OrdenCambioEstado } from './models/OrdenCambioEstado';
 export type { OrdenServicioCreate } from './models/OrdenServicioCreate';
 export type { OrdenServicioRead } from './models/OrdenServicioRead';

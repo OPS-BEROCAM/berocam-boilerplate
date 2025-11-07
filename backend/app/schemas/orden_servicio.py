@@ -113,3 +113,13 @@ class EnviarQROperadorResponse(BaseModel):
     detail: str
     to: Optional[str] = None
     qr_url: str
+    
+# ---------- Asignar recurso responsable ----------
+class OrdenAsignarResponsableRequest(BaseModel):
+    recurso_id: UUID
+    
+class OrdenAsignarResponsableResponse(BaseModel):
+    ok: bool
+    detail: str
+    to: str | None = None
+    qr_url: str | None = None

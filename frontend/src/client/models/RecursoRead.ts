@@ -8,6 +8,8 @@ export type RecursoRead = {
     tipo_recurso: string;
     periodo_inicio: string;
     periodo_fin: string;
+    es_persona?: boolean;
+    telefono?: (string | null);
     id: string;
     empresa_id: string;
 };

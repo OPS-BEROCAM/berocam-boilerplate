@@ -4,6 +4,8 @@
 /* eslint-disable */
 import type { EnviarQROperadorRequest } from '../models/EnviarQROperadorRequest';
 import type { EnviarQROperadorResponse } from '../models/EnviarQROperadorResponse';
+import type { OrdenAsignarResponsableRequest } from '../models/OrdenAsignarResponsableRequest';
+import type { OrdenAsignarResponsableResponse } from '../models/OrdenAsignarResponsableResponse';
 import type { OrdenCambioEstado } from '../models/OrdenCambioEstado';
 import type { OrdenServicioCreate } from '../models/OrdenServicioCreate';
 import type { OrdenServicioRead } from '../models/OrdenServicioRead';
@@ -156,6 +158,31 @@ export class OrdenServicioService {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/ordenes-servicio/{orden_id}/enviar-qr-operador',
+            path: {
+                'orden_id': ordenId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Asignar Responsable Orden
+     * @param ordenId
+     * @param requestBody
+     * @returns OrdenAsignarResponsableResponse Successful Response
+     * @throws ApiError
+     */
+    public static ordenServicioAsignarResponsableOrden(
+        ordenId: string,
+        requestBody: OrdenAsignarResponsableRequest,
+    ): CancelablePromise<OrdenAsignarResponsableResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/ordenes-servicio/{orden_id}/asignar-responsable',
             path: {
                 'orden_id': ordenId,
             },
