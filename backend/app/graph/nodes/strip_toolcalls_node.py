@@ -129,7 +129,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         def _get_new_decission(wt_name, wt_args, state, id, reason):
             tool = by_name.get(wt_name)
-            ready, missing = _check_confirm_readiness(tool, wt_args, state, wt_name)
+            ready, ask_spec = _check_confirm_readiness(tool, wt_args, state, wt_name)
             d = _decision(call)
             logger.info("%s: Tool %s - Preparada: %s", log_prefix, wt_name, ready)
             req_conf = is_confirmed(wt_name)
@@ -164,7 +164,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 "id": _new_tool_id(),
                 "name": "confirm_tool",
                 "args": payload_args,
-            }, missing
+            }, ask_spec
 
         # -----------------------------------------------------------------
         # Procesa confirm_tool entrante o pendiente
@@ -189,7 +189,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             if pending.get("tool"):
                 if pending.get("tool") == call["args"].get("tool"):
                     logger.info(f"{log_prefix}:wt from pending  2: {reason}")
-                    nd, missing = _get_new_decission(wt_name, wt_args, state, id,reason)
+                    nd, ask_spec = _get_new_decission(wt_name, wt_args, state, id,reason)
                     return nd
                 else:
                     wtarg2 = deepcopy(wt_args)
@@ -205,12 +205,12 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                         "args": args_payload,
                     }
 
-            nd, missing = _get_new_decission(wt_name, wt_args, state, id,reason)
+            nd, ask_spec = _get_new_decission(wt_name, wt_args, state, id,reason)
             if wt_name == pending.get("tool"):
                 if nd["decision"] in ("confirm", "yes", "no"):
-                    set_pending_confirm(state, wt_name, wt_args, missing, reason)
+                    set_pending_confirm(state, wt_name, wt_args, ask_spec, reason)
                 else:
-                    set_pending_collecting(state, wt_name, wt_args, missing, reason)
+                    set_pending_collecting(state, wt_name, wt_args, ask_spec, reason)
             return nd
 
         # -----------------------------------------------------------------
@@ -307,7 +307,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             write_seen = True
             reason = _extract_why(call.get("why"))
-            res, missing = _get_new_decission(name, raw_args, state, call.get("id"),reason)
+            res, ask_spec = _get_new_decission(name, raw_args, state, call.get("id"),reason)
             if res:
                 logger.info(f"{log_prefix}: TOOL WRITE guiada: {name} con args={raw_args}")
                 gated.append(res)

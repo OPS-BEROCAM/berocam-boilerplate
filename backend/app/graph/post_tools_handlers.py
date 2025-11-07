@@ -74,17 +74,6 @@ def _ret(flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     return {"flags": list(flags or []), "refs": dict(refs or {})}
 
 
-def _capture_missing(refs: Dict[str, Any], kind: str, payload: Dict[str, Any]) -> None:
-    """
-    Guarda en refs tanto la lista de campos faltantes como un mensaje guiado para el LLM.
-    kind ∈ {"cliente","direccion","orden"}.
-    """
-    missing = payload.get("missing")
-    message = payload.get("message")
-    if missing:
-        refs[f"missing_{kind}"] = missing
-    if message:
-        refs[f"ask_{kind}_message"] = message
 
 
 def _after_status(flags: List[str], refs: Dict[str, Any], status: str) -> None:

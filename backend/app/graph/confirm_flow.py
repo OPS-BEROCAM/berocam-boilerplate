@@ -42,7 +42,7 @@ def set_pending_collecting(state: Dict, tool: str, args: Dict[str, Any],
         "stage": "collecting",
         "tool": tool,
         "args": canon(args),
-        "missing": list(missing),
+        "ask_spec": list(missing),
         "why":reason,
         "ts": datetime.now(timezone.utc).isoformat(),
         **({"summary": summary} if summary else {}),
@@ -171,13 +171,13 @@ class ValidationOutcome:
 
 def validate_args_unified(tool_obj: Any, args: Dict[str, Any], state: Dict) -> ValidationOutcome:
     """
-     
-    2) Valida con Pydantic (v2)
-    3) Distingue:
-       - missing: faltan requeridos
-       - business_rule: errores sin 'loc' clara o __root__ (p.ej. @model_validator)
-       - invalid: errores de campo (tipos, formatos, @field_validator)
-    4) Sugiere campos a pedir (missing o inválidos, o vacíos)
+    Valida argumentos de una tool con Pydantic (v2 preferente, v1 fallback).
+    Clasifica errores en:
+      - missing: faltan requeridos
+      - invalid: errores de campo (tipos, formatos, @field_validator)
+      - business_rule: errores sin 'loc' clara o __root__ (@model_validator / validaciones de modelo)
+    Genera una lista unificada de campos a pedir (suggest_fields): missing + invalid;
+    si no hubiera ninguno, propone vacíos candidatos.
     """
     out = {**(args or {})}
     filled = canon(out)
@@ -185,62 +185,157 @@ def validate_args_unified(tool_obj: Any, args: Dict[str, Any], state: Dict) -> V
     if not schema:
         return ValidationOutcome(True, "ok", [], [], canon(filled))
 
-    # ---- v2 preferente ALCHEMY----
+    # Inyecta refs si tu modelo los admite (o los ignorará si Extra.allow)
+    refs = state.get("refs") or {}
+    filled["refs"] = refs
+
+    # ---------- Pydantic v2 (preferente) ----------
     try:
-        refs = state.get("refs") or {}
-        filled["refs"]= refs
-        obj = schema.model_validate(filled)                 # type: ignore[attr-defined]
+        obj = schema.model_validate(filled)  # type: ignore[attr-defined]
+        # OK -> salida normalizada con model_dump (v2)
         return ValidationOutcome(True, "ok", [], [], obj.model_dump())  # type: ignore[attr-defined]
-    except AttributeError:
-        pass
     except ValidationError as e:
+        # Procesar errores v2
+        errs = e.errors()
         missing: List[str] = []
         invalid_fields: List[str] = []
-        for err in e.errors():
+        for err in errs:
             t = (err.get("type") or "").lower()
             msg = (err.get("msg") or "")
             loc_tup = err.get("loc")
             loc = ".".join(map(str, loc_tup)) if loc_tup else ""
             if "missing" in t or "field required" in msg.lower():
-                if loc: missing.append(loc)
+                if loc:
+                    missing.append(loc)
             else:
-                if loc: invalid_fields.append(loc)
-        if missing:
-            return ValidationOutcome(False, "missing", sorted(set(missing)), [], canon(filled))
-        is_business = any(not err.get("loc") or err.get("loc")==("__root__",) for err in e.errors())
-        message = "; ".join(filter(None, [(err.get("msg") or "").strip() for err in e.errors()])) or None
+                if loc:
+                    invalid_fields.append(loc)
+
+        is_business = any(not er.get("loc") or er.get("loc") == ("__root__",) for er in errs)
+        message = "; ".join(filter(None, [(er.get("msg") or "").strip() for er in errs])) or None
+
         fields_meta = extract_field_meta(schema)
-        empty_candidates = [f for f in fields_meta.keys()
-                            if f != "_model" and (filled.get(f) in (None, "", []))]
-        suggest = sorted(set(invalid_fields)) or empty_candidates
-        return ValidationOutcome(False, "business_rule" if is_business else "invalid",
-                                 [], suggest, canon(filled), message)
+        empty_candidates = [
+            f for f in fields_meta.keys()
+            if f != "_model" and (filled.get(f) in (None, "", []))
+        ]
+
+        # Lista unificada (missing + invalid) o vacíos si ninguno
+        unified = sorted(set(missing + invalid_fields)) or empty_candidates
+
+        # Prioridad de la razón principal
+        reason = "missing" if missing else ("business_rule" if is_business else "invalid")
+
+        return ValidationOutcome(False, reason, sorted(set(missing)), unified, canon(filled), message)
+
+    except AttributeError:
+        # ---------- Fallback Pydantic v1 ----------
+        try:
+            obj = schema(**filled)  # v1
+            args_dump = obj.dict() if hasattr(obj, "dict") else getattr(obj, "model_dump")()
+            return ValidationOutcome(True, "ok", [], [], args_dump)
+        except ValidationError as e:
+            # Procesar errores v1 con la misma lógica
+            errs = e.errors()
+            missing: List[str] = []
+            invalid_fields: List[str] = []
+            for err in errs:
+                t = (err.get("type") or "").lower()
+                msg = (err.get("msg") or "")
+                loc_tup = err.get("loc")
+                loc = ".".join(map(str, loc_tup)) if loc_tup else ""
+                if "missing" in t or "field required" in msg.lower():
+                    if loc:
+                        missing.append(loc)
+                else:
+                    if loc:
+                        invalid_fields.append(loc)
+
+            is_business = any(not er.get("loc") or er.get("loc") == ("__root__",) for er in errs)
+            message = "; ".join(filter(None, [(er.get("msg") or "").strip() for er in errs])) or None
+
+            fields_meta = extract_field_meta(schema)
+            empty_candidates = [
+                f for f in fields_meta.keys()
+                if f != "_model" and (filled.get(f) in (None, "", []))
+            ]
+
+            unified = sorted(set(missing + invalid_fields)) or empty_candidates
+            reason = "missing" if missing else ("business_rule" if is_business else "invalid")
+
+            return ValidationOutcome(False, reason, sorted(set(missing)), unified, canon(filled), message)
 
     
 
 # ========== Ask-spec y resumen (genérico, por metadatos) ==========
-def build_ask_spec_from_schema(tool_obj: Any, fields_to_ask: List[str], state: Dict) -> List[Dict[str, Any]]:
+from typing import Any, Dict, List, Union
+from dataclasses import is_dataclass
+
+def build_ask_spec_from_schema(
+    tool_obj: Any,
+    fields_or_outcome: Union[List[str], "ValidationOutcome"],
+    state: Dict
+) -> List[Dict[str, Any]]:
     """
-    Genera especificación de preguntas para los campos indicados:
+    Genera especificación de preguntas para los campos indicados o derivados de un ValidationOutcome:
       [{field, label, ask, format, choices?}] usando metadatos del schema.
+
+    Admite:
+      - lista de campos -> comportamiento original
+      - ValidationOutcome -> unifica missing/invalid/business_rule en una sola lista
     """
     schema_cls = tool_args_schema(tool_obj)
-    fields = extract_field_meta(schema_cls)
+    fields_meta = extract_field_meta(schema_cls)
     spec: List[Dict[str, Any]] = []
+
+    # ---- Detección automática de ValidationOutcome ----
+    if is_dataclass(fields_or_outcome) and getattr(fields_or_outcome, "reason", None):
+        outcome = fields_or_outcome
+        fields_to_ask: List[str] = []
+        seen = set()
+
+        def push(xs):
+            for x in xs or []:
+                if x and x not in seen:
+                    fields_to_ask.append(x)
+                    seen.add(x)
+
+        # a) missing primero
+        push(outcome.missing)
+        # b) luego invalid (suggest_fields)
+        push(outcome.suggest_fields)
+
+        # c) si business_rule y aún vacío → busca vacíos o grupos dependientes
+        if outcome.reason == "business_rule" and not fields_to_ask:
+            empty = [
+                f for f in fields_meta.keys()
+                if f != "_model" and (outcome.args_norm.get(f) in (None, "", []))
+            ]
+            push(empty)
+
+        fields_to_ask = sorted(fields_to_ask)
+    else:
+        # Caso original: se le pasa directamente una lista de campos
+        fields_to_ask = fields_or_outcome
+
+    # ---- Construcción de la ask-spec ----
     for fname in fields_to_ask:
-        fmeta = fields.get(fname, {})
+        fmeta = fields_meta.get(fname, {})
         title = fmeta.get("title") or fname
         extras = fmeta.get("extras", {})
+
         item: Dict[str, Any] = {
             "field": fname,
             "label": extras.get("label") or title,
             "ask": extras.get("ask") or f"¿{title}?",
             "format": extras.get("format"),  # date, time, email, uuid...
         }
+
         # enum estático
         enum_vals = fmeta.get("enum")
         if enum_vals:
             item["choices"] = [{"id": str(v), "label": str(v)} for v in enum_vals[:8]]
+
         # choices dinámicos
         cref = extras.get("choices_ref")
         if cref:
@@ -259,8 +354,11 @@ def build_ask_spec_from_schema(tool_obj: Any, fields_to_ask: List[str], state: D
                         choices.append({"id": str(o), "label": str(o)})
                 if choices:
                     item["choices"] = choices
+
         spec.append(item)
+
     return spec
+
 
 def summarize_from_schema(tool_obj: Any, args: Dict[str, Any]) -> str:
     """
