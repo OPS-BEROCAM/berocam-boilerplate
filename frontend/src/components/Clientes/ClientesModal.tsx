@@ -22,6 +22,8 @@ import {
 import type { ClienteCreate, ClienteUpdate, ClienteOut } from "@/client"
 import { useQueryClient } from "@tanstack/react-query"
 import { toaster } from "@/components/ui/toaster"
+import { parsePhoneNumberFromString } from "libphonenumber-js"
+import { PhoneField } from "@/components/ui/PhoneField"
 
 // -----------------------------
 // Utilidades de normalización
@@ -37,53 +39,76 @@ function getDefaultDocument(tipo: "persona" | "empresa") {
 }
 
 // -----------------------------
-// Zod schema (sin deprecated)
+// Zod schema
 // -----------------------------
-const schema = z.object({
-  factura_oficial: z.boolean().optional(), // Switch devuelve boolean, no usamos coerce
-  tipo_cliente: z.enum(["persona", "empresa"]),
-  tipo_documento: z.string().optional(),
-  numero_documento: z.string().optional(),
+const schema = z
+  .object({
+    factura_oficial: z.boolean().optional(),
+    tipo_cliente: z.enum(["persona", "empresa"]),
+    tipo_documento: z.string().optional(),
+    numero_documento: z.string().optional(),
 
-  nacionalidad: z.string().optional(),
-  nombre: z.string().min(1, "Campo requerido"),
-  apellido_1: z.string().optional(),
-  apellido_2: z.string().optional(),
-  sexo: z.string().optional(),
+    nacionalidad: z.string().optional(),
+    nombre: z.string().min(1, "Campo requerido"),
+    apellido_1: z.string().optional(),
+    apellido_2: z.string().optional(),
+    sexo: z.string().optional(),
 
-  // opcionales "puros" (normalizamos en el register/setValueAs y en el payload)
-  fecha_nacimiento: z.string().optional(),
-  telefono: z.string().optional(), // <- TELÉFONO NO OBLIGATORIO
+    fecha_nacimiento: z.string().optional(),
+    telefono: z.string().optional(), // opcional
 
-  email: z.string().email(),
-}).superRefine((val, ctx) => {
-  if (val.factura_oficial) {
-    if (!val.tipo_documento?.trim()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["tipo_documento"],
-        message: "Requerido si se emite factura oficial",
-      })
+    email: z.string().email("Email no válido"),
+  })
+  .superRefine((val, ctx) => {
+    // Reglas de factura oficial
+    if (val.factura_oficial) {
+      if (!val.tipo_documento?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["tipo_documento"],
+          message: "Requerido si se emite factura oficial",
+        })
+      }
+      if (!val.numero_documento?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["numero_documento"],
+          message: "Requerido si se emite factura oficial",
+        })
+      }
+      if (
+        val.tipo_cliente === "empresa" &&
+        (val.tipo_documento ?? "").toLowerCase() !== "rnc"
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["tipo_documento"],
+          message: "Para facturar a empresa el documento debe ser RNC",
+        })
+      }
     }
-    if (!val.numero_documento?.trim()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["numero_documento"],
-        message: "Requerido si se emite factura oficial",
-      })
+
+    // Validación de teléfono (opcional, pero si viene, que sea válido)
+    if (val.telefono && val.telefono.trim() !== "") {
+      const raw = val.telefono.trim()
+      try {
+        const phone = parsePhoneNumberFromString(raw)
+        if (!phone || !phone.isValid()) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["telefono"],
+            message: "Número de teléfono no válido",
+          })
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["telefono"],
+          message: "Número de teléfono no válido",
+        })
+      }
     }
-    if (
-      val.tipo_cliente === "empresa" &&
-      (val.tipo_documento ?? "").toLowerCase() !== "rnc"
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["tipo_documento"],
-        message: "Para facturar a empresa el documento debe ser RNC",
-      })
-    }
-  }
-})
+  })
 
 type FormValues = z.infer<typeof schema>
 
@@ -134,7 +159,7 @@ export function ClienteModal({
             getDefaultDocument((initialData.tipo_cliente as any) ?? "persona"),
           numero_documento: initialData.numero_documento ?? "",
           nombre: initialData.nombre ?? "",
-          telefono: initialData.telefono ?? undefined, // opcional
+          telefono: initialData.telefono ?? undefined,
           email: initialData.email ?? "",
           nacionalidad: initialData.nacionalidad ?? "",
           apellido_1: initialData.apellido_1 ?? "",
@@ -142,7 +167,7 @@ export function ClienteModal({
           sexo: initialData.sexo ?? "",
           fecha_nacimiento: initialData.fecha_nacimiento
             ? new Date(initialData.fecha_nacimiento).toISOString().split("T")[0]
-            : undefined, // opcional real
+            : undefined,
         }
       : {
           factura_oficial: false,
@@ -150,13 +175,13 @@ export function ClienteModal({
           tipo_documento: "cédula",
           numero_documento: "",
           nombre: "",
-          telefono: undefined, // opcional
+          telefono: undefined,
           email: "",
           nacionalidad: "",
           apellido_1: "",
           apellido_2: "",
           sexo: "",
-          fecha_nacimiento: undefined, // opcional real
+          fecha_nacimiento: undefined,
         },
   })
 
@@ -167,13 +192,14 @@ export function ClienteModal({
     reset,
     setValue,
     getValues,
+    setError,
     formState: { errors, isSubmitting },
   } = form
 
   const tipoCliente = watch("tipo_cliente")
   const facturaObligatoria = watch("factura_oficial")
 
-  // Cambia documento por defecto al cambiar tipo_cliente (sin deprecated)
+  // Cambia documento por defecto al cambiar tipo_cliente
   useEffect(() => {
     const current = getValues("tipo_documento")
     if (tipoCliente === "empresa") {
@@ -244,7 +270,6 @@ export function ClienteModal({
           id: initialData.id,
           fecha_alta: initialData.fecha_alta,
           empresa_id: initialData.empresa_id,
-          // normalización a string|null (evita choques de tipos generados)
           nacionalidad: toStrOrNull(data.nacionalidad),
           apellido_1: toStrOrNull(data.apellido_1),
           apellido_2: toStrOrNull(data.apellido_2),
@@ -258,7 +283,7 @@ export function ClienteModal({
 
         const updated = await ClientesService.clientesActualizarCliente(
           initialData.id,
-          updatePayload
+          updatePayload,
         )
         toaster.create({ type: "success", title: "Cliente actualizado" })
         await queryClient.invalidateQueries({ queryKey: ["clientes"] })
@@ -281,7 +306,8 @@ export function ClienteModal({
         tipo_documento: toStrOrNull(data.tipo_documento),
         numero_documento: toStrOrNull(data.numero_documento),
       }
-      const created = await ClientesService.clientesCrearCliente (createPayload)
+
+      const created = await ClientesService.clientesCrearCliente(createPayload)
 
       if (linkWithUserId) {
         try {
@@ -300,26 +326,68 @@ export function ClienteModal({
       onSaved?.(created as any)
       onClose()
     } catch (error: any) {
-      const rawDetail =
-        error?.body?.detail ??
-        error?.response?.data?.detail ??
-        error?.message ??
-        "Error al guardar cliente"
+  // --- Extraer detalle de error de distintas fuentes posibles ---
+  const rawDetail =
+    error?.body?.detail ??
+    error?.response?.data?.detail ??
+    error?.detail ??
+    error?.message ??
+    "Error al guardar cliente"
 
-      const detail =
-        typeof rawDetail === "string"
-          ? rawDetail
-          : Array.isArray(rawDetail)
-          ? rawDetail.map((d: any) => d?.msg ?? JSON.stringify(d)).join(", ")
-          : JSON.stringify(rawDetail)
+  // --- Si es un array (como devuelve FastAPI 422) ---
+  if (Array.isArray(rawDetail)) {
+    let anyFieldError = false
 
-      toaster.create({
-        type: "error",
-        title: "Error al guardar cliente",
-        description: detail,
-      })
-      console.error(error)
+    for (const err of rawDetail) {
+      const loc = err?.loc ?? err?.location
+      const msg = err?.msg ?? err?.message ?? "Valor no válido"
+
+      if (Array.isArray(loc)) {
+        // Ej: ["body", "numero_telefono"] o ["body", "cliente", "numero_telefono"]
+        const fieldName =
+          (loc.includes("body")
+            ? loc[loc.length - 1]
+            : loc[1]) ?? loc[loc.length - 1]
+
+        if (fieldName && fieldName in getValues()) {
+          anyFieldError = true
+
+          // --- Mapear códigos del backend a mensajes legibles ---
+          let friendlyMsg = msg
+          if (msg === "PHONE_INVALID") friendlyMsg = "Número de teléfono no válido"
+          else if (msg === "value_error.phone") friendlyMsg = "Formato de teléfono incorrecto"
+
+          // --- Asignar error al campo correspondiente ---
+          setError(fieldName as keyof FormValues, {
+            type: "server",
+            message: friendlyMsg,
+          })
+        }
+      }
     }
+
+    if (anyFieldError) {
+      // Ya mostramos los mensajes bajo cada campo, no hace falta toast genérico
+      return
+    }
+  }
+
+  // --- Si no es un array, fallback: toast genérico ---
+  const detail =
+    typeof rawDetail === "string"
+      ? rawDetail
+      : Array.isArray(rawDetail)
+      ? rawDetail.map((d: any) => d?.msg ?? JSON.stringify(d)).join(", ")
+      : JSON.stringify(rawDetail)
+
+  toaster.create({
+    type: "error",
+    title: "Error al guardar cliente",
+    description: detail,
+  })
+
+  console.error(error)
+}
   }
 
   return (
@@ -328,7 +396,11 @@ export function ClienteModal({
       <Dialog.Positioner>
         <Dialog.Content maxW="6xl" bg="white">
           <Dialog.Header>
-            <Dialog.Title>{initialData ? "Editar Cuenta de facturación" : "Nueva cuenta de facturación"}</Dialog.Title>
+            <Dialog.Title>
+              {initialData
+                ? "Editar Cuenta de facturación"
+                : "Nueva cuenta de facturación"}
+            </Dialog.Title>
           </Dialog.Header>
 
           {!isOpen ? (
@@ -336,9 +408,14 @@ export function ClienteModal({
           ) : (
             <form id="cliente-form" onSubmit={form.handleSubmit(onSubmit)}>
               <Dialog.Body>
-                {/* Deshabilitamos todo mientras se envía */}
-                <fieldset disabled={isSubmitting} style={{ border: 0, padding: 0, margin: 0 }}>
-                  <Grid templateColumns={{ base: "1fr", md: "repeat(3, 1fr)" }} gap={4}>
+                <fieldset
+                  disabled={isSubmitting}
+                  style={{ border: 0, padding: 0, margin: 0 }}
+                >
+                  <Grid
+                    templateColumns={{ base: "1fr", md: "repeat(3, 1fr)" }}
+                    gap={4}
+                  >
                     {/* Tipo cliente */}
                     <Field.Root invalid={!!errors.tipo_cliente}>
                       <Field.Label>Tipo de cliente</Field.Label>
@@ -348,7 +425,9 @@ export function ClienteModal({
                         render={({ field }) => (
                           <Select.Root
                             value={field.value ? [field.value] : []}
-                            onValueChange={({ value }) => field.onChange(value[0] || "")}
+                            onValueChange={({ value }) =>
+                              field.onChange(value[0] || "")
+                            }
                             onInteractOutside={() => field.onBlur()}
                             collection={tipoClienteOptions}
                           >
@@ -374,7 +453,9 @@ export function ClienteModal({
                           </Select.Root>
                         )}
                       />
-                      <Field.ErrorText>{errors.tipo_cliente?.message}</Field.ErrorText>
+                      <Field.ErrorText>
+                        {errors.tipo_cliente?.message}
+                      </Field.ErrorText>
                     </Field.Root>
 
                     {/* Tipo documento */}
@@ -391,7 +472,9 @@ export function ClienteModal({
                           return (
                             <Select.Root
                               value={field.value ? [field.value] : []}
-                              onValueChange={({ value }) => field.onChange(value[0] || "")}
+                              onValueChange={({ value }) =>
+                                field.onChange(value[0] || "")
+                              }
                               onInteractOutside={() => field.onBlur()}
                               collection={docs}
                             >
@@ -418,7 +501,9 @@ export function ClienteModal({
                           )
                         }}
                       />
-                      <Field.ErrorText>{errors.tipo_documento?.message}</Field.ErrorText>
+                      <Field.ErrorText>
+                        {errors.tipo_documento?.message}
+                      </Field.ErrorText>
                     </Field.Root>
 
                     {/* Número de documento */}
@@ -427,13 +512,17 @@ export function ClienteModal({
                       <Input
                         {...register("numero_documento", {
                           setValueAs: (v) =>
-                            typeof v === "string" && v.trim() === "" ? undefined : v,
+                            typeof v === "string" && v.trim() === ""
+                              ? undefined
+                              : v,
                         })}
                       />
-                      <Field.ErrorText>{errors.numero_documento?.message}</Field.ErrorText>
+                      <Field.ErrorText>
+                        {errors.numero_documento?.message}
+                      </Field.ErrorText>
                     </Field.Root>
 
-                    {/* Factura oficial obligatoria */}
+                    {/* Factura oficial */}
                     <Field.Root>
                       <Field.Label>Factura oficial</Field.Label>
                       <Controller
@@ -443,7 +532,9 @@ export function ClienteModal({
                           <Switch.Root
                             checked={!!field.value}
                             onCheckedChange={(v: any) =>
-                              field.onChange(typeof v === "boolean" ? v : v?.checked)
+                              field.onChange(
+                                typeof v === "boolean" ? v : v?.checked,
+                              )
                             }
                             onBlur={field.onBlur}
                           >
@@ -456,27 +547,34 @@ export function ClienteModal({
                         )}
                       />
                       <Field.HelperText>
-                        Si está activado, tipo y número de documento serán obligatorios.
+                        Si está activado, tipo y número de documento serán
+                        obligatorios.
                       </Field.HelperText>
                     </Field.Root>
 
-                    {/* Resto de datos */}
+                    {/* Nacionalidad */}
                     <Field.Root>
                       <Field.Label>Nacionalidad</Field.Label>
                       <Input
                         {...register("nacionalidad", {
                           setValueAs: (v) =>
-                            typeof v === "string" && v.trim() === "" ? undefined : v,
+                            typeof v === "string" && v.trim() === ""
+                              ? undefined
+                              : v,
                         })}
                       />
                     </Field.Root>
 
+                    {/* Nombre */}
                     <Field.Root invalid={!!errors.nombre}>
                       <Field.Label>Nombre</Field.Label>
                       <Input {...register("nombre")} />
-                      <Field.ErrorText>{errors.nombre?.message}</Field.ErrorText>
+                      <Field.ErrorText>
+                        {errors.nombre?.message}
+                      </Field.ErrorText>
                     </Field.Root>
 
+                    {/* Campos solo para persona */}
                     {(watch("tipo_cliente") as any) === "persona" && (
                       <>
                         <Field.Root>
@@ -484,7 +582,9 @@ export function ClienteModal({
                           <Input
                             {...register("apellido_1", {
                               setValueAs: (v) =>
-                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                                typeof v === "string" && v.trim() === ""
+                                  ? undefined
+                                  : v,
                             })}
                           />
                         </Field.Root>
@@ -493,7 +593,9 @@ export function ClienteModal({
                           <Input
                             {...register("apellido_2", {
                               setValueAs: (v) =>
-                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                                typeof v === "string" && v.trim() === ""
+                                  ? undefined
+                                  : v,
                             })}
                           />
                         </Field.Root>
@@ -503,38 +605,43 @@ export function ClienteModal({
                           <Input
                             {...register("sexo", {
                               setValueAs: (v) =>
-                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                                typeof v === "string" && v.trim() === ""
+                                  ? undefined
+                                  : v,
                             })}
                           />
                         </Field.Root>
+
                         <Field.Root>
                           <Field.Label>Fecha de nacimiento</Field.Label>
                           <Input
                             type="date"
                             {...register("fecha_nacimiento", {
                               setValueAs: (v) =>
-                                typeof v === "string" && v.trim() === "" ? undefined : v,
+                                typeof v === "string" && v.trim() === ""
+                                  ? undefined
+                                  : v,
                             })}
                           />
                         </Field.Root>
                       </>
                     )}
 
-                    <Field.Root invalid={!!errors.telefono}>
-                      <Field.Label>Teléfono</Field.Label>
-                      <Input
-                        {...register("telefono", {
-                          setValueAs: (v) =>
-                            typeof v === "string" && v.trim() === "" ? undefined : v,
-                        })}
-                      />
-                      <Field.ErrorText>{errors.telefono?.message}</Field.ErrorText>
-                    </Field.Root>
+                    {/* Teléfono (componente reutilizable con banderas + búsqueda) */}
+                    <PhoneField
+                      control={control}
+                      name="telefono"
+                      label="Teléfono"
+                      defaultCountry="do" // RD por defecto
+                    />
 
+                    {/* Email */}
                     <Field.Root invalid={!!errors.email}>
                       <Field.Label>Email</Field.Label>
                       <Input {...register("email")} />
-                      <Field.ErrorText>{errors.email?.message}</Field.ErrorText>
+                      <Field.ErrorText>
+                        {errors.email?.message}
+                      </Field.ErrorText>
                     </Field.Root>
                   </Grid>
                 </fieldset>
@@ -542,7 +649,11 @@ export function ClienteModal({
 
               <Dialog.Footer>
                 <Flex w="100%" justify="flex-end" gap={2}>
-                  <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+                  <Button
+                    variant="outline"
+                    onClick={onClose}
+                    disabled={isSubmitting}
+                  >
                     Cancelar
                   </Button>
                   <Button

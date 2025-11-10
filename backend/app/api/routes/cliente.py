@@ -4,6 +4,12 @@ from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
 from sqlalchemy.exc import SQLAlchemyError,IntegrityError
+from app.utils.phone  import normalize_phone_for_storage
+
+from app.utils.phone import (
+    normalize_phone_for_storage,
+    PhoneNumberError,
+)
 
 from app.api.deps import get_empresa_actual, get_db
 from app.models.empresa import Empresa
@@ -61,10 +67,33 @@ def crear_cliente(
     # Verificación por documento
     existente = crud_cliente.get_by_doc(db, cliente_in.numero_documento, empresa.id)
     if existente:
-        raise HTTPException(status_code=409, detail="Ya existe un cliente con ese documento")
+        raise HTTPException(
+            status_code=409,
+            detail="Ya existe un cliente con ese documento",
+        )
 
     if not empresa:
         raise HTTPException(status_code=404, detail="Empresa no encontrada")
+
+    # --- TELÉFONO: normalizar / validar con tus helpers ---
+    if cliente_in.telefono is not None:
+        try:
+            cliente_in.telefono = normalize_phone_for_storage(
+                cliente_in.telefono,
+                default_region="DO",  # o empresa.pais si algún día lo tienes
+            )
+        except PhoneNumberError:
+            # devolvemos 422 con formato "tipo FastAPI" para enganchar en el front
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=[
+                    {
+                        "loc": ["body", "telefono"],
+                        "msg": "PHONE_INVALID",
+                        "type": "value_error.phone",
+                    }
+                ],
+            )
 
     return crud_cliente.create(db, cliente_in, empresa.id)
 
@@ -99,7 +128,25 @@ def actualizar_cliente(
     #     cliente_in.tipo_documento = None
     #     cliente_in.numero_documento = None
     # Queremos permitir guardar identificadores aunque no facture.
-
+        # --- TELÉFONO: solo si viene en el payload ---
+    if "telefono" in incoming:
+        try:
+            cliente_in.telefono = normalize_phone_for_storage(
+                cliente_in.telefono,
+                default_region="DO",
+            )
+        except PhoneNumberError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=[
+                    {
+                        "loc": ["body", "telefono"],
+                        "msg": "PHONE_INVALID",
+                        "type": "value_error.phone",
+                    }
+                ],
+            )
+        
     # --- DUPLICADOS: solo si viene numero_documento (no nulo/ vacío) ---
     if cliente_in.numero_documento:
         existente = crud_cliente.get_by_doc(
@@ -164,8 +211,30 @@ def crear_cliente_con_contacto(
         if existente:
             raise HTTPException(status_code=409, detail="Ya existe un cliente con ese documento")
 
+
+                # --- TELÉFONO: normalizar antes de crear ClienteCreate ---
+        telefono_normalizado = None
+        if datos.telefono is not None:  # si el schema ClienteConContactoCreate lo incluye
+            try:
+                telefono_normalizado = normalize_phone_for_storage(datos.telefono)
+            except PhoneNumberError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=[
+                        {
+                            "loc": ["body", "telefono"],
+                            "msg": "PHONE_INVALID",
+                            "type": "value_error.phone",
+                        }
+                    ],
+                )
+
         # Crear cliente
         datos_sin_user = datos.model_dump(exclude={"user_id"})
+        
+        if "telefono" in datos_sin_user:
+            datos_sin_user["telefono"] = telefono_normalizado
+
         cliente_in = ClienteCreate(**datos_sin_user)
         cliente = crud_cliente.create(db, cliente_in, empresa.id)
 

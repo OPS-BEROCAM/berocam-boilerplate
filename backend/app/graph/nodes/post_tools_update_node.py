@@ -205,6 +205,7 @@ def _pt_confirm_tool(
     refs: Dict[str, Any],
     payload: Dict[str, Any],
     pending_tool_calls: List[Dict[str, Any]],
+    message: str="",
 ) -> tuple[List[str], Dict[str, Any], List[Dict[str, Any]]]:
     """
     Manejo genérico de confirm_tool SIN particularidades por tipo de herramienta.
@@ -232,6 +233,8 @@ def _pt_confirm_tool(
              "args": canon(deepcopy(args)),
              "why":why
         }
+        if message:
+            refs["pending_info"]["message"] = message
     elif st == "cancelled":
         refs["pending_info"] = None
         flags = _clean_flags_after_confirm(flags)
@@ -245,6 +248,8 @@ def _pt_confirm_tool(
              "why":why
       
         }
+        if message:
+            refs["pending_info"]["message"] = message
         if not "needs_confirmation" in flags:
             flags.append("needs_confirmation")
 
@@ -257,6 +262,8 @@ def _pt_confirm_tool(
              "why":why
       
         }
+        if message:
+            refs["pending_info"]["message"] = message
         if not "needs_confirmation" in flags:
             flags.append("needs_confirmation")
     elif st == "error":

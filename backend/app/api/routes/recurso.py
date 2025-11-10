@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
@@ -11,7 +11,43 @@ from app.schemas.recurso_disponibilidad import (
 from app.api.deps import get_db, get_empresa_actual
 from app import crud
 
+from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
+
 router = APIRouter(prefix="/recursos", tags=["recursos"])
+
+PHONE_FIELD = "telefono"
+DEFAULT_PHONE_REGION = "DO"
+
+
+def _normalize_recurso_phone_or_422(recurso_obj):
+  """
+  Lee recurso_obj.telefono, lo normaliza para almacenamiento y,
+  si es inválido, lanza HTTPException 422 con loc=["body","telefono"].
+  """
+  raw_phone = getattr(recurso_obj, PHONE_FIELD, None)
+
+  # Si no viene nada, no hacemos nada (se guardará como None)
+  if raw_phone is None:
+      return
+
+  try:
+      normalized = normalize_phone_for_storage(
+          raw_phone,
+          default_region=DEFAULT_PHONE_REGION,
+      )
+      setattr(recurso_obj, PHONE_FIELD, normalized)
+  except PhoneNumberError:
+      raise HTTPException(
+          status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+          detail=[
+              {
+                  "loc": ["body", PHONE_FIELD],
+                  "msg": "PHONE_INVALID",
+                  "type": "value_error.phone",
+              }
+          ],
+      )
+
 
 # GET /recursos
 @router.get("/", response_model=List[RecursoRead])
@@ -21,6 +57,7 @@ def listar_recursos(
 ):
     return crud.crud_recurso.get_by_empresa(db, empresa.id)
 
+
 # POST /recursos
 @router.post("/", response_model=RecursoRead)
 def crear_recurso(
@@ -28,8 +65,12 @@ def crear_recurso(
     db: Session = Depends(get_db),
     empresa = Depends(get_empresa_actual)
 ):
+    # Normalizar teléfono (si viene) antes de crear
+    _normalize_recurso_phone_or_422(recurso_in)
+
     # Ignoramos el empresa_id que venga en el body, lo sobrescribimos
     return crud.crud_recurso.create(db, obj_in=recurso_in, empresa_id=empresa.id)
+
 
 # GET /recursos/{recurso_id}
 @router.get("/{recurso_id}", response_model=RecursoRead)
@@ -43,6 +84,7 @@ def obtener_recurso(
         raise HTTPException(status_code=404, detail="Recurso no encontrado")
     return recurso
 
+
 # PUT /recursos/{recurso_id}
 @router.put("/{recurso_id}", response_model=RecursoRead)
 def actualizar_recurso(
@@ -54,7 +96,12 @@ def actualizar_recurso(
     recurso = crud.crud_recurso.get(db, recurso_id)
     if recurso is None or recurso.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Recurso no encontrado")
+
+    # Normalizar teléfono (solo si viene en el payload)
+    _normalize_recurso_phone_or_422(recurso_in)
+
     return crud.crud_recurso.update(db, db_obj=recurso, obj_in=recurso_in)
+
 
 # DELETE /recursos/{recurso_id}
 @router.delete("/{recurso_id}")
@@ -84,6 +131,7 @@ def listar_disponibilidad_recurso(
         raise HTTPException(status_code=404, detail="Recurso no encontrado")
     return crud.crud_recurso_disponibilidad.list_by_recurso(db, recurso_id)
 
+
 # PUT /recursos/{recurso_id}/disponibilidad
 @router.put("/{recurso_id}/disponibilidad", response_model=List[RecursoDisponibilidadRead])
 def upsert_disponibilidad_recurso(
@@ -107,3 +155,4 @@ def upsert_disponibilidad_recurso(
     return crud.crud_recurso_disponibilidad.upsert_bulk(
         db=db, empresa_id=empresa.id, recurso_id=recurso_id, items=body.items
     )
+

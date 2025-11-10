@@ -33,6 +33,41 @@ from app.crud import get_default_role, create_user as crud_create_user
 
 router = APIRouter(prefix="/users", tags=["users"])
 
+from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
+from fastapi import status
+
+PHONE_FIELD = "telefono_contacto"
+DEFAULT_PHONE_REGION = "ES"  # República Dominicana
+
+def _normalize_user_phone_or_422(user_obj):
+    """
+    Lee user_obj.telefono_contacto, lo normaliza para almacenamiento
+    y, si es inválido, lanza HTTPException 422 con loc=["body", "telefono_contacto"].
+    """
+    raw_phone = getattr(user_obj, PHONE_FIELD, None)
+
+    # Si no viene nada, dejamos None
+    if raw_phone is None:
+        return
+
+    try:
+        normalized = normalize_phone_for_storage(
+            raw_phone,
+            default_region=DEFAULT_PHONE_REGION,
+        )
+        setattr(user_obj, PHONE_FIELD, normalized)
+    except PhoneNumberError:
+        # Formato tipo FastAPI para que el front pueda mapearlo a setError
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=[
+                {
+                    "loc": ["body", PHONE_FIELD],
+                    "msg": "PHONE_INVALID",
+                    "type": "value_error.phone",
+                }
+            ],
+        )
 
 # ---------------------------------------------------------------------
 # LISTAR USUARIOS (permite operador; filtra según rol)
@@ -110,6 +145,7 @@ def read_users(
                 apellido_1=u.apellido_1,
                 apellido_2=u.apellido_2,
                 nombre=u.nombre,
+                telefono_contacto=u.telefono_contacto,
                 dominio=empresa.dominio if empresa else None,
             )
             for u in users
@@ -128,7 +164,8 @@ def create_user(
     user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
     if user:
         raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
-     
+    
+    _normalize_user_phone_or_422(user_in)
     db_obj = crud_create_user(session=session,user_create=user_in,empresa_id=empresa.id)
     #session.add(db_obj)
     session.commit()
@@ -153,6 +190,7 @@ def update_user_me(
         existing_user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=current_user.empresa_id)
         if existing_user and existing_user.id != current_user.id:
             raise HTTPException(status_code=409, detail="Ya existe un usuario con este correo")
+    _normalize_user_phone_or_422(user_in)
     user_data = user_in.model_dump(exclude_unset=True)
     for key, value in user_data.items():
         setattr(current_user, key, value)
@@ -193,6 +231,7 @@ def read_user_me(
         nombre=current_user.nombre,
         apellido_1=current_user.apellido_1,
         apellido_2=current_user.apellido_2,
+        telefono_contacto=current_user.telefono_contacto,
         role_name=current_user.role.name if current_user.role else None,
         dominio=current_user.empresa.dominio if current_user.empresa else None,
     )
@@ -221,6 +260,7 @@ def register_user(
         raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
      
     user_in.role_id = get_default_role(session) if get_default_role(session) else None
+    _normalize_user_phone_or_422(user_in)
     db_obj= crud_create_user(session = session, user_create=user_in, empresa_id=empresa.id)
     #session.add(db_obj)
     session.commit()
@@ -276,6 +316,7 @@ def update_user(
             raise HTTPException(status_code=409, detail="Ya existe un usuario con este email")
 
     # 👇 usa el CRUD que ya maneja el hash si viene "password"
+    _normalize_user_phone_or_422(user_in)
     db_user = crud.update_user(session=session, db_user=db_user, user_in=user_in)
     return db_user
 

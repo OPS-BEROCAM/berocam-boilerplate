@@ -3,7 +3,7 @@ import {
   Button,
   Container,
   Flex,
-    Input,
+  Input,
   Text,
 } from "@chakra-ui/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -20,9 +20,14 @@ import useCustomToast from "@/hooks/useCustomToast"
 import { emailPattern, handleError } from "@/utils"
 import { Field } from "../ui/field"
 
-interface UserUpdateForm extends UserUpdateMe {}
+import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
+import { PhoneField } from "@/components/ui/PhoneField"
 
-const UserInformation = () => {   
+interface UserUpdateForm extends UserUpdateMe {
+  telefono_contacto?: string | null
+}
+
+const UserInformation = () => {
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
   const [editMode, setEditMode] = useState(false)
@@ -32,7 +37,11 @@ const UserInformation = () => {
     register,
     handleSubmit,
     reset,
-    formState: { isSubmitting, errors, isDirty },
+    setError,
+    clearErrors,
+    formState: { errors },
+    control,
+    watch,
   } = useForm<UserUpdateForm>({
     mode: "onBlur",
     criteriaMode: "all",
@@ -41,23 +50,32 @@ const UserInformation = () => {
       nombre: "",
       apellido_1: "",
       apellido_2: "",
+      telefono_contacto: "",
     },
   })
 
+  // Para mostrar el valor de teléfono en lectura aunque aún no se haya rehidratado currentUser
+  const telefonoWatch = watch("telefono_contacto")
+
+  // Función auxiliar para hidratar el formulario desde currentUser
+  const hydrateFromCurrentUser = () => {
+    if (!currentUser) return
+    reset({
+      email: currentUser.email || "",
+      nombre: currentUser.nombre || "",
+      apellido_1: currentUser.apellido_1 || "",
+      apellido_2: currentUser.apellido_2 || "",
+      telefono_contacto: (currentUser as any).telefono_contacto || "",
+    })
+    clearErrors("telefono_contacto")
+  }
+
   useEffect(() => {
     if (currentUser) {
-      reset({
-        email: currentUser.email || "",
-        nombre: currentUser.nombre || "",
-        apellido_1: currentUser.apellido_1 || "",
-        apellido_2: currentUser.apellido_2 || "",
-      })
+      hydrateFromCurrentUser()
     }
-  }, [currentUser, reset])
-
-  const toggleEditMode = () => {
-    setEditMode(!editMode)
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser])
 
   const mutation = useMutation({
     mutationFn: (data: UserUpdateMe) =>
@@ -66,122 +84,201 @@ const UserInformation = () => {
         nombre: data.nombre,
         apellido_1: data.apellido_1,
         apellido_2: data.apellido_2,
+        telefono_contacto: (data as any).telefono_contacto,
       }),
     onSuccess: () => {
       showSuccessToast("Usuario actualizado correctamente.")
       setEditMode(false)
     },
-    onError: (err: ApiError) => {
-      handleError(err)
+    onError: (err: ApiError | any) => {
+      const rawDetail: any =
+        err?.body?.detail ??
+        err?.response?.data?.detail ??
+        err?.detail ??
+        err?.message
+
+      let mapped = false
+
+      // Mapeamos errores del backend al campo telefono_contacto si vienen como:
+      // { loc: ["body", "telefono_contacto"], msg: "PHONE_INVALID", ... }
+      if (Array.isArray(rawDetail)) {
+        for (const e of rawDetail) {
+          const loc = e?.loc ?? e?.location
+          const msg = e?.msg ?? e?.message ?? "Valor no válido"
+
+          if (Array.isArray(loc)) {
+            const fieldName = loc[loc.length - 1] as keyof UserUpdateForm
+            if (fieldName === "telefono_contacto") {
+              mapped = true
+              let friendly = msg
+              if (msg === "PHONE_INVALID") {
+                friendly = "Número de teléfono no válido"
+              }
+              setError("telefono_contacto", {
+                type: "server",
+                message: friendly,
+              })
+            }
+          }
+        }
+      }
+
+      if (!mapped) {
+        handleError(err)
+      }
     },
     onSettled: () => {
+      // Refrescamos el currentUser para que en modo lectura se vea el nuevo valor
       queryClient.invalidateQueries({ queryKey: ["currentUser"] })
     },
   })
 
-  const onSubmit: SubmitHandler<UserUpdateForm> = async (data) => {
+  const onSubmit: SubmitHandler<UserUpdateForm> = (data) => {
     mutation.mutate(data)
   }
 
   const onCancel = () => {
-    reset()
-    toggleEditMode()
+    hydrateFromCurrentUser()
+    setEditMode(false)
   }
+
+  // Qué teléfono mostramos en modo lectura:
+  // 1) lo que hay en el form (por si no se ha rehidratado aún),
+  // 2) o lo que viene de currentUser,
+  // 3) o ""
+  const telefonoToShow =
+    telefonoWatch || (currentUser as any)?.telefono_contacto || ""
 
   return (
     <Container maxW="full">
-   
-      <Box
-        w={{ sm: "full", md: "sm" }}
-        as="form"
-        onSubmit={handleSubmit(onSubmit)}
-      >
-        <Flex
-          direction={{ base: "column", md: "row" }}
-          gap={4}
-          mt={4}
-        >
-          <Box flex={1}>
-            <Field label="Nombre">
-              {editMode ? (
-                <Input {...register("nombre")} type="text" size="md" />
-              ) : (
-                <Text py={2}>{currentUser?.nombre || "N/A"}</Text>
-              )}
-            </Field>
-          </Box>
-
-          <Box flex={1}>
-            <Field label="Primer apellido">
-              {editMode ? (
-                <Input {...register("apellido_1")} type="text" size="md" />
-              ) : (
-                <Text py={2}>{currentUser?.apellido_1 || "N/A"}</Text>
-              )}
-            </Field>
-          </Box>
-
-          <Box flex={1}>
-            <Field label="Segundo apellido">
-              {editMode ? (
-                <Input {...register("apellido_2")} type="text" size="md" />
-              ) : (
-                <Text py={2}>{currentUser?.apellido_2 || "N/A"}</Text>
-              )}
-            </Field>
-          </Box>
-        </Flex>
-
-        <Flex
-          direction={{ base: "column", md: "row" }}
-          gap={4}
-          mt={4}
-        >
-
-
-          <Box flex={1}>
-            <Field
-              label="Email"
-              invalid={!!errors.email}
-              errorText={errors.email?.message}
-            >
-              {editMode ? (
-                <Input
-                  {...register("email", {
-                    required: "El correo es obligatorio",
-                    pattern: emailPattern,
-                  })}
-                  type="email"
-                  size="md"
-                />
-              ) : (
-                <Text py={2}>{currentUser?.email || "N/A"}</Text>
-              )}
-            </Field>
-          </Box>
-        </Flex>
-
-        <Flex mt={4} gap={3}>
-          <Button
-            variant="solid"
-            onClick={toggleEditMode}
-            type={editMode ? "button" : "submit"}
-            loading={editMode ? isSubmitting : false}
-            disabled={editMode ? !isDirty : false}
+      <Box w={{ sm: "full", md: "sm" }}>
+        <form onSubmit={handleSubmit(onSubmit)}>
+          {/* Nombre + apellidos en una fila si cabe */}
+          <Flex
+            direction={{ base: "column", md: "row" }}
+            gap={4}
+            mt={4}
           >
-            {editMode ? "Guardar" : "Editar"}
-          </Button>
-          {editMode && (
-            <Button
-              variant="subtle"
-              colorScheme="gray"
-              onClick={onCancel}
-              disabled={isSubmitting}
-            >
-              Cancelar
-            </Button>
-          )}
-        </Flex>
+            <Box flex={1}>
+              <Field label="Nombre">
+                {editMode ? (
+                  <Input {...register("nombre")} type="text" size="md" />
+                ) : (
+                  <Text py={2}>{currentUser?.nombre || "N/A"}</Text>
+                )}
+              </Field>
+            </Box>
+
+            <Box flex={1}>
+              <Field label="Primer apellido">
+                {editMode ? (
+                  <Input {...register("apellido_1")} type="text" size="md" />
+                ) : (
+                  <Text py={2}>{currentUser?.apellido_1 || "N/A"}</Text>
+                )}
+              </Field>
+            </Box>
+
+            <Box flex={1}>
+              <Field label="Segundo apellido">
+                {editMode ? (
+                  <Input {...register("apellido_2")} type="text" size="md" />
+                ) : (
+                  <Text py={2}>{currentUser?.apellido_2 || "N/A"}</Text>
+                )}
+              </Field>
+            </Box>
+          </Flex>
+
+          {/* Teléfono de contacto */}
+          <Flex
+            direction={{ base: "column", md: "row" }}
+            gap={4}
+            mt={4}
+          >
+            <Box flex={1}>
+              {editMode ? (
+                <PhoneField
+                  control={control}
+                  name="telefono_contacto"
+                  label="Teléfono de contacto"
+                  defaultCountry="do"
+                />
+              ) : telefonoToShow ? (
+                <Field label="Teléfono de contacto">
+                  <PhoneDisplay value={telefonoToShow} />
+                </Field>
+              ) : (
+                <Field label="Teléfono de contacto">
+                  <Text py={2}>N/A</Text>
+                </Field>
+              )}
+            </Box>
+          </Flex>
+
+          {/* Email */}
+          <Flex
+            direction={{ base: "column", md: "row" }}
+            gap={4}
+            mt={4}
+          >
+            <Box flex={1}>
+              <Field
+                label="Email"
+                invalid={!!errors.email}
+                errorText={errors.email?.message}
+              >
+                {editMode ? (
+                  <Input
+                    {...register("email", {
+                      required: "El correo es obligatorio",
+                      pattern: emailPattern,
+                    })}
+                    type="email"
+                    size="md"
+                  />
+                ) : (
+                  <Text py={2}>{currentUser?.email || "N/A"}</Text>
+                )}
+              </Field>
+            </Box>
+          </Flex>
+
+          {/* Botones */}
+          <Flex mt={4} gap={3}>
+            {!editMode && (
+              <Button
+                variant="solid"
+                type="button"
+                onClick={() => setEditMode(true)}
+              >
+                Editar
+              </Button>
+            )}
+
+            {editMode && (
+              <>
+                <Button
+                  variant="solid"
+                  type="submit"
+                  loading={mutation.isPending}
+                  disabled={mutation.isPending}
+                >
+                  Guardar
+                </Button>
+                <Button
+                  variant="subtle"
+                  colorScheme="gray"
+                  type="button"
+                  onClick={onCancel}
+                  disabled={mutation.isPending}
+                >
+                  Cancelar
+                </Button>
+              </>
+            )}
+          </Flex>
+        </form>
       </Box>
     </Container>
   )

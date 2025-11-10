@@ -131,7 +131,7 @@ def _route_after_strip(state):
     else:
         if refs.get("runtime_message"):
             logger.info(f"Back to llm tools filtered.")    
-            return "tools"  
+            return "llm"  
         else:        
             logger.info(f"Routing to summary because no tool calls detected.")
     return "tools" if has_calls else "summary"

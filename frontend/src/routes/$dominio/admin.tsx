@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createRoute } from "@tanstack/react-router"
 import { searchSchema } from "@/hooks/usePaginatedNavigate" 
 import { UsersService, type UserPublic } from "@/client"
- 
+
 import AddUser from "@/components/Admin/AddUser"
 import { UserActionsMenu } from "@/components/Common/UserActionsMenu"
 import PendingUsers from "@/components/Pending/PendingUsers"
@@ -22,6 +22,7 @@ import {
 
 import { DominioLayoutRoute } from "./_layout" // ✅ layout padre
 import { usePaginatedNavigate } from "@/hooks/usePaginatedNavigate"
+import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
 
 const PER_PAGE = 10
 
@@ -64,6 +65,7 @@ function UsersTable() {
           <Table.Row>
             <Table.ColumnHeader w="sm">Nombre completo</Table.ColumnHeader>
             <Table.ColumnHeader w="sm">Email</Table.ColumnHeader>
+            <Table.ColumnHeader w="sm">Teléfono</Table.ColumnHeader>
             <Table.ColumnHeader w="sm">Rol</Table.ColumnHeader>
             <Table.ColumnHeader w="sm">Estado</Table.ColumnHeader>
             <Table.ColumnHeader w="sm">Acciones</Table.ColumnHeader>
@@ -73,7 +75,7 @@ function UsersTable() {
           {users?.map((user) => (
             <Table.Row key={user.id} opacity={isPlaceholderData ? 0.5 : 1}>
               <Table.Cell color={!user.full_name ? "gray" : "inherit"}>
-                {user.full_name || "N/A"}
+                {user.full_name || "N/D"}
                 {currentUser?.id === user.id && (
                   <Badge ml="1" colorScheme="teal">
                     You
@@ -82,6 +84,10 @@ function UsersTable() {
               </Table.Cell>
               <Table.Cell truncate maxW="sm">
                 {user.email}
+              </Table.Cell>
+              <Table.Cell truncate maxW="sm">
+                  <PhoneDisplay value={user.telefono_contacto} />
+
               </Table.Cell>
               <Table.Cell>{user.role_name}</Table.Cell>
               <Table.Cell>{user.is_active ? "Active" : "Inactive"}</Table.Cell>

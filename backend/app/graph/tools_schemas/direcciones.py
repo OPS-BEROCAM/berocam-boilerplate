@@ -53,7 +53,7 @@ class CreateDireccionArgs(BaseModel):
         None,
         max_length=120,
         description=(
-            "Etiqueta visible para identificar la dirección (no vacía). "
+            "Etiqueta visible para identificar la dirección (no vacía). La tiene que proporciona el usuario. Si la infieres debes pedir confimración."
             "Úsala para torre, bloque, portal, apartamento, etc. Ej.: 'Casa', 'Torre B · Apto 3A'."
         ),
     )

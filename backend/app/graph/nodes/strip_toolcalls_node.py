@@ -127,11 +127,10 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         # Corrige decisión y crea confirm_tool
         # -----------------------------------------------------------------
-        def _get_new_decission(wt_name, wt_args, state, id, reason):
+        def _get_new_decission(wt_name, wt_args, state, id, reason,message):
             tool = by_name.get(wt_name)
             ready, ask_spec = _check_confirm_readiness(tool, wt_args, state, wt_name)
             d = _decision(call)
-            logger.info("%s: Tool %s - Preparada: %s", log_prefix, wt_name, ready)
             req_conf = is_confirmed(wt_name)
             if req_conf not in {"Runtime", "None", "Tool"}:
                 logger.info(f"{log_prefix}: Inconsistencia en {wt_name} en tipo de confirmación:{req_conf}")
@@ -157,9 +156,10 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 "decision": new_dec,
                 "tool": wt_name,
                 "args": canon(wt_args),
+                "message": message,
                 "why": reason
             }
-
+            logger.info(f"{log_prefix}: New decision for {wt_name} : {new_dec} with args={payload_args} y ask_spec={ask_spec}      ")  
             return {
                 "id": _new_tool_id(),
                 "name": "confirm_tool",
@@ -169,7 +169,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         # Procesa confirm_tool entrante o pendiente
         # -----------------------------------------------------------------
-        def _process_confirm_tool(pending, call, state) -> dict:
+        def _process_confirm_tool(pending, call, state,message) -> dict:
             if pending.get("stage"):
                 wt_name = pending.get("tool")
                 wt_args = pending.get("args")
@@ -185,11 +185,11 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             id = call.get("id")
             
             
-
+            # Si hay pendiente y es la misma herramienta, continuar
             if pending.get("tool"):
                 if pending.get("tool") == call["args"].get("tool"):
                     logger.info(f"{log_prefix}:wt from pending  2: {reason}")
-                    nd, ask_spec = _get_new_decission(wt_name, wt_args, state, id,reason)
+                    nd, ask_spec = _get_new_decission(wt_name, wt_args, state, id,reason,message)
                     return nd
                 else:
                     wtarg2 = deepcopy(wt_args)
@@ -198,20 +198,22 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     args_payload = {"decision": "continue", "args": canon(wtarg2)}
                     if reason:
                         args_payload["why"] = reason
-                     
+                    if message:
+                        args_payload["message"] = message
                     return {
                         "id": _new_tool_id(),
                         "name": "confirm_tool",
                         "args": args_payload,
+                        
                     }
 
-            nd, ask_spec = _get_new_decission(wt_name, wt_args, state, id,reason)
-            if wt_name == pending.get("tool"):
-                if nd["decision"] in ("confirm", "yes", "no"):
+            else:
+                nd, ask_spec = _get_new_decission(wt_name, wt_args, state, id,reason,"")
+                if nd["args"]["decision"] in ("confirm", "yes", "no"):
                     set_pending_confirm(state, wt_name, wt_args, ask_spec, reason)
                 else:
                     set_pending_collecting(state, wt_name, wt_args, ask_spec, reason)
-            return nd
+                return nd
 
         # -----------------------------------------------------------------
         # MAIN BODY
@@ -223,13 +225,14 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         ai: AIMessage = msgs[-1]
         write_seen = False
         ignored_writes: list[dict] = []
-
+        message = ai.content or ""
         allowed_tools, _, _ = get_tools_from_state(state)
         allowed_names: Set[str] = {getattr(t, "name", "") for t in allowed_tools}
         by_name: Dict[str, Any] = {getattr(t, "name", ""): t for t in allowed_tools}
 
-        new_refs = dict(state.get("refs", {}) or {})
+        new_refs = deepcopy(state.get("refs", {}) or {})
         new_flags = list(state.get("flags", []) or [])
+
         pending = get_pending(state) or {}
 
         tcalls = ai.tool_calls or []
@@ -255,7 +258,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             kw = dict(ai.additional_kwargs or {})
             kw.pop("tool_calls", None)
             new_ai = AIMessage(
-                content=ai.content,
+                content="",#ai.content,
                 additional_kwargs=kw,
                 response_metadata=getattr(ai, "response_metadata", None),
                 id=getattr(ai, "id", None),
@@ -284,7 +287,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             if not is_write_tool(tool):
                 if name == "confirm_tool":
                     if call["args"].get("tool") in allowed_names:
-                        result = _process_confirm_tool(pending, call, state)
+                        result = _process_confirm_tool(pending, call, state, message)
                         if result:
                             write_seen = True
                             gated.append(result)
@@ -307,7 +310,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             write_seen = True
             reason = _extract_why(call.get("why"))
-            res, ask_spec = _get_new_decission(name, raw_args, state, call.get("id"),reason)
+            res, ask_spec = _get_new_decission(name, raw_args, state, call.get("id"),reason,"")
             if res:
                 logger.info(f"{log_prefix}: TOOL WRITE guiada: {name} con args={raw_args}")
                 gated.append(res)
@@ -348,7 +351,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         kw = dict(ai.additional_kwargs or {})
         kw.pop("tool_calls", None)
         new_ai = AIMessage(
-            content=ai.content,
+            content="",#ai.content,
             additional_kwargs=kw,
             response_metadata=getattr(ai, "response_metadata", None),
             id=getattr(ai, "id", None),

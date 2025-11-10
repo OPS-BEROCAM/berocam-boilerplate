@@ -334,6 +334,7 @@ def procesar_mensaje_chat(
     """
     # Resolver user_id desde UsuarioCanal
     if current_user:
+        uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id, user_id=current_user.id)
         user_id = current_user.id
     else:
         uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id)

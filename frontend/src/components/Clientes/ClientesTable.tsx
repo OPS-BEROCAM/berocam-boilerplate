@@ -5,7 +5,8 @@ import {
   IconButton,
 } from "@chakra-ui/react"
 
- 
+import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
+
 import { FaEdit as EditIcon, FaTrash as DeleteIcon } from "react-icons/fa"
 
 import { useClientesUsuario } from "@/hooks/useClientesUsuario"
@@ -43,7 +44,7 @@ export function ClientesTable({ onEditarCliente }: ClientesTableProps) {
             </Table.Cell>
             <Table.Cell>{c.numero_documento ?? "—"}</Table.Cell>
             <Table.Cell>{c.email ?? "—"}</Table.Cell>
-            <Table.Cell>{c.telefono ?? "—"}</Table.Cell>
+            <Table.Cell>  <PhoneDisplay value={c.telefono } /> </Table.Cell>
             <Table.Cell>
               <Flex gap={2}>
                 <IconButton aria-label="Editar" onClick={() => onEditarCliente(c)}>

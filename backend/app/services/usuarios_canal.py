@@ -4,6 +4,7 @@ from typing import Optional
 from app.crud import crud_usuario_canal, create_user
 from app.models.usuario_canal import UsuarioCanal, CanalAcceso
 from app.models.user import User
+from app.crud.role import get_default_role
 from app.schemas.usuario_canal import UsuarioCanalCreate
 from app.schemas.user import UserCreate
 from uuid import UUID
@@ -30,9 +31,11 @@ def get_or_create_usuario_canal(
         # Creamos un User 'anónimo'
         new_user = UserCreate(
             id=uuid4(),
-            email=None,
+            email=canal_id if canal == 'web' else None,
+            numero_telefono=None if canal == 'web' else canal_id,
             empresa_id=empresa_id,
-            password="fake_password",  # No se usará, pero requiere un valor
+            role_id=get_default_role(db),
+            password=canal_id,  # No se usará, pero requiere un valor
             is_active=True
         )
         created_user = create_user(session=db,user_create=new_user,empresa_id= empresa_id)

@@ -61,6 +61,10 @@ import {
   FiTrash2,
 } from "react-icons/fi"
 
+import { PhoneInput } from "react-international-phone"
+import { parsePhoneNumberFromString } from "libphonenumber-js"
+import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
+
 moment.locale("es")
 const localizer = momentLocalizer(moment)
 const DnDCalendar = withDragAndDrop(RBCalendar as any)
@@ -84,7 +88,7 @@ const apiTimeToHHMM = (t?: string | null) => (t ? String(t).slice(0, 5) : "")
 const hhmmToApiTime = (t?: string) => (t && t.length === 5 ? `${t}:00` : t || null)
 
 // --- Credenciales ---
-const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin" as RequestCredentials
 
 // end exclusivo para allDay en react-big-calendar (mostramos día final inclusive)
 const endExclusive = (yyyyMmDd: string) => {
@@ -157,6 +161,8 @@ function RecursoModal({
     telefono: (recurso as any)?.telefono ?? "",
   })
 
+  const [telefonoError, setTelefonoError] = useState<string | null>(null)
+
   useEffect(() => {
     setForm({
       nombre: recurso?.nombre ?? "",
@@ -167,11 +173,18 @@ function RecursoModal({
       es_persona: (recurso as any)?.es_persona ?? false,
       telefono: (recurso as any)?.telefono ?? "",
     })
+    setTelefonoError(null)
   }, [recurso])
 
   // ---- Disponibilidad semanal ----
   const emptyWeek: DispDiaForm[] = useMemo(
-    () => Array.from({ length: 7 }, (_, d) => ({ dia_semana: d, habil: false, hora_inicio: "", hora_fin: "" })),
+    () =>
+      Array.from({ length: 7 }, (_, d) => ({
+        dia_semana: d,
+        habil: false,
+        hora_inicio: "",
+        hora_fin: "",
+      })),
     []
   )
   const [disp, setDisp] = useState<DispDiaForm[]>(emptyWeek)
@@ -181,11 +194,16 @@ function RecursoModal({
     enabled: !!recurso?.id && isOpen,
     queryFn: async () => {
       const r = await fetch(`${apiRoot}/recursos/${recurso!.id}/disponibilidad`, {
-        credentials: cred as RequestCredentials,
+        credentials: cred,
         headers: { Accept: "application/json" },
       })
       if (!r.ok) throw new Error(await r.text())
-      return await r.json() as Array<{ dia_semana: number; habil: boolean; hora_inicio: string | null; hora_fin: string | null }>
+      return (await r.json()) as Array<{
+        dia_semana: number
+        habil: boolean
+        hora_inicio: string | null
+        hora_fin: string | null
+      }>
     },
     staleTime: 60_000,
     retry: 1,
@@ -215,8 +233,10 @@ function RecursoModal({
   const validarDisponibilidad = () => {
     for (const it of disp) {
       if (it.habil) {
-        if (!it.hora_inicio || !it.hora_fin) return (showErrorToast(`Completa horas en ${dias[it.dia_semana]}`), false)
-        if (it.hora_fin <= it.hora_inicio) return (showErrorToast(`Rango inválido en ${dias[it.dia_semana]}`), false)
+        if (!it.hora_inicio || !it.hora_fin)
+          return showErrorToast(`Completa horas en ${dias[it.dia_semana]}`), false
+        if (it.hora_fin <= it.hora_inicio)
+          return showErrorToast(`Rango inválido en ${dias[it.dia_semana]}`), false
       }
     }
     return true
@@ -234,10 +254,71 @@ function RecursoModal({
     const r = await fetch(`${apiRoot}/recursos/${recursoId}/disponibilidad`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      credentials: cred as RequestCredentials,
+      credentials: cred,
       body: JSON.stringify(payload),
     })
     if (!r.ok) throw new Error(await r.text())
+  }
+
+  // ---- Validación de teléfono (front) ----
+  const validateTelefonoFront = (raw: string): string | null => {
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      return "Indica un teléfono para la persona responsable"
+    }
+
+    try {
+      const phone = parsePhoneNumberFromString(trimmed, "DO")
+      if (!phone || !phone.isValid()) {
+        return "Número de teléfono no válido"
+      }
+      return null
+    } catch {
+      return "Número de teléfono no válido"
+    }
+  }
+
+  const handleTelefonoBlur = () => {
+    if (!form.es_persona) {
+      setTelefonoError(null)
+      return
+    }
+    const err = validateTelefonoFront(form.telefono)
+    setTelefonoError(err)
+  }
+
+  // ---- Mapeo de error del backend (PHONE_INVALID en telefono) ----
+  const mapTelefonoApiError = (err: any): boolean => {
+    const rawDetail: any =
+      err?.body?.detail ??
+      err?.response?.data?.detail ??
+      err?.detail ??
+      err?.message
+
+    if (Array.isArray(rawDetail)) {
+      let matchedTelefono = false
+
+      for (const e of rawDetail) {
+        const loc = e?.loc ?? e?.location
+        const msg = e?.msg ?? e?.message ?? "Valor no válido"
+
+        if (Array.isArray(loc)) {
+          const field = loc[loc.length - 1]
+          if (field === "telefono") {
+            matchedTelefono = true
+            let friendly = msg
+            if (msg === "PHONE_INVALID") {
+              friendly = "Número de teléfono no válido"
+            }
+            setTelefonoError(friendly)
+          }
+        }
+      }
+
+      return matchedTelefono
+    }
+
+    return false
   }
 
   const createMutation = useMutation({
@@ -263,7 +344,10 @@ function RecursoModal({
       onSaved?.()
       onClose()
     },
-    onError: () => showErrorToast("No se pudo crear el recurso"),
+    onError: (err: any) => {
+      if (mapTelefonoApiError(err)) return
+      showErrorToast("No se pudo crear el recurso")
+    },
   })
 
   const updateMutation = useMutation({
@@ -289,7 +373,10 @@ function RecursoModal({
       onSaved?.()
       onClose()
     },
-    onError: () => showErrorToast("No se pudo actualizar el recurso"),
+    onError: (err: any) => {
+      if (mapTelefonoApiError(err)) return
+      showErrorToast("No se pudo actualizar el recurso")
+    },
   })
 
   const onSubmit = () => {
@@ -300,9 +387,17 @@ function RecursoModal({
       return showErrorToast("Indica el periodo completo")
     if (parseDateOnly(v.periodo_inicio) > parseDateOnly(v.periodo_fin))
       return showErrorToast("El inicio no puede ser mayor que el fin")
-    // si es persona, exigir teléfono
-    if (v.es_persona && !v.telefono.trim())
-      return showErrorToast("Indica un teléfono para la persona responsable")
+
+    // si es persona, exigir teléfono + validación front
+    if (v.es_persona) {
+      const err = validateTelefonoFront(v.telefono)
+      if (err) {
+        setTelefonoError(err)
+        return showErrorToast(err)
+      }
+    } else {
+      setTelefonoError(null)
+    }
 
     if (!validarDisponibilidad()) return
     if (recurso?.id) return updateMutation.mutate(v)
@@ -356,7 +451,11 @@ function RecursoModal({
                   type="checkbox"
                   checked={form.es_persona}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, es_persona: e.target.checked }))
+                    setForm((f) => {
+                      const es_persona = e.target.checked
+                      if (!es_persona) setTelefonoError(null)
+                      return { ...f, es_persona }
+                    })
                   }
                 />
                 <Text fontSize="sm">
@@ -366,13 +465,21 @@ function RecursoModal({
             </Field>
 
             {form.es_persona && (
-              <Field label="Teléfono (WhatsApp)">
-                <Input
-                  placeholder="Ej: 34644111222"
+              <Field
+                label="Teléfono (WhatsApp)"
+                invalid={!!telefonoError}
+                errorText={telefonoError ?? undefined}
+              >
+                <PhoneInput
+                  defaultCountry="do"
                   value={form.telefono}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, telefono: e.target.value }))
-                  }
+                  onChange={(phone) => {
+                    setForm((f) => ({ ...f, telefono: phone }))
+                    setTelefonoError(null)
+                  }}
+                  onBlur={handleTelefonoBlur}
+                  style={{ maxWidth: "260px" }}
+                  inputStyle={{ width: "100%" } as any}
                 />
               </Field>
             )}
@@ -401,7 +508,9 @@ function RecursoModal({
 
           {/* --- DISPONIBILIDAD SEMANAL --- */}
           <Box borderWidth="1px" borderRadius="lg" p={3} mt={2}>
-            <Heading size="sm" mb={2}>Disponibilidad semanal</Heading>
+            <Heading size="sm" mb={2}>
+              Disponibilidad semanal
+            </Heading>
             <VStack align="stretch" gap={3}>
               {disp.map((d, idx) => (
                 <HStack key={d.dia_semana} justify="space-between" wrap="wrap" gap={3}>
@@ -411,9 +520,11 @@ function RecursoModal({
                       checked={!!d.habil}
                       onChange={(e) => {
                         const checked = e.target.checked
-                        setDisp((rows) => rows.map((r, i) =>
-                          i === idx ? { ...r, habil: checked } : r
-                        ))
+                        setDisp((rows) =>
+                          rows.map((r, i) =>
+                            i === idx ? { ...r, habil: checked } : r
+                          )
+                        )
                       }}
                     />
                     <Text>{dias[d.dia_semana]}</Text>
@@ -427,9 +538,11 @@ function RecursoModal({
                         value={d.hora_inicio}
                         onChange={(e) => {
                           const v = e.target.value
-                          setDisp((rows) => rows.map((r, i) =>
-                            i === idx ? { ...r, hora_inicio: v } : r
-                          ))
+                          setDisp((rows) =>
+                            rows.map((r, i) =>
+                              i === idx ? { ...r, hora_inicio: v } : r
+                            )
+                          )
                         }}
                       />
                     </Field>
@@ -441,9 +554,11 @@ function RecursoModal({
                         value={d.hora_fin}
                         onChange={(e) => {
                           const v = e.target.value
-                          setDisp((rows) => rows.map((r, i) =>
-                            i === idx ? { ...r, hora_fin: v } : r
-                          ))
+                          setDisp((rows) =>
+                            rows.map((r, i) =>
+                              i === idx ? { ...r, hora_fin: v } : r
+                            )
+                          )
                         }}
                       />
                     </Field>
@@ -452,7 +567,6 @@ function RecursoModal({
               ))}
             </VStack>
           </Box>
-
         </DialogBody>
         <DialogFooter gap={2}>
           <Button variant="ghost" onClick={onClose} type="button">
@@ -462,7 +576,7 @@ function RecursoModal({
         </DialogFooter>
         <DialogCloseTrigger />
       </DialogContent>
-    </DialogRoot >
+    </DialogRoot>
   )
 }
 
@@ -472,7 +586,7 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     queryKey: ["recurso-disponibilidad", recursoId],
     queryFn: async () => {
       const r = await fetch(`${apiRoot}/recursos/${recursoId}/disponibilidad`, {
-        credentials: cred as RequestCredentials,
+        credentials: cred,
         headers: { Accept: "application/json" },
       })
       if (!r.ok) throw new Error(await r.text())
@@ -491,7 +605,11 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     if (!data || data.length === 0) return ""
     const dias = ["L", "M", "X", "J", "V", "S", "D"]
     const by = (d: number) =>
-      data.find((x) => x.dia_semana === d) || { habil: false, hora_inicio: null, hora_fin: null }
+      data.find((x) => x.dia_semana === d) || {
+        habil: false,
+        hora_inicio: null,
+        hora_fin: null,
+      }
 
     const daySig = (d: number) => {
       const it = by(d)
@@ -500,7 +618,7 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     }
 
     const sig0 = daySig(0)
-    const allEqual = [1, 2, 3, 4, 5, 6].every(i => daySig(i) === sig0)
+    const allEqual = [1, 2, 3, 4, 5, 6].every((i) => daySig(i) === sig0)
     if (allEqual) return `L–D ${sig0}`
 
     type Run = { start: number; end: number; sig: string }
@@ -509,7 +627,10 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     for (let d = 1; d < 7; d++) {
       const s = daySig(d)
       if (s === cur.sig) cur.end = d
-      else { runs.push(cur); cur = { start: d, end: d, sig: s } }
+      else {
+        runs.push(cur)
+        cur = { start: d, end: d, sig: s }
+      }
     }
     runs.push(cur)
 
@@ -521,22 +642,34 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     return runs.map(fmtRun).join(" · ")
   }, [data])
 
-  if (isLoading) return <Text fontSize="xs" color="fg.muted">Cargando disponibilidad…</Text>
-  if (isError) return <Text fontSize="xs" color="fg.muted">—</Text>
+  if (isLoading)
+    return (
+      <Text fontSize="xs" color="fg.muted">
+        Cargando disponibilidad…
+      </Text>
+    )
+  if (isError)
+    return (
+      <Text fontSize="xs" color="fg.muted">
+        —
+      </Text>
+    )
 
   return (
-    <Text fontSize="xs" color="fg.muted" title={summary || "Sin disponibilidad configurada"}>
+    <Text
+      fontSize="xs"
+      color="fg.muted"
+      title={summary || "Sin disponibilidad configurada"}
+    >
       {summary || "—"}
     </Text>
   )
 }
 
-
 /* ------------------ Página ------------------ */
 function PlanningResourcesPage() {
-  const dominio = useDominio() // (no lo usamos para construir apiRoot)
+  const dominio = useDominio()
   const apiRoot = useMemo(() => {
-    // MUY IMPORTANTE: OpenAPI.BASE ya viene con /api/v1/{dominio}
     const base = (OpenAPI as any)?.BASE || ""
     return String(base).replace(/\/$/, "")
   }, [])
@@ -571,7 +704,7 @@ function PlanningResourcesPage() {
   // label zona/empresa
   const zoneLabel = useMemo(() => {
     const map = new Map<string, string>()
-      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
+    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id) : "")
   }, [zonas])
 
@@ -600,7 +733,7 @@ function PlanningResourcesPage() {
 
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
-      ; (recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
+    ;(recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
     const arr = Array.from(set)
     arr.sort()
     return ["__all__", ...arr]
@@ -791,11 +924,15 @@ function PlanningResourcesPage() {
                             disabled
                             checked={!!esPersona}
                           />
-                          <Text fontSize="xs" color="fg.muted">
-                            {esPersona
-                              ? telefono || "Sin teléfono"
-                              : ""}
-                          </Text>
+                        {esPersona ? (
+                            telefono ? (
+                              <PhoneDisplay value={telefono} />
+                            ) : (
+                              <Text fontSize="xs" color="fg.muted">Sin teléfono</Text>
+                            )
+                          ) : (
+                            <Text fontSize="xs" color="fg.muted">—</Text>
+                          )}
                         </HStack>
                       </Table.Cell>
                       <Table.Cell>{zoneLabel(r.zona_id)}</Table.Cell>
@@ -805,7 +942,6 @@ function PlanningResourcesPage() {
                             {parseDateOnly(r.periodo_inicio).toLocaleDateString()} —{" "}
                             {parseDateOnly(r.periodo_fin).toLocaleDateString()}
                           </Text>
-                          {/* Resumen de disponibilidad semanal */}
                           <RecursoDispCell recursoId={r.id} apiRoot={apiRoot} />
                         </VStack>
                       </Table.Cell>
@@ -852,23 +988,31 @@ function PlanningResourcesPage() {
         )
       ) : (
         <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" p={3}>
-          {/* Header compacto + leyenda */}
           <HStack justify="space-between" mb={3} wrap="wrap" gap={3}>
             <HStack>
               <IconButton aria-label="Mes anterior" variant="ghost" onClick={onPrev}>
                 <FiChevronLeft />
               </IconButton>
-              <Text fontWeight="bold">{moment(currentDate).format("MMMM YYYY")}</Text>
+              <Text fontWeight="bold">
+                {moment(currentDate).format("MMMM YYYY")}
+              </Text>
               <IconButton aria-label="Mes siguiente" variant="ghost" onClick={onNext}>
                 <FiChevronRight />
               </IconButton>
             </HStack>
 
-            {/* Leyenda por tipo de recurso */}
             <HStack gap={3} wrap="wrap">
-              {Array.from(new Set((recursosFiltrados ?? []).map(r => r.tipo_recurso))).map((t) => (
+              {Array.from(
+                new Set((recursosFiltrados ?? []).map((r) => r.tipo_recurso)),
+              ).map((t) => (
                 <HStack key={t} gap={2}>
-                  <Box w="12px" h="12px" borderRadius="2px" bg={getTipoColor(t)} border="1px solid rgba(0,0,0,0.15)" />
+                  <Box
+                    w="12px"
+                    h="12px"
+                    borderRadius="2px"
+                    bg={getTipoColor(t)}
+                    border="1px solid rgba(0,0,0,0.15)"
+                  />
                   <Text fontSize="sm">{t}</Text>
                 </HStack>
               ))}
@@ -923,22 +1067,21 @@ function PlanningResourcesPage() {
                   fontWeight: 600,
                   padding: "2px 4px",
                 },
-                title: `${event.title}\nTipo: ${event?.resource?.tipo_recurso}\nZona: ${zoneLabel(
-                  event?.resource?.zona_id
-                )}`,
+                title: `${event.title}\nTipo: ${
+                  event?.resource?.tipo_recurso
+                }\nZona: ${zoneLabel(event?.resource?.zona_id)}`,
               }
             }}
           />
         </Box>
       )}
 
-      {/* Modal ABM */}
       <RecursoModal
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         zonas={(zonas ?? []) as ZonaGeograficaRead[]}
         recurso={selected}
-        onSaved={() => { }}
+        onSaved={() => {}}
         apiRoot={apiRoot}
       />
     </Container>
@@ -946,3 +1089,4 @@ function PlanningResourcesPage() {
 }
 
 export default PlanningResourcesPage
+ 

@@ -51,6 +51,7 @@ class CRUDCliente:
         # Si se pasa tipo_documento no vacío, filtra también por tipo
         if td is not None:
             q = q.filter(Cliente.tipo_documento == td)
+        return q.first()
 
     def create(self, db: Session, cliente_in: ClienteCreate, empresa_id: UUID) -> Cliente:
         data = cliente_in.model_dump(exclude_none=True, exclude_unset=True)
@@ -91,7 +92,7 @@ class CRUDCliente:
     
         )
     
-    def dar_de_baja(db: Session, cliente: Cliente):
+    def dar_de_baja(self, db: Session, cliente: Cliente):
         cliente.fecha_baja = datetime.utcnow()
         db.commit()
         db.refresh(cliente)

@@ -29,18 +29,20 @@ import {
 } from "../ui/dialog"
 import { Field } from "../ui/field"
 import { RolesService } from "@/client/services/RolesService"
+import { PhoneField } from "@/components/ui/PhoneField"
 
 interface EditUserProps {
   user: UserPublic
 }
 
 interface UserUpdateForm extends Omit<UserUpdate, "role_id"> {
-  role_id: string // ✅ UUID como string
+  role_id: string
   confirm_password?: string
   nombre: string
   apellido_1?: string
   apellido_2?: string
   is_active: boolean
+  telefono_contacto?: string | null
 }
 
 const EditUser = ({ user }: EditUserProps) => {
@@ -51,7 +53,7 @@ const EditUser = ({ user }: EditUserProps) => {
   const { showSuccessToast } = useCustomToast()
 
   const methods = useForm<UserUpdateForm>({
-    mode: "onBlur",
+    mode: "onChange",
     criteriaMode: "all",
     defaultValues: {
       email: "",
@@ -60,6 +62,9 @@ const EditUser = ({ user }: EditUserProps) => {
       nombre: "",
       apellido_1: "",
       apellido_2: "",
+      telefono_contacto: "",
+      password: undefined,
+      confirm_password: "",
     },
   })
 
@@ -70,13 +75,23 @@ const EditUser = ({ user }: EditUserProps) => {
     getValues,
     formState: { errors, isSubmitting },
     control,
+    watch,
+    setError,
   } = methods
+
+  // Revalida confirm_password cuando cambia password
+  const password = watch("password")
+  useEffect(() => {
+    if (password !== undefined) {
+      methods.trigger("confirm_password")
+    }
+  }, [password, methods])
 
   useEffect(() => {
     RolesService.rolesGetRoles()
       .then((data) => {
         const roles = data.map((role: any) => ({
-          id: role.id, // UUID string
+          id: role.id,
           descripcion: role.name,
         }))
         setOptionsRoles(roles)
@@ -85,29 +100,32 @@ const EditUser = ({ user }: EditUserProps) => {
   }, [])
 
   useEffect(() => {
-    console.log("EditUser useEffect - isOpen:", isOpen, "user:", user, "loadingRoles:", loadingRoles)
     if (isOpen && !loadingRoles) {
       reset({
         email: user.email,
-        role_id: user.role_id ?? "", // ✅ UUID string
+        role_id: user.role_id ?? "",
         is_active: user.is_active ?? false,
         nombre: user.nombre ?? "",
         apellido_1: user.apellido_1 ?? "",
         apellido_2: user.apellido_2 ?? "",
+        telefono_contacto: (user as any).telefono_contacto ?? "",
+        password: undefined,
+        confirm_password: "",
       })
     }
   }, [isOpen, user, loadingRoles, reset])
-  
+
   const mutation = useMutation({
     mutationFn: (data: UserUpdateForm) =>
       UsersService.usersUpdateUser(user.id, {
         email: data.email,
         password: data.password || undefined,
-        role_id: data.role_id, // UUID string
+        role_id: data.role_id,
         is_active: data.is_active,
         nombre: data.nombre,
         apellido_1: data.apellido_1,
         apellido_2: data.apellido_2,
+        telefono_contacto: data.telefono_contacto ?? undefined,
       }),
     onSuccess: () => {
       showSuccessToast("Usuario actualizado correctamente.")
@@ -115,6 +133,46 @@ const EditUser = ({ user }: EditUserProps) => {
       setIsOpen(false)
     },
     onError: (err: ApiError) => {
+      // Intentar mapear errores de validación del backend a campos concretos
+      const rawDetail: any =
+        (err as any)?.body?.detail ??
+        (err as any)?.response?.data?.detail ??
+        (err as any)?.detail ??
+        err.message
+
+      if (Array.isArray(rawDetail)) {
+        let anyFieldError = false
+
+        for (const e of rawDetail) {
+          const loc = e?.loc ?? e?.location
+          const msg = e?.msg ?? e?.message ?? "Valor no válido"
+
+          if (Array.isArray(loc)) {
+            const fieldName = loc[loc.length - 1] as keyof UserUpdateForm
+
+            if (fieldName && fieldName in getValues()) {
+              anyFieldError = true
+
+              let friendlyMsg = msg
+              if (msg === "PHONE_INVALID") {
+                friendlyMsg = "Número de teléfono no válido"
+              }
+
+              setError(fieldName, {
+                type: "server",
+                message: friendlyMsg,
+              })
+            }
+          }
+        }
+
+        if (anyFieldError) {
+          // Ya se muestran errores bajo los campos; no mostramos toast genérico
+          return
+        }
+      }
+
+      // Fallback genérico si no hay errores de campo mapeables
       handleError(err)
     },
     onSettled: () => {
@@ -149,8 +207,15 @@ const EditUser = ({ user }: EditUserProps) => {
 
             <DialogBody>
               <Text mb={4}>Actualiza los datos del usuario.</Text>
-              <VStack gap={4}>
-                <Field required invalid={!!errors.email} errorText={errors.email?.message} label="Email">
+
+              <VStack gap={4} align="stretch">
+                {/* Email */}
+                <Field
+                  required
+                  invalid={!!errors.email}
+                  errorText={errors.email?.message}
+                  label="Email"
+                >
                   <Input
                     id="email"
                     {...register("email", {
@@ -162,34 +227,70 @@ const EditUser = ({ user }: EditUserProps) => {
                   />
                 </Field>
 
-                <Field required invalid={!!errors.nombre} errorText={errors.nombre?.message} label="Nombre">
-                  <Input
-                    id="nombre"
-                    {...register("nombre", { required: "Nombre es obligatorio" })}
-                    placeholder="Nombre"
-                    type="text"
-                  />
-                </Field>
+                {/* Teléfono de contacto */}
+                <PhoneField
+                  control={control}
+                  name="telefono_contacto"
+                  label="Teléfono de contacto"
+                  defaultCountry="do"
+                />
 
-                <Field invalid={!!errors.apellido_1} errorText={errors.apellido_1?.message} label="Primer apellido">
-                  <Input
-                    id="apellido_1"
-                    {...register("apellido_1")}
-                    placeholder="Primer apellido"
-                    type="text"
-                  />
-                </Field>
+                {/* Nombre + apellidos en una sola línea (si cabe) */}
+                <Flex
+                  direction={{ base: "column", md: "row" }}
+                  gap={4}
+                  w="100%"
+                >
+                  <Field
+                    required
+                    invalid={!!errors.nombre}
+                    errorText={errors.nombre?.message}
+                    label="Nombre"
+                    style={{ flex: 1 }}
+                  >
+                    <Input
+                      id="nombre"
+                      {...register("nombre", { required: "Nombre es obligatorio" })}
+                      placeholder="Nombre"
+                      type="text"
+                    />
+                  </Field>
 
-                <Field invalid={!!errors.apellido_2} errorText={errors.apellido_2?.message} label="Segundo apellido">
-                  <Input
-                    id="apellido_2"
-                    {...register("apellido_2")}
-                    placeholder="Segundo apellido"
-                    type="text"
-                  />
-                </Field>
+                  <Field
+                    invalid={!!errors.apellido_1}
+                    errorText={errors.apellido_1?.message}
+                    label="Primer apellido"
+                    style={{ flex: 1 }}
+                  >
+                    <Input
+                      id="apellido_1"
+                      {...register("apellido_1")}
+                      placeholder="Primer apellido"
+                      type="text"
+                    />
+                  </Field>
 
-                <Field invalid={!!errors.password} errorText={errors.password?.message} label="Contraseña">
+                  <Field
+                    invalid={!!errors.apellido_2}
+                    errorText={errors.apellido_2?.message}
+                    label="Segundo apellido"
+                    style={{ flex: 1 }}
+                  >
+                    <Input
+                      id="apellido_2"
+                      {...register("apellido_2")}
+                      placeholder="Segundo apellido"
+                      type="text"
+                    />
+                  </Field>
+                </Flex>
+
+                {/* Password opcional + confirmación */}
+                <Field
+                  invalid={!!errors.password}
+                  errorText={errors.password?.message}
+                  label="Contraseña"
+                >
                   <Input
                     id="password"
                     {...register("password", {
@@ -212,7 +313,7 @@ const EditUser = ({ user }: EditUserProps) => {
                     id="confirm_password"
                     {...register("confirm_password", {
                       validate: (value) =>
-                        value === getValues().password || "Las contraseñas no coinciden",
+                        !value || value === getValues().password || "Las contraseñas no coinciden",
                     })}
                     placeholder="Confirmar nueva contraseña"
                     type="password"
@@ -227,15 +328,12 @@ const EditUser = ({ user }: EditUserProps) => {
                   </Flex>
                 ) : (
                   <ComboBox
-                    name="role_id"                 // 🔴 clave del form
+                    name="role_id"
                     label="Rol"
-                    options={optionsRoles}         // { id, descripcion }[]
+                    options={optionsRoles}
                     isRequired
                     placeholder="Escribe para buscar..."
                     description="Selecciona el rol principal del contacto"
-                    // defaultValue="2"            // opcional: si quieres fijarlo aquí
-                    // disabled                     // opcional
-                    // onChangeExtra={(v) => ...}   // opcional
                   />
                 )}
 
@@ -275,3 +373,4 @@ const EditUser = ({ user }: EditUserProps) => {
 }
 
 export default EditUser
+

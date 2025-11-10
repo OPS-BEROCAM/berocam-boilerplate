@@ -41,12 +41,13 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
                     apellido_1=db_user.apellido_1 or None,
                     apellido_2=db_user.apellido_2 or None,
                     email_contacto=db_user.email or None,
-                    numero_documento=str(db_user.id),         # si tu modelo lo permite nulo
+                    telefono_contacto=db_user.telefono_contacto or None,
+                    numero_documento=None,         # si tu modelo lo permite nulo
                     nacionalidad = None,
+                    factura_oficial = False,
                     is_principal= True,
 
-                    # estado="incompleto",           # si tienes este campo
-                    # origen="auto_user_signup",     # si tienes este campo
+
                 )
     cliente = crud_cliente.create(session, cliente_in, empresa_id)
     contacto_in = ContactoCreate(

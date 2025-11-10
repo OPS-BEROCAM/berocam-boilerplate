@@ -108,9 +108,26 @@ def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
 
     if mode == "ask_missing_fields":
         p = ctx.get("pending_info") or {}
-        ask = (p.get("ask_spec") or {}).get("missing_fields") or []
+        ask = (p.get("ask_spec") or {}) or []
         sys = "No llames herramientas. Pide la corrección de los errores, en una o dos frases, idioma de la conversación."
-        human = f"Solicitame corrección de : {', '.join(map(str, ask)) or 'desconocidos'}"
+        parts = []
+        for item in ask:
+            field = item.get("field")
+            label = item.get("label")
+            question = item.get("ask") or f"¿Cuál es el valor de {label}?"
+            fmt = item.get("format")
+            choices = item.get("choices")
+
+            line = f"- Campo '{field}': {question}"
+            if choices:
+                opts = ", ".join([c["label"] for c in choices])
+                line += f" (Opciones: {opts})"
+            elif fmt:
+                line += f" (Formato esperado: {fmt})"
+
+            parts.append(line)
+
+        human = "Faltan datos o hay errores. Solicita al usuario lo siguiente:\n" + "\n".join(parts)
         return sys, human
 
     if mode == "summarize_last_tool":

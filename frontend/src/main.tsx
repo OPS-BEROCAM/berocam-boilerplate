@@ -15,7 +15,8 @@ import { routeTree } from "./customRouteTree"
 import { ApiError, OpenAPI } from "./client"
 import { EmpresaProvider } from "./components/ui/empresaprovider"
 import { obtenerDominio } from "./utils"
-
+// 👇 Añade este import
+import "react-international-phone/style.css"
 
 
 OpenAPI.BASE = `${import.meta.env.VITE_API_URL}/api/v1/${obtenerDominio()}`
