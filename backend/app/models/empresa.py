@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from .direccion_cliente import DireccionCliente
     from .detalle_orden_servicio import DetalleOrdenServicio   
     from .prompt_blocks import PromptBlock
+    from .edificio import Edificio
+    from .acceso import Acceso
     
 
 class Empresa(Base):
@@ -56,6 +58,14 @@ class Empresa(Base):
     prompt_blocks: Mapped[list["PromptBlock"]] = relationship(
         back_populates="empresa",
         cascade="all, delete-orphan"
+    )
+    edificios: Mapped[list["Edificio"]] = relationship(
+        back_populates="empresa",
+        cascade="all, delete-orphan",
+    )
+    accesos: Mapped[list["Acceso"]] = relationship(
+        back_populates="empresa",
+        cascade="all, delete-orphan",
     )
 
 # --- Configuración Meta ---

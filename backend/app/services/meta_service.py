@@ -135,3 +135,52 @@ def send_whatsapp_order_confirmation(
         language_code=template_lang,
         body_params=[nombre or "", scheduled_at or "", confirm_url or "", cancel_url or ""],
     )
+
+def send_access_qr_whatsapp(
+    *,
+    empresa: Empresa,
+    to: str,
+    message: str,
+    image_url: str | None = None,
+) -> dict:
+    """
+    Envía un mensaje de texto por WhatsApp con el detalle del acceso
+    y opcionalmente una imagen (QR) mediante link público.
+    """
+    if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
+
+    endpoint = _wa_endpoint(empresa)
+    headers = _meta_headers(empresa.whatsapp_access_token)
+
+    # 1) Enviamos el texto
+    payload_text = {
+        "messaging_product": "whatsapp",
+        "to": to,
+        "type": "text",
+        "text": {"body": message},
+    }
+    logger.info(f"[META SERVICE] Enviando acceso (texto) por WhatsApp: {payload_text}")
+    resp_text = requests.post(endpoint, headers=headers, json=payload_text)
+    if resp_text.status_code >= 300:
+        raise Exception(f"Error enviando acceso (texto) por WhatsApp: {resp_text.status_code} {resp_text.text}")
+
+    resp_image = None
+
+    # 2) Opcional: enviamos la imagen del QR
+    if image_url:
+        payload_img = {
+            "messaging_product": "whatsapp",
+            "to": to,
+            "type": "image",
+            "image": {"link": image_url},
+        }
+        logger.info(f"[META SERVICE] Enviando acceso (imagen QR) por WhatsApp: {payload_img}")
+        resp_image = requests.post(endpoint, headers=headers, json=payload_img)
+        if resp_image.status_code >= 300:
+            raise Exception(f"Error enviando imagen QR por WhatsApp: {resp_image.status_code} {resp_image.text}")
+
+    return {
+        "text": resp_text.json(),
+        "image": resp_image.json() if resp_image is not None else None,
+    }

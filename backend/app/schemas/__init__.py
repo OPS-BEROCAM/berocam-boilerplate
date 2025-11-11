@@ -70,6 +70,8 @@ from .prompt_block import (
     PromptBlockQuery,
     PromptLookupRequest,
 )
+from .edificio import EdificioCreate, EdificioRead, EdificioUpdate
+from .acceso import AccesoCreate, AccesoRead, AccesoUpdate, EstadoAcceso
 
 __all__ = [
     "UserCreate",

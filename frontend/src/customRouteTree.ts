@@ -25,6 +25,7 @@ import { DominioPlanningOrderDetailRoute } from './routes/$dominio/planning/orde
 import { DominioPlanningOrdersNewRoute } from './routes/$dominio/planning/orders/new' 
 import { DominioQrOperadorRoute } from './routes/$dominio/qr-operador'
 import { DominioAccesoAsignacionRoute } from './routes/$dominio/acceso/$asignacionId'
+import { DominioAccesosRoute } from './routes/$dominio/accesos'
 
 
 export const routeTree = rootRoute.addChildren([
@@ -52,6 +53,7 @@ export const routeTree = rootRoute.addChildren([
     DominioPlanningOrdersNewRoute,  // /$dominio/planning/orders/new
     DominioQrOperadorRoute,       // /$dominio/qr-operador
     DominioAccesoAsignacionRoute, // /$dominio/acceso/$asignacionId
+    DominioAccesosRoute,          // /$dominio/accesos
     ])
 ])
 

@@ -27,7 +27,8 @@ import {
   FiUsers,
   FiFilePlus,
   FiMessageSquare,
-  FiBarChart2
+  FiBarChart2,
+  FiShield
   
 } from "react-icons/fi"
 import type { IconType } from "react-icons"
@@ -74,7 +75,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
 
 
 
-  // Solo OPERADOR
+  // Solo OPERADOR o admin
   const planningItems: Item[] =
     role === "operador" || role === "admin"
       ? [
@@ -85,7 +86,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
           { icon: FiShoppingCart, title: "Órdenes", to: "/$dominio/planning/orders" },
           { icon: FiFilePlus, title: "Nueva orden", to: "/$dominio/planning/orders/new" },
           { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" },
-          
+          { icon: FiShield, title: "Accesos", to: "/$dominio/accesos"},
         ]
       : []
 

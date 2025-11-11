@@ -41,6 +41,8 @@ from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
 from .help_request import crud_help_request
 from .prompt_block import crud_prompt_block, CRUDPromptBlock
+from .edificio import crud_edificio
+from .acceso import crud_acceso
 
 
 __all__ = [
@@ -74,5 +76,7 @@ __all__ = [
     "crud_help_request", 
     "crud_prompt_block",
     "CRUDPromptBlock",
+    "crud_edificio",
+    "crud_acceso",
 ]
 
