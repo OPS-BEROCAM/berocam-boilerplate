@@ -10,6 +10,7 @@ from app.models.empresa import Empresa
 from app.models.user import User
 from app.models.edificio import Edificio
 from app.schemas.acceso import AccesoCreate, AccesoUpdate, AccesoRead, EstadoAcceso
+from app.services.acceso_estado import sync_estado_temporal
 from app.services.qr_utils import build_acceso_qr_value, build_operator_qr_url, build_qr_png_bytes
 from app.services.meta_service import send_access_qr_whatsapp
 from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
@@ -41,6 +42,9 @@ def buscar_accesos(
 
     res: List[AccesoRead] = []
     for a in accesos:
+        # 🔁 sincroniza estado según la ventana temporal
+        a = sync_estado_temporal(db, a)
+        
         qr_value = build_acceso_qr_value(empresa, a)
         qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
         out = AccesoRead.model_validate(a)
@@ -141,7 +145,7 @@ def crear_acceso(
             """
             send_email(
                 email_to=acceso.email,
-                subject="Acceso autorizado",
+                subject="Acceso autorizado al edificio {}".format(edificio_label),
                 html_content=html,
                 inline_images=[
                     {
@@ -157,7 +161,7 @@ def crear_acceso(
         if acceso.telefono:
             try:
                 send_access_qr_whatsapp(empresa=empresa, to=acceso.telefono,
-                                        message=resumen,)
+                                        message=resumen,image_bytes=qr_png)
             except Exception:
                 # no rompemos la creación del acceso por un fallo externo
                 pass
@@ -174,6 +178,9 @@ def obtener_acceso(
     acceso = crud.crud_acceso.get(db, acceso_id, empresa.id)
     if not acceso:
         raise HTTPException(status_code=404, detail="Acceso no encontrado")
+    
+    acceso = sync_estado_temporal(db, acceso)
+    
     qr_value = build_acceso_qr_value(empresa, acceso)
     qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
     out = AccesoRead.model_validate(acceso)
@@ -205,6 +212,21 @@ def actualizar_acceso(
     out.qr_url_operador = qr_url
     return out
 
+@router.post("/{acceso_id}/cancelar", response_model=AccesoRead)
+def cancelar_acceso(
+    acceso_id: UUID,
+    db: Session = Depends(get_db),
+    current_empresa: Empresa = Depends(get_empresa_actual),
+):
+    acceso = crud.crud_acceso.get(db, acceso_id, current_empresa.id)
+    if not acceso or acceso.empresa_id != current_empresa.id:
+        raise HTTPException(status_code=404, detail="Acceso no encontrado")
+
+    acceso.estado = EstadoAcceso.cancelado  # tu enum
+    db.add(acceso)
+    db.commit()
+    db.refresh(acceso)
+    return acceso
 
 @router.delete("/{acceso_id}", status_code=status.HTTP_204_NO_CONTENT)
 def borrar_acceso(

@@ -130,4 +130,25 @@ export class AccesosService {
             },
         });
     }
+    /**
+     * Cancelar Acceso
+     * @param accesoId
+     * @returns AccesoRead Successful Response
+     * @throws ApiError
+     */
+    public static accesosCancelarAcceso(
+        accesoId: string,
+    ): CancelablePromise<AccesoRead> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/accesos/{acceso_id}/cancelar',
+            path: {
+                'acceso_id': accesoId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
 }

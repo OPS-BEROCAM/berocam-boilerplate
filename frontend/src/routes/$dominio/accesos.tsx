@@ -1,10 +1,12 @@
 // src/routes/$dominio/accesos.tsx
-import React from "react"
+import React, { useMemo, useState } from "react"
 import { createRoute } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
     Box,
     Button,
+    Container,
+    Flex,
     Heading,
     HStack,
     VStack,
@@ -15,7 +17,18 @@ import {
     Text,
     Spinner,
     Dialog,
+    Popover,
+    Icon,
 } from "@chakra-ui/react"
+import {
+    FiSearch,
+    FiChevronDown,
+    FiXCircle,
+    FiEyeOff,
+    FiEye,
+    FiRefreshCcw,
+    FiFilePlus,
+} from "react-icons/fi"
 import QRCode from "react-qr-code"
 import { DominioLayoutRoute } from "./_layout"
 import {
@@ -36,7 +49,7 @@ export const DominioAccesosRoute = createRoute({
     component: AccesosPage,
 })
 
-// ===== formato completo de dirección (igual que en órdenes) =====
+// ===== formato completo de dirección =====
 function formatDireccion(d?: DireccionClienteRead | null): string {
     if (!d) return "—"
     const calleNum = [
@@ -60,19 +73,368 @@ function formatDireccion(d?: DireccionClienteRead | null): string {
     return parts.length ? parts.join(", ") : (String(d.etiqueta ?? "").trim() || "—")
 }
 
+// ====== SearchableSelect genérico (mismo look&feel que órdenes) ======
+type Opt = { id: string; descripcion: string; searchableText?: string }
+
+function SearchableSelect({
+    label,
+    placeholder = "— Seleccionar —",
+    options,
+    value,
+    onChange,
+    minW = "150px",
+    disabled = false,
+    isLoading = false,
+}: {
+    label?: string
+    placeholder?: string
+    options: Opt[]
+    value: string
+    onChange: (id: string) => void
+    minW?: string | number
+    disabled?: boolean
+    isLoading?: boolean
+}) {
+    const [query, setQuery] = useState("")
+
+    const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase()
+        if (!q) return options
+        return options.filter((o) => {
+            const t = (o.searchableText ?? o.descripcion ?? "").toLowerCase()
+            return t.includes(q)
+        })
+    }, [query, options])
+
+    const selectedLabel = useMemo(
+        () => options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
+        [options, value]
+    )
+
+    return (
+        <Box minW={minW} w="100%" whiteSpace="normal" overflow="hidden">
+            {label ? (
+                <Text mb={1} color="gray.600" fontSize="sm">
+                    {label}
+                </Text>
+            ) : null}
+
+            <Popover.Root>
+                <Popover.Trigger disabled={disabled}>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        w="full"
+                        disabled={disabled}
+                        loading={isLoading}
+                    >
+                        <HStack w="full" justify="space-between">
+                            <Text
+                                color={selectedLabel ? "inherit" : "gray.500"}
+                                css={{
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                    display: "block",
+                                    maxWidth: "calc(100% - 18px)",
+                                }}
+                                title={selectedLabel || placeholder}
+                            >
+                                {selectedLabel || placeholder}
+                            </Text>
+                            <Icon as={FiChevronDown} />
+                        </HStack>
+                    </Button>
+                </Popover.Trigger>
+
+                <Popover.Positioner>
+                    <Popover.Content w={{ base: "xs", sm: "sm", md: "md" }}>
+                        <Popover.Body>
+                            <HStack mb={2}>
+                                <Input
+                                    size="sm"
+                                    placeholder="Buscar…"
+                                    value={query}
+                                    onChange={(e) => setQuery(e.currentTarget.value)}
+                                />
+                            </HStack>
+
+                            <Box maxH="240px" overflowY="auto" pr={1}>
+                                {filtered.length === 0 ? (
+                                    <Text color="gray.500" fontSize="sm">
+                                        Sin resultados
+                                    </Text>
+                                ) : (
+                                    filtered.map((opt) => (
+                                        <Popover.CloseTrigger key={opt.id} asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                w="full"
+                                                justifyContent="flex-start"
+                                                onClick={() => onChange(opt.id)}
+                                            >
+                                                <HStack gap={2}>
+                                                    <Box
+                                                        w="10px"
+                                                        h="10px"
+                                                        borderRadius="full"
+                                                        borderWidth="1px"
+                                                        borderColor="gray.300"
+                                                        bg={
+                                                            String(opt.id) === String(value)
+                                                                ? "gray.700"
+                                                                : "transparent"
+                                                        }
+                                                    />
+                                                    <Text
+                                                        overflow="hidden"
+                                                        textOverflow="ellipsis"
+                                                        whiteSpace="nowrap"
+                                                    >
+                                                        {opt.descripcion}
+                                                    </Text>
+                                                </HStack>
+                                            </Button>
+                                        </Popover.CloseTrigger>
+                                    ))
+                                )}
+                            </Box>
+
+                            <HStack mt={3} justify="space-between">
+                                <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    onClick={() => {
+                                        onChange("")
+                                        setQuery("")
+                                    }}
+                                >
+                                    Limpiar
+                                </Button>
+                                <Popover.CloseTrigger asChild>
+                                    <Button size="xs" variant="subtle">
+                                        Hecho
+                                    </Button>
+                                </Popover.CloseTrigger>
+                            </HStack>
+                        </Popover.Body>
+                    </Popover.Content>
+                </Popover.Positioner>
+            </Popover.Root>
+        </Box>
+    )
+}
+
+// ====== Filtros accesos (draft/applied) ======
+type FiltersDraft = {
+    q: string
+    estado: string
+    edificio_id: string
+    desde: string
+    hasta: string
+}
+
+const DEFAULT_FILTERS: FiltersDraft = {
+    q: "",
+    estado: "",
+    edificio_id: "",
+    desde: "",
+    hasta: "",
+}
+
+/* ===== Barra de filtros (inputs arriba, botones abajo) ===== */
+const AccesosFilterBar = React.memo(function AccesosFilterBar({
+    value,
+    onChange,
+    onSubmit,
+    onReset,
+    isOpen,
+    edificiosOptions,
+    estadosOptions,
+}: {
+    value: FiltersDraft
+    onChange: (f: FiltersDraft) => void
+    onSubmit: () => void
+    onReset: () => void
+    isOpen: boolean
+    edificiosOptions: Opt[]
+    estadosOptions: Opt[]
+}) {
+    if (!isOpen) return null
+    const v = value
+
+    return (
+        <Box>
+            <Box
+                display="grid"
+                gridTemplateColumns={{
+                    base: "1fr",
+                    md: "300px 180px 180px 200px 200px",
+                }}
+                gap={3}
+                alignItems="end"
+            >
+                {/* Buscar */}
+                <Box maxW="300px" w="100%" overflow="hidden">
+                    <Text mb={1} color="gray.600" fontSize="sm">
+                        Buscar
+                    </Text>
+                    <Input
+                        placeholder="Nombre, email, documento, matrícula…"
+                        value={v.q}
+                        onChange={(e) => onChange({ ...v, q: e.currentTarget.value })}
+                        size="sm"
+                        borderColor="gray.300"
+                        autoComplete="off"
+                    />
+                </Box>
+
+                {/* Desde */}
+                <Box maxW="180px" w="100%">
+                    <Text mb={1} color="gray.600" fontSize="sm">
+                        Desde (fecha/hora)
+                    </Text>
+                    <Input
+                        type="datetime-local"
+                        value={v.desde}
+                        onChange={(e) => onChange({ ...v, desde: e.currentTarget.value })}
+                        size="sm"
+                        borderColor="gray.300"
+                    />
+                </Box>
+
+                {/* Hasta */}
+                <Box maxW="180px" w="100%">
+                    <Text mb={1} color="gray.600" fontSize="sm">
+                        Hasta (fecha/hora)
+                    </Text>
+                    <Input
+                        type="datetime-local"
+                        value={v.hasta}
+                        onChange={(e) => onChange({ ...v, hasta: e.currentTarget.value })}
+                        size="sm"
+                        borderColor="gray.300"
+                    />
+                </Box>
+
+                {/* Edificio */}
+                <Box maxW="200px" w="100%" overflow="hidden">
+                    <SearchableSelect
+                        label="Edificio"
+                        options={edificiosOptions}
+                        value={v.edificio_id}
+                        onChange={(id) => onChange({ ...v, edificio_id: id })}
+                        minW="200px"
+                    />
+                </Box>
+
+                {/* Estado */}
+                <Box maxW="200px" w="100%" overflow="hidden">
+                    <SearchableSelect
+                        label="Estado"
+                        options={estadosOptions}
+                        value={v.estado}
+                        onChange={(id) => onChange({ ...v, estado: id })}
+                        minW="200px"
+                    />
+                </Box>
+            </Box>
+
+            {/* Botones debajo */}
+            <HStack mt={3} gap={2} justify="flex-end">
+                <Button size="sm" variant="solid" onClick={onSubmit}>
+                    <HStack gap={2}>
+                        <Icon as={FiSearch} />
+                        <span>Buscar</span>
+                    </HStack>
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onReset}>
+                    <HStack gap={2}>
+                        <Icon as={FiXCircle} />
+                        <span>Limpiar</span>
+                    </HStack>
+                </Button>
+            </HStack>
+        </Box>
+    )
+})
+
+// Colores para estado de acceso
+const accesoEstadoColors: Record<string, string> = {
+    pendiente: "#fef3c7",
+    activo: "#d1fae5",
+    consumido: "#e0e7ff",
+    expirado: "#fee2e2",
+    cancelado: "#fe5353ff",
+}
+
+const CANCELABLE_ESTADOS = new Set(["pendiente", "activo"])
+
+const capitalize = (s?: string) =>
+    s ? s.charAt(0).toUpperCase() + s.slice(1) : ""
+
+// ===== Confirmación de cancelar acceso =====
+function CancelAccesoDialog({
+    open,
+    acceso,
+    onConfirm,
+    onClose,
+    loading,
+}: {
+    open: boolean
+    acceso: AccesoRead | null
+    onConfirm: () => void
+    onClose: () => void
+    loading?: boolean
+}) {
+    return (
+        <Dialog.Root
+            open={open}
+            onOpenChange={(details: any) => {
+                if (!details.open) onClose()
+            }}
+        >
+            <Dialog.Backdrop />
+            <Dialog.Positioner>
+                <Dialog.Content bg="white">
+                    <Dialog.Header>
+                        <Dialog.Title>Cancelar acceso</Dialog.Title>
+                    </Dialog.Header>
+                    <Dialog.Body>
+                        <Text>
+                            ¿Seguro que quieres cancelar el acceso de{" "}
+                            <strong>{acceso?.nombre_completo ?? "este usuario"}</strong>? Esta
+                            acción no se puede deshacer.
+                        </Text>
+                    </Dialog.Body>
+                    <Dialog.Footer justifyContent="flex-end" gap={2} bg="white">
+                        <Button variant="ghost" onClick={onClose}>
+                            Mantener acceso
+                        </Button>
+                        <Button
+                            colorPalette="red"
+                            onClick={onConfirm}
+                            loading={loading}
+                        >
+                            Sí, cancelar acceso
+                        </Button>
+                    </Dialog.Footer>
+                </Dialog.Content>
+            </Dialog.Positioner>
+        </Dialog.Root>
+    )
+}
+
 function AccesosPage() {
     const toast = useCustomToast()
     const qc = useQueryClient()
 
-    const [filters, setFilters] = React.useState({
-        desde: "",
-        hasta: "",
-        edificio_id: "",
-        estado: "",
-        q: "",
-    })
+    const [filtersOpen, setFiltersOpen] = useState(true)
+    const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
+    const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
 
-    const [form, setForm] = React.useState<AccesoCreate>({
+    const [form, setForm] = useState<AccesoCreate>({
         edificio_id: "",
         direccion_id: "",
         nombre_completo: "",
@@ -88,8 +450,11 @@ function AccesosPage() {
         margen_salida: 0,
     })
 
-    const [ultimoAcceso, setUltimoAcceso] = React.useState<AccesoRead | null>(null)
-    const [isFormOpen, setIsFormOpen] = React.useState(false)
+    const [ultimoAcceso, setUltimoAcceso] = useState<AccesoRead | null>(null)
+    const [isFormOpen, setIsFormOpen] = useState(false)
+
+    const [accesoToCancel, setAccesoToCancel] = useState<AccesoRead | null>(null)
+    const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
 
     const { data: edificios, isLoading: loadingEdificios } = useQuery({
         queryKey: ["edificios"],
@@ -98,27 +463,51 @@ function AccesosPage() {
 
     const { data: direcciones, isLoading: loadingDirecciones } = useQuery({
         queryKey: ["direcciones"],
-        queryFn: () => DireccionClienteService.direccionClienteListarDirecciones(),
+        queryFn: () =>
+            DireccionClienteService.direccionClienteListarDirecciones(),
     })
 
-    const accesosQuery = useQuery({
-        queryKey: ["accesos", filters],
+    const { data: accesos, isLoading, error, refetch, isFetching } = useQuery({
+        queryKey: ["accesos", applied],
         queryFn: () =>
             AccesosService.accesosBuscarAccesos(
-                filters.desde || undefined,
-                filters.hasta || undefined,
-                filters.edificio_id || undefined,
-                (filters.estado || undefined) as EstadoAcceso | undefined,
-                filters.q || undefined
+                applied.desde || undefined,
+                applied.hasta || undefined,
+                applied.edificio_id || undefined,
+                (applied.estado || undefined) as EstadoAcceso | undefined,
+                applied.q || undefined
             ),
     })
+
+    const edificiosOptions: Opt[] = useMemo(
+        () => [
+            { id: "", descripcion: "Todos los edificios" },
+            ...((edificios ?? []) as EdificioRead[]).map((e) => ({
+                id: String(e.id),
+                descripcion: e.nombre || String(e.id),
+            })),
+        ],
+        [edificios]
+    )
+
+    const estadosOptions: Opt[] = useMemo(
+        () => [
+            { id: "", descripcion: "Todos los estados" },
+            ...Object.values(EstadoAcceso).map((est) => ({
+                id: String(est),
+                descripcion: String(est),
+            })),
+        ],
+        []
+    )
 
     const onChangeForm = (field: keyof AccesoCreate, value: any) => {
         setForm((f) => ({ ...f, [field]: value }))
     }
 
     const crearMutation = useMutation({
-        mutationFn: (payload: AccesoCreate) => AccesosService.accesosCrearAcceso(payload),
+        mutationFn: (payload: AccesoCreate) =>
+            AccesosService.accesosCrearAcceso(payload),
         onSuccess: (data) => {
             setUltimoAcceso(data)
             toast.showSuccessToast("Acceso creado correctamente")
@@ -126,6 +515,21 @@ function AccesosPage() {
             setIsFormOpen(false)
         },
         onError: () => toast.showErrorToast("No se ha podido crear el acceso"),
+    })
+
+    // actualizar estado a "cancelado" >>
+    const cancelarMutation = useMutation({
+        mutationFn: (id: string) =>
+            AccesosService.accesosCancelarAcceso(id),
+        onSuccess: () => {
+            toast.showSuccessToast("Acceso cancelado correctamente")
+            qc.invalidateQueries({ queryKey: ["accesos"] })
+        },
+        onError: () => toast.showErrorToast("No se ha podido cancelar el acceso"),
+        onSettled: () => {
+            setCancelDialogOpen(false)
+            setAccesoToCancel(null)
+        },
     })
 
     const onSubmit = (e: React.FormEvent) => {
@@ -143,112 +547,77 @@ function AccesosPage() {
         crearMutation.mutate(form)
     }
 
+    const applyFilters = () => setApplied(draft)
+    const resetFilters = () => {
+        setDraft(DEFAULT_FILTERS)
+        setApplied(DEFAULT_FILTERS)
+    }
+
     return (
-        <Box p={4}>
-            <HStack justify="space-between" mb={4}>
+        <Container maxW="full" pb={6}>
+            <HStack justify="space-between" mb={2}>
                 <Heading size="lg">Gestión de accesos</Heading>
-                <Button colorPalette="blue" onClick={() => setIsFormOpen(true)}>
-                    Nueva solicitud de acceso
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                >
+                    <HStack gap={2}>
+                        <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+                        <span>{filtersOpen ? "Ocultar filtros" : "Mostrar filtros"}</span>
+                    </HStack>
                 </Button>
             </HStack>
 
-            {/* Búsqueda + listado (pantalla principal) */}
-            <Box>
-                <Heading size="md" mb={3}>
-                    Accesos gestionados
-                </Heading>
+            <Text mb={4}>
+                Busca, filtra y gestiona accesos autorizados. Desde aquí puedes crear
+                nuevas solicitudes y ver los accesos existentes.
+            </Text>
 
-                <VStack align="stretch" gap={3} mb={3}>
-                    <HStack>
-                        <Box flex="1">
-                            <Text mb={1} fontWeight="medium">
-                                Desde
-                            </Text>
-                            <Input
-                                type="datetime-local"
-                                value={filters.desde}
-                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                    setFilters((f) => ({ ...f, desde: e.target.value }))
-                                }
-                            />
-                        </Box>
-                        <Box flex="1">
-                            <Text mb={1} fontWeight="medium">
-                                Hasta
-                            </Text>
-                            <Input
-                                type="datetime-local"
-                                value={filters.hasta}
-                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                    setFilters((f) => ({ ...f, hasta: e.target.value }))
-                                }
-                            />
-                        </Box>
+            {/* Barra de filtros */}
+            <Box mb={4} borderWidth="1px" borderRadius="lg" p={3} bg="white">
+                <AccesosFilterBar
+                    value={draft}
+                    onChange={setDraft}
+                    onSubmit={applyFilters}
+                    onReset={resetFilters}
+                    isOpen={filtersOpen}
+                    edificiosOptions={edificiosOptions}
+                    estadosOptions={estadosOptions}
+                />
+            </Box>
+
+            {/* Acciones secundarias: NUEVO + REFRESCAR */}
+            <HStack gap={2} mb={3} wrap="wrap">
+                <Button
+                    size="sm"
+                    colorPalette="blue"
+                    onClick={() => setIsFormOpen(true)}
+                >
+                    <HStack gap={2}>
+                        <Icon as={FiFilePlus} />
+                        <span>Nueva solicitud de acceso</span>
                     </HStack>
-
-                    <HStack>
-                        <Box flex="1">
-                            <Text mb={1} fontWeight="medium">
-                                Edificio
-                            </Text>
-                            <NativeSelect.Root>
-                                <NativeSelect.Field
-                                    value={filters.edificio_id}
-                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                                        setFilters((f) => ({ ...f, edificio_id: e.target.value }))
-                                    }
-                                >
-                                    <option value="">Todos</option>
-                                    {(edificios ?? []).map((e: EdificioRead) => (
-                                        <option key={e.id} value={e.id}>
-                                            {e.nombre}
-                                        </option>
-                                    ))}
-                                </NativeSelect.Field>
-                                <NativeSelect.Indicator />
-                            </NativeSelect.Root>
-                        </Box>
-
-                        <Box flex="1">
-                            <Text mb={1} fontWeight="medium">
-                                Estado
-                            </Text>
-                            <NativeSelect.Root>
-                                <NativeSelect.Field
-                                    value={filters.estado}
-                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                                        setFilters((f) => ({ ...f, estado: e.target.value }))
-                                    }
-                                >
-                                    <option value="">Todos</option>
-                                    {Object.values(EstadoAcceso).map((est) => (
-                                        <option key={est} value={est}>
-                                            {est}
-                                        </option>
-                                    ))}
-                                </NativeSelect.Field>
-                                <NativeSelect.Indicator />
-                            </NativeSelect.Root>
-                        </Box>
+                </Button>
+                <Button onClick={() => refetch()} loading={isFetching} size="sm">
+                    <HStack gap={2}>
+                        <Icon as={FiRefreshCcw} />
+                        <span>Refrescar</span>
                     </HStack>
+                </Button>
+            </HStack>
 
-                    <Box>
-                        <Text mb={1} fontWeight="medium">
-                            Búsqueda
-                        </Text>
-                        <Input
-                            placeholder="Nombre, email, documento, matrícula..."
-                            value={filters.q}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                setFilters((f) => ({ ...f, q: e.target.value }))
-                            }
-                        />
-                    </Box>
-                </VStack>
-
-                {accesosQuery.isLoading ? (
-                    <Spinner />
-                ) : (
+            {/* Listado de accesos */}
+            {isLoading ? (
+                <Flex justify="center" py={10}>
+                    <Spinner size="lg" />
+                </Flex>
+            ) : error ? (
+                <Box borderWidth="1px" p={4} borderRadius="lg" bg="red.50">
+                    Error cargando accesos.
+                </Box>
+            ) : (
+                <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
                     <Table.Root size="sm">
                         <Table.Header>
                             <Table.Row>
@@ -256,50 +625,118 @@ function AccesosPage() {
                                 <Table.ColumnHeader>Edificio</Table.ColumnHeader>
                                 <Table.ColumnHeader>Entrada</Table.ColumnHeader>
                                 <Table.ColumnHeader>Salida</Table.ColumnHeader>
+                                <Table.ColumnHeader>Acompañantes</Table.ColumnHeader>
+                                <Table.ColumnHeader>Matrícula</Table.ColumnHeader>
                                 <Table.ColumnHeader>Estado</Table.ColumnHeader>
+                                <Table.ColumnHeader>Acciones</Table.ColumnHeader>
                             </Table.Row>
                         </Table.Header>
                         <Table.Body>
-                            {(accesosQuery.data ?? []).map((a: AccesoRead) => (
-                                <Table.Row key={a.id}>
-                                    <Table.Cell>{a.nombre_completo}</Table.Cell>
-                                    <Table.Cell>{a.edificio_id}</Table.Cell>
-                                    <Table.Cell>
-                                        {a.fecha_hora_entrada
-                                            ? new Date(a.fecha_hora_entrada).toLocaleString()
-                                            : "—"}
-                                    </Table.Cell>
-                                    <Table.Cell>
-                                        {a.fecha_hora_salida
-                                            ? new Date(a.fecha_hora_salida).toLocaleString()
-                                            : "—"}
-                                    </Table.Cell>
-                                    <Table.Cell>{a.estado}</Table.Cell>
-                                </Table.Row>
-                            ))}
+                            {(accesos ?? []).map((a: AccesoRead) => {
+                                const edificioNombre =
+                                    (edificios ?? []).find(
+                                        (e: EdificioRead) =>
+                                            String(e.id) === String(a.edificio_id)
+                                    )?.nombre ?? String(a.edificio_id)
+
+                                const estado = String(a.estado || "")
+                                const estadoLower = estado.toLowerCase()
+                                const estadoColor =
+                                    accesoEstadoColors[estadoLower] ?? "gray.100"
+                                const canCancel = CANCELABLE_ESTADOS.has(estadoLower)
+
+                                return (
+                                    <Table.Row key={a.id} _hover={{ bg: "gray.50" }}>
+                                        <Table.Cell>{a.nombre_completo}</Table.Cell>
+                                        <Table.Cell>{edificioNombre}</Table.Cell>
+                                        <Table.Cell>
+                                            {a.fecha_hora_entrada
+                                                ? new Date(a.fecha_hora_entrada).toLocaleString()
+                                                : "—"}
+                                        </Table.Cell>
+                                        <Table.Cell>
+                                            {a.fecha_hora_salida
+                                                ? new Date(a.fecha_hora_salida).toLocaleString()
+                                                : "—"}
+                                        </Table.Cell>
+                                        <Table.Cell>{a.num_acompanantes ?? 0}</Table.Cell>
+                                        <Table.Cell>{a.matricula_vehiculo || "—"}</Table.Cell>
+                                        <Table.Cell>
+                                            <Box
+                                                px={2}
+                                                py={1}
+                                                bg={estadoColor}
+                                                border="1px solid"
+                                                borderColor="gray.300"
+                                                borderRadius="md"
+                                                boxShadow="xs"
+                                                fontSize="xs"
+                                                fontWeight="semibold"
+                                                display="inline-block"
+                                                minW="100px"
+                                                textAlign="center"
+                                            >
+                                                {capitalize(estado)}
+                                            </Box>
+                                        </Table.Cell>
+                                        <Table.Cell>
+                                            <HStack>
+                                                <Button
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    colorPalette="red"
+                                                    disabled={!canCancel}
+                                                    onClick={() => {
+                                                        setAccesoToCancel(a)
+                                                        setCancelDialogOpen(true)
+                                                    }}
+                                                >
+                                                    Cancelar acceso
+                                                </Button>
+                                            </HStack>
+                                        </Table.Cell>
+                                    </Table.Row>
+                                )
+                            })}
                         </Table.Body>
                     </Table.Root>
-                )}
-
-                {ultimoAcceso && ultimoAcceso.qr_value && (
-                    <Box mt={6}>
-                        <Heading size="sm" mb={2}>
-                            Último acceso creado – QR
-                        </Heading>
-                        <Box p={4} borderWidth="1px" borderRadius="md" display="inline-block">
-                            <QRCode value={ultimoAcceso.qr_value} size={192} />
+                    {(accesos ?? []).length === 0 && (
+                        <Box p={4}>
+                            <Text color="gray.600">No hay accesos.</Text>
                         </Box>
-                        {ultimoAcceso.qr_url_operador && (
-                            <Text mt={2} fontSize="sm">
-                                URL del QR para compartir:{" "}
-                                <a href={ultimoAcceso.qr_url_operador} target="_blank" rel="noreferrer">
-                                    {ultimoAcceso.qr_url_operador}
-                                </a>
-                            </Text>
-                        )}
+                    )}
+                </Box>
+            )}
+
+            {/* Último acceso creado + QR */}
+            {ultimoAcceso && ultimoAcceso.qr_value && (
+                <Box mt={6}>
+                    <Heading size="sm" mb={2}>
+                        Último acceso creado – QR
+                    </Heading>
+                    <Box
+                        p={4}
+                        borderWidth="1px"
+                        borderRadius="md"
+                        display="inline-block"
+                        bg="white"
+                    >
+                        <QRCode value={ultimoAcceso.qr_value} size={192} />
                     </Box>
-                )}
-            </Box>
+                    {ultimoAcceso.qr_url_operador && (
+                        <Text mt={2} fontSize="sm">
+                            URL del QR para compartir:{" "}
+                            <a
+                                href={ultimoAcceso.qr_url_operador}
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                {ultimoAcceso.qr_url_operador}
+                            </a>
+                        </Text>
+                    )}
+                </Box>
+            )}
 
             {/* Modal de nueva solicitud de acceso */}
             <Dialog.Root
@@ -310,12 +747,21 @@ function AccesosPage() {
             >
                 <Dialog.Backdrop />
                 <Dialog.Positioner>
-                    <Dialog.Content maxH="80vh" display="flex" flexDirection="column" my={8} bg="white"  >
+                    <Dialog.Content
+                        maxH="80vh"
+                        display="flex"
+                        flexDirection="column"
+                        my={8}
+                        bg="white"
+                    >
                         <Dialog.CloseTrigger />
-                        {/* Form completo dentro del contenido del diálogo */}
-                        <Box as="form" onSubmit={onSubmit} display="flex"
+                        <Box
+                            as="form"
+                            onSubmit={onSubmit}
+                            display="flex"
                             flexDirection="column"
-                            h="100%">
+                            h="100%"
+                        >
                             <Dialog.Header>
                                 <Dialog.Title>Nueva solicitud de acceso</Dialog.Title>
                             </Dialog.Header>
@@ -332,9 +778,9 @@ function AccesosPage() {
                                             <NativeSelect.Root>
                                                 <NativeSelect.Field
                                                     value={form.edificio_id}
-                                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                                                        onChangeForm("edificio_id", e.target.value)
-                                                    }
+                                                    onChange={(
+                                                        e: React.ChangeEvent<HTMLSelectElement>
+                                                    ) => onChangeForm("edificio_id", e.target.value)}
                                                 >
                                                     <option value="">Selecciona edificio</option>
                                                     {(edificios ?? []).map((e: EdificioRead) => (
@@ -358,16 +804,23 @@ function AccesosPage() {
                                             <NativeSelect.Root>
                                                 <NativeSelect.Field
                                                     value={form.direccion_id ?? ""}
-                                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                                                        onChangeForm("direccion_id", e.target.value || "")
+                                                    onChange={(
+                                                        e: React.ChangeEvent<HTMLSelectElement>
+                                                    ) =>
+                                                        onChangeForm(
+                                                            "direccion_id",
+                                                            e.target.value || ""
+                                                        )
                                                     }
                                                 >
                                                     <option value="">Selecciona dirección</option>
-                                                    {(direcciones ?? []).map((d: DireccionClienteRead) => (
-                                                        <option key={d.id} value={d.id}>
-                                                            {formatDireccion(d)}
-                                                        </option>
-                                                    ))}
+                                                    {(direcciones ?? []).map(
+                                                        (d: DireccionClienteRead) => (
+                                                            <option key={d.id} value={d.id}>
+                                                                {formatDireccion(d)}
+                                                            </option>
+                                                        )
+                                                    )}
                                                 </NativeSelect.Field>
                                                 <NativeSelect.Indicator />
                                             </NativeSelect.Root>
@@ -380,7 +833,9 @@ function AccesosPage() {
                                         </Text>
                                         <Input
                                             value={form.nombre_completo}
-                                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                            onChange={(
+                                                e: React.ChangeEvent<HTMLInputElement>
+                                            ) =>
                                                 onChangeForm("nombre_completo", e.target.value)
                                             }
                                         />
@@ -394,9 +849,9 @@ function AccesosPage() {
                                             <Input
                                                 type="email"
                                                 value={form.email ?? ""}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("email", e.target.value)
-                                                }
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) => onChangeForm("email", e.target.value)}
                                             />
                                         </Box>
                                         <Box flex="1">
@@ -405,9 +860,9 @@ function AccesosPage() {
                                             </Text>
                                             <Input
                                                 value={form.telefono ?? ""}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("telefono", e.target.value)
-                                                }
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) => onChangeForm("telefono", e.target.value)}
                                             />
                                         </Box>
                                     </HStack>
@@ -418,7 +873,9 @@ function AccesosPage() {
                                         </Text>
                                         <Input
                                             value={form.numero_documento ?? ""}
-                                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                            onChange={(
+                                                e: React.ChangeEvent<HTMLInputElement>
+                                            ) =>
                                                 onChangeForm("numero_documento", e.target.value)
                                             }
                                         />
@@ -432,8 +889,13 @@ function AccesosPage() {
                                             <Input
                                                 type="datetime-local"
                                                 value={form.fecha_hora_entrada}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("fecha_hora_entrada", e.target.value)
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) =>
+                                                    onChangeForm(
+                                                        "fecha_hora_entrada",
+                                                        e.target.value
+                                                    )
                                                 }
                                             />
                                         </Box>
@@ -444,8 +906,13 @@ function AccesosPage() {
                                             <Input
                                                 type="datetime-local"
                                                 value={form.fecha_hora_salida}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("fecha_hora_salida", e.target.value)
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) =>
+                                                    onChangeForm(
+                                                        "fecha_hora_salida",
+                                                        e.target.value
+                                                    )
                                                 }
                                             />
                                         </Box>
@@ -459,8 +926,13 @@ function AccesosPage() {
                                             <Input
                                                 type="number"
                                                 value={form.margen_entrada ?? 0}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("margen_entrada", Number(e.target.value) || 0)
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) =>
+                                                    onChangeForm(
+                                                        "margen_entrada",
+                                                        Number(e.target.value) || 0
+                                                    )
                                                 }
                                             />
                                         </Box>
@@ -471,8 +943,13 @@ function AccesosPage() {
                                             <Input
                                                 type="number"
                                                 value={form.margen_salida ?? 0}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("margen_salida", Number(e.target.value) || 0)
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) =>
+                                                    onChangeForm(
+                                                        "margen_salida",
+                                                        Number(e.target.value) || 0
+                                                    )
                                                 }
                                             />
                                         </Box>
@@ -486,8 +963,13 @@ function AccesosPage() {
                                             <Input
                                                 type="number"
                                                 value={form.num_acompanantes ?? 0}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                                                    onChangeForm("num_acompanantes", Number(e.target.value) || 0)
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) =>
+                                                    onChangeForm(
+                                                        "num_acompanantes",
+                                                        Number(e.target.value) || 0
+                                                    )
                                                 }
                                             />
                                         </Box>
@@ -497,7 +979,9 @@ function AccesosPage() {
                                             </Text>
                                             <Input
                                                 value={form.matricula_vehiculo ?? ""}
-                                                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                                onChange={(
+                                                    e: React.ChangeEvent<HTMLInputElement>
+                                                ) =>
                                                     onChangeForm("matricula_vehiculo", e.target.value)
                                                 }
                                             />
@@ -508,14 +992,19 @@ function AccesosPage() {
                                         <Switch.Root
                                             checked={form.enviar_autorizado ?? false}
                                             onCheckedChange={(details: any) =>
-                                                onChangeForm("enviar_autorizado", details.checked === true)
+                                                onChangeForm(
+                                                    "enviar_autorizado",
+                                                    details.checked === true
+                                                )
                                             }
                                         >
                                             <Switch.HiddenInput />
                                             <Switch.Control>
                                                 <Switch.Thumb />
                                             </Switch.Control>
-                                            <Switch.Label>Enviar directamente al autorizado</Switch.Label>
+                                            <Switch.Label>
+                                                Enviar directamente al autorizado
+                                            </Switch.Label>
                                         </Switch.Root>
                                     </Box>
                                 </VStack>
@@ -541,7 +1030,23 @@ function AccesosPage() {
                     </Dialog.Content>
                 </Dialog.Positioner>
             </Dialog.Root>
-        </Box>
+
+            {/* Diálogo de confirmación para cancelar acceso */}
+            <CancelAccesoDialog
+                open={cancelDialogOpen}
+                acceso={accesoToCancel}
+                loading={cancelarMutation.isPending}
+                onConfirm={() => {
+                    if (!accesoToCancel?.id) return
+                    cancelarMutation.mutate(String(accesoToCancel.id))
+                }}
+                onClose={() => {
+                    if (cancelarMutation.isPending) return
+                    setCancelDialogOpen(false)
+                    setAccesoToCancel(null)
+                }}
+            />
+        </Container>
     )
 }
 

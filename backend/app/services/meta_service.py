@@ -1,3 +1,5 @@
+from typing import Optional 
+
 from app.core.config import settings
 import requests
 from app.models import Empresa
@@ -136,51 +138,71 @@ def send_whatsapp_order_confirmation(
         body_params=[nombre or "", scheduled_at or "", confirm_url or "", cancel_url or ""],
     )
 
+def _wa_media_endpoint(empresa: Empresa) -> str:
+    return f"{settings.META_API_BASE_URL}/{empresa.whatsapp_phone_number_id}/media"
+
 def send_access_qr_whatsapp(
     *,
     empresa: Empresa,
     to: str,
     message: str,
-    image_url: str | None = None,
+    image_bytes: Optional[bytes] = None,
 ) -> dict:
     """
-    Envía un mensaje de texto por WhatsApp con el detalle del acceso
-    y opcionalmente una imagen (QR) mediante link público.
+    Envía un mensaje de WhatsApp con el detalle del acceso.
+    - Si image_bytes es None -> sólo texto.
+    - Si image_bytes tiene contenido -> sube la imagen a la API de WhatsApp y envía
+      un mensaje tipo 'image' con el QR y el resumen como 'caption'.
     """
     if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
         raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
 
-    endpoint = _wa_endpoint(empresa)
-    headers = _meta_headers(empresa.whatsapp_access_token)
+    token = empresa.whatsapp_access_token
 
-    # 1) Enviamos el texto
-    payload_text = {
-        "messaging_product": "whatsapp",
-        "to": to,
-        "type": "text",
-        "text": {"body": message},
-    }
-    logger.info(f"[META SERVICE] Enviando acceso (texto) por WhatsApp: {payload_text}")
-    resp_text = requests.post(endpoint, headers=headers, json=payload_text)
-    if resp_text.status_code >= 300:
-        raise Exception(f"Error enviando acceso (texto) por WhatsApp: {resp_text.status_code} {resp_text.text}")
+    # Si tenemos imagen, primero subimos el PNG a la API de media de WhatsApp
+    if image_bytes:
+        media_endpoint = _wa_media_endpoint(empresa)
+        files = {
+            "file": ("qr-acceso.png", image_bytes, "image/png"),
+        }
+        data = {
+            "messaging_product": "whatsapp",
+        }
+        logger.info(f"[META SERVICE] Subiendo imagen QR a WhatsApp: {media_endpoint}")
+        media_resp = requests.post(
+            media_endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            files=files,
+            data=data,
+        )
+        if media_resp.status_code >= 300:
+            raise Exception(f"Error subiendo imagen QR: {media_resp.status_code} {media_resp.text}")
 
-    resp_image = None
+        media_id = media_resp.json().get("id")
+        if not media_id:
+            raise Exception(f"Respuesta de media API sin 'id': {media_resp.text}")
 
-    # 2) Opcional: enviamos la imagen del QR
-    if image_url:
-        payload_img = {
+        payload = {
             "messaging_product": "whatsapp",
             "to": to,
             "type": "image",
-            "image": {"link": image_url},
+            "image": {
+                "id": media_id,
+                "caption": message,  # aquí va el resumen sin enlaces largos
+            },
         }
-        logger.info(f"[META SERVICE] Enviando acceso (imagen QR) por WhatsApp: {payload_img}")
-        resp_image = requests.post(endpoint, headers=headers, json=payload_img)
-        if resp_image.status_code >= 300:
-            raise Exception(f"Error enviando imagen QR por WhatsApp: {resp_image.status_code} {resp_image.text}")
+    else:
+        # Fallback: sólo texto
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": to,
+            "type": "text",
+            "text": {"body": message},
+        }
 
-    return {
-        "text": resp_text.json(),
-        "image": resp_image.json() if resp_image is not None else None,
-    }
+    endpoint = _wa_endpoint(empresa)
+    logger.info(f"[META SERVICE] Enviando acceso por WhatsApp: {payload}")
+    response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    if response.status_code >= 300:
+        raise Exception(f"Error enviando acceso por WhatsApp: {response.status_code} {response.text}")
+    return response.json()

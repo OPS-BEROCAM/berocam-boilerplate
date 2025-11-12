@@ -1,0 +1,64 @@
+# app/graph/tools_schemas/accesos.py
+from __future__ import annotations
+from pydantic import BaseModel, Field
+from typing import Optional
+
+class CrearAccesoArgs(BaseModel):
+    edificio_id: Optional[str] = Field(
+        default=None,
+        description="UUID del edificio, si se conoce."
+    )
+    edificio_nombre: Optional[str] = Field(
+        default=None,
+        description="Nombre del edificio, si no se sabe el UUID exacto."
+    )
+    direccion_id: Optional[str] = Field(
+        default=None,
+        description="UUID de la dirección del cliente (si aplica)."
+    )
+    nombre_completo: str = Field(
+        description="Nombre completo de la persona autorizada."
+    )
+    email: Optional[str] = Field(
+        default=None,
+        description="Email del autorizado (para enviarle el QR)."
+    )
+    telefono: Optional[str] = Field(
+        default=None,
+        description="Teléfono del autorizado (para enviarle el QR por WhatsApp)."
+    )
+    numero_documento: Optional[str] = Field(
+        default=None, description="Documento de identidad del autorizado."
+    )
+    enviar_autorizado: bool = Field(
+        default=True,
+        description="Si es true, se le envía el acceso al autorizado por email/WhatsApp."
+    )
+    matricula_vehiculo: Optional[str] = Field(
+        default=None, description="Matrícula del vehículo, si aplica."
+    )
+    num_acompanantes: Optional[int] = Field(
+        default=0, description="Número de acompañantes."
+    )
+    fecha_hora_entrada: str = Field(
+        description="Fecha/hora de entrada en formato ISO, p.ej. '2025-11-11T18:30'."
+    )
+    fecha_hora_salida: str = Field(
+        description="Fecha/hora de salida en formato ISO, p.ej. '2025-11-11T20:30'."
+    )
+    margen_entrada: Optional[int] = Field(
+        default=0, description="Margen de entrada en minutos."
+    )
+    margen_salida: Optional[int] = Field(
+        default=0, description="Margen de salida en minutos."
+    )
+
+class CrearAccesoResult(BaseModel):
+    id: str
+    nombre_completo: str
+    estado: str
+    fecha_hora_entrada: str
+    fecha_hora_salida: str
+    qr_value: str
+    qr_url_operador: str
+    resumen: str

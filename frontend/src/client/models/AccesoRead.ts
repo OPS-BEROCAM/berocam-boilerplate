@@ -22,8 +22,8 @@ export type AccesoRead = {
     created_at: string;
     modified_at: string;
     estado: EstadoAcceso;
-    created_by?: (string | null);
-    managed_by?: (string | null);
+    created_by_id?: (string | null);
+    managed_by_id?: (string | null);
     qr_value?: (string | null);
     qr_url_operador?: (string | null);
 };
