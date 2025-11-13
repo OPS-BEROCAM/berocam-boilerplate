@@ -1,0 +1,252 @@
+# app/api/routes/accesos.py
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+from uuid import UUID
+from datetime import datetime
+from typing import List, Optional
+
+from app.api.deps import get_db, get_empresa_actual, get_current_user
+from app.models.empresa import Empresa
+from app.models.user import User
+from app.models.edificio import Edificio
+from app.schemas.acceso import AccesoCreate, AccesoUpdate, AccesoRead, EstadoAcceso
+from app.services.acceso_estado import sync_estado_temporal
+from app.services.qr_utils import build_acceso_qr_value, build_operator_qr_url, build_qr_png_bytes
+from app.services.meta_service import send_access_qr_whatsapp
+from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
+from app.utils.utils import send_email
+from app import crud
+
+router = APIRouter(prefix="/accesos", tags=["accesos"])
+
+
+@router.get("/", response_model=List[AccesoRead])
+def buscar_accesos(
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+    desde: Optional[datetime] = Query(None),
+    hasta: Optional[datetime] = Query(None),
+    edificio_id: Optional[UUID] = Query(None),
+    estado: Optional[EstadoAcceso] = Query(None),
+    q: Optional[str] = Query(None),
+):
+    accesos = crud.crud_acceso.search(
+        db,
+        empresa_id=empresa.id,
+        desde=desde,
+        hasta=hasta,
+        edificio_id=edificio_id,
+        estado=estado,
+        texto=q,
+    )
+
+    res: List[AccesoRead] = []
+    for a in accesos:
+        # 🔁 sincroniza estado según la ventana temporal
+        a = sync_estado_temporal(db, a)
+        
+        qr_value = build_acceso_qr_value(empresa, a)
+        qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
+        out = AccesoRead.model_validate(a)
+        out.qr_value = qr_value
+        out.qr_url_operador = qr_url
+        res.append(out)
+    return res
+
+
+@router.post("/", response_model=AccesoRead, status_code=status.HTTP_201_CREATED)
+def crear_acceso(
+    acceso_in: AccesoCreate,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+    user: User = Depends(get_current_user),
+):
+    # normalizar teléfono si viene
+    telefono = acceso_in.telefono
+    if telefono:
+        try:
+            acceso_in.telefono = normalize_phone_for_storage(telefono, default_region="DO")
+        except PhoneNumberError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=[{"loc": ["body", "telefono"], "msg": "PHONE_INVALID", "type": "value_error.phone"}],
+            )
+
+    acceso = crud.crud_acceso.create(
+        db,
+        empresa_id=empresa.id,
+        created_by=user.id,
+        obj_in=acceso_in,
+    )
+
+    qr_value = build_acceso_qr_value(empresa, acceso)
+    qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
+    qr_png = build_qr_png_bytes(qr_value)
+    qr_cid = f"qr-acceso-{acceso.id}"
+    
+    # ===== nombre + descripción del edificio =====
+    edificio_label = "-"
+    if acceso.edificio_id:
+        edificio = (
+            db.query(Edificio)
+            .filter(Edificio.id == acceso.edificio_id, Edificio.empresa_id == empresa.id)
+            .first()
+        )
+        if edificio:
+            if edificio.descripcion:
+                edificio_label = f"{edificio.nombre} - {edificio.descripcion}"
+            else:
+                edificio_label = edificio.nombre
+        else:
+            # fallback por si no existe el edificio
+            edificio_label = str(acceso.edificio_id)
+    
+    out = AccesoRead.model_validate(acceso)
+    out.qr_value = qr_value
+    out.qr_url_operador = qr_url
+
+    # mensaje de resumen
+    resumen = (
+        f"Acceso autorizado:\n"
+        f"- Edificio: {edificio_label}\n"
+        f"- Nombre: {acceso.nombre_completo}\n"
+        f"- Documento: {acceso.numero_documento or '-'}\n"
+        f"- Teléfono: {acceso.telefono or '-'}\n"
+        f"- Email: {acceso.email or '-'}\n"
+        f"- Entrada: {acceso.fecha_hora_entrada.isoformat()}\n"
+        f"- Salida: {acceso.fecha_hora_salida.isoformat()}\n"
+        f"- Acompañantes: {acceso.num_acompanantes}\n"
+        f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n\n"
+    )
+
+    # siempre se lo mostramos al operador (devuelto en la respuesta)
+    # opcionalmente enviamos al autorizado
+    if acceso.enviar_autorizado:
+        # email
+        if acceso.email:
+            html = f"""
+            <p><strong>Acceso autorizado:</strong></p>
+            <ul>
+              <li><strong>Edificio:</strong> {edificio_label}</li>
+              <li><strong>Nombre:</strong> {acceso.nombre_completo}</li>
+              <li><strong>Documento:</strong> {acceso.numero_documento or '-'}</li>
+              <li><strong>Teléfono:</strong> {acceso.telefono or '-'}</li>
+              <li><strong>Email:</strong> {acceso.email or '-'}</li>
+              <li><strong>Entrada:</strong> {acceso.fecha_hora_entrada.isoformat()}</li>
+              <li><strong>Salida:</strong> {acceso.fecha_hora_salida.isoformat()}</li>
+              <li><strong>Acompañantes:</strong> {acceso.num_acompanantes}</li>
+              <li><strong>Matrícula:</strong> {acceso.matricula_vehiculo or '-'}</li>
+            </ul>
+
+            <p><strong>QR de acceso:</strong></p>
+            <p>
+              <img src="cid:{qr_cid}" alt="QR de acceso" width="220" height="220" />
+            </p>
+            """
+            send_email(
+                email_to=acceso.email,
+                subject="Acceso autorizado al edificio {}".format(edificio_label),
+                html_content=html,
+                inline_images=[
+                    {
+                        "cid": qr_cid,
+                        "filename": f"qr-acceso-{acceso.id}.png",
+                        "content_type": "image/png",
+                        "data": qr_png,
+                    }
+                ],
+            )
+
+        # whatsapp
+        if acceso.telefono:
+            try:
+                send_access_qr_whatsapp(empresa=empresa, to=acceso.telefono,
+                                        message=resumen,image_bytes=qr_png,
+                                        template_params={
+                                            "edificio": edificio_label,
+                                            "nombre": acceso.nombre_completo,
+                                            "documento": acceso.numero_documento or "-",
+                                            "telefono": acceso.telefono or "-",
+                                            "email": acceso.email or "-",
+                                            "entrada": acceso.fecha_hora_entrada.isoformat(),
+                                            "salida": acceso.fecha_hora_salida.isoformat(),
+                                            "acompanantes": str(acceso.num_acompanantes or 0),
+                                            "matricula": acceso.matricula_vehiculo or "-",
+                                            },
+                                        )
+            except Exception:
+                # no rompemos la creación del acceso por un fallo externo
+                pass
+
+    return out
+
+
+@router.get("/{acceso_id}", response_model=AccesoRead)
+def obtener_acceso(
+    acceso_id: UUID,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+):
+    acceso = crud.crud_acceso.get(db, acceso_id, empresa.id)
+    if not acceso:
+        raise HTTPException(status_code=404, detail="Acceso no encontrado")
+    
+    acceso = sync_estado_temporal(db, acceso)
+    
+    qr_value = build_acceso_qr_value(empresa, acceso)
+    qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
+    out = AccesoRead.model_validate(acceso)
+    out.qr_value = qr_value
+    out.qr_url_operador = qr_url
+    return out
+
+
+@router.patch("/{acceso_id}", response_model=AccesoRead)
+def actualizar_acceso(
+    acceso_id: UUID,
+    acceso_in: AccesoUpdate,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+    user: User = Depends(get_current_user),
+):
+    acceso = crud.crud_acceso.get(db, acceso_id, empresa.id)
+    if not acceso:
+        raise HTTPException(status_code=404, detail="Acceso no encontrado")
+
+    # si se actualiza estado o datos, marcamos managed_by
+    acceso_in.managed_by = user.id
+    acceso = crud.crud_acceso.update(db, acceso, acceso_in)
+
+    qr_value = build_acceso_qr_value(empresa, acceso)
+    qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
+    out = AccesoRead.model_validate(acceso)
+    out.qr_value = qr_value
+    out.qr_url_operador = qr_url
+    return out
+
+@router.post("/{acceso_id}/cancelar", response_model=AccesoRead)
+def cancelar_acceso(
+    acceso_id: UUID,
+    db: Session = Depends(get_db),
+    current_empresa: Empresa = Depends(get_empresa_actual),
+):
+    acceso = crud.crud_acceso.get(db, acceso_id, current_empresa.id)
+    if not acceso or acceso.empresa_id != current_empresa.id:
+        raise HTTPException(status_code=404, detail="Acceso no encontrado")
+
+    acceso.estado = EstadoAcceso.cancelado  # tu enum
+    db.add(acceso)
+    db.commit()
+    db.refresh(acceso)
+    return acceso
+
+@router.delete("/{acceso_id}", status_code=status.HTTP_204_NO_CONTENT)
+def borrar_acceso(
+    acceso_id: UUID,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+):
+    acceso = crud.crud_acceso.remove(db, acceso_id, empresa.id)
+    if not acceso:
+        raise HTTPException(status_code=404, detail="Acceso no encontrado")
+    return None

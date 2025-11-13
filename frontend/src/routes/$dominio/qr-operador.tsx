@@ -1,3 +1,4 @@
+// src/routes/$dominio/qr-operador.tsx
 import { createRoute } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "./_layout"
 import { Box, Heading, Text } from "@chakra-ui/react"
@@ -6,17 +7,28 @@ import QRCode from "react-qr-code"
 export const DominioQrOperadorRoute = createRoute({
   path: "/qr-operador",
   getParentRoute: () => DominioLayoutRoute,
+  // Normalizamos el search para que `value` sea SIEMPRE un string
+  validateSearch: (search: Record<string, unknown>) => ({
+    value:
+      typeof search.value === "string"
+        ? search.value
+        : search.value != null
+        ? JSON.stringify(search.value)
+        : "",
+  }),
   component: QrOperadorPage,
 })
 
 function QrOperadorPage() {
-  const search = DominioQrOperadorRoute.useSearch() as { value?: string }
-  const value = search?.value ?? ""
+  const { value } = DominioQrOperadorRoute.useSearch()
+  const qrValue = value || ""
 
-  if (!value) {
+  if (!qrValue) {
     return (
       <Box p={6}>
-        <Heading size="md" mb={2}>QR de acceso</Heading>
+        <Heading size="md" mb={2}>
+          QR de acceso
+        </Heading>
         <Text fontSize="sm" color="gray.600">
           Falta el parámetro <code>value</code> en la URL.
         </Text>
@@ -53,13 +65,16 @@ function QrOperadorPage() {
           borderWidth="1px"
           display="inline-block"
         >
-          <QRCode value={value} size={256} />
+          {/* Aquí SIEMPRE le pasamos un string */}
+          <QRCode value={qrValue} size={256} />
         </Box>
 
-        <Text mt={4} fontSize="sm" color="gray.600">
-          Código asociado: <code>{value}</code>
+        <Text mt={4} fontSize="sm" color="gray.600" wordBreak="break-all">
+          Código asociado: <code>{qrValue}</code>
         </Text>
       </Box>
     </Box>
   )
 }
+
+export default QrOperadorPage

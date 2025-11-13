@@ -1,0 +1,380 @@
+# graph/tools_pkg/accesos_tool.py
+from __future__ import annotations
+
+from typing import List, Optional
+from uuid import UUID
+from datetime import datetime
+from io import BytesIO
+
+import qrcode
+from langchain_core.tools import StructuredTool
+
+from app.models.empresa import Empresa
+from app.models.user import User
+from app.models.edificio import Edificio
+from app.models.acceso import Acceso as AccesoModel
+from app.schemas.acceso import AccesoCreate
+from app import crud
+
+from app.services.qr_utils import (
+    build_acceso_qr_value,
+    build_operator_qr_url,
+)
+from app.services.meta_service import send_access_qr_whatsapp
+from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
+from app.utils.utils import send_email
+
+from app.graph.tools_schemas.accesos import CrearAccesoArgs, CrearAccesoResult
+
+
+def _parse_iso_dt(s: str) -> datetime:
+    """
+    Admite 'YYYY-MM-DDTHH:MM' o 'YYYY-MM-DD HH:MM'.
+    """
+    s = (s or "").strip()
+    if "T" not in s and " " in s:
+        s = s.replace(" ", "T", 1)
+    return datetime.fromisoformat(s)
+
+
+def _resolve_edificio_id(db, empresa_id: UUID, args: CrearAccesoArgs) -> UUID:
+    """
+    Devuelve el UUID del edificio a partir de:
+      - args.edificio_id (preferido)
+      - o args.edificio_nombre (búsqueda parcial, solo como fallback)
+    IMPORTANTE: el LLM debe obtener normalmente edificio_id usando
+    las tools `edificios.listar_edificios` / `edificios.crear_edificio`.
+    """
+    # Camino principal: edificio_id ya resuelto por otras tools
+    if args.edificio_id:
+        return UUID(str(args.edificio_id))
+
+    # Fallback para compatibilidad: intentar por nombre si viene
+    if args.edificio_nombre:
+        nombre = args.edificio_nombre.strip()
+        q = (
+            db.query(Edificio)
+            .filter(Edificio.empresa_id == empresa_id)
+            .filter(Edificio.nombre.ilike(f"%{nombre}%"))
+        )
+        found = q.first()
+        if not found:
+            raise ValueError(
+                f"No encuentro un edificio cuyo nombre contenga '{nombre}'. "
+                f"Antes de llamar a accesos.crear_acceso, usa la tool "
+                f"`edificios.listar_edificios` para mostrar las opciones al usuario "
+                f"y pásame el edificio_id elegido."
+            )
+        return UUID(str(found.id))
+
+    # Sin edificio: error claro para el agente
+    raise ValueError(
+        "Falta el edificio. Antes de llamar a accesos.crear_acceso debes:\n"
+        "- Usar `edificios.listar_edificios` para listar los edificios actuales y pedir al usuario que elija uno\n"
+        "- O, si ninguno le sirve, usar `edificios.crear_edificio` para crear uno nuevo\n"
+        "Luego llama a accesos.crear_acceso pasando el campo edificio_id."
+    )
+
+
+def _normalize_phone_or_none(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    try:
+        return normalize_phone_for_storage(raw, default_region="DO")
+    except PhoneNumberError:
+        # Dejamos que el backend valide si es estrictamente válido;
+        # aquí intentamos estandarizar sin romper la creación.
+        return raw
+
+
+def _edificio_label(db, empresa_id: UUID, edificio_id: UUID) -> str:
+    """
+    Devuelve 'Nombre + descripción' del edificio si existe,
+    o bien el UUID en string como fallback.
+    """
+    label = str(edificio_id)
+    edificio = (
+        db.query(Edificio)
+        .filter(Edificio.empresa_id == empresa_id, Edificio.id == edificio_id)
+        .first()
+    )
+    if not edificio:
+        return label
+
+    base = (edificio.nombre or "").strip() or label
+    desc = (edificio.descripcion or "").strip()
+    if desc:
+        return f"{base} - {desc}"
+    return base
+
+
+def _build_qr_png_bytes(value: str) -> bytes:
+    """
+    Genera un PNG (bytes) para el QR de `value`.
+    """
+    qr = qrcode.QRCode(
+        version=1,
+        box_size=8,
+        border=2,
+    )
+    qr.add_data(value)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class CrearAccesoToolFactory:
+    """
+    Factory de herramientas para gestionar ACCESOS desde el chat.
+    """
+
+    def __init__(self, ctx):
+        """
+        ctx puede ser:
+          - un objeto con atributos: db, empresa, user
+          - o un dict con claves: "db", "empresa", "user"
+        """
+        self.ctx = ctx
+
+    def _get_ctx(self, key: str):
+        if isinstance(self.ctx, dict):
+            return self.ctx[key]
+        return getattr(self.ctx, key)
+
+    def _crear_acceso_impl(self, **raw_kwargs) -> CrearAccesoResult:
+        """
+        Implementación real del tool.
+        """
+        args = CrearAccesoArgs(**raw_kwargs)
+
+        db = self._get_ctx("db")
+
+        try:
+            empresa: Empresa = self._get_ctx("empresa")
+            empresa_id = empresa.id
+        except (Exception):
+            try:
+                empresa_id = self._get_ctx("empresa_id")
+            except (Exception):
+                raise ValueError(
+                    "No se pudo determinar la empresa en el contexto "
+                    "(falta 'empresa' o 'empresa_id')."
+                )
+            empresa = (
+                db.query(Empresa)
+                .filter(Empresa.id == empresa_id)
+                .first()
+            )
+            if not empresa:
+                raise ValueError(
+                    "No se encontró la empresa indicada para crear el acceso."
+                )
+                
+        # --- Usuario: objeto.user.id o user_id plano ---
+        created_by = None
+        try:
+            user: User = self._get_ctx("user")
+            created_by = getattr(user, "id", None) or user  # por si llega ya como UUID/str
+        except Exception:
+            try:
+                created_by = self._get_ctx("user_id")
+            except Exception:
+                created_by = None  # si tu CRUD no lo requiere, seguimos sin él
+                
+        # Validaciones básicas + resolución de IDs
+        edificio_id = _resolve_edificio_id(db, empresa.id, args)
+
+        # Parse/normaliza valores
+        fecha_entrada = _parse_iso_dt(args.fecha_hora_entrada)
+        fecha_salida = _parse_iso_dt(args.fecha_hora_salida)
+        telefono_norm = _normalize_phone_or_none(args.telefono)
+
+        # Construimos el AccesoCreate de tu backend
+        acceso_in = AccesoCreate(
+            edificio_id=edificio_id,
+            direccion_id=args.direccion_id,  # puede ser None
+            nombre_completo=args.nombre_completo,
+            email=args.email,
+            telefono=telefono_norm,
+            numero_documento=args.numero_documento,
+            enviar_autorizado=bool(args.enviar_autorizado),
+            matricula_vehiculo=args.matricula_vehiculo,
+            num_acompanantes=args.num_acompanantes or 0,
+            fecha_hora_entrada=fecha_entrada,
+            fecha_hora_salida=fecha_salida,
+            margen_entrada=args.margen_entrada or 0,
+            margen_salida=args.margen_salida or 0,
+        )
+
+        # Crea el acceso vía CRUD (igual que tu ruta)
+        acceso: AccesoModel = crud.crud_acceso.create(
+            db,
+            empresa_id=empresa.id,
+            created_by=created_by,
+            obj_in=acceso_in,
+        )
+
+        # QR y URLs (igual que tu ruta)
+        qr_value = build_acceso_qr_value(empresa, acceso)
+        qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
+
+        # PNG del QR (bytes) para email/WhatsApp
+        qr_png = _build_qr_png_bytes(qr_value)
+        qr_cid = f"qr-acceso-{acceso.id}@accesos"
+
+        # Etiqueta bonita de edificio (nombre + descripción)
+        edificio_label = _edificio_label(db, empresa.id, acceso.edificio_id)
+
+        # Mensaje resumen para correo/whatsapp
+        resumen = (
+            f"Acceso autorizado:\n"
+            f"- Edificio: {edificio_label}\n"
+            f"- Nombre: {acceso.nombre_completo}\n"
+            f"- Documento: {acceso.numero_documento or '-'}\n"
+            f"- Teléfono: {acceso.telefono or '-'}\n"
+            f"- Email: {acceso.email or '-'}\n"
+            f"- Entrada: {acceso.fecha_hora_entrada.isoformat()}\n"
+            f"- Salida: {acceso.fecha_hora_salida.isoformat()}\n"
+            f"- Acompañantes: {acceso.num_acompanantes}\n"
+            f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n"
+        )
+
+        # Notificaciones (si el usuario lo pidió)
+        if acceso.enviar_autorizado:
+            # Email: igual que en tu ruta de FastAPI
+            if acceso.email:
+                html = f"""
+                <p><strong>Acceso autorizado:</strong></p>
+                <ul>
+                  <li><strong>Edificio:</strong> {edificio_label}</li>
+                  <li><strong>Nombre:</strong> {acceso.nombre_completo}</li>
+                  <li><strong>Documento:</strong> {acceso.numero_documento or '-'}</li>
+                  <li><strong>Teléfono:</strong> {acceso.telefono or '-'}</li>
+                  <li><strong>Email:</strong> {acceso.email or '-'}</li>
+                  <li><strong>Entrada:</strong> {acceso.fecha_hora_entrada.isoformat()}</li>
+                  <li><strong>Salida:</strong> {acceso.fecha_hora_salida.isoformat()}</li>
+                  <li><strong>Acompañantes:</strong> {acceso.num_acompanantes}</li>
+                  <li><strong>Matrícula:</strong> {acceso.matricula_vehiculo or '-'}</li>
+                </ul>
+
+                <p><strong>QR de acceso:</strong></p>
+                <p>
+                  <img src="cid:{qr_cid}" alt="QR de acceso" width="220" height="220" />
+                </p>
+                """
+                try:
+                    send_email(
+                        email_to=acceso.email,
+                        subject="Acceso autorizado",
+                        html_content=html,
+                        inline_images=[
+                            {
+                                "cid": qr_cid,
+                                "filename": f"qr-acceso-{acceso.id}.png",
+                                "content_type": "image/png",
+                                "data": qr_png,
+                            }
+                        ],
+                    )
+                except Exception:
+                    # No rompemos la creación por un fallo externo
+                    pass
+
+            # WhatsApp: texto + imagen del QR (según tu meta_service)
+            if acceso.telefono:
+                try:
+                    send_access_qr_whatsapp(
+                        empresa=empresa,
+                        to=acceso.telefono,
+                        message=resumen,
+                        image_bytes=qr_png,
+                        template_params={
+                        "edificio": edificio_label,
+                        "nombre": acceso.nombre_completo,
+                        "documento": acceso.numero_documento or "-",
+                        "telefono": acceso.telefono or "-",
+                        "email": acceso.email or "-",
+                        "entrada": acceso.fecha_hora_entrada.isoformat(),
+                        "salida": acceso.fecha_hora_salida.isoformat(),
+                        "acompanantes": str(acceso.num_acompanantes or 0),
+                        "matricula": acceso.matricula_vehiculo or "-",
+                        },
+                    )
+                except Exception:
+                    # Tampoco rompemos la creación por fallo externo
+                    pass
+
+        return CrearAccesoResult(
+            id=str(acceso.id),
+            nombre_completo=acceso.nombre_completo,
+            estado=str(acceso.estado),
+            fecha_hora_entrada=acceso.fecha_hora_entrada.isoformat(),
+            fecha_hora_salida=acceso.fecha_hora_salida.isoformat(),
+            qr_value=qr_value,
+            qr_url_operador=qr_url,
+            resumen=resumen,
+        )
+
+    def build(self) -> List[StructuredTool]:
+        """
+        Expone la herramienta como StructuredTool.
+        """
+        tool = StructuredTool.from_function(
+            name="accesos.crear_acceso",
+            description=(
+                "Crea una nueva gestión de ACCESO.\n\n"
+                "MUY IMPORTANTE: el edificio (edificio_id) NUNCA debe obtenerse de listas de direcciones "
+                "(por ejemplo 'views.address.address_list'). Solo puede venir de las tools "
+                "`edificios.listar_edificios` o `edificios.crear_edificio`.\n"
+                "Primero lista los edificios existentes con `edificios.listar_edificios` y pídele al usuario "
+                "que elija uno; si ninguno le sirve y lo indica claramente, crea un nuevo edificio con "
+                "`edificios.crear_edificio` y usa su id.\n\n"
+                "ANTES de llamar a esta herramienta debes ENTREVISTAR al usuario paso a paso, "
+                "pidiendo de forma explícita todos los datos posibles del acceso, en este orden:\n"
+                "1) Edificio / instalación (id obtenido de `edificios.listar_edificios` o "
+                "`edificios.crear_edificio`, nunca de una lista de direcciones).\n"
+                "2) Dirección asociada (si hay varias, que elija una de la lista de direcciones del cliente, "
+                "por ejemplo `views.address.address_list` o la tool específica de selección de direcciones).\n"
+                "3) Nombre completo de la persona autorizada.\n"
+                "4) Número de documento de identidad (si lo tiene).\n"
+                "5) Email de la persona autorizada (si quiere facilitarlo).\n"
+                "6) Teléfono móvil de la persona autorizada (si quiere facilitarlo).\n"
+                "7) Matrícula del vehículo (si procede).\n"
+                "8) Número de acompañantes.\n"
+                "9) Fecha y hora de entrada.\n"
+                "10) Fecha y hora de salida.\n"
+                "11) Margen de entrada (minutos) y margen de salida (minutos).\n"
+                "12) Si desea que enviemos el QR directamente al autorizado por email/WhatsApp "
+                "(campo enviar_autorizado: sí/no).\n\n"
+                "Haz preguntas CONCRETAS, pidiendo una o dos cosas por mensaje como máximo, y si falta algo vuelve a preguntar. "
+                "NO llames a la herramienta hasta que tengas todos esos datos o el usuario diga explícitamente que algún campo "
+                "no aplica o no quiere facilitarlo.\n\n"
+                "Antes de llamar a accesos.crear_acceso haz SIEMPRE un resumen con todos los datos recogidos y pide una "
+                "confirmación explícita del usuario (por ejemplo: '¿Confirmas que creo el acceso con estos datos?'). "
+                "Solo después de la confirmación llama a esta herramienta.\n"
+            ),
+            func=self._crear_acceso_impl,
+            args_schema=CrearAccesoArgs,
+            return_schema=CrearAccesoResult,
+            metadata={
+                "category": "accesos",
+                "domain": "accesos",
+                "write": True,
+                # obliga a pasar por el flujo de confirmación antes de ejecutar
+                "confirmation": "Runtime",
+                "is_visible": True,
+                "tags": ["accesos", "qr", "autorizaciones"],
+                "aliases": ["crear_acceso", "autorizacion_acceso", "permiso_entrada"],
+                "level": 1,
+            },
+        )
+        return [tool]
+
+
+def build_tools(ctx) -> List[StructuredTool]:
+    """
+    Punto de entrada estándar usado por make_tools.
+    """
+    return CrearAccesoToolFactory(ctx).build()

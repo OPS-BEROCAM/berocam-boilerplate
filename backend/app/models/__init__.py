@@ -22,9 +22,12 @@ from .tool_execution import ToolExecution
 from .help_request import HelpRequest
 from .direccion_cliente import DireccionCliente
 from .prompt_block import PromptBlock
+from .edificio import Edificio
+from .acceso import Acceso
 
 
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
            "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","OpcionServicio","Contacto",
-           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution","HelpRequest","OrdenServicio","PromptBlock"]
+           "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution",
+           "HelpRequest","OrdenServicio","PromptBlock", "Edificio", "Acceso"]

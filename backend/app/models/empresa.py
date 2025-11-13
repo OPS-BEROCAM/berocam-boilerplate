@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from .direccion_cliente import DireccionCliente
     from .detalle_orden_servicio import DetalleOrdenServicio   
     from .prompt_blocks import PromptBlock
+    from .edificio import Edificio
+    from .acceso import Acceso
     
 
 class Empresa(Base):
@@ -57,6 +59,14 @@ class Empresa(Base):
         back_populates="empresa",
         cascade="all, delete-orphan"
     )
+    edificios: Mapped[list["Edificio"]] = relationship(
+        back_populates="empresa",
+        cascade="all, delete-orphan",
+    )
+    accesos: Mapped[list["Acceso"]] = relationship(
+        back_populates="empresa",
+        cascade="all, delete-orphan",
+    )
 
 # --- Configuración Meta ---
     whatsapp_phone_number_id: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -65,6 +75,9 @@ class Empresa(Base):
     # Plantilla por empresa para confirmación de reserva
     whatsapp_template_confirm_name: Mapped[str | None] = mapped_column(String, nullable=True)  # p.ej. "orden_confirmacion_es"
     whatsapp_template_confirm_lang: Mapped[str | None] = mapped_column(String, nullable=True)  # p.ej. "es"
+    # Plantilla por empresa para gestión de acceso
+    whatsapp_template_access_name: Mapped[str | None] = mapped_column(String, nullable=True) # p.ej. "acceso_confirmacion_es"
+    whatsapp_template_access_lang: Mapped[str | None] = mapped_column(String, nullable=True) # p.ej. "es"
 
     facebook_page_id: Mapped[str | None] = mapped_column(String, nullable=True)
     facebook_access_token: Mapped[str | None] = mapped_column(String, nullable=True)
