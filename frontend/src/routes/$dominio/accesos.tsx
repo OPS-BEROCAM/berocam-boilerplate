@@ -456,6 +456,10 @@ function AccesosPage() {
     const [accesoToCancel, setAccesoToCancel] = useState<AccesoRead | null>(null)
     const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
 
+    // NUEVO: modal de detalles
+    const [detallesOpen, setDetallesOpen] = useState(false)
+    const [detalleAcceso, setDetalleAcceso] = useState<AccesoRead | null>(null)
+
     const { data: edificios, isLoading: loadingEdificios } = useQuery({
         queryKey: ["edificios"],
         queryFn: () => EdificiosService.edificiosListarEdificios(),
@@ -552,6 +556,9 @@ function AccesosPage() {
         setDraft(DEFAULT_FILTERS)
         setApplied(DEFAULT_FILTERS)
     }
+
+    const formatDateTime = (s?: string | null) =>
+        s ? new Date(s).toLocaleString() : "—"
 
     return (
         <Container maxW="full" pb={6}>
@@ -681,17 +688,42 @@ function AccesosPage() {
                                         </Table.Cell>
                                         <Table.Cell>
                                             <HStack>
+                                                {/* Ver: con borde fino */}
+                                                <Button
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    borderWidth="1px"
+                                                    borderColor="gray.200"
+                                                    _hover={{ borderColor: "gray.300", bg: "gray.50" }}
+                                                    onClick={() => {
+                                                        setDetalleAcceso(a)
+                                                        setDetallesOpen(true)
+                                                    }}
+                                                >
+                                                    <HStack gap={1}>
+                                                        <Icon as={FiEye} />
+                                                        <span>Ver</span>
+                                                    </HStack>
+                                                </Button>
+
+                                                {/* Cancelar: icono + borde fino */}
                                                 <Button
                                                     size="xs"
                                                     variant="ghost"
                                                     colorPalette="red"
+                                                    borderWidth="1px"
+                                                    borderColor="gray.200"
+                                                    _hover={{ borderColor: "gray.300", bg: "red.50" }}
                                                     disabled={!canCancel}
                                                     onClick={() => {
                                                         setAccesoToCancel(a)
                                                         setCancelDialogOpen(true)
                                                     }}
                                                 >
-                                                    Cancelar acceso
+                                                    <HStack gap={1}>
+                                                        <Icon as={FiXCircle} />
+                                                        <span>Cancelar acceso</span>
+                                                    </HStack>
                                                 </Button>
                                             </HStack>
                                         </Table.Cell>
@@ -1027,6 +1059,114 @@ function AccesosPage() {
                                 </Button>
                             </Dialog.Footer>
                         </Box>
+                    </Dialog.Content>
+                </Dialog.Positioner>
+            </Dialog.Root>
+
+            {/* Modal de detalles de acceso */}
+            <Dialog.Root
+                open={detallesOpen}
+                onOpenChange={(details: any) => {
+                    if (!details.open) {
+                        setDetallesOpen(false)
+                        setDetalleAcceso(null)
+                    }
+                }}
+                size="lg"
+                scrollBehavior="inside"
+            >
+                <Dialog.Backdrop />
+                <Dialog.Positioner>
+                    <Dialog.Content bg="white" my={8} maxH="80vh" display="flex" flexDirection="column">
+                        <Dialog.CloseTrigger />
+                        <Dialog.Header>
+                            <Dialog.Title>Detalle del acceso</Dialog.Title>
+                        </Dialog.Header>
+                        <Dialog.Body maxH="70vh" overflowY="auto">
+                            {detalleAcceso ? (
+                                <Box
+                                    display="grid"
+                                    gridTemplateColumns={{ base: "1fr", md: "220px 1fr" }}
+                                    columnGap={6}
+                                    rowGap={2}
+                                >
+                                    <Text fontWeight="medium">Nombre</Text>
+                                    <Text>{detalleAcceso.nombre_completo || "—"}</Text>
+
+                                    <Text fontWeight="medium">Documento</Text>
+                                    <Text>{detalleAcceso.numero_documento || "—"}</Text>
+
+                                    <Text fontWeight="medium">Email</Text>
+                                    <Text>{detalleAcceso.email || "—"}</Text>
+
+                                    <Text fontWeight="medium">Teléfono</Text>
+                                    <Text>{detalleAcceso.telefono || "—"}</Text>
+
+                                    <Text fontWeight="medium">Edificio</Text>
+                                    <Text>
+                                        {(edificios ?? []).find(
+                                            (e: EdificioRead) =>
+                                                String(e.id) === String(detalleAcceso.edificio_id)
+                                        )?.nombre ?? String(detalleAcceso.edificio_id)}
+                                    </Text>
+
+                                    <Text fontWeight="medium">Dirección</Text>
+                                    <Text>
+                                        {formatDireccion(
+                                            (direcciones ?? []).find(
+                                                (d: DireccionClienteRead) =>
+                                                    String(d.id) === String(detalleAcceso.direccion_id)
+                                            )
+                                        )}
+                                    </Text>
+
+                                    <Text fontWeight="medium">Entrada</Text>
+                                    <Text>{formatDateTime(detalleAcceso.fecha_hora_entrada)}</Text>
+
+                                    <Text fontWeight="medium">Salida</Text>
+                                    <Text>{formatDateTime(detalleAcceso.fecha_hora_salida)}</Text>
+
+                                    <Text fontWeight="medium">Margen entrada (min)</Text>
+                                    <Text>{detalleAcceso.margen_entrada ?? 0}</Text>
+
+                                    <Text fontWeight="medium">Margen salida (min)</Text>
+                                    <Text>{detalleAcceso.margen_salida ?? 0}</Text>
+
+                                    <Text fontWeight="medium">Acompañantes</Text>
+                                    <Text>{detalleAcceso.num_acompanantes ?? 0}</Text>
+
+                                    <Text fontWeight="medium">Matrícula</Text>
+                                    <Text>{detalleAcceso.matricula_vehiculo || "—"}</Text>
+
+                                    <Text fontWeight="medium">Estado</Text>
+                                    <Text>{capitalize(String(detalleAcceso.estado || ""))}</Text>
+
+                                    <Text fontWeight="medium">Enviar al autorizado</Text>
+                                    <Text>
+                                        {(detalleAcceso.enviar_autorizado ?? false) ? "Sí" : "No"}
+                                    </Text>
+
+                                    <Text fontWeight="medium">ID</Text>
+                                    <Text>{String(detalleAcceso.id)}</Text>
+
+                                    {detalleAcceso.qr_value ? (
+                                        <>
+                                            <Text fontWeight="medium">QR</Text>
+                                            <Box p={2} borderWidth="1px" borderRadius="md" bg="white" w="fit-content">
+                                                <QRCode value={detalleAcceso.qr_value} size={128} />
+                                            </Box>
+                                        </>
+                                    ) : null}
+                                </Box>
+                            ) : (
+                                <Text color="gray.600">Sin datos.</Text>
+                            )}
+                        </Dialog.Body>
+                        <Dialog.Footer justifyContent="flex-end" bg="white">
+                            <Button variant="ghost" onClick={() => setDetallesOpen(false)}>
+                                Cerrar
+                            </Button>
+                        </Dialog.Footer>
                     </Dialog.Content>
                 </Dialog.Positioner>
             </Dialog.Root>
