@@ -290,6 +290,17 @@ class CrearAccesoToolFactory:
                         to=acceso.telefono,
                         message=resumen,
                         image_bytes=qr_png,
+                        template_params={
+                        "edificio": edificio_label,
+                        "nombre": acceso.nombre_completo,
+                        "documento": acceso.numero_documento or "-",
+                        "telefono": acceso.telefono or "-",
+                        "email": acceso.email or "-",
+                        "entrada": acceso.fecha_hora_entrada.isoformat(),
+                        "salida": acceso.fecha_hora_salida.isoformat(),
+                        "acompanantes": str(acceso.num_acompanantes or 0),
+                        "matricula": acceso.matricula_vehiculo or "-",
+                        },
                     )
                 except Exception:
                     # Tampoco rompemos la creación por fallo externo

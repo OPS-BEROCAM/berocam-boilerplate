@@ -161,7 +161,19 @@ def crear_acceso(
         if acceso.telefono:
             try:
                 send_access_qr_whatsapp(empresa=empresa, to=acceso.telefono,
-                                        message=resumen,image_bytes=qr_png)
+                                        message=resumen,image_bytes=qr_png,
+                                        template_params={
+                                            "edificio": edificio_label,
+                                            "nombre": acceso.nombre_completo,
+                                            "documento": acceso.numero_documento or "-",
+                                            "telefono": acceso.telefono or "-",
+                                            "email": acceso.email or "-",
+                                            "entrada": acceso.fecha_hora_entrada.isoformat(),
+                                            "salida": acceso.fecha_hora_salida.isoformat(),
+                                            "acompanantes": str(acceso.num_acompanantes or 0),
+                                            "matricula": acceso.matricula_vehiculo or "-",
+                                            },
+                                        )
             except Exception:
                 # no rompemos la creación del acceso por un fallo externo
                 pass
