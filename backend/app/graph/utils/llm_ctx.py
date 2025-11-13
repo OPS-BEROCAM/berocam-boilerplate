@@ -1,7 +1,7 @@
 # app/graph/utils/llm_ctx.py
 from __future__ import annotations
 from typing import Any, Dict, Optional, List
-from app.graph.confirm_flow  import get_pending
+from app.graph.utils.confirm_flow  import get_pending
 from sqlalchemy.orm import Session
 
 from uuid import UUID
@@ -200,15 +200,15 @@ def build_llm_ctx(state: Dict) -> Dict:
     Devuelve un objeto compacto para el LLM con:
       - pending_info: snapshot del flujo de confirmación (o null)
       - views: vistas de dominio (address, agenda, etc.) capadas y saneadas
+      - llm_last_tool: bloque compacto con la última tool para el LLM (si existe)  # LLM_LAST_TOOL_META_CHANGE
     """
     p = get_pending(state)
     if p:
-        allowed = {"stage", "tool", "args", "missing", "ask_spec",  "note"}
+        allowed = {"stage", "tool", "args", "missing", "ask_spec",  "message", "summary", "ts", "call_id", "error_count"}
         pending_info = _sanitize({k: p.get(k) for k in allowed if k in p})
     else:
         pending_info = None
-
-     
+    
     views = _build_views(state)  # {"address": {...}, ...}
      
     # === exponer la indicación del turno anterior ===
@@ -225,14 +225,36 @@ def build_llm_ctx(state: Dict) -> Dict:
     else:
         last_turn_indication = None
   
-    # =======================================================
-    meta = state.get("meta") or {}
     
     runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
     last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
 
-    llm_ctx = {"pending_info": pending_info, "views": views or None,"last_turn_indication": last_turn_indication,"runtime_message":runtime_message,"last_user_turn":last_user_turn}
-    #logger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
+    # -------- NUEVO: incorporar meta.llm_last_tool al contexto --------  # LLM_LAST_TOOL_META_CHANGE
+    meta = state.get("meta") or {}
+    llm_last_tool_raw = meta.get("llm_last_tool")
+    if isinstance(llm_last_tool_raw, dict) and llm_last_tool_raw:
+        # Cap opcional de args_pretty (si existe) para no inflar el prompt
+        llm_last_tool_capped = dict(llm_last_tool_raw)
+        if isinstance(llm_last_tool_capped.get("args_pretty"), list):
+            llm_last_tool_capped["args_pretty"] = _cap_list(llm_last_tool_capped["args_pretty"], n=8)
+        llm_last_tool = _sanitize(llm_last_tool_capped)
+    else:
+        llm_last_tool = None
+    # -------------------------------------------------------------------  # LLM_LAST_TOOL_META_CHANGE
+
+    llm_ctx = {
+        "pending_info": pending_info,
+        "views": views or None,
+        "last_turn_indication": last_turn_indication,
+        "runtime_message": runtime_message,
+        "last_user_turn": last_user_turn,
+        "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
+
+    }
+    llm_ctx["flags"] = list(state["flags"]) or []
+
+    #log
+    # ger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
     return  llm_ctx
 
 
@@ -248,11 +270,7 @@ def get_user_ctx (db: Session, *, user_id: UUID ) -> dict[str, bool]:
                  "email":  user.email,
                  "apellido_1": user.apellido_1,
                  "apellido_2" :user.apellido_2,
+                 "telefono_contacto": user.telefono_contacto    
             }
     
 from app.graph.tools_pkg.direcciones_tool import AddressTools
-
-
-
-    
-    

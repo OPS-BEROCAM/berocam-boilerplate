@@ -376,69 +376,104 @@ class ClienteTools:
     # --------   --------
     def as_tools(self):
         return [
-            #   StructuredTool.from_function(  # <- añade el list
+            # StructuredTool.from_function(
             #     name="tool_list_clients",
-            #     description="Lista las cuentas de facturación del usuario.Usar solo si el usuario lo pide explícitamente.",
+            #     description="ENTITY=cuenta. Lista las cuentas de facturación del usuario. Usar solo si el usuario lo pide explícitamente.",
             #     func=self._list_clients,
             #     args_schema=ListClientesArgs,
             #     tags=["client", "read"],
-            #     metadata={"domain":"client","level":1,"priority":0,"confirmation":"None"},
+            #     metadata={"domain": "client", "level": 1, "priority": 0, "confirmation": "None"},
             # ),
-              StructuredTool.from_function(
+            StructuredTool.from_function(
                 name="tool_select_client",
-                description="Selecciona una cuenta de facturación del usuario. Debes pasar el id de la cuenta seleccionada, obteniéndola de la lista disponible  en llm_ctx.views.client.client_list",
+                description=(
+                    "ENTITY=cuenta. Selecciona una cuenta de facturación del usuario ya existente. "
+                    "Debes pasar el id de la cuenta seleccionada, obteniéndolo de la lista disponible en "
+                    "llm_ctx.views.client.client_list. No crea ni modifica cuentas, solo selecciona cuál usar."
+                ),
                 func=self._select_client,
                 args_schema=SelectClienteArgs,
                 tags=["client", "write"],
-                metadata={"domain":"client",
-                          "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
-                          "policy":[[f.CLIENT_NOT_SELECTED,f.PRINCIPAL_VALIDATED,f.USR_HAS_DATA_CONTACT]],
-                          "level":1,"priority":2,"confirmation":"None"},
+                metadata={
+                    "domain": "client",
+                    "allow": [[f.USR_HAS_DATA_CONTACT, f.PRINCIPAL_VALIDATED]],
+                    "policy": [[f.CLIENT_NOT_SELECTED, f.PRINCIPAL_VALIDATED, f.USR_HAS_DATA_CONTACT]],
+                    "level": 1,
+                    "priority": 2,
+                    "confirmation": "None",
+                    "intent_object": "seleccionar:cuenta",       
+                },
+
             ),
             StructuredTool.from_function(
                 name="tool_validate_principal_client",
-                description=("Permite actualizar la cuenta de facturación principal, parcialmente creada para el usuario. "
-                             "Esta cuenta debe estar correctamente cumplimientada antes de poder contratar, o crear nuevas cuentas"  
-                            ),
+                description=(
+                    "ENTITY=cuenta. Actualiza y valida la cuenta de facturación principal del usuario, "
+                    "parcialmente creada por defecto. Esta cuenta debe quedar correctamente cumplimentada "
+                    "antes de poder contratar o crear nuevas cuentas. No modifica direcciones ni órdenes."
+                ),
                 func=self._repair_principal,
                 args_schema=UpdateClienteInput,
                 tags=["client", "write"],
-                metadata={"domain":"client",
-                          "allow": [[f.PRINCIPAL_NOT_VALIDATED,f.USR_HAS_DATA_CONTACT]],
-                          "policy":[[f.PRINCIPAL_NOT_VALIDATED,f.USR_HAS_DATA_CONTACT]],
-                          "level":1,"priority":2,"confirmation":"None"},
+                metadata={
+                    "domain": "client",
+                    "allow": [[f.PRINCIPAL_NOT_VALIDATED, f.USR_HAS_DATA_CONTACT]],
+                    "policy": [[f.PRINCIPAL_NOT_VALIDATED, f.USR_HAS_DATA_CONTACT]],
+                    "level": 1,
+                    "priority": 2,
+                    "confirmation": "None",
+                    "intent_object": "validar:cuenta_principal",
+                },
             ),
-           
             StructuredTool.from_function(
                 name="tool_update_client",
-                description="Actualiza una cuenta de facturación (valida con estado efectivo)." \
-                "When preparing the payload for `tool_update_client provide allways the argumnents specified in schema changed by user" \
-                ,
-
+                description=(
+                    "ENTITY=cuenta. Actualiza una cuenta de facturación existente (con estado efectivo). "
+                    "Úsala cuando el usuario quiera cambiar datos de una cuenta ya seleccionada. "
+                    "Al preparar el payload para `tool_update_client` proporciona únicamente los argumentos "
+                    "del esquema cuyos valores hayan sido modificados por el usuario. No crea nuevas cuentas."
+                ),
                 func=self._update_client,
                 args_schema=UpdateClienteInput,
                 tags=["client", "write"],
-                metadata={"domain":"client",
-                          "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
-                          "forbid": [],
-                          "write": True,
-                          "policy":[],
-                          "level":1,"priority":3,"confirmation":"Runtime"},
+                metadata={
+                    "domain": "client",
+                    "allow": [[f.USR_HAS_DATA_CONTACT, f.PRINCIPAL_VALIDATED]],
+                    "forbid": [],
+                    "write": True,
+                    "policy": [],
+                    "level": 1,
+                    "priority": 3,
+                    "confirmation": "Runtime",
+                    "intent_object": "actualizar:cuenta",
+
+                },
             ),
             StructuredTool.from_function(
                 name="tool_create_client",
-                description="Crea una cuenta de facturación (valida persona/empresa, email obligatorio y NIF si factura oficial)." \
-                "Antes de crear una nueva cuenta ofrécele al usuario seleccionar una de las existentes.",
+                description=(
+                    "ENTITY=cuenta. Crea una nueva cuenta de facturación del usuario "
+                    "(persona/empresa, email obligatorio y documento fiscal si se requiere factura oficial). "
+                    "Antes de crear una nueva cuenta, ofrece al usuario seleccionar una de las cuentas existentes. "
+                    "No modifica direcciones ni órdenes directamente."
+                ),
                 func=self._create_client,
                 args_schema=CreateClienteArgs,
                 tags=["client", "write"],
-                metadata={"domain":"client",
-                          "allow": [[f.USR_HAS_DATA_CONTACT,f.PRINCIPAL_VALIDATED]],
-                          "forbid": [],
-                          "policy":[],
-                          "level":1,"priority":2,"confirmation":"Runtime"},
+                metadata={
+                    "domain": "client",
+                    "allow": [[f.USR_HAS_DATA_CONTACT, f.PRINCIPAL_VALIDATED]],
+                    "forbid": [],
+                    "policy": [],
+                    "level": 1,
+                    "priority": 2,
+                    "confirmation": "Runtime",
+                    "intent_object": "crear:cuenta",
+
+                },
             ),
         ]
+
 
 def build_tools(ctx: Dict[str, Any]):
     return ClienteTools(ctx).as_tools()

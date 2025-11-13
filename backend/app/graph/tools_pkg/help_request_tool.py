@@ -81,10 +81,12 @@ class HelpRequestTools:
         request_help_tool = StructuredTool.from_function(
             name="request_help_tool",
             description=(
-                "Registra una solicitud de contacto con una persona.  "
-                " Invocar sólo cuando el usuario lo solicita o cuando tienes errores en la ejecución y no puedes continuar"
-                " Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional). "
-                " session_id y empresa_id se toman del contexto."
+                "ENTITY=soporte. Registra una solicitud de contacto con una persona (escalado a humano). "
+                "Invócala SOLO cuando el usuario lo solicita explícitamente o cuando se producen errores en la ejecución "
+                "y no puedes continuar con las demás operaciones de escritura. "
+                "Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional). "
+                "session_id y empresa_id se toman del contexto. "
+                "No usarla para crear, modificar o cancelar datos de usuario, direcciones, cuentas u órdenes."
             ),
             func=self._request_help,
             args_schema=RequestHelpArgs,
@@ -101,18 +103,18 @@ class HelpRequestTools:
                     "cooldown_seconds": 120,    # 2 min
                     "success_statuses": ["ok"],
                 },
-                 
-                "allow":[[f.USR_HAS_DATA_CONTACT]],
+                "allow": [[f.USR_HAS_DATA_CONTACT]],
                 "forbid": [],  # p.ej. [["no_empresa_ctx"]]
                 "policies": [[f.USR_HAS_DATA_CONTACT]],
                 "aliases": ["help_request_tool"],
                 "level": 1,
-                "priority": 0, 
+                "priority": 0,
                 "write": True,
-                "confirmation": "Runtime",    } 
+                "confirmation": "Runtime",
+                "intent_object": "solicitar_ayuda:help_request",  
+            },
         )
         return [request_help_tool]
-
 
 # Punto de entrada para autoload desde make_tools(...)
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:

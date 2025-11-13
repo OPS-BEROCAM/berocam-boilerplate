@@ -9,14 +9,14 @@ from typing import Dict, Any, List, Optional
 from uuid import UUID
 from sqlalchemy.orm import Session
 
-from app.graph.state_types import LGState
+from app.graph.state.state_types import LGState
 from app.graph.utils.llm_ctx import get_user_ctx
 from app.graph.utils.orders_ctx import build_orders_ctx
 
 from app.graph.flags import derive_flags_from_db, merge_flags, VALID_FLAGS as f
 from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
-from app.graph.state_io import from_snapshot_dict
+from app.graph.state.state_io import from_snapshot_dict
 from app.graph.utils.node_logger import NodeLogHandler
 from app.graph.utils.history import load_history_from_db, last_n_keep_last_tools, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages,debug_dump_selection
 from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensajes del grafo
@@ -84,7 +84,7 @@ def run_turn(
 
     # Cargar snapshot previo (estado serializado)
     snap = crud_session_state.get_state(db, session_id)
-    messages_snap, context, policy, flags, meta, refs, memory, pdt = from_snapshot_dict(snap)
+    messages_snap, context, policy, flags, meta, refs, memory, pdt,pending_info = from_snapshot_dict(snap)
     refs_n = deepcopy(refs)
 
     if first_in_session:
@@ -216,6 +216,7 @@ def run_turn(
         "memory": memory or {},
         "refs": refs_n or {},  # referencias de estado (p. ej., últimas tool calls),
         "pending_tool_calls": pdt or [],
+        "pending_info": pending_info or {}
     })
 
  

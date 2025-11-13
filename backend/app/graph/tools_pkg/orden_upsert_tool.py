@@ -970,8 +970,10 @@ class _CreateOrdenTools_Original:
         user_id: Optional[UUID] = self.ctx.get("user_id")
 
         refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
-        pending_info: Dict[str, Any] = refs.get("pending_info") or {}
+        pending_raw = self.ctx.get("pending_info") or {}
+        pending_info: Dict[str, Any] = dict(pending_raw) if isinstance(pending_raw, dict) else {}
 
+        
         if not kw.get("servicios"):
             _norm: List[Dict[str, Any]] = []
             draft_srv = (refs.get("draft_servicios") or []) or ((refs.get("draft_orden") or {}).get("servicios") or [])
@@ -987,7 +989,7 @@ class _CreateOrdenTools_Original:
                         s = o["servicio"]
                         draft_srv = s if isinstance(s, list) else [s]
             for it in (draft_srv or []):
-                d = it.model_dump() if hasattr(it, "model_dump") else (dict(it) if isinstance(it, dict) else {"servicio_id": it})
+                d = it.model_dump() if hasattr(it, "model_dump") else (dict(it) if isinstance(it, dict) else {"servicio_id": it}) 
                 sid = d.get("servicio_id") or d.get("nombre") or d.get("id") or d.get("servicio")
                 if not sid:
                     continue
@@ -1042,23 +1044,7 @@ class _CreateOrdenTools_Original:
         else:
             kw.setdefault("orden", {})
 
-        def _user_said_yes_local() -> bool:
-            try:
-                flags = set(self.ctx.get("flags") or [])
-                last_decision = (self.ctx.get("last_confirm_decision") or "").strip().lower()
-                if last_decision in {"yes", "y", "si", "sí"}:
-                    return True
-                txt = (self.ctx.get("last_user_text") or "").strip().lower()
-                if txt in {"si", "sí", "vale", "ok", "confirmo", "confirmar", "adelante", "de acuerdo"}:
-                    return True
-                intent = (self.ctx.get("last_user_intent") or "").strip().lower()
-                if intent in {"confirm", "accept", "yes"}:
-                    return True
-                if "pending_confirmation" in flags and "awaiting_user_input" in flags and txt:
-                    return True
-            except Exception:
-                pass
-            return False
+ 
 
         has_services = bool(kw.get("servicios"))
         is_confirmed = True # bool(kw.get("confirmado")) or (_user_said_yes_local() and has_services)
@@ -1659,16 +1645,18 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
 
     # DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args
     edu_description = (
-        "Tool de órdenes. Reglas para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
-        "0) Asegura que has incluido la zona, si no tienes dedúcela de la dirección por tus conocimientos."        
-        "1) Asegura que has informado de los precios finales al usuario para cada uno de los servicios."
+        "ENTITY=orden. Tool de órdenes para crear o actualizar una orden de servicio. "
+        "REGLAS para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
+        "0) Asegúrate de incluir la zona; si no la tienes explícita, dedúcela de la dirección según tus conocimientos.\n"
+        "1) Informa siempre al usuario de los precios finales de cada servicio antes de invocar la tool.\n"
         "2) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
-        "   Si tienes un datetime ISO, SEPÁRALO en fecha + hora_inicio. NO pongas fecha/hora dentro de `servicios`.\n"
+        "Si tienes un datetime ISO, SEPÁRALO en fecha + hora_inicio. NO pongas fecha/hora dentro de `servicios`.\n"
         "3) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; si no los tienes, pide seleccionarlos.\n"
         "4) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
-        "   `precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando procede.\n"
+        "`precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando proceda.\n"
         "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. NO afirmes éxito hasta recibir `status=ok`.\n"
-        "6) Cuando la orden se crea correctamente, la tool devuelve también order_number con el código legible (ej. NNN--000001). Debes leerlo al usuario explícitamente."
+        "6) Cuando la orden se crea correctamente, la tool devuelve también `order_number` con el código legible "
+        "(ej. NNN--000001). Debes leerlo al usuario explícitamente."
     )
 
     main_tool = StructuredTool.from_function(
@@ -1676,7 +1664,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         description=edu_description,
         func=impl.run,
         args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección
-        metadata=common_metadata,
+        metadata={**common_metadata,  "intent_object": "crear:orden"}
     )
     
     # === NUEVA TOOL: enviar lector de acceso por el mismo canal de contratación ===
@@ -1684,15 +1672,17 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     access_tool = StructuredTool.from_function(
         name="enviar_lector_acceso_cliente",
         description=(
-            "Envía al cliente el enlace al lector de QR de acceso para que pueda validar el QR "
-            "del equipo de limpieza. "
-            "Úsala después de crear la orden, pasando el `orden_id` devuelto por `orden_upsert_tool`. "
-            "La tool enviará el enlace por el mismo canal por el que se está realizando la contratación "
-            "cuando sea posible (por ejemplo, WhatsApp si la conversación es por WhatsApp; email si es por web)."
-        ),
+        "ENTITY=orden. Envía al cliente el enlace al lector de QR de acceso asociado a una orden ya creada, "
+        "para que pueda validar el QR del equipo de limpieza. "
+        "Úsala SOLO después de crear la orden, pasando el `orden_id` devuelto por `orden_upsert_tool`. "
+        "La tool enviará el enlace por el mismo canal por el que se está realizando la contratación "
+        "cuando sea posible (por ejemplo, WhatsApp si la conversación es por WhatsApp; email si es por web). "
+        "No crea ni modifica la orden; solo gestiona el envío del enlace de acceso."
+
+         ),
         func=access_impl.run,
         args_schema=SendAccessReaderArgs,
-        metadata=common_metadata,
+        metadata= {**common_metadata, "intent_object": "enviar_acceso:orden"}
     )
     
     return [main_tool, access_tool]

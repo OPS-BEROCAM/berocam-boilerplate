@@ -33,7 +33,7 @@ def _sha1(data: str) -> str:
 
 def _hash_tool_args(tool_name: str, args_norm: Dict[str, Any]) -> str:
     blob = json.dumps({"tool": tool_name, "args": args_norm}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    logger.info("FINGERPRING_BASE:%s",blob,extra={"pretty":True})
+    logger.debug("FINGERPRING_BASE:%s",blob,extra={"pretty":True})
     return _sha1(blob)
     
 # ---------------------------
@@ -43,7 +43,7 @@ def _hash_tool_args(tool_name: str, args_norm: Dict[str, Any]) -> str:
 def strat_default(tool_name: str, args: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
     """Sin normalización: hash de tool + args tal cual."""
     args_norm = args or {}
-    logger.info("ARGS_FP:%s-ARGS_NORM:%s",args,args_norm,extra={"pretty":True})
+    logger.debug("ARGS_FP:%s-ARGS_NORM:%s",args,args_norm,extra={"pretty":True})
     return _hash_tool_args(tool_name, args_norm), args_norm
     
 

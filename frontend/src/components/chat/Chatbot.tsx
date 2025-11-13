@@ -11,31 +11,37 @@ import {
   chakra,
 } from "@chakra-ui/react";
 import { v4 as uuidv4 } from "uuid";
+import { useQueryClient } from "@tanstack/react-query";
+
 import { ArrowUpIcon } from "@/components/ui/arrowupicon";
 import { ChatService } from "@/client/services/ChatService";
 import type { Body_chat_send_question } from "@/client/models/Body_chat_send_question";
-import useAuth from "@/hooks/useAuth";
 import { useTimezone } from "@/hooks/useTimezone";
-
-type Message = { id: string; text: string; sender: "user" | "bot" };
+import { useChatHistory, type ChatMessage } from "@/hooks/useChatHistory";
 
 type Props = { inputHeightPx?: number };
 
 export default function Chatbot({ inputHeightPx = 96 }: Props) {
-  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
 
-  const { user } = useAuth();
   const timezone = useTimezone();
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const queryClient = useQueryClient();
+
+  // Historial cacheado por React Query
+  const {
+    data: messages = [],
+    key: historyKey,
+    isLoading: loadingHistory,
+  } = useChatHistory("web");
 
   const md: Components = useMemo(
     () => ({
       h1: (p) => <Heading as="h1" size="md" mb={2} {...p} />,
       h2: (p) => <Heading as="h2" size="sm" mb={2} {...p} />,
       h3: (p) => <Heading as="h3" size="xs" mb={2} {...p} />,
-      p:  (p) => <chakra.p fontSize="sm" mb={2} {...p} />,
+      p: (p) => <chakra.p fontSize="sm" mb={2} {...p} />,
       strong: (p) => <strong {...p} />,
       em: (p) => <em {...p} />,
       a: ({ href, ...p }) => (
@@ -92,44 +98,54 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
     []
   );
 
-  // Cargar historial
-  useEffect(() => {
-    (async () => {
-      try {
-        const history = await ChatService.chatGetCurrentSessionHistory("web", user?.email || "");
-        const formatted: Message[] = history.map((m) => ({
-          id: m.id,
-          text: m.content,
-          sender: m.is_user ? "user" : "bot",
-        }));
-        setMessages(formatted);
-      } catch (e) {
-        console.error("Error cargando historial:", e);
-      }
-    })();
-  }, [user?.email]);
-
-  // Auto-scroll al final cuando cambian los mensajes
+  // Scroll al final cuando cambian los mensajes
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   const handleSubmit = async () => {
     const trimmed = input.trim();
-    if (!trimmed) return;
-    const userMessage: Message = { id: uuidv4(), text: input, sender: "user" };
-    setMessages((prev) => [...prev, userMessage]);
+    if (!trimmed || !historyKey) return;
+
+    const userMessage: ChatMessage = {
+      id: uuidv4(),
+      text: trimmed,
+      sender: "user",
+    };
+
+    // Añadimos mensaje de usuario a la cache (optimista)
+    queryClient.setQueryData<ChatMessage[]>(historyKey, (prev = []) => [
+      ...prev,
+      userMessage,
+    ]);
+
     setInput("");
-    setLoading(true);
+    setSending(true);
+
     try {
-      const body: Body_chat_send_question = { message: trimmed, file: undefined, timezone };
+      const body: Body_chat_send_question = {
+        message: trimmed,
+        file: undefined,
+        timezone,
+      };
       const data = await ChatService.chatSendQuestion(body);
-      const botMessage: Message = { id: uuidv4(), text: data.content, sender: "bot" };
-      setMessages((prev) => [...prev, botMessage]);
+
+      const botMessage: ChatMessage = {
+        id: uuidv4(),
+        text: data.content,
+        sender: "bot",
+      };
+
+      // Añadimos respuesta del bot a la cache
+      queryClient.setQueryData<ChatMessage[]>(historyKey, (prev = []) => [
+        ...prev,
+        botMessage,
+      ]);
     } catch (e) {
       console.error("Error al enviar el mensaje", e);
+      // Aquí podrías marcar el último mensaje como error si quieres
     } finally {
-      setLoading(false);
+      setSending(false);
     }
   };
 
@@ -142,22 +158,24 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
     overflowWrap: "anywhere" as const,
   };
 
+  const loading = loadingHistory || sending;
+
   return (
     <Box
-      h="100%"                           // ← Chatbot ocupa TODO el alto del padre
+      h="100%"
       display="grid"
-      gridTemplateRows="1fr auto"        // ← fila 1 = mensajes, fila 2 = input fijo
-      minH={0}                           // ← CLAVE en contenedor grid/flex
+      gridTemplateRows="1fr auto"
+      minH={0}
       border="1px solid"
       borderColor="gray.200"
       borderRadius="2xl"
       bg="white"
-      overflow="hidden"                  // ← evita scroll aquí; sólo en mensajes
+      overflow="hidden"
     >
-      {/* MENSAJES (fila 1): usa todo el espacio restante y scrollea */}
+      {/* MENSAJES */}
       <Box
-        minH={0}                         // ← imprescindible para que el scroll sea interno
-        overflowY="auto"                 // ← EL SCROLL VIVE AQUÍ
+        minH={0}
+        overflowY="auto"
         display="flex"
         flexDirection="column"
         gap={3}
@@ -174,13 +192,15 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
             <ReactMarkdown components={md}>{msg.text}</ReactMarkdown>
           </Box>
         ))}
+
         {loading && <Spinner alignSelf="center" />}
+
         <div ref={bottomRef} />
       </Box>
 
-      {/* INPUT (fila 2): altura FIJA */}
+      {/* INPUT */}
       <Box
-        h={`${inputHeightPx}px`}         // ← altura constante del input
+        h={`${inputHeightPx}px`}
         borderTop="1px solid"
         borderColor="gray.200"
         bg="white"
@@ -194,7 +214,7 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Escribe un mensaje (Shift+Enter = salto de línea)"
           resize="none"
-          h="100%"                       // ocupa la altura fija
+          h="100%"
           maxH="100%"
           overflowY="auto"
           flex="1 1 auto"
@@ -221,7 +241,7 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
           onClick={handleSubmit}
           alignSelf="center"
           flexShrink={0}
-        >
+          disabled={!input.trim() || sending}            >
           <Box as={ArrowUpIcon} fontSize="1.1rem" color="white" />
         </IconButton>
       </Box>

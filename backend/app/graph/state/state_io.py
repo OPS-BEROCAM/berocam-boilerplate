@@ -167,6 +167,7 @@ def to_snapshot_dict(
     refs: Dict[str, Any] | None = None,
     memory: Dict[str, Any] | None = None,
     pending_tool_calls: list[dict[str, Any]]| None = None,
+    pending_info: Dict[str, Any]| None = None,
 ) -> Dict[str, Any]:
     """
     Convierte el estado vivo (con mensajes-objeto) a un dict serializable.
@@ -180,19 +181,20 @@ def to_snapshot_dict(
         "meta":   meta   or {},
         "refs": refs or {},
         "memory": memory or {   },
-        "pending_tool_calls": pending_tool_calls or []
+        "pending_tool_calls": pending_tool_calls or [],
+        "pending_info": pending_info or {}
     }
 
 
 def from_snapshot_dict(
     snap: Optional[Dict[str, Any]]
-) -> Tuple[List[BaseMessage], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any],list[Dict[str,Any]]]:
+) -> Tuple[List[BaseMessage], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any],list[Dict[str,Any]], Dict[str,Any]]:
     """
     Reconstruye el estado vivo desde el dict que devuelve el CRUD.
     Devuelve: (messages, context, policy, flags, meta)
     """
     if not snap:
-        return [], {}, {}, {}, {}, {}, {},[]
+        return [], {}, {}, {}, {}, {}, {},[],{}
     messages = _messages_from_wire(snap.get("messages", []))
     context  = dict(snap.get("context", {}))
     policy   = dict(snap.get("policy",  {}))
@@ -201,7 +203,8 @@ def from_snapshot_dict(
     refs  = dict(snap.get("refs", {}))   
     memory   = dict(snap.get("memory",   {}))
     pending_tool_calls  = list(snap.get("pending_tool_calls",[]))
-    return messages, context, policy, flags, meta, refs, memory, pending_tool_calls
+    pending_info = dict(snap.get("pending_info", {}))
+    return messages, context, policy, flags, meta, refs, memory, pending_tool_calls,pending_info
  
 
 from copy import deepcopy
@@ -214,8 +217,8 @@ def pack_persistent_state(state: dict) -> dict:
    
     return slim
 
-def unpack_persistent_state(snap: dict, runtime_ctx: dict) -> dict:
-    """Reconstruye el state uniendo snapshot + runtime."""
-    state = deepcopy(snap) if snap else {}
-    state["runnable"] = runtime_ctx or {}
-    return state
+# def unpack_persistent_state(snap: dict, runtime_ctx: dict) -> dict:
+#     """Reconstruye el state uniendo snapshot + runtime."""
+#     state = deepcopy(snap) if snap else {}
+#     state["runnable"] = runtime_ctx or {}
+#     # return state

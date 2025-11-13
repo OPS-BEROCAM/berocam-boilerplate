@@ -4,31 +4,43 @@ from typing import Optional, Dict, Literal
 from sqlalchemy.orm import Session
 
 from app.schemas import PromptLookupRequest
+from app.graph.make_tools import get_intent_object_canon
+
 from app.services.prompt_lookup import build_lookup
 from app.services.cache_service import CacheCentral
 from app.graph.utils.llm_policy import (
-    SYSTEM_CORE_BASE, STYLE_BASE, TACTICAL_BASE, TACTICAL_BASE_POST_TOOL
+    SYSTEM_CORE_BASE,
+    SYSTEM_CORE_PT,
+    STYLE_BASE,
+    TACTICAL_BASE,
+    TACTICAL_BASE_POST_TOOL,
 )
 from app.utils.logger import logger
 
 Phase = Literal["normal", "post_tools"]
 
+
 def _concat(a: Optional[str], b: Optional[str]) -> str:
-    a = (a or "").strip(); b = (b or "").strip()
-    if a and b: return f"{a}\n\n{b}"
+    a = (a or "").strip()
+    b = (b or "").strip()
+    if a and b:
+        return f"{a}\n\n{b}"
     return b or a or ""
+
 
 def _wrap(tag: str, content: Optional[str]) -> str:
     c = (content or "").strip()
     return f"[{tag}]\n{c}" if c else ""
 
+
 def _cache_key(empresa_id: Optional[str], locale: Optional[str]) -> str:
-    # Si no usas locales, pásalo como None y la clave será única por empresa
+    """Clave de caché estable por empresa y (opcional) locale."""
     return f"prompt_blocks:{empresa_id or 'base'}:{locale or 'none'}"
+
 
 def _get_db_blocks_cached(
     db: Session,
-     *,
+    *,
     empresa_id: Optional[str],
     locale: Optional[str],
     ttl_seconds: int,
@@ -48,46 +60,69 @@ def _get_db_blocks_cached(
 
     return CacheCentral.get_or_set(db, key, _compute, ttl=ttl_seconds, model=None) or {}
 
+
 def build_prompt_vars_phase_cached(
     *,
-    phase: Phase,                        # "normal" | "post_tools"
+    phase: Phase,  # "normal" | "post_tools"
     db: Session,
     empresa_id: Optional[str],
     locale: Optional[str],
-
     # ENTRADAS explícitas NO cacheadas aquí:
-    tools_catalog_text: Optional[str] = None,        # catálogo de tools
-    business_catalog_text: Optional[str] = None,     # catálogo de negocio
-    llm_ctx_text: Optional[str] = None,              # bloque LLM_CTX ya serializado (p.ej. JSON)
-    summary_text: Optional[str] = None,              # resumen si lo tienes
-
+    tools_catalog_text: Optional[str] = None,     # catálogo de tools (solo normal)
+    business_catalog_text: Optional[str] = None,  # catálogo de negocio
+    llm_ctx_text: Optional[str] = None,           # bloque LLM_CTX ya serializado (p.ej. JSON)
+    summary_text: Optional[str] = None,           # resumen si lo tienes
     # control
     cache_ttl_seconds: int = 120,
-    add_service_catalog_from_db: bool = False,  # sumar service_catalog de BD al knowledge
-    wrap_tags: bool = True,     
-    confirmacion: Optional[str]= None                # envolver KNOWLEDGE/TOOLS/LLM_CTX con [TAG]
+    add_service_catalog_from_db: bool = False,    # sumar service_catalog de BD al knowledge
+    wrap_tags: bool = True,
+    confirmacion: Optional[str] = None,           # legado / compat
 ) -> Dict[str, str]:
     """
-    Devuelve los slots de tu ChatPromptTemplate.
-    • Lee SOLO bloques de BD (cacheados por empresa_id/locale).
-    • Concatena system/style/tactical como BASE → BD → addon.
-    • phase='post_tools' devuelve solo system_core/style/tactical_post_tool; resto "".
-    • tools_catalog_text, business_catalog_text, llm_ctx_text y summary_text son entradas directas.
+    Devuelve los slots de tu ChatPromptTemplate para 'normal' y 'post_tools'.
+
+    - Siempre retorna las MISMAS claves para compatibilidad:
+      system_core, knowledge_block, llm_ctx_block, style_block,
+      tactical_block, tactical_block_post, tools_catalog_block, summary_block.
+    - En 'post_tools' deja vacíos los que no aplican (p.ej., tools_catalog_block).
+    - Concatena BASE → BD.
+    - Puede envolver KNOWLEDGE / TOOLS / LLM_CTX con tags si wrap_tags=True.
     """
     db_blocks = _get_db_blocks_cached(
-        db, empresa_id=str(empresa_id) if empresa_id else None,
+        db,
+        empresa_id=str(empresa_id) if empresa_id else None,
         locale=locale,
         ttl_seconds=cache_ttl_seconds,
         include_service_catalog=add_service_catalog_from_db,
     )
 
-    # system/style/tactical
-    system_core = _concat(SYSTEM_CORE_BASE, db_blocks.get("system_core"))
-    
+    # system / style / tactical
+    system_core_normal = _concat(SYSTEM_CORE_BASE, db_blocks.get("system_core"))
+    system_core_post = _concat(SYSTEM_CORE_PT, db_blocks.get("system_core_pt"))
     style_block = _concat(STYLE_BASE, db_blocks.get("style"))
-    tactical_base = TACTICAL_BASE_POST_TOOL if phase == "post_tools" else TACTICAL_BASE
-    tactical_block = _concat(tactical_base, db_blocks.get("tactical"))
-    #logger.info("TACTICAL:%s",tactical_block)
+    tactical_block_normal = _concat(TACTICAL_BASE, db_blocks.get("tactical"))
+    tactical_block_post = _concat(TACTICAL_BASE_POST_TOOL, db_blocks.get("tactical_pt"))
+
+
+    # 🔹 NUEVO: inyectar INTENT_OBJECT_CANON dinámico en el tactical
+    try:
+        intent_object_canon = get_intent_object_canon(logger=logger)
+        logger.info("Canon intent-object: %s.",intent_object_canon)
+
+    except Exception:
+        logger.exception("Error obteniendo intent_object_canon; se omite el bloque dinámico.")
+        intent_object_canon = []
+
+    if intent_object_canon:
+        # Formato barato en tokens y fácil de parsear para el LLM
+        canon_str = ", ".join(f'"{io}"' for io in intent_object_canon)
+        extra_tactical = (
+            "[INTENT_OBJECT_CANON]\n"
+            f"INTENT_OBJECT_CANON = [{canon_str}]\n"
+            "Sólo puedes usar combinaciones EXACTAS de INTENT:OBJECT presentes en esta lista.\n"
+            "No inventes nuevos INTENT ni nuevos OBJECT.\n"
+        )
+        tactical_block_normal = _concat(tactical_block_normal, extra_tactical)
 
     # catálogos (entradas)
     tools_catalog_block = (tools_catalog_text or "").strip()
@@ -107,23 +142,29 @@ def build_prompt_vars_phase_cached(
         if llm_ctx_block:
             llm_ctx_block = _wrap("LLM_CTX", llm_ctx_block)
 
+
+
     if phase == "post_tools":
+        # En post-tools NO exponemos catálogo de tools; knowledge opcionalmente vacío
         return {
-            "system_core": system_core or "",
-            "tools_catalog_block": tools_catalog_block or "",
-            "knowledge_block": "",
+            "system_core": system_core_post or "",
+            "tools_catalog_block": "",  # ← explícitamente vacío en post-tools
+            "knowledge_block": "",      # si quisieras, podrías mantener knowledge aquí
             "llm_ctx_block": llm_ctx_block or "",
             "style_block": style_block or "",
-            "summary_block": "",
-            "tactical_block": tactical_block or "",
+            "summary_block": "",        # sin resumen en post-tools por defecto
+            "tactical_block": "",       # la plantilla post debería usar tactical_block_post
+            "tactical_block_post": tactical_block_post or "",
         }
 
+    # phase == "normal"
     return {
-        "system_core": system_core or "",
+        "system_core": system_core_normal or "",
         "tools_catalog_block": tools_catalog_block or "",
         "knowledge_block": knowledge_block or "",
         "llm_ctx_block": llm_ctx_block or "",
         "style_block": style_block or "",
         "summary_block": summary_block,
-        "tactical_block": tactical_block or "",
+        "tactical_block": tactical_block_normal or "",
+        "tactical_block_post": tactical_block_post or "",  # disponible por compat si la plantilla lo usa
     }

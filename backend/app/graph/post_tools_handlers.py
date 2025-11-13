@@ -6,28 +6,11 @@ import copy
 
 from app.graph.flags import VALID_FLAGS as f
 from app.graph.flags import add_flag, del_flag
-from app.graph.confirm_flow import (
-    get_pending, set_pending_collecting, clear_pending
+from app.graph.state.pending_info_helpers import clear_pending_info_delta 
+from app.graph.utils.confirm_flow import ( 
+    get_pending, set_pending_collecting_delta, 
 )
 
-# ================== Helpers comunes ==================
-
-def _payload_dict(content: Any) -> Dict[str, Any]:
-    if isinstance(content, dict):
-        return content
-    if isinstance(content, str):
-        import json, ast
-        try:
-            return json.loads(content)
-        except Exception:
-            try:
-                obj = ast.literal_eval(content)
-                if isinstance(obj, dict):
-                    return obj
-            except Exception:
-                pass
-        return {"status": "raw", "text": content}
-    return {"status": "raw", "value": content}
 
 
 def _add_flag(flags: List[str], flag: str) -> None:
@@ -40,9 +23,9 @@ def _remove_flag(flags: List[str], flag: str) -> None:
         flags.remove(flag)
 
 
-def _set_ref(refs: Dict[str, Any], key: str, value: Any) -> None:
-    if value is not None:
-        refs[key] = value
+# def _set_ref(refs: Dict[str, Any], key: str, value: Any) -> None:
+#     if value is not None:
+#         refs[key] = value
 
 
 def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> None:
@@ -57,24 +40,23 @@ def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: L
     if not p:
         return
     if p.get("stage") == "confirm" and p.get("tool") == tool_name:
-        clear_pending(state_view)
         del_flag(state_view, "confirmed")
         del_flag(state_view, "needs_confirmation")
         del_flag(state_view, "needs_params")
         del_flag(state_view,f.ADDR_HAS_SELECTED)
         del_flag(state_view,f.CLIENT_SELECTED)
-
-
-
-        
+       
 
 
 def _ret(flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """Estandariza la respuesta del handler."""
-    return {"flags": list(flags or []), "refs": dict(refs or {})}
+    ret = {}
+    if flags:
+        ret["flags"] = list(flags)
+    if refs:
+        ret["refs"] = dict(refs)
 
-
-
+    return ret
 
 def _after_status(flags: List[str], refs: Dict[str, Any], status: str) -> None:
     """
@@ -93,29 +75,31 @@ def _after_status(flags: List[str], refs: Dict[str, Any], status: str) -> None:
 # ================== Handlers por tool ==================
 
 def on_update_user(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
-
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {} 
+   
     if status != "already_current":
+
         if status == "ok":
             _add_flag(flags_n, f.USR_HAS_DATA_CONTACT)
             _remove_flag(flags_n, f.USR_WITHOUT_DATA_CONTACT)
-
             if cid := payload.get("contact_id"):
                 refs_n["contact_id"] = cid
 
             # Campos actualizados y vista user_ctx (si llega)
-            refs_n["user_updated_fields"] = payload.get("updated_fields", [])
+            #refs_n["user_updated_fields"] = payload.get("updated_fields", [])
             add_ctx = payload.get("user_ctx", {})
             refs_n["user_ctx"] = add_ctx
+            
 
         elif status == "error":
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-
-
-        return _ret(flags_n, refs_n)
+            logger.error("on_update_user error payload:%s",payload,extra={"pretty":True})
+            
+     
+    return _ret(flags_n, refs_n)
 
 
 def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -123,9 +107,11 @@ def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     Espera: {"status":"ok","kind":"address_ctx","address_ctx":{"address_list":[...], ...}}
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
-
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
+    
     status = payload.get("status")
+    
     if status != "already_current":
         if status == "ok":
             add_ctx = payload.get("address_ctx", {}) or {}
@@ -138,11 +124,11 @@ def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             else:
                 _add_flag(flags_n, f.ADDR_NOT_ANY)
                 _remove_flag(flags_n, f.ADDR_HAS_ANY)
+            
 
         elif status == "error":
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-
+            logger.error("on_address_list error payload:%s",payload,extra={"pretty":True})
+    
     return _ret(flags_n, refs_n)
 
 
@@ -151,7 +137,9 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     Espera: {"status":"ok","kind":"address_select","address_ctx":{...}}
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
+     
 
     status = payload.get("status") 
     add_ctx = payload.get("selected_ctx", {}) 
@@ -164,17 +152,17 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             _remove_flag(flags_n, f.ADDR_HAS_ANY)
             _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
-
+            
+        
         elif status == "error":
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-            clear_pending({flags_n,refs_n})
+            logger.error("on_address_select error payload:%s",payload,extra={"pretty":True})
             if add_ctx.get("selected_ctx"):
                 _remove_flag(flags_n, f.ADDR_NOT_ANY)
                 _add_flag(flags_n, f.ADDR_HAS_ANY)
             else:
                 _remove_flag(flags_n, f.ADDR_HAS_ANY)
                 _add_flag(flags_n, f.ADDR_NOT_ANY)
+   
 
     return _ret(flags_n, refs_n)
 
@@ -184,7 +172,9 @@ def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     Espera: {"status":"ok","kind":"address_create","address_ctx":{...}}
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
+
     add_ctx = payload.get("selected_ctx", {}) or {}
 
     status = payload.get("status")
@@ -194,17 +184,15 @@ def on_address_create(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
         _add_flag(flags_n, f.ADDR_HAS_ANY)
         _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
         _remove_flag(flags_n, f.ADDR_NOT_ANY)
-
+        
     elif status == "error":
-        clear_pending({flags_n,refs_n})
-        refs_n["last_error_kind"] = payload.get("kind")
-        refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+        logger.error("on_address_create error payload:%s",payload,extra={"pretty":True})
         _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
         _add_flag(flags_n, f.ADDR_NOT_SELECTED)
         if (add_ctx.get("selected_ctx") or []):
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
             _add_flag(flags_n, f.ADDR_HAS_ANY)
-
+ 
     return _ret(flags_n, refs_n)
 
 
@@ -213,9 +201,10 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     Espera: {"status":"ok","kind":"address_update","address_ctx":{...}}
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
-    add_ctx = payload.get("selected_ctx", {}) or {}
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
 
+    add_ctx = payload.get("selected_ctx", {}) or {}
     status = payload.get("status")
     if status != "already_current":
         if status == "ok":
@@ -224,17 +213,15 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             _add_flag(flags_n, f.ADDR_HAS_ANY)
             _remove_flag(flags_n, f.ADDR_NOT_SELECTED)
             _remove_flag(flags_n, f.ADDR_NOT_ANY)
-
+             
         elif status == "error":
-            clear_pending({flags_n,refs_n})
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            logger.error("on_address_update error payload:%s",payload,extra={"pretty":True})
             _remove_flag(flags_n, f.ADDR_HAS_SELECTED)
             _add_flag(flags_n, f.ADDR_NOT_SELECTED)
             if (add_ctx.get("selected_ctx") or []):
                 _remove_flag(flags_n, f.ADDR_NOT_ANY)
                 _add_flag(flags_n, f.ADDR_HAS_ANY)
-
+    
     return _ret(flags_n, refs_n)
 
 
@@ -244,7 +231,9 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
     Activa únicamente client_selected (selección explícita/alta).
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
+    
 
     status = payload.get("status")
     add_ctx = payload.get("selected_ctx", {}) or {}
@@ -257,14 +246,9 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
             _add_flag(flags_n, f.PRINCIPAL_VALIDATED)
             _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
             _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
-
         elif status == "error":
-            clear_pending({flags_n,refs_n})
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            logger.error("on_validate_client error payload:%s",payload,extra={"pretty":True})
             _remove_flag(flags_n, f.CLIENT_SELECTED)
-            
-
     return _ret(flags_n, refs_n)
 
 def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -273,8 +257,10 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     Activa únicamente client_selected (selección explícita/alta).
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
-
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
+    
+    
     status = payload.get("status")
     add_ctx = payload.get("selected_ctx", {}) or {}
     
@@ -284,12 +270,9 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
             _add_flag(flags_n, f.CLIENT_SELECTED)
             _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
         elif status == "error":
-            clear_pending({flags_n,refs_n})
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
+            logger.error("on_select_client error payload:%s",payload,extra={"pretty":True})
             _remove_flag(flags_n, f.CLIENT_SELECTED)
             _add_flag(flags_n, f.CLIENT_NOT_SELECTED)
-
     return _ret(flags_n, refs_n)
 
 
@@ -299,8 +282,9 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     Activa únicamente client_selected tras update correcto.
     """
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
-
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}    
+    
     status = payload.get("status")
     add_ctx = payload.get("selected_ctx", {}) or {}
     principal = payload.get("is_principal")
@@ -313,15 +297,9 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
             if principal:
                 _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
         elif status == "error":
-            clear_pending({flags_n,refs_n})
-            refs_n["last_error_kind"] = payload.get("kind")
-            refs_n["last_error_code"] = payload.get("error_code") or payload.get("error")
-        
-
+            logger.error("on_update_client error payload:%s",payload,extra={"pretty":True})
+    
     return _ret(flags_n, refs_n)
-
-
-
 
 # ===== Handlers de órdenes (sin inyección de argumentos) =====
 
@@ -332,48 +310,50 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     """
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
-    if status in {"require_confirmation", "pending_confirmation"}:
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}    
+    
+    if status in {"require_confirmation", "pending_confirmation"}: # confirmación pendiente, no debería pasar por aquí
         _add_flag(flags_n, "pending_confirmation")
         _add_flag(flags_n, "awaiting_user_input")
         prev = payload.get("preview") or {}
-        _set_ref(refs_n, "preview_create_orden", prev)
-        _set_ref(refs_n, "ask_create_orden_message", payload.get("message"))
+        #_set_ref(refs_n, "preview_create_orden", prev)
+        #_set_ref(refs_n, "ask_create_orden_message", payload.get("message"))
+        logger.warning("on_create_orden received unexpected pending_confirmation status in payload:%s",payload,extra={"pretty":True})
 
     elif status == "need_more_data":
         _add_flag(flags_n, "awaiting_user_input")
-        _set_ref(refs_n, "missing_create_orden", payload.get("missing"))
-        _set_ref(refs_n, "ask_create_orden_message", payload.get("message"))
+        #_set_ref(refs_n, "missing_create_orden", payload.get("missing"))
+        #_set_ref(refs_n, "ask_create_orden_message", payload.get("message"))
 
     elif status in {"ok", "already_current"}:
         has_ids = payload.get("orden_id") and payload.get("cliente_id") and payload.get("direccion_id")
         if has_ids:
             _remove_flag(flags_n, "pending_confirmation")
             _remove_flag(flags_n, "awaiting_user_input")
-            _add_flag(flags_n, "orden_creada")
-            _add_flag(flags_n, "client_available")
-            _add_flag(flags_n, "address_available")
-            _add_flag(flags_n, "order_available")
+        #    _add_flag(flags_n, "orden_creada")
+        #    _add_flag(flags_n, "client_available")
+        #    _add_flag(flags_n, "address_available")
+        #    _add_flag(flags_n, "order_available")
 
             _remove_flag(flags_n, "without_address")
             _remove_flag(flags_n, "missing_address")
             _remove_flag(flags_n, "without_services")
 
-            _set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
-            _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
-            _set_ref(refs_n, "orden_id", payload.get("orden_id"))
-            _set_ref(refs_n, "contacto_id", payload.get("contacto_id"))
+        #    _set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
+        #    _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
+        #    _set_ref(refs_n, "orden_id", payload.get("orden_id"))
+        #    _set_ref(refs_n, "contacto_id", payload.get("contacto_id"))
 
-            if payload.get("echo"):
-                refs_n["create_orden_echo"] = payload["echo"]
+        #    if payload.get("echo"):
+        #        refs_n["create_orden_echo"] = payload["echo"]
 
         elif status == 'error':
-            clear_pending()
+            logger.error("on_create_orden error payload:%s",payload,extra={"pretty":True})
 
-    _after_status(flags_n, refs_n, status)
-    # Si registras este handler para una tool concreta, y quieres limpiar pending en 'ok':
-    # _cleanup_after_write_if_ok("<NOMBRE_DE_TU_TOOL>", payload, flags_n, refs_n)
-    return {"flags": flags_n, "refs": refs_n}
+    #_after_status(flags_n, refs_n, status)
+        
+    return _ret( flags_n, refs_n)
 
 def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
@@ -382,7 +362,8 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     """
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
+    #refs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}    
 
     
     if status != "already_current":
@@ -392,18 +373,16 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             add_ctx = payload.get("selected_ctx", {})
             refs_n["selected_ctx"] = add_ctx
             
-        elif refs_n["order_ctx"].ger("order_list",{}):
+        elif refs_n["order_ctx"].get("order_list",{}):
             add_flag(flags_n,f.ORDER_HAS_ANY)
             _remove_flag(flags_n, f.ORDER_NOT_ANY)
         else:
             _remove_flag(flags_n, f.ORDER_HAS_ANY)
             _add_flag(flags_n,f.ORDER_NOT_ANY)
          
-    return {"flags": flags_n, "refs": refs_n}
+    return _ret(flags_n, refs_n )
 
-
-
-
+###NO ACTUALIZO, PORQUE NO SE USA.  
 def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler unificado para orden_upsert_tool:
@@ -412,7 +391,8 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     """
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
-    refs_n = copy.deepcopy(refs)
+    #efs_n = copy.deepcopy(refs)
+    refs_n : Dict[str, Any] = {}
 
     def _absorb_from(container: Dict[str, Any]) -> None:
         if not isinstance(container, dict):
@@ -486,23 +466,24 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, "missing_address")
             _remove_flag(flags_n, "without_services")
 
-            _set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
-            _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
-            _set_ref(refs_n, "orden_id", payload.get("orden_id"))
-            _set_ref(refs_n, "contacto_id", payload.get("contacto_id"))
+           #_set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
+           #_set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
+           #_set_ref(refs_n, "orden_id", payload.get("orden_id"))
+           #_set_ref(refs_n, "contacto_id", payload.get("contacto_id"))
             if payload.get("echo"):
                 refs_n["create_orden_echo"] = payload["echo"]
 
-        _after_status(flags_n, refs_n, status)
-        _cleanup_after_write_if_ok("orden_upsert_tool", payload, flags_n, refs_n)
+        #_after_status(flags_n, refs_n, status)
+        #_cleanup_after_write_if_ok("orden_upsert_tool", payload, flags_n, refs_n)
         return {"flags": flags_n, "refs": refs_n}
     elif status == 'error':
-        clear_pending({flags_n,refs_n})
+        logger.error("on_create_orden error payload:%s",payload,extra={"pretty":True})
+        #lear_pending({flags_n,refs_n})
         del_flag(flags_n,f.ADDR_HAS_SELECTED)
         del_flag(flags_n,f.CLIENT_SELECTED)
 
 
-    _after_status(flags_n, refs_n, status)
+    #after_status(flags_n, refs_n, status)
     return {"flags": flags_n, "refs": refs_n}
 
 

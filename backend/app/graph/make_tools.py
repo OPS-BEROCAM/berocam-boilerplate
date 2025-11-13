@@ -122,6 +122,171 @@ def _extract_metadata(tool: Any) -> Dict[str, Any]:
     return meta
 
 
+# ============================================================
+# ========== INTENT_OBJECT CANON (para el LLM / prompts) =====
+# ============================================================
+
+def get_intent_object_canon(
+    *,
+    force_reload: bool = False,
+    logger: Optional[logging.Logger] = None,
+) -> List[str]:
+    """
+    Devuelve la lista ORDENADA y SIN duplicados de intent:object
+    presentes en metadata['intent_object'] de todas las tools descubiertas.
+
+    Se apoya en _ensure_catalog, por lo que usa el mismo caché estático.
+    """
+    log = logger or logging.getLogger(__name__)
+    specs = _ensure_catalog(log, force_reload=force_reload)
+
+    combos: set[str] = set()
+    for spec in specs:
+        meta = spec.metadata or {}
+        io = meta.get("intent_object")
+        if isinstance(io, str):
+            io = io.strip()
+            if io:
+                combos.add(io)
+
+    return sorted(combos)
+
+
+# ============================================================
+# ===== FLAGS NECESARIOS POR intent_object (para get_hint) ===
+# ============================================================
+
+def get_specs_by_intent_object(
+    intent_object: str,
+    *,
+    logger: Optional[logging.Logger] = None,
+) -> List[ToolSpec]:
+    """
+    Devuelve los ToolSpec cuya metadata['intent_object'] coincide exactamente
+    con intent_object (ej. 'crear:orden').
+    """
+    log = logger or logging.getLogger(__name__)
+    specs = _ensure_catalog(log, force_reload=False)
+    io = (intent_object or "").strip()
+    if not io:
+        return []
+    out: List[ToolSpec] = []
+    for s in specs:
+        meta = s.metadata or {}
+        if (meta.get("intent_object") or "").strip() == io:
+            out.append(s)
+    return out
+
+
+def first_missing_flag_for_intent_object(
+    intent_object: str,
+    flags: Any,
+    *,
+    logger: Optional[logging.Logger] = None,
+) -> Optional[str]:
+    """
+    Dado un intent_object (ej. 'crear:orden') y el estado actual de flags,
+    devuelve el PRIMER flag necesario que FALTA para poder habilitar
+    la(s) tool(s) asociada(s) a ese intent_object, según sus metadatos.
+
+    Estrategia:
+      - Busca los ToolSpec que tengan metadata['intent_object'] == intent_object.
+      - Para cada uno, inspecciona primero 'policies' y luego 'allow' (ambos en DNF).
+      - Toma la PRIMERA conjunción (orden en metadata = prioridad).
+      - Recorre sus flags en orden y devuelve el primero que NO está activo.
+      - Si todas las conjunciones están satisfechas → None.
+    """
+    log = logger or logging.getLogger(__name__)
+    specs = get_specs_by_intent_object(intent_object, logger=log)
+    if not specs:
+        return None
+
+    has_flag = _has_flag_pred(flags)
+    seen: set[str] = set()
+
+    for spec in specs:
+        meta = spec.metadata or {}
+        # ya están normalizados a DNF por _extract_metadata
+        policies_dnf = meta.get("policies", []) or []
+        allow_dnf = meta.get("allow", []) or []
+
+        # Orden: primero policies (requisitos fuertes), luego allow
+        for dnf in (policies_dnf, allow_dnf):
+            if not dnf:
+                continue
+            # Tomamos SOLO la primera conjunción como "ruta principal"
+            conj = dnf[0]
+            for flag in conj:
+                flag = str(flag)
+                if flag in seen:
+                    continue
+                seen.add(flag)
+                if not has_flag(flag):
+                    return flag
+
+    return None
+
+
+
+def get_tool_by_name(name: str, *, module_hint: Optional[str] = None, force_reload: bool = False,
+                     logger: Optional[logging.Logger] = None) -> Optional[Any]:
+    """
+    Devuelve una instancia de tool a partir de su nombre lógico.
+    No requiere contexto real (usa dummy_ctx). Ideal para inspección, introspección o test.
+
+    Args:
+        name: nombre lógico de la tool (coincide con metadata['name'] o .name).
+        module_hint: opcional, nombre corto del módulo (ej. "orden_upsert_tool").
+        force_reload: fuerza recarga del catálogo.
+        logger: logger opcional.
+
+    Returns:
+        Instancia de la tool o None si no se encuentra.
+    """
+    log = logger or logging.getLogger(__name__)
+    specs = _ensure_catalog(log, force_reload=force_reload)
+
+    # Filtro opcional por módulo
+    if module_hint:
+        specs = [s for s in specs if s.module_name.rsplit(".", 1)[-1] == module_hint]
+
+    # Busca coincidencia exacta por nombre
+    matches = [s for s in specs if s.name == name]
+    if not matches:
+        log.warning("get_tool_by_name: no se encontró tool '%s'%s",
+                    name, f" en módulo {module_hint}" if module_hint else "")
+        return None
+
+    if len(matches) > 1:
+        log.warning("get_tool_by_name: múltiples coincidencias para '%s': %s. Se usa la primera.",
+                    name, [m.module_name for m in matches])
+
+    spec = matches[0]
+
+    # Instancia con contexto dummy
+    dummy_ctx: Dict[str, Any] = {
+        "db": None,
+        "session_id": None,
+        "empresa_id": None,
+        "user_id": None,
+        "policy": {},
+        "flags": {},
+        "timezone": None,
+        "logger": log,
+    }
+
+    try:
+        tool_obj = spec.builder(dummy_ctx)
+        if tool_obj is None:
+            log.error("get_tool_by_name: builder devolvió None para '%s' (%s)",
+                      name, spec.module_name)
+        return tool_obj
+    except Exception:
+        log.exception("get_tool_by_name: error construyendo '%s' (%s)",
+                      name, spec.module_name)
+        return None
+
+
 def _ensure_catalog(logger: logging.Logger, *, force_reload: bool = False) -> List[ToolSpec]:
     """
     Construye UNA VEZ el catálogo estático:
