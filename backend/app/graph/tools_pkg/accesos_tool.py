@@ -150,14 +150,14 @@ class CrearAccesoToolFactory:
         args = CrearAccesoArgs(**raw_kwargs)
 
         db = self._get_ctx("db")
-        user: User = self._get_ctx("user")
 
         try:
             empresa: Empresa = self._get_ctx("empresa")
-        except (KeyError, AttributeError):
+            empresa_id = empresa.id
+        except (Exception):
             try:
                 empresa_id = self._get_ctx("empresa_id")
-            except (KeyError, AttributeError):
+            except (Exception):
                 raise ValueError(
                     "No se pudo determinar la empresa en el contexto "
                     "(falta 'empresa' o 'empresa_id')."
@@ -171,7 +171,18 @@ class CrearAccesoToolFactory:
                 raise ValueError(
                     "No se encontró la empresa indicada para crear el acceso."
                 )
-
+                
+        # --- Usuario: objeto.user.id o user_id plano ---
+        created_by = None
+        try:
+            user: User = self._get_ctx("user")
+            created_by = getattr(user, "id", None) or user  # por si llega ya como UUID/str
+        except Exception:
+            try:
+                created_by = self._get_ctx("user_id")
+            except Exception:
+                created_by = None  # si tu CRUD no lo requiere, seguimos sin él
+                
         # Validaciones básicas + resolución de IDs
         edificio_id = _resolve_edificio_id(db, empresa.id, args)
 
@@ -201,7 +212,7 @@ class CrearAccesoToolFactory:
         acceso: AccesoModel = crud.crud_acceso.create(
             db,
             empresa_id=empresa.id,
-            created_by=user.id,
+            created_by=created_by,
             obj_in=acceso_in,
         )
 

@@ -6,7 +6,6 @@ from typing import List
 from langchain_core.tools import StructuredTool
 
 from app.models.empresa import Empresa  # solo si aún lo usas en otros sitios
-from app.models.user import User
 from app.models.edificio import Edificio
 from app.schemas.edificio import EdificioCreate
 from app import crud
@@ -69,7 +68,7 @@ class EdificiosToolFactory:
             pattern = f"%{args.filtro_nombre.strip()}%"
             q = q.filter(Edificio.nombre.ilike(pattern))
 
-        q = q.order_by(Edificio.nombre.asc())
+        q = q.order_by(Edificio.nombre.asc(), Edificio.id.asc())
         rows = q.all()
 
         items = [
@@ -142,6 +141,14 @@ class EdificiosToolFactory:
             func=self._listar_edificios_impl,
             args_schema=ListarEdificiosArgs,
             return_schema=ListarEdificiosResult,
+            metadata={
+                "category": "edificios",
+                "domain": "edificios",
+                "write": False,
+                "is_visible": True,
+                "tags": ["edificios", "listado"],
+                "level": 0,
+            },
         )
         tools.append(listar_tool)
 
@@ -157,6 +164,15 @@ class EdificiosToolFactory:
             func=self._crear_edificio_impl,
             args_schema=CrearEdificioArgs,
             return_schema=CrearEdificioResult,
+            metadata={
+                "category": "edificios",
+                "domain": "edificios",
+                "write": True,
+                "confirmation": "Runtime",
+                "is_visible": True,
+                "tags": ["edificios"],
+                "level": 1,
+            },
         )
         tools.append(crear_tool)
 
