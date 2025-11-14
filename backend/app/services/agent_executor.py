@@ -302,7 +302,7 @@ def get_local_datetime_string(timezone_str: str) -> str:
 
     local_dt = datetime.now(zona_empresa)
     
-    return local_dt.strftime("Son las %H:%M:%S del %d/%m/%Y en la zona horaria %Z (%z)")
+    return local_dt.strftime("Son las %H:%M:%S del %A %d/%m/%Y en la zona horaria %Z (%z)")
 
 
 

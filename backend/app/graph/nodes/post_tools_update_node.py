@@ -132,6 +132,7 @@ def _extra_tool(
              "stage": "collecting",
              "tool": tool,
              "args": canon(args),
+
         })
         
     elif st in ["ok","error","already_current"]:

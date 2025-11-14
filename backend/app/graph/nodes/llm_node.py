@@ -353,7 +353,7 @@ def get_local_datetime_string(timezone_str: str) -> str:
 
     local_dt = datetime.now(zona_empresa)
     
-    return local_dt.strftime("Ultima interacción a las %H:%M:%S del %d/%m/%Y en la zona horaria %Z (%z)")
+    return local_dt.strftime("Ultima interacción a las %H:%M:%S del %A %d/%m/%Y en la zona horaria %Z (%z)")
 
 
 from pprint import pformat
@@ -512,7 +512,6 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # Importante: pasamos callbacks por config para este run
         flags = state.get("flags") or []
         pi = llm_ctx.get("pending_info")
-
 
         # 6. Construcción del prompt y llamada al LLM
         if allow_tools:

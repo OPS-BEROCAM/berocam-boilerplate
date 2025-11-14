@@ -117,6 +117,7 @@ def build_llm_catalog_readable(
 
     # 0) Intro corta
     intro_lines = [
+        "[BUSSINESS CATALOG]"
         "La cobertura de servicios puede ser distinta por zona; es necesaria la zona asociada a la dirección de servicio para tarificar.",
         "Las restricciones de cobertura indican zonas excluidas u horarios restringidos por zona.",
         "Las condiciones especiales deben considerarse en el cálculo de precios.",
