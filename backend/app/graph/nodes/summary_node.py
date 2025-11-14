@@ -60,7 +60,7 @@ def summary_node_factory(
     strip_system: bool = True,
     include_tools: bool = False,
     include_ai_with_tool_calls: bool = False,
-    drop_names: Iterable[str] = ("confirm_tool",),
+    drop_names: Iterable[str] = ("apply_write_tool",),
 ):
     """
     - Resume en bloques de `block_size` todos los mensajes salvo los últimos `keep_last`.
@@ -68,7 +68,7 @@ def summary_node_factory(
         * strip_system=True → excluye SystemMessage
         * include_tools=False → excluye ToolMessage
         * include_ai_with_tool_calls=False → excluye AI solo con tool_calls sin content
-        * drop_names → excluye mensajes con name en esta lista (ej. confirm_tool)
+        * drop_names → excluye mensajes con name en esta lista (ej. apply_write_tool)
     - Resumen acumulativo: cada bloque usa el 'Resumen previo' resultante del bloque anterior.
     - Actualiza memory.rolling_summary + covered_upto_msg_id + covered_upto_turn
     """

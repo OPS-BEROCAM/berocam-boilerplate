@@ -1,8 +1,8 @@
-from app.graph.state_io import to_snapshot_dict
+from app.graph.state.state_io import to_snapshot_dict
 from app.crud.session_state import crud_session_state
 from app.schemas.session_state import SessionStateCreate
-from app.graph.state_types import LGState
-from app.graph.state_io import pack_persistent_state
+from app.graph.state.state_types import LGState
+from app.graph.state.state_io import pack_persistent_state
 from app.graph.utils.logger import log_messages_types   
 import logging, json
 from app.utils.logger import logger
@@ -12,7 +12,7 @@ def persist_node_factory():
     Persistimos el snapshot del estado en tabla 'sesiones'.
     (Guardado de ChatMessage del bot se hará fuera o en otro nodo específico).
     """
-    from app.graph.state_io import to_snapshot_dict
+    from app.graph.state.state_io import to_snapshot_dict
     from app.crud.session_state import crud_session_state
     def _persist_node(total_state: LGState) -> dict:
        
@@ -25,6 +25,7 @@ def persist_node_factory():
         context=state.get("context"),   
         policy=state.get("policy"),
         flags=state.get("flags"),
+        pending_info=state.get("pending_info") or {},
         meta={
             "model": state.get("model_name"),
             "usage": state.get("usage"),

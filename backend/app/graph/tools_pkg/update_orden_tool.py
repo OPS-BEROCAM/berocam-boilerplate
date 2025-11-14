@@ -525,10 +525,14 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         func=impl.run,
         name="update_orden_tool",
         description=(
-            "Actualiza una orden existente (no crea). "
-            "OrdenServicio: cliente/direccion/zona/observaciones. "
-            "ServicioAsignado (si existe): fecha/hora/zona/estado_confirmacion/tipo_servicio_id. "
-            "Detalle único: servicio_id, cantidad, precio (recalcula total). Requiere 'orden_id'."
+            "ENTITY=orden. Actualiza una orden existente; no crea nuevas órdenes. "
+            "Úsala cuando el usuario solicite modificar una orden previamente seleccionada. "
+            "Requiere siempre `orden_id` obtenido de llm_ctx.views.order.order_list. "
+            "Campos modificables: "
+            " - OrdenServicio: cliente, dirección, zona, observaciones. "
+            " - ServicioAsignado (si existe): fecha, hora, zona, estado_confirmacion, tipo_servicio_id. "
+            " - Detalle de servicio: servicio_id, cantidad y precio (el sistema recalcula el total). "
+            "No utilizar esta tool para crear órdenes nuevas; para eso usa la tool específica de creación de orden."
         ),
         args_schema=UpdateOrdenArgs,
     )
@@ -539,5 +543,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "allow": [[f.USR_HAS_DATA_CONTACT,f.ORDER_SELECTED]],
         "policies": [],
         "returns": {"status": "ok|already_current|need_more_data|error"},
+        "intent_object": "actualizar:order",
+
     }
     return [tool]

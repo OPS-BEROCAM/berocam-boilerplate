@@ -164,8 +164,11 @@ def build_tools(ctx: Dict[str, Any]):
         func=impl.run,
         name="order_select_tool",
         description=(
-            "Selecciona una orden por 'order_id' validándola contra la lista disponible en el contexto "
-            "El id debe recuperarse de la lista de órdenes del contexto llm_ctx.views.order.order_list"
+            "ENTITY=orden. Selecciona una orden existente a partir de su 'order_id'. "
+            "Debes obtener el id de la lista llm_ctx.views.order.order_list, que contiene "
+            "las órdenes disponibles para el usuario. "
+            "Esta tool no crea ni modifica órdenes; solo identifica cuál de las órdenes existentes "
+            "se está utilizando para cambios, cancelaciones o consultas."
         ),
         args_schema=OrderSelectArgs,
     )
@@ -176,5 +179,7 @@ def build_tools(ctx: Dict[str, Any]):
         "allow": [ [f.USR_HAS_DATA_CONTACT,f.ORDER_HAS_ANY  ]],
         "policies": [],
         "returns": {"status": "ok|error"},
+        "intent_object": "seleccionar:orden",
+
     }
     return [tool]

@@ -7,7 +7,8 @@ Logger central con:
   (incluidos envoltorios tipo <<TAG>> ... <</TAG>>), y lo imprime con indentación.
 - Coloreado tipo "syntax highlight" del bloque JSON pretty usando pygments (si disponible),
   sin modificar la cabecera. ***Usa Terminal256Formatter con estilo de alto contraste***.
-- Caso especial: msg con '%s' y uno o varios args → prefijo (msg sin %s) + bloques pretty de cada arg.
+- Caso especial: msg con '%s' y uno o varios args → prefijo (msg sin primer %s) + bloques
+  pretty de cada arg subsiguiente, intercalando texto literal y bloques.
 - Archivo rotativo opcional.
 - Middleware: extra.single_line == True → siempre 1 línea (ignora pretty).
 - Si LOG_TRUNCATE_CHARS = 0 o None → no se recortan cadenas largas.
@@ -16,6 +17,12 @@ Cambios 2025-11-01:
 - Sustituido TerminalFormatter por Terminal256Formatter (Pygments) para mayor contraste.
 - Añadidos settings LOG_DARK_BG (bool) y LOG_PYGMENTS_STYLE (str) para forzar estilo.
 - Helper _pygments_style_for_contrast() para elegir monokai/xcode por defecto.
+
+Cambios 2025-11-12:
+- Ajustado _render_pretty_placeholders para:
+    * Primer %s → inline (prefijo).
+    * Siguientes %s → cada uno en bloque pretty en línea nueva, respetando el literal
+      intermedio (p.ej. "VALORA 1", "VALOR2", etc.).
 """
 
 import logging
@@ -282,13 +289,49 @@ def _maybe_pretty_message(record: logging.LogRecord) -> Optional[str]:
         return None
 
 
-def _render_pretty_placeholders(prefix_msg: str, args: Iterable[Any]) -> str:
-    prefix = prefix_msg.replace("%s", "").rstrip()
-    blocks = []
-    for a in args:
-        blocks.append(_pretty_block(a))
-    body = "\n".join(blocks) if blocks else ""
-    return f"{prefix}\n{body}" if prefix else body
+def _render_pretty_placeholders(msg_template: str, args_iter: Iterable[Any]) -> str:
+    """
+    Renderiza mensajes con placeholders '%s' de forma especial para pretty.
+
+    Reglas:
+      - El PRIMER '%s' se sustituye inline (prefijo), sin pretty.
+      - Cada '%s' subsiguiente genera un bloque pretty en una nueva línea,
+        manteniendo el literal intermedio.
+
+    Ejemplo:
+      msg   = "%s VALORA 1 %s  VALOR2 %s"
+      args  = (prefix, valor1, valor2)
+
+      → "prefix VALORA 1
+         <pretty(valor1)>
+         VALOR2
+         <pretty(valor2)>"
+    """
+    args = list(args_iter)
+    if not args:
+        # Sin args → devolvemos el template sin %s (por coherencia con diseño previo)
+        return msg_template.replace("%s", "").rstrip()
+
+    parts = msg_template.split("%s")
+    out: list[str] = []
+    n_args = len(args)
+
+    for idx, literal in enumerate(parts):
+        # Literal tal cual (puede contener texto tipo ' VALORA 1 ', ' VALOR2 ', etc.)
+        out.append(literal)
+
+        # Hay un argumento asociado a este placeholder (todos menos el último literal)
+        if idx < n_args:
+            val = args[idx]
+            if idx == 0:
+                # Primer placeholder → inline, sin pretty (prefijo)
+                out.append(str(val))
+            else:
+                # Siguientes placeholders → bloque pretty en línea nueva
+                out.append("\n")
+                out.append(_pretty_block(val))
+
+    return "".join(out).rstrip()
 
 
 # =========================
@@ -518,5 +561,3 @@ def log_cost(data: Any, level: str = "info") -> None:       log("cost", data, le
 def log_catalog(data: Any, level: str = "info") -> None:    log("catalog", data, level)
 
 def log_access(data: Any, level: str = "info") -> None:     log("access", data, level)
-
-

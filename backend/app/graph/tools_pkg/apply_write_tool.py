@@ -2,23 +2,57 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional, Literal, List
-from pydantic import BaseModel, Field, ConfigDict, AliasChoices
+from pydantic import BaseModel, Field, ConfigDict, AliasChoices, field_validator
 from fastapi.encoders import jsonable_encoder
 from langchain_core.tools import StructuredTool
 
 # ----------------------------------------------------------------------------- 
-# confirm_tool: tool de SISTEMA para confirmar/cancelar/revisar una acción pendiente.
+# apply_write_tool: tool de SISTEMA para confirmar/cancelar/revisar una acción pendiente.
 # - Siempre "read" (no ejecuta nada de negocio).
 # - El plegado del resultado (actualizar flags/pending_info) lo hará post_tools_update.
 # -----------------------------------------------------------------------------
+
+
+
 
 def canon(x: Any) -> Any:
     """Normaliza a JSON-safe (datetime→ISO, UUID→str, sets→listas, pydantic→dict...)."""
     return jsonable_encoder(x)
 
-class ConfirmToolArgs(BaseModel):
+def normalize_ask_spec_value(v: Any) -> Optional[List[str]]:
     """
-    Argumentos de la tool 'confirm_tool'.
+    Normaliza ask_spec a List[str] o None.
+
+    Admite:
+      - None
+      - str  (línea única o varias separadas por \n)
+      - List[str] o lista mixta (se fuerza a str y se limpia)
+    """
+    if v is None:
+        return None
+
+    if isinstance(v, str):
+        # Permitimos multilínea separada por saltos de línea
+        parts = [p.strip() for p in v.split("\n") if p.strip()]
+        return parts or None
+
+    if isinstance(v, list):
+        out: List[str] = []
+        for item in v:
+            if item is None:
+                continue
+            s = str(item).strip()
+            if s:
+                out.append(s)
+        return out or None
+
+    return None
+
+
+
+class ApplyWriteToolArgs(BaseModel):
+    """
+    Argumentos de la tool 'apply_write_tool'.
 
     decision: 'yes' | 'no' | 'revise' | 'confirm' | 'continue'
       - yes     → confirma la propuesta vigente (si tool/args vienen, se confirman esos)
@@ -46,20 +80,30 @@ class ConfirmToolArgs(BaseModel):
     tool: Optional[str] = Field(None, description="Nombre de la tool gestionada")
     message: Optional[str] = Field(None, description="Mensaje aclaratorio para el usuario, que emitirá el agente auxiliar.")
     args: Optional[Dict[str, Any]] = Field(None, description="Argumentos actualizados para la tool")
-
+    ask_spec: Optional[List[str]] = Field(
+        default=None,
+        description="Lista de strings 'campo=... | label=... | instrucciones=...'"
+    )
     model_config = ConfigDict(
         extra="allow",
         populate_by_name=True,   # permite usar 'why' como alias consistente
+    
     )
+    @field_validator("ask_spec", mode="before")
+    @classmethod
+    def _normalize_ask_spec(cls, v):
+        return normalize_ask_spec_value(v)
+    
+from typing import Literal
 
-def _confirm_tool_impl(
+def _apply_write_tool_impl(
     *,
     why: str,
     decision: Literal["yes", "no", "revise", "confirm", "continue"],
     tool: Optional[str] = None,
     message: Optional[str] = None,
     args: Optional[Dict[str, Any]] = None,
-    **kw: Any,  # ← absorbe _why/tool_call/etc.
+    **kw: Any,  # ← aquí vendrán también ask_spec, _why, tool_call_id, etc.
 ) -> Dict[str, Any]:
     """
     Implementación pura: NO persiste ni toca estado.
@@ -74,67 +118,119 @@ def _confirm_tool_impl(
 
     Siempre devolvemos 'why' para trazabilidad/post-procesado.
     """
+
     d = (decision or "").lower()
 
+    # Extraemos y normalizamos ask_spec desde kwargs (si viene)
+    raw_ask_spec = kw.pop("ask_spec", None)
+    ask_spec = normalize_ask_spec_value(raw_ask_spec)
+
+    # --- NO / cancelación ---
     if d == "no":
-        return {"status": "cancelled", "why": why or ""}
+        return {
+            "status": "cancelled",
+            "why": why or "",
+        }
 
+    # --- REVISE: volver a recoger info, quizá cambiando tool/args/ask_spec ---
     if d == "revise":
-        # ➜ Acepta tool y/o args (coherente con la doc y tu uso)
-        if not ( (isinstance(tool, str) and tool) or (isinstance(args, dict) and args) ):
-            return {"status": "error", "reason": "revise_requires_tool_or_args", "why": why or ""}
-        out: Dict[str, Any] = {"status": "revised", "why": why or ""}
+        # Antes exigías tool o args; ahora permitimos también solo ask_spec
+        if not (
+            (isinstance(tool, str) and tool)
+            or (isinstance(args, dict) and args)
+            or ask_spec  # ← nuevo: permite revisar solo refinando qué preguntar
+        ):
+            return {
+                "status": "error",
+                "reason": "revise_requires_tool_or_args_or_ask_spec",
+                "why": why or "",
+            }
+
+        out: Dict[str, Any] = {
+            "status": "revised",
+            "why": why or "",
+        }
+
         if isinstance(tool, str) and tool:
             out["tool"] = tool
+
         if isinstance(args, dict) and args:
-            out["args"] = canon(args)
+            out["args"] = canon(args)  # mantenemos tu canon aquí
+
+        if ask_spec:
+            # Lista de strings "campo=... | label=... | instrucciones=..."
+            out["ask_spec"] = ask_spec
+
         if message:
             out["message"] = message
+
         return out
 
+    # --- YES: confirmado → tu lógica de siempre ---
     if d == "yes":
-        out: Dict[str, Any] = {"status": "confirmed", "why": why or ""}
+        out: Dict[str, Any] = {
+            "status": "confirmed",
+            "why": why or "",
+        }
         if isinstance(tool, str) and tool:
             out["tool"] = tool
         if isinstance(args, dict) and args:
             out["args"] = canon(args)
         if message:
             out["message"] = message
+        # En "yes" normalmente no tiene sentido devolver ask_spec
         return out
 
+    # --- CONFIRM: seguir pidiendo confirmación explícita ---
     if d == "confirm":
-        # ➜ Si vienen tool/args, los propagamos; si no, dejamos que post_tools_update use pending_info.
-        out: Dict[str, Any] = {"status": "confirm", "why": why or ""}
+        out: Dict[str, Any] = {
+            "status": "confirm",
+            "why": why or "",
+        }
         if isinstance(tool, str) and tool:
             out["tool"] = tool
         if isinstance(args, dict) and args:
             out["args"] = canon(args)
+        if ask_spec:
+            out["ask_spec"] = ask_spec
         if message:
             out["message"] = message
         return out
 
+    # --- CONTINUE: seguir flujo sin más cambios de intención ---
     if d == "continue":
-        out: Dict[str, Any] = {"status": "continue", "why": why or ""}
+        out = {
+            "status": "continue",
+            "why": why or "",
+        }
         if isinstance(tool, str) and tool:
             out["tool"] = tool
         if isinstance(args, dict) and args:
             out["args"] = canon(args)
         if message:
             out["message"] = message
+        # ask_spec normalmente no pinta en continue, pero si quisieras, podrías
+        # también incluirla aquí.
         return out
 
-    return {"status": "error", "reason": "unknown_decision", "why": why or ""}
+    # --- Fallback: decisión desconocida ---
+    return {
+        "status": "error",
+        "reason": f"unknown_decision:{decision}",
+        "why": why or "",
+    }
+
 
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     """
-    Exporta 'confirm_tool' como StructuredTool para el autoload de make_tools(...).
+    Exporta 'apply_write_tool' como StructuredTool para el autoload de make_tools(...).
 
     Etiquetas:
       - tags: ["system", "read"] → nunca se considera 'write'
       - metadata.write = False
     """
     confirm = StructuredTool.from_function(
-        name="confirm_tool",
+        name="apply_write_tool",
         description=(
             "Uasala para gestionar el ciclo de vida de la orden de escritura en curso. Partiendoo del estado actual y la decisión que aportes,"
             "la herramienta define los pasos siguientes a realizar. Las decisiones posibles son:"
@@ -146,8 +242,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "Cuando te lo indiquen las políticas debes generar incluir también el mensaje que el agente auxilliar debe comunicar, en message"
             "Incluye siempre why, siguiendo las normas generales"
         ),
-        func=_confirm_tool_impl,
-        args_schema=ConfirmToolArgs,
+        func=_apply_write_tool_impl,
+        args_schema=ApplyWriteToolArgs,
         tags=["system", "read"],
         metadata={"write": False, "domain": "system"},
     )

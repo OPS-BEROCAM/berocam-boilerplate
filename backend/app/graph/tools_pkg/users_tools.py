@@ -97,45 +97,48 @@ class UserTools:
             "updated_fields":updated_fields
         }
 
-    # --------------------------
-    #  EXPORTACIÓN COMO TOOLS
-    # --------------------------
     def as_tools(self) -> List[Any]:
         """
         Convierte los métodos en herramientas LangChain.
         Usamos StructuredTool.from_function con args_schema para:
-          - documentar (OpenAPI/JSON Schema),
-          - validar y normalizar entrada,
-          - y pasar kwargs a la función/método.
+        - documentar (OpenAPI/JSON Schema),
+        - validar y normalizar entrada,
+        - y pasar kwargs a la función/método.
         """
         update_user_tool = StructuredTool.from_function(
-            name="tool_update_user",                         # ← nombre que verá el LLM
-            description=("Utiliza esta tool para crear o actualizar los datos  de contacto del usuario (nombre, apellidos, email) " \
-            "Cuando el usuario hbla de su nombre, apellidoss etc, siempre se refiere esta tool. El usuario no puede contratar si no tiene datos de contacto." \
-            "OBJETIVO RELACIONADO: Todos"),
-            func=self._update_user,                         # ← método que acepta **kw
-            args_schema=UpdateUserArgs,                     # ← validación Pydantic
+            name="tool_update_user",   # ← nombre visible para el LLM
+            description=(
+                "ENTITY=usuario. Crea o actualiza los datos de contacto del usuario "
+                "(nombre, apellidos, email). "
+                "Se utiliza cuando el usuario habla de su nombre o sus datos de contacto. "
+                "El usuario no puede contratar si no dispone de datos de contacto válidos, "
+                "pero esta operación no crea direcciones, cuentas ni órdenes por sí misma. "
+                "No usarla para gestionar direcciones, cuentas de facturación ni órdenes."
+            ),
+            func=self._update_user,
+            args_schema=UpdateUserArgs,
             tags=["user", "write"],
-            metadata={"version": "v1", 
-                      "domain": "user",
-                      "dedupe": {
-                                   "enabled": True,
-                                    "strategy": "user_update_v1",  # ← nombre registrado en utils/dedup
-                                    "scope": "user",               # user | session
-                                    "cooldown_seconds": 300,       # evita repeticiones idénticas 5 min
-                                    "success_statuses": ["ok", "already_current"],
-                                },
-                    "write": True,               
-                    "allow": [], #Condición expresada en forma normal disyuntiva
-                    "forbid":[["user_data_unchaged"]], #Condición expresada en forma normal disyuntiva
-                    "policies" :[ [f.USR_WITHOUT_DATA_CONTACT]], #Condición expresada en forma normal disyuntiva  
-                    "confirmation": "Runtime",
-                    "level":0,
-                    "priority":0,
-                    },
+            metadata={
+                "version": "v1",
+                "domain": "user",
+                "dedupe": {
+                    "enabled": True,
+                    "strategy": "user_update_v1",
+                    "scope": "user",
+                    "cooldown_seconds": 300,
+                    "success_statuses": ["ok", "already_current"],
+                },
+                "write": True,
+                "allow": [],
+                "forbid": [["user_data_unchaged"]],
+                "policies": [[f.USR_WITHOUT_DATA_CONTACT]],
+                "confirmation": "Runtime",
+                "level": 0,
+                "priority": 0,
+                "intent_object": "actualizar:user",
+            },
         )
 
-         
         return [update_user_tool]
 
 

@@ -5,7 +5,7 @@ from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode
 from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.messages import BaseMessage, HumanMessage
-from app.graph.state_types import LGState
+from app.graph.state.state_types import LGState
 from app.services.llm import llm, llm_summarizer
 from app.services.llm_usage_collector import UsageTokenCollector  # <-- nuestro collector
 from app.schemas.session_state import SessionStateCreate
@@ -141,11 +141,11 @@ from langchain_core.runnables import RunnableLambda
 def _route_after_post_tools_update(state: LGState) -> str:
    
     refs = state.get("refs") or {}
-    p = refs.get("pending_info") or {}
+    p = state.get("pending_info") or {}
  
     if state.get("pending_tool_calls"):
         return "tools"
-    # Si seguimos en confirmación → volver a llm para que emita confirm_tool
+    # Si seguimos en confirmación → volver a llm para que emita apply_write_tool
     #if p.get("stage") == "confirm":
     return "llm_after_tools"
     

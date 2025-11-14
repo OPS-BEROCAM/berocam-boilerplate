@@ -2,6 +2,8 @@
 from __future__ import annotations
 from uuid import uuid4
 from copy import deepcopy
+
+
 log_prefix = "EXEC:"
 
 """
@@ -23,10 +25,13 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, HumanMessage
+from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, HumanMessage, SystemMessage
 
 from app.crud.tool_execution import crud_tool_execution as crud
 from app.graph.utils.dedup import compute_fingerprint  # registry de estrategias
+
+# LLM_LAST_TOOL_META_CHANGE: import para recuperar schema por nombre de tool
+from app.graph.make_tools import get_tool_by_name  # LLM_LAST_TOOL_META_CHANGE
 
 
 # --- utilidades locales -----------------------------------------------
@@ -44,7 +49,7 @@ def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
 
 def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
     tc = deepcopy(tc)
-    logger.info(f"{log_prefix}:Tool call:{tc}",extra={"pretty":True})
+    logger.info(f"{log_prefix}:Tool call:{tc}", extra={"pretty": True})
     tid = tc.get("id") or tc.get("tool_call_id") or f"gen_{uuid.uuid4().hex}"
     if "function" in tc:
         fn = tc["function"] or {}
@@ -58,31 +63,28 @@ def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
         try:
             args = json.loads(raw)
         except Exception:
-            logger.warning("%s arguments no es JSON válido (tid=%s): %r",log_prefix, tid, raw)
+            logger.warning("%s arguments no es JSON válido (tid=%s): %r", log_prefix, tid, raw)
             args = {}
     else:
         args = raw if isinstance(raw, dict) else {}
 
     return name, args, tid
 
-def _clean_why( name, args: Dict[str, Any]) -> Any:
-    
-    if name != "confirm_tool":
+def _clean_why(name, args: Dict[str, Any]) -> Any:
+    if name != "apply_write_tool":
         if isinstance(args, dict):
-            args.pop("_why", None) 
-            args.pop("why", None)  
+            args.pop("_why", None)
+            args.pop("why", None)
             inner = args.get("args")
             if isinstance(inner, dict):
-                inner.pop("_why", None)   
-                inner.pop("why", None)    
-                args["args"] = inner     
+                inner.pop("_why", None)
+                inner.pop("why", None)
+                args["args"] = inner
     return args
 
-def _call_tool(name:str, tool: Any, args: Dict[str, Any],refs) -> Any:
-    # Eliminación del why, salvo que sea confirm_tool
-    
-     
-    args =  _clean_why(name,args)   
+def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
+    # Eliminación del why, salvo que sea apply_write_tool
+    args = _clean_why(name, args)
 
     logger.info(f"{log_prefix} : {args}")
 
@@ -90,11 +92,8 @@ def _call_tool(name:str, tool: Any, args: Dict[str, Any],refs) -> Any:
         return tool.invoke(args)
     if hasattr(tool, "run"):
         return tool.run(**args)
-    
     return tool(**args)
 
-
- 
 
 def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
     md = getattr(tool_obj, "metadata", {}) or {}
@@ -126,7 +125,7 @@ def _policies_met(tool_obj: Any, flags: List[str]) -> tuple[bool, List[str]]:
     Evalúa si se cumplen las políticas definidas en tool.metadata.policies.
     policies es DNF: [[a,b], [c]] => basta cumplir TODA una sublista.
     Si no hay policies, se permite ejecutar.
-    Devuelve (ok, missing_flags_de_la_conjunción_más_cercana).
+    Devuelve (ok, missing_flags_de_la_conjunción más cercana).
     """
     md = getattr(tool_obj, "metadata", {}) or {}
     P = md.get("policies") or []
@@ -150,6 +149,129 @@ def _policies_met(tool_obj: Any, flags: List[str]) -> tuple[bool, List[str]]:
     return False, best_missing
 
 
+# =========================
+# LLM_LAST_TOOL helpers
+# =========================
+
+# LLM_LAST_TOOL_META_CHANGE: helpers para construir meta.llm_last_tool compacto (flexible y opcional)
+_REDACT_KEYS = {"email", "telefono", "phone", "token", "password", "authorization", "auth", "apikey", "api_key"}  # LLM_LAST_TOOL_META_CHANGE
+_LLM_LAST_TOOL_MAX_CHARS = 1200  # LLM_LAST_TOOL_META_CHANGE
+
+# LLM_LAST_TOOL_META_CHANGE
+def _truncate(s: Optional[str], n: int = 240) -> Optional[str]:
+    if not s:
+        return s
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+# LLM_LAST_TOOL_META_CHANGE
+def _redact(value: Any, key: Optional[str] = None) -> Any:
+    try:
+        if isinstance(key, str) and key.lower() in _REDACT_KEYS:
+            return "***"
+        if isinstance(value, dict):
+            return {k: _redact(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_redact(v) for v in value]
+        return value
+    except Exception:
+        return value
+
+# LLM_LAST_TOOL_META_CHANGE
+def _fetch_schema_fields_for_tool(tool_name: str) -> List[Dict[str, Any]]:
+    """
+    Usa get_tool_by_name para obtener la tool y, si expone args_schema.model_json_schema(),
+    devuelve una lista de fields con estructura:
+      [{"name": str, "type": str, "required": bool, "description": str}, ...]
+    Si no puede, devuelve [] (no inventamos).
+    """
+    try:
+        t = get_tool_by_name(tool_name)
+        if not t:
+            return []
+        schema_model = getattr(t, "args_schema", None)
+        if schema_model and hasattr(schema_model, "model_json_schema"):
+            s = schema_model.model_json_schema()
+            props = (s.get("properties", {}) or {})
+            req = set(s.get("required", []) or [])
+            fields = []
+            for k in props.keys():
+                spec = props.get(k, {}) or {}
+                fields.append({
+                    "name": k,
+                    "type": spec.get("type", "any"),
+                    "required": (k in req),
+                    "description": (spec.get("description") or ""),
+                })
+            return fields
+    except Exception:
+        logger.exception("%s Error recuperando schema de tool '%s'", log_prefix, tool_name)
+    return []
+
+# LLM_LAST_TOOL_META_CHANGE
+def _build_args_pretty_from_fields(args: Dict[str, Any], fields: List[Dict[str, Any]], max_items: int = 10) -> List[Dict[str, Any]]:
+    """
+    Convierte args en una lista de items bonitos usando los 'fields' del schema.
+    Si no hay fields, devuelve [] (sin inventar).
+    """
+    if not fields or not isinstance(args, dict):
+        return []
+    by_name = {f["name"]: f for f in fields if isinstance(f, dict) and "name" in f}
+    out: List[Dict[str, Any]] = []
+    for i, (k, v) in enumerate(args.items()):
+        if i >= max_items:
+            break
+        f = by_name.get(k, {}) or {}
+        title = f.get("description") or None
+        out.append({
+            "name": k,
+            "value": _redact(v, k),
+            "title": _truncate(title, 120) if title else None,
+            "required": bool(f.get("required")),
+            "type": (f.get("type") or None),
+        })
+    return out
+
+# LLM_LAST_TOOL_META_CHANGE
+def _build_llm_last_tool(name: str, args: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Construye bloque compacto para LLM desde el payload estándar flexible:
+      - Copia SOLO si existen: status, summary, ids, changes, error
+      - Añade args_pretty si se pudo obtener schema vía get_tool_by_name
+      - Recorta duro si supera _LLM_LAST_TOOL_MAX_CHARS (quita args_pretty primero)
+    """
+    base: Dict[str, Any] = {"name": name}
+
+    if isinstance(payload, dict):
+        st = payload.get("status")
+        if st:
+            base["status"] = st
+        if payload.get("summary"):
+            base["summary"] = _truncate(str(payload["summary"]), 240)
+        if isinstance(payload.get("ids"), dict) and payload["ids"]:
+            base["ids"] = {str(k): str(v) for k, v in payload["ids"].items() if isinstance(k, str)}
+        if isinstance(payload.get("changes"), list) and payload["changes"]:
+            base["changes"] = [str(x) for x in payload["changes"]][:20]
+        if isinstance(payload.get("error"), dict) and payload["error"]:
+            base["error"] = {k: (None if v is None else str(v)) for k, v in payload["error"].items()}
+
+    # args_pretty desde schema (si existe)
+    try:
+        schema_fields = _fetch_schema_fields_for_tool(name)  # vía get_tool_by_name
+        ap = _build_args_pretty_from_fields(args or {}, schema_fields or [])
+        if ap:
+            base["args_pretty"] = ap
+    except Exception:
+        logger.exception("%s Error componiendo args_pretty para tool '%s'", log_prefix, name)
+
+    # limpiar None/vacíos y recortar
+    slim = {k: v for k, v in base.items() if v not in (None, "", [], {})}
+    try:
+        s = json.dumps(slim, ensure_ascii=False, default=str)
+        if len(s) > _LLM_LAST_TOOL_MAX_CHARS:
+            slim.pop("args_pretty", None)
+    except Exception:
+        pass
+    return slim
 
 
 def safe_tools_node_factory(get_tools_from_state):
@@ -159,6 +281,8 @@ def safe_tools_node_factory(get_tools_from_state):
         user_id: Optional[str] = str(state.get("user_id")) if state.get("user_id") else None
 
         out: List[BaseMessage] = []
+        logger.info("%s Iniciando safe_tools_node para session_id=%s user_id=%s", log_prefix, session_id, user_id)
+        logger.info("%s Iniciando safe_tools_node para pending_info=%s", log_prefix, state.get("pending_info", {}))
 
         # ---------------------------------------------------------------#
         # 1) FUENTE DE TOOL_CALLS: pending_tool_calls > último AIMessage #
@@ -169,7 +293,7 @@ def safe_tools_node_factory(get_tools_from_state):
         tool_calls_source: List[Dict[str, Any]] = []
 
         if pending_tool_calls:
-            # Caso A: post_tools_update inyectó una WRITE confirmada 
+            # Caso A: post_tools_update inyectó una WRITE confirmada
             # Creamos un AIMessage sintético SOLO para alimentar este nodo.
             ai = AIMessage(content="", tool_calls=pending_tool_calls, id=f"synthetic_ai_{uuid4().hex[:8]}",)
             out.append(ai)
@@ -177,7 +301,7 @@ def safe_tools_node_factory(get_tools_from_state):
         else:
             # Caso B: flujo normal: tomar tool_calls del último AIMessage (sólo lectura)
             if not msgs or not isinstance(msgs[-1], AIMessage) or not (msgs[-1].tool_calls or []):
-                logger.debug("%s[tools] No hay tool_calls (ni pending_tool_calls); no se ejecutan tools.",log_prefix)
+                logger.debug("%s[tools] No hay tool_calls (ni pending_tool_calls); no se ejecutan tools.", log_prefix)
                 return {"messages": []}
             ai = msgs[-1]
             tool_calls_source = ai.tool_calls or []
@@ -199,6 +323,8 @@ def safe_tools_node_factory(get_tools_from_state):
         last_tool_name = ""
         last_tool_payload: Any = None
         last_tool_status = ""
+        # LLM_LAST_TOOL_META_CHANGE: también guardamos args de la última tool
+        last_tool_args: Dict[str, Any] = {}  # LLM_LAST_TOOL_META_CHANGE
 
         for tc in tool_calls_source:
             name, args, tid = _parse_tool_call(tc)
@@ -210,10 +336,11 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_name = ""
                 last_tool_payload = payload
                 last_tool_status = payload.get("status", "")
+                last_tool_args = {}  # LLM_LAST_TOOL_META_CHANGE
                 continue
 
             if tid in already:
-                logger.debug("%s  Ya existe ToolMessage para %s; se omite duplicado.",log_prefix, tid)
+                logger.debug("%s  Ya existe ToolMessage para %s; se omite duplicado.", log_prefix, tid)
                 continue
 
             tool = tools_by_name.get(name)
@@ -231,21 +358,21 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_name = name
                 last_tool_payload = payload
                 last_tool_status = payload.get("status", "")
+                last_tool_args = args if isinstance(args, dict) else {}  # LLM_LAST_TOOL_META_CHANGE
                 continue
 
-            #aqui: permitir forzar ejecución saltando dedupe con flag 'force' en args
+            # aqui: permitir forzar ejecución saltando dedupe con flag 'force' en args
             force = False
-            if isinstance(args, dict):                        
-                force = bool(args.pop("force", False))        
+            if isinstance(args, dict):
+                force = bool(args.pop("force", False))
                 # limpieza defensiva por si _why/why alcanzan este punto
-                args = _clean_why(name,args)
-                
+                args = _clean_why(name, args)
+
             dd = _dedupe_meta(tool)
             # ¿dedupe activado y ya hecho?
-            if dd.get("enabled") and not force:               
+            if dd.get("enabled") and not force:
                 fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
-                #aqui: el dedupe solo considera 'success_statuses' (ok, already_current, etc.)
-                #     -> si el último fue 'error', NO se hace skip (permitimos re-ejecución)
+                # el dedupe solo considera 'success_statuses'
                 if crud.already_done(
                     db,
                     tool_name=name,
@@ -256,7 +383,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     success_statuses=dd.get("success_statuses", ["ok", "already_current"]),
                     cooldown_seconds=int(dd.get("cooldown_seconds", 0)),
                 ):
-                    logger.info("%s [dedupe] skip tool=%s tid=%s fp=%s", log_prefix, name, tid, fp)  
+                    logger.info("%s [dedupe] skip tool=%s tid=%s fp=%s", log_prefix, name, tid, fp)
                     payload = {
                         "status": "already_current",
                         "kind": name.replace("tool_", ""),
@@ -287,6 +414,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     last_tool_name = name
                     last_tool_payload = payload
                     last_tool_status = payload.get("status", "")
+                    last_tool_args = args if isinstance(args, dict) else {}  # LLM_LAST_TOOL_META_CHANGE
                     continue
 
             # No hay dedupe o no estaba hecho → reservar y ejecutar
@@ -315,13 +443,14 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_name = name
                 last_tool_payload = reused
                 last_tool_status = (reused.get("status") if isinstance(reused, dict) else "") or ""
+                last_tool_args = args if isinstance(args, dict) else {}  # LLM_LAST_TOOL_META_CHANGE
                 continue
 
             # Ejecutar la tool
             try:
-                logger.info("%s Ejecutando tool=%s tid=%s args=%s",log_prefix, name, tid, args)
+                logger.info("%s Ejecutando tool=%s tid=%s args=%s", log_prefix, name, tid, args)
                 refs = state.get("refs") or {}
-                result = _call_tool(name,tool, args, refs )
+                result = _call_tool(name, tool, args, refs)
                 # Guardar resultado (con fingerprint si aplica)
                 if dd.get("enabled"):
                     fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
@@ -335,18 +464,20 @@ def safe_tools_node_factory(get_tools_from_state):
                         tool_call_id=tid,
                         name=name,
                         content=_to_tool_content(result),
-                        additional_kwargs={"name": name},
+                        additional_kwargs={"name": name,},
                     )
+                    
                 )
                 any_emitted = True
                 last_tool_name = name
                 last_tool_payload = result
                 last_tool_status = (result.get("status") if isinstance(result, dict) else "") or ""
+                last_tool_args = args if isinstance(args, dict) else {}  # LLM_LAST_TOOL_META_CHANGE
             except Exception as e:
                 logger.exception("%s Error ejecutando tool=%s tid=%s", log_prefix, name, tid)
                 payload = {"status": "error", "error": str(e)}
-                #aqui: registramos status='error' -> NO provocará skip en próximos turnos
-                crud.finish(db, rec=rec, result=payload, status="error", user_id=user_id)  
+                # registramos status='error' -> NO provocará skip en próximos turnos
+                crud.finish(db, rec=rec, result=payload, status="error", user_id=user_id)
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -359,8 +490,13 @@ def safe_tools_node_factory(get_tools_from_state):
                 last_tool_name = name
                 last_tool_payload = payload
                 last_tool_status = payload.get("status", "")
+                last_tool_args = args if isinstance(args, dict) else {}  # LLM_LAST_TOOL_META_CHANGE
                 continue
 
+        # Resultado del nodo (namespace meta existente intacto)
+
+        if any_emitted:
+            out.append(SystemMessage(content="", additional_kwargs={"strip_now": True}))
 
 
         result = {
@@ -375,7 +511,23 @@ def safe_tools_node_factory(get_tools_from_state):
                 }
             }
         }
-        logger.info("%s INFO LAST TOOL  :%s",log_prefix,result,extra={"pretty":True,"topic":"safe_node_results"})
+
+        # LLM_LAST_TOOL_META_CHANGE: añadimos meta.llm_last_tool (compacto para LLM, no rompemos el namespace actual)
+        try:
+            if any_emitted and last_tool_name:
+                payload_dict = last_tool_payload if isinstance(last_tool_payload, dict) else {}
+                llm_last = _build_llm_last_tool(
+                    name=last_tool_name,
+                    args=last_tool_args or {},
+                    payload=payload_dict,
+                )
+                if llm_last:
+                    result["meta"]["llm_last_tool"] = llm_last
+        except Exception:
+            # Falla silenciosa: jamás debe romper el nodo
+            logger.exception("%s Error construyendo meta.llm_last_tool", log_prefix)
+
+        logger.info("%s INFO LAST TOOL  :%s", log_prefix, result, extra={"pretty": True, "topic": "safe_node_results"})
 
         return result
     return _node
