@@ -1,9 +1,15 @@
 # app/api/routes/accesos.py
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, logger, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 from datetime import datetime
 from typing import List, Optional
+
+import re
+from io import BytesIO
+from urllib.parse import quote
+
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.api.deps import get_db, get_empresa_actual, get_current_user
 from app.models.empresa import Empresa
@@ -15,10 +21,16 @@ from app.services.qr_utils import build_acceso_qr_value, build_operator_qr_url, 
 from app.services.meta_service import send_access_qr_whatsapp
 from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
 from app.utils.utils import send_email
+from app.services.media import upload_file
+from app.core.config import settings
 from app import crud
 
 router = APIRouter(prefix="/accesos", tags=["accesos"])
 
+ANSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
+CTRL_RE = re.compile(r'[\x00-\x1F\x7F]')
+def _clean_blob(s: str) -> str:
+    return CTRL_RE.sub("", ANSI_RE.sub("", s or "")).strip()
 
 @router.get("/", response_model=List[AccesoRead])
 def buscar_accesos(
@@ -44,7 +56,7 @@ def buscar_accesos(
     for a in accesos:
         # 🔁 sincroniza estado según la ventana temporal
         a = sync_estado_temporal(db, a)
-        
+
         qr_value = build_acceso_qr_value(empresa, a)
         qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
         out = AccesoRead.model_validate(a)
@@ -83,7 +95,7 @@ def crear_acceso(
     qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
     qr_png = build_qr_png_bytes(qr_value)
     qr_cid = f"qr-acceso-{acceso.id}"
-    
+
     # ===== nombre + descripción del edificio =====
     edificio_label = "-"
     if acceso.edificio_id:
@@ -100,7 +112,7 @@ def crear_acceso(
         else:
             # fallback por si no existe el edificio
             edificio_label = str(acceso.edificio_id)
-    
+
     out = AccesoRead.model_validate(acceso)
     out.qr_value = qr_value
     out.qr_url_operador = qr_url
@@ -160,20 +172,46 @@ def crear_acceso(
         # whatsapp
         if acceso.telefono:
             try:
-                send_access_qr_whatsapp(empresa=empresa, to=acceso.telefono,
-                                        message=resumen,image_bytes=qr_png,
-                                        template_params={
-                                            "edificio": edificio_label,
-                                            "nombre": acceso.nombre_completo,
-                                            "documento": acceso.numero_documento or "-",
-                                            "telefono": acceso.telefono or "-",
-                                            "email": acceso.email or "-",
-                                            "entrada": acceso.fecha_hora_entrada.isoformat(),
-                                            "salida": acceso.fecha_hora_salida.isoformat(),
-                                            "acompanantes": str(acceso.num_acompanantes or 0),
-                                            "matricula": acceso.matricula_vehiculo or "-",
-                                            },
-                                        )
+                # subir QR al storage del tenant y usar link público ---
+                # 1) Empaquetar bytes como UploadFile
+                uploadable = StarletteUploadFile(
+                    filename=f"qr-acceso-{acceso.id}.png",
+                    file=BytesIO(qr_png),
+                )
+                # 2) Subir (namespace por tenant); devuelve blob_name como 'tenants/<empresa_id>/.../qr.png'
+                blob_name = upload_file(
+                    file=uploadable,
+                    empresa_id=str(empresa.id),
+                    is_logo=False,
+                    blob_name=None,
+                )
+                safe_blob = _clean_blob(blob_name)
+                if safe_blob != blob_name:
+                    logger.warning("[ACCESOS] blob_name saneado: in=%r out=%r", blob_name, safe_blob)
+
+                # 3) Construir link público al proxy /media/file
+                #    Usa el dominio del tenant en la ruta pública (importante que BACKEND_URL sea accesible desde internet)
+                dominio = getattr(empresa, "dominio", None) or getattr(empresa, "slug", None) or "default"
+                qr_public_link = f"{settings.BACKEND_URL}/api/v1/{dominio}/media/file/{quote(safe_blob, safe='')}"
+
+                # 4) Enviar por WhatsApp con plantilla (header imagen por link) o fallback imagen/link
+                send_access_qr_whatsapp(
+                    empresa=empresa,
+                    to=acceso.telefono,
+                    message=resumen,
+                    image_link=qr_public_link,   # <-- clave: link público, no bytes
+                    template_params={
+                        "edificio": edificio_label,
+                        "nombre": acceso.nombre_completo,
+                        "documento": acceso.numero_documento or "-",
+                        "telefono": acceso.telefono or "-",
+                        "email": acceso.email or "-",
+                        "entrada": acceso.fecha_hora_entrada.isoformat(),
+                        "salida": acceso.fecha_hora_salida.isoformat(),
+                        "acompanantes": str(acceso.num_acompanantes or 0),
+                        "matricula": acceso.matricula_vehiculo or "-",
+                    },
+                )
             except Exception:
                 # no rompemos la creación del acceso por un fallo externo
                 pass
@@ -190,9 +228,9 @@ def obtener_acceso(
     acceso = crud.crud_acceso.get(db, acceso_id, empresa.id)
     if not acceso:
         raise HTTPException(status_code=404, detail="Acceso no encontrado")
-    
+
     acceso = sync_estado_temporal(db, acceso)
-    
+
     qr_value = build_acceso_qr_value(empresa, acceso)
     qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
     out = AccesoRead.model_validate(acceso)
@@ -224,6 +262,7 @@ def actualizar_acceso(
     out.qr_url_operador = qr_url
     return out
 
+
 @router.post("/{acceso_id}/cancelar", response_model=AccesoRead)
 def cancelar_acceso(
     acceso_id: UUID,
@@ -239,6 +278,7 @@ def cancelar_acceso(
     db.commit()
     db.refresh(acceso)
     return acceso
+
 
 @router.delete("/{acceso_id}", status_code=status.HTTP_204_NO_CONTENT)
 def borrar_acceso(

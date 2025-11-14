@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import unquote
 
 from fastapi import (
@@ -35,8 +36,19 @@ from app.models.empresa import Empresa
 from app.models import User
 from app.services.media import upload_file, get_file, delete_file
 from app.api.deps import get_empresa_actual, get_current_user  # ya los tienes
+from app.utils.logger import logger
 
 router = APIRouter(tags=["media"])
+
+# ---------- Sanitización de rutas ----------
+ANSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
+CTRL_RE = re.compile(r'[\x00-\x1F\x7F]')
+
+def _sanitize_blob_path(s: str) -> str:
+    # quita secuencias ANSI (p.ej. \x1b[0m) y otros controles invisibles
+    s2 = ANSI_RE.sub("", s or "")
+    s2 = CTRL_RE.sub("", s2)
+    return s2.strip()
 
 # ---------- Modelos ----------
 class UploadResponse(BaseModel):
@@ -64,14 +76,12 @@ async def media_upload(
     - **blob_name** informado → se usa tal cual (omite convención)
     """
     try:
-         
         saved = upload_file(
             file=file,
             empresa_id=str(empresa.id),
             is_logo=is_logo,
             blob_name=blob_name,
         )
-         
         return UploadResponse(blob_name=saved)
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -81,19 +91,18 @@ async def media_upload(
 @router.post("/media/upload-echo")
 async def media_upload_echo(file: UploadFile = File(...), is_logo: str | bool | None = Form(None)):
     data = await file.read()
-     
     return {
         "filename": file.filename,
         "content_type": file.content_type,
         "bytes": len(data)
     }
+
 # ---------- LECTURA PÚBLICA (p.ej., logos en login) ----------
 @router.get(
     "/media/file/{blob_path:path}",
     summary="Devuelve el binario (proxy) listo para usar en img/src o descargas",
 )
 async def media_get(
- 
     empresa: Empresa = Depends(get_empresa_actual),
     blob_path: str = Path(..., description="Ruta lógica guardada en BD (URL-encoded)"),
 ):
@@ -102,12 +111,17 @@ async def media_get(
     En el front, usa `encodeURIComponent(blob_name)`.
     """
     decoded = unquote(blob_path)
+    cleaned = _sanitize_blob_path(decoded)
+    if cleaned != decoded:
+        logger.warning("[MEDIA] blob_path saneado: in=%r out=%r", decoded, cleaned)
+    decoded = cleaned
+
     expected_prefix = f"tenants/{empresa.id}/"
     if not decoded.startswith(expected_prefix):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Blob ajeno al tenant")
 
     try:
-       data, ct = get_file(decoded)
+        data, ct = get_file(decoded)
     except FileNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No encontrado")
 
@@ -131,6 +145,11 @@ async def media_get_secure(
     Útil para documentos privados del tenant.
     """
     decoded = unquote(blob_path)
+    cleaned = _sanitize_blob_path(decoded)
+    if cleaned != decoded:
+        logger.warning("[MEDIA] blob_path saneado (secure): in=%r out=%r", decoded, cleaned)
+    decoded = cleaned
+
     expected_prefix = f"tenants/{empresa.id}/"
     if not decoded.startswith(expected_prefix):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Blob ajeno al tenant")
@@ -159,6 +178,11 @@ async def media_delete(
     Borra un blob del tenant. Idempotente: si no existe, responde 204 igualmente.
     """
     decoded = unquote(blob_path)
+    cleaned = _sanitize_blob_path(decoded)
+    if cleaned != decoded:
+        logger.warning("[MEDIA] blob_path saneado (delete): in=%r out=%r", decoded, cleaned)
+    decoded = cleaned
+
     expected_prefix = f"tenants/{empresa.id}/"
     if not decoded.startswith(expected_prefix):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Blob ajeno al tenant")

@@ -1,5 +1,6 @@
 from typing import Optional, Dict, List
 from urllib.parse import urlsplit
+import json
 
 from app.core.config import settings
 import requests
@@ -18,7 +19,45 @@ def _wa_endpoint(empresa: Empresa) -> str:
     return f"{settings.META_API_BASE_URL}/{empresa.whatsapp_phone_number_id}/messages"
 
 
-# Envío de texto vía Meta (WhatsApp, Messenger, Instagram)
+# ----------------------------- Helpers cURL (logs) -----------------------------
+
+def _redact_token(tok: str) -> str:
+    try:
+        show_full = bool(getattr(settings, "DEBUG_LOG_FULL_TOKENS", False))
+    except Exception:
+        show_full = False
+    if show_full:
+        return tok
+    if not tok:
+        return "****"
+    if len(tok) <= 18:
+        return tok[:4] + "…"
+    return tok[:12] + "…" + tok[-6:]
+
+
+def _escape_single_quotes(s: str) -> str:
+    """
+    Para meter JSON dentro de comillas simples en bash:
+    foo'bar -> 'foo'"'"'bar'
+    """
+    return (s or "").replace("'", "'\"'\"'")
+
+
+def _format_curl_messages(url: str, token: str, json_payload: dict) -> str:
+    pretty = json.dumps(json_payload, ensure_ascii=False, separators=(",", ":"))
+    pretty = _escape_single_quotes(pretty)
+    tok = _redact_token(token)
+    return (
+        "curl -i -X POST "
+        f"{url!s} "
+        f"-H 'Authorization: Bearer {tok}' "
+        "-H 'Content-Type: application/json' "
+        f"-d '{pretty}'"
+    )
+
+
+# ----------------------------- Envíos básicos -----------------------------
+
 def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
     """
     Envía un mensaje a través de la Graph API de Meta (WhatsApp, Messenger o Instagram).
@@ -28,7 +67,6 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
         if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
             raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
         endpoint = _wa_endpoint(empresa)
-        logger.info(f"[META SERVICE] Enviando mensaje a WhatsApp: {endpoint}")
         token = empresa.whatsapp_access_token
         product = "whatsapp"
 
@@ -54,6 +92,12 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
         "to": to,
         "text": {"body": message},
     }
+
+    # Log cURL (solo para WhatsApp)
+    if canal == "whatsapp":
+        curl = _format_curl_messages(endpoint, token, payload)
+        logger.info("[META SERVICE] cURL /messages (texto): %s", curl)
+
     logger.info(f"[META SERVICE] Payload para enviar: {payload}")
     response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
     if response.status_code >= 300:
@@ -98,11 +142,17 @@ def send_whatsapp_template(
         },
     }
 
+    # Log cURL
+    curl = _format_curl_messages(endpoint, token, payload)
+    logger.info("[META SERVICE] cURL /messages (template-body): %s", curl)
+
     r = requests.post(endpoint, headers=_meta_headers(token), json=payload)
     if r.status_code >= 300:
         raise Exception(f"Error enviando plantilla WhatsApp: {r.status_code} {r.text}")
     return r.json()
 
+
+# ----------------------------- Botones URL dinámicos (orden) -----------------------------
 
 def _as_button_param(url: str) -> str:
     """
@@ -118,7 +168,6 @@ def _as_button_param(url: str) -> str:
             suffix += f"#{u.fragment}"
         return suffix
     except Exception:
-        # Si algo falla, devolvemos tal cual (mejor que romper)
         return url
 
 
@@ -135,7 +184,7 @@ def send_whatsapp_order_confirmation(
     """
     Envía una NOTIFICACIÓN DE CONFIRMACIÓN DE ORDEN por WhatsApp usando plantilla con botones.
 
-    Usa los campos por empresa:
+    Campos por empresa:
       - empresa.whatsapp_template_confirm_name  (ej. 'orden_confirmacion')
       - empresa.whatsapp_template_confirm_lang  (ej. 'es')
 
@@ -189,32 +238,40 @@ def send_whatsapp_order_confirmation(
         },
     }
 
+    # Log cURL
+    curl = _format_curl_messages(endpoint, token, payload)
+    logger.info("[META SERVICE] cURL /messages (template+buttons): %s", curl)
+
     r = requests.post(endpoint, headers=_meta_headers(token), json=payload)
     if r.status_code >= 300:
         raise Exception(f"Error enviando plantilla WhatsApp: {r.status_code} {r.text}")
     return r.json()
 
 
-def _wa_media_endpoint(empresa: Empresa) -> str:
-    return f"{settings.META_API_BASE_URL}/{empresa.whatsapp_phone_number_id}/media"
-
+# ----------------------------- Accesos (QR solo LINK público) -----------------------------
 
 def send_access_qr_whatsapp(
     *,
     empresa: Empresa,
     to: str,
     message: str,
-    image_bytes: Optional[bytes] = None,
     template_params: Optional[Dict[str, str]] = None,
+    image_link: Optional[str] = None,  # LINK público de tu /media/file/...
 ) -> dict:
     """
-    Envía un mensaje de WhatsApp con el detalle del acceso.
+    Envía un mensaje de WhatsApp con el detalle del acceso **usando exclusivamente el LINK público del QR**.
+
     Prioridad:
       1) Si la empresa tiene plantilla de ACCESO (name/lang) y se han pasado template_params:
-         - Intentar enviar por plantilla.
-         - Si hay image_bytes, primero probar con HEADER imagen; si falla, reintentar sin HEADER.
-      2) Fallback: si no hay plantilla o falla, enviar como imagen+caption (si hay image_bytes)
-         o como texto plano.
+         - Enviar por plantilla.
+         - Si viene image_link → incluir HEADER imagen con {"link": image_link}.
+         - Si NO viene image_link → enviar la plantilla SIN header.
+      2) Fallback si falla la plantilla o no hay plantilla:
+         - Si hay image_link → enviar mensaje tipo 'image' con {"link": image_link, "caption": message}.
+         - Si no hay image_link → enviar mensaje tipo 'text' con el 'message'.
+
+    NOTA: No se sube nada a la media API de WhatsApp. El QR debe estar publicado en tu endpoint:
+      {BACKEND_URL}/api/v1/{dominio}/media/file/{encodeURIComponent(blob_name)}
     """
     if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
         raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
@@ -225,7 +282,12 @@ def send_access_qr_whatsapp(
     tpl_name = getattr(empresa, "whatsapp_template_access_name", None)
     tpl_lang = getattr(empresa, "whatsapp_template_access_lang", None) or "es"
 
-    # ---------- 1) Intento por PLANTILLA (si está configurada) ----------
+    logger.info(
+        "[META SERVICE] Envío ACCESO a %s (tpl=%s/%s, image_link=%s)",
+        to, tpl_name or "-", tpl_lang, bool(image_link)
+    )
+
+    # ---------- 1) Intento por PLANTILLA ----------
     if tpl_name and template_params is not None:
         # Orden estricto de placeholders del cuerpo
         order_keys: List[str] = [
@@ -234,106 +296,52 @@ def send_access_qr_whatsapp(
         ]
         body_params = [{"type": "text", "text": str(template_params.get(k, ""))} for k in order_keys]
 
-        # (a) Si tenemos QR, probamos plantilla con HEADER imagen
-        if image_bytes:
-            try:
-                # Subir media
-                media_endpoint = _wa_media_endpoint(empresa)
-                files = {"file": ("qr-acceso.png", image_bytes, "image/png")}
-                data = {"messaging_product": "whatsapp"}
-                logger.info(f"[META SERVICE] Subiendo imagen QR a WhatsApp: {media_endpoint}")
-                media_resp = requests.post(
-                    media_endpoint,
-                    headers={"Authorization": f"Bearer {token}"},
-                    files=files,
-                    data=data,
-                )
-                media_resp.raise_for_status()
-                media_id = media_resp.json().get("id")
-                if not media_id:
-                    raise RuntimeError("Respuesta de media API sin 'id'")
+        components: List[dict] = []
+        if image_link:
+            components.append({"type": "header", "parameters": [{"type": "image", "image": {"link": image_link}}]})
+            logger.info("[META SERVICE] Header de template con image_link: %s", image_link)
 
-                payload_tpl_header = {
-                    "messaging_product": "whatsapp",
-                    "to": to,
-                    "type": "template",
-                    "template": {
-                        "name": tpl_name,
-                        "language": {"code": tpl_lang},
-                        "components": [
-                            {"type": "header", "parameters": [{"type": "image", "image": {"id": media_id}}]},
-                            {"type": "body", "parameters": body_params},
-                        ],
-                    },
-                }
+        components.append({"type": "body", "parameters": body_params})
 
-                logger.info(f"[META SERVICE] Enviando template ACCESO con header ({tpl_name}/{tpl_lang})")
-                r = requests.post(endpoint, headers=_meta_headers(token), json=payload_tpl_header)
-                if r.status_code < 300:
-                    return r.json()
+        payload_tpl = {
+            "messaging_product": "whatsapp",
+            "to": to,
+            "type": "template",
+            "template": {
+                "name": tpl_name,
+                "language": {"code": tpl_lang},
+                "components": components,
+            },
+        }
 
-                # Si falla (p.ej. la plantilla no tiene header), probamos SIN header
-                logger.warning(
-                    "[META SERVICE] Template con header rechazado (%s). Reintento sin header. Detalle: %s",
-                    r.status_code, r.text
-                )
-            except Exception as e:
-                logger.exception("[META SERVICE] Error preparando/enviando template con header. Reintento sin header. %s", e)
+        # Log cURL
+        curl = _format_curl_messages(endpoint, token, payload_tpl)
+        logger.info("[META SERVICE] cURL /messages (template acceso%s): %s",
+                    " + header" if image_link else " sin header", curl)
 
-        # (b) Reintento SIN header (para plantillas que no tengan encabezado)
-        try:
-            payload_tpl_no_header = {
-                "messaging_product": "whatsapp",
-                "to": to,
-                "type": "template",
-                "template": {
-                    "name": tpl_name,
-                    "language": {"code": tpl_lang},
-                    "components": [
-                        {"type": "body", "parameters": body_params},
-                    ],
-                },
-            }
-            logger.info(f"[META SERVICE] Enviando template ACCESO sin header ({tpl_name}/{tpl_lang})")
-            r = requests.post(endpoint, headers=_meta_headers(token), json=payload_tpl_no_header)
-            if r.status_code < 300:
-                return r.json()
-            logger.warning("[META SERVICE] Error template acceso sin header (%s): %s", r.status_code, r.text)
-            # caerá al fallback
-        except Exception as e:
-            logger.exception("[META SERVICE] Error enviando template acceso sin header. Fallback: %s", e)
-
-    # ---------- 2) Fallback (tu comportamiento anterior) ----------
-    if image_bytes:
-        # Subir imagen y enviar como imagen con caption
-        media_endpoint = _wa_media_endpoint(empresa)
-        files = {"file": ("qr-acceso.png", image_bytes, "image/png")}
-        data = {"messaging_product": "whatsapp"}
-        logger.info(f"[META SERVICE] Subiendo imagen QR a WhatsApp (fallback): {media_endpoint}")
-        media_resp = requests.post(
-            media_endpoint,
-            headers={"Authorization": f"Bearer {token}"},
-            files=files,
-            data=data,
+        logger.info(f"[META SERVICE] Enviando template ACCESO ({'con' if image_link else 'sin'} header) {tpl_name}/{tpl_lang}")
+        r = requests.post(endpoint, headers=_meta_headers(token), json=payload_tpl)
+        logger.info(
+            "[META SERVICE] Respuesta TEMPLATE(ACCESO) -> status=%s body=%s",
+            r.status_code, r.text
         )
-        if media_resp.status_code >= 300:
-            raise Exception(f"Error subiendo imagen QR: {media_resp.status_code} {media_resp.text}")
+        if r.status_code < 300:
+            return r.json()
+        logger.warning("[META SERVICE] Error template acceso (%s): %s", r.status_code, r.text)
+        # caerá al fallback
 
-        media_id = media_resp.json().get("id")
-        if not media_id:
-            raise Exception(f"Respuesta de media API sin 'id': {media_resp.text}")
-
+    # ---------- 2) Fallback solo link / texto ----------
+    if image_link:
         payload = {
             "messaging_product": "whatsapp",
             "to": to,
             "type": "image",
             "image": {
-                "id": media_id,
-                "caption": message,  # resumen como caption
+                "link": image_link,
+                "caption": message,
             },
         }
     else:
-        # Solo texto
         payload = {
             "messaging_product": "whatsapp",
             "to": to,
@@ -341,8 +349,16 @@ def send_access_qr_whatsapp(
             "text": {"body": message},
         }
 
+    # Log cURL del fallback
+    curl = _format_curl_messages(endpoint, token, payload)
+    logger.info("[META SERVICE] cURL /messages (fallback %s): %s", payload.get("type"), curl)
+
     logger.info(f"[META SERVICE] Enviando acceso por WhatsApp (fallback): {payload.get('type')}")
     response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    logger.info(
+        "[META SERVICE] Respuesta /messages (fallback) -> status=%s body=%s",
+        response.status_code, response.text
+    )
     if response.status_code >= 300:
         raise Exception(f"Error enviando acceso por WhatsApp: {response.status_code} {response.text}")
     return response.json()
