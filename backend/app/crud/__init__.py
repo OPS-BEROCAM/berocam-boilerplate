@@ -37,6 +37,7 @@ from .zona_geografica import crud_zona_geografica
 from .recurso import crud_recurso
 from .recurso_disponibilidad import crud_recurso_disponibilidad
 from .direccion_cliente import crud_direccion_cliente
+from .cuota import crud_cuota
 from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
 from .help_request import crud_help_request
@@ -60,6 +61,7 @@ __all__ = [
     "crud_empresa",
     "crud_cliente",
     "crud_direccion_cliente",
+    "crud_cuota",
     "crud_usuario_canal", 
     "crud_servicio",
     "crud_orden_servicio",

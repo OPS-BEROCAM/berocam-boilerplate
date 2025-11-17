@@ -28,8 +28,8 @@ import {
   FiFilePlus,
   FiMessageSquare,
   FiBarChart2,
-  FiShield
-  
+  FiShield,
+  FiCreditCard,
 } from "react-icons/fi"
 import type { IconType } from "react-icons"
 
@@ -65,15 +65,12 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
 
   const role = currentUser?.role_name?.toLowerCase()
    
-  // Siempre visibles
-  const baseItems: Item[] =  role === "cliente" ? [
-    { icon: FiMessageSquare, title: "Agente IA", to: "/$dominio" },
-   
-  ]:[]
-
-
-
-
+  // Siempre visibles (solo cliente)
+  const baseItems: Item[] = role === "cliente"
+    ? [
+        { icon: FiMessageSquare, title: "Agente IA", to: "/$dominio" },
+      ]
+    : []
 
   // Solo OPERADOR o admin
   const planningItems: Item[] =
@@ -86,16 +83,16 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
           { icon: FiShoppingCart, title: "Órdenes", to: "/$dominio/planning/orders" },
           { icon: FiFilePlus, title: "Nueva orden", to: "/$dominio/planning/orders/new" },
           { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" },
-          { icon: FiShield, title: "Accesos", to: "/$dominio/accesos"},
+          { icon: FiShield, title: "Accesos", to: "/$dominio/accesos" },
+          { icon: FiCreditCard, title: "Cuotas", to: "/$dominio/cuotas" },
         ]
       : []
 
   const service_items: Item[] =
     role === "operador" || role === "admin"
       ? [
-        { icon: FiTool, title: "Recursos", to: "/$dominio/planning/resources" },
-        { icon: FiSettings, title: "Zonas y Servicios", to: "/$dominio/planning/settings" },
-        
+          { icon: FiTool, title: "Recursos", to: "/$dominio/planning/resources" },
+          { icon: FiSettings, title: "Zonas y Servicios", to: "/$dominio/planning/settings" },
         ]
       : []
 
@@ -105,11 +102,15 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       ? [
           { icon: FiUsers, title: "Gestión de Usuarios", to: "/$dominio/admin" },
           { icon: FiUser, title: "Mi perfil", to: "/$dominio/settings" },
-          { icon: FiSettings, title: "Configuración Empresa", to: "/$dominio/empresa/settings" 
-            
+          {
+            icon: FiSettings,
+            title: "Configuración Empresa",
+            to: "/$dominio/empresa/settings",
           },
         ]
-      : [{ icon: FiUser, title: "Mi perfil", to: "/$dominio/settings" },]
+      : [
+          { icon: FiUser, title: "Mi perfil", to: "/$dominio/settings" },
+        ]
 
   const ItemRow: React.FC<Item> = ({ icon, title, to }) => {
     const rowProps = collapsed
@@ -135,7 +136,6 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       </Flex>
     )
 
-    // Enlace externo (el Link recibe `to`/`params`, no el Flex)
     const linked = (
       <RouterLink
         to={to}
@@ -147,7 +147,6 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       </RouterLink>
     )
 
-    // Tooltip visible en modo colapsado
     return collapsed ? (
       <TooltipRoot openDelay={200}>
         <TooltipTrigger asChild>{linked}</TooltipTrigger>
@@ -164,13 +163,11 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       linked
     )
   }
-  
- 
 
   return (
     <>
       {/* Sección: Opciones (oculta título si colapsado) */}
-      {!collapsed && role == "cliente"  && (
+      {!collapsed && role == "cliente" && (
         <Text
           fontSize="xs"
           px={3}
@@ -212,36 +209,31 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
         </>
       )}
 
-      { (
-        <>
-          {!collapsed && (
-            <Text
-              fontSize="xs"
-              px={3}
-              py={2}
-              fontWeight="bold"
-              color="gray.600"
-              textTransform="uppercase"
-              truncate
-            >
-              Administración
-            </Text>
-          )}
-          <Box>
-            {service_items.map((it) => (
-              <ItemRow key={`${it.to}-${it.title}`} {...it} />
-            ))}
-            {adminItems.map((it) => (
-              <ItemRow key={`${it.to}-${it.title}`} {...it} />
-            ))}
-          </Box>
-        </>
-      )}
+      <>
+        {!collapsed && (
+          <Text
+            fontSize="xs"
+            px={3}
+            py={2}
+            fontWeight="bold"
+            color="gray.600"
+            textTransform="uppercase"
+            truncate
+          >
+            Administración
+          </Text>
+        )}
+        <Box>
+          {service_items.map((it) => (
+            <ItemRow key={`${it.to}-${it.title}`} {...it} />
+          ))}
+          {adminItems.map((it) => (
+            <ItemRow key={`${it.to}-${it.title}`} {...it} />
+          ))}
+        </Box>
+      </>
     </>
   )
 }
 
 export default SidebarItems
-
- 
-
