@@ -2,7 +2,8 @@ import { createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/$dominio/accesos')({
   component: () => <div>Hello /$dominio/accesos!</div>
-})// src/routes/$dominio/accesos.tsx
+})
+// src/routes/$dominio/accesos.tsx
 import React, { useMemo, useState } from "react"
 import { createRoute } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
@@ -17,7 +18,6 @@ import {
     HStack,
     VStack,
     Input,
-    NativeSelect,
     Switch,
     Table,
     Text,
@@ -41,11 +41,13 @@ import {
     AccesosService,
     EdificiosService,
     DireccionClienteService,
+    ClientesService,
     type AccesoCreate,
     type AccesoRead,
     type EdificioRead,
     EstadoAcceso,
     type DireccionClienteRead,
+    type ClienteOut,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 
@@ -86,6 +88,15 @@ const isValidEmail = (email: string): boolean => {
     if (!trimmed) return false
     // Validación básica de email
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
+}
+
+// nombre + apellido_1 del cliente
+const formatClienteNombre = (cliente?: ClienteOut | null): string => {
+    if (!cliente) return ""
+    const nombre = (cliente.nombre ?? "").trim()
+    const apellido1 = (cliente.apellido_1 ?? "").trim()
+    const full = [nombre, apellido1].filter(Boolean).join(" ")
+    return full || nombre || apellido1 || ""
 }
 
 // ====== SearchableSelect genérico (mismo look&feel que órdenes) ======
@@ -296,7 +307,7 @@ const AccesosFilterBar = React.memo(function AccesosFilterBar({
                         Buscar
                     </Text>
                     <Input
-                        placeholder="Nombre, email, documento, matrícula…"
+                        placeholder="Nombre, email, documento, matrícula, propietario…"
                         value={v.q}
                         onChange={(e) => onChange({ ...v, q: e.currentTarget.value })}
                         size="sm"
@@ -489,6 +500,11 @@ function AccesosPage() {
             DireccionClienteService.direccionClienteListarDirecciones(),
     })
 
+    const { data: clientes } = useQuery({
+        queryKey: ["clientes"],
+        queryFn: () => ClientesService.clientesListarClientes(),
+    })
+
     const { data: accesos, isLoading, error, refetch, isFetching } = useQuery({
         queryKey: ["accesos", applied],
         queryFn: () =>
@@ -512,6 +528,15 @@ function AccesosPage() {
         [edificios]
     )
 
+    const edificiosFormOptions: Opt[] = useMemo(
+        () =>
+            ((edificios ?? []) as EdificioRead[]).map((e) => ({
+                id: String(e.id),
+                descripcion: e.nombre || String(e.id),
+            })),
+        [edificios]
+    )
+
     const estadosOptions: Opt[] = useMemo(
         () => [
             { id: "", descripcion: "Todos los estados" },
@@ -522,6 +547,88 @@ function AccesosPage() {
         ],
         []
     )
+
+    const direccionById = useMemo(() => {
+        const map = new Map<string, DireccionClienteRead>()
+        ;(direcciones ?? []).forEach((d: DireccionClienteRead) => {
+            map.set(String(d.id), d)
+        })
+        return map
+    }, [direcciones])
+
+    const clienteById = useMemo(() => {
+        const map = new Map<string, ClienteOut>()
+        ;(clientes ?? []).forEach((c: ClienteOut) => {
+            map.set(String(c.id), c)
+        })
+        return map
+    }, [clientes])
+
+    const direccionesOptions: Opt[] = useMemo(() => {
+        return (direcciones ?? []).map((d: DireccionClienteRead) => {
+            const direccionLabel = formatDireccion(d)
+            const cliente = clienteById.get(String(d.cliente_id))
+            const clienteNombre = formatClienteNombre(cliente)
+            const clienteEmail = cliente?.email ?? ""
+            const clienteTelefono = (cliente as any)?.telefono ?? ""
+            const searchableText = [
+                direccionLabel,
+                clienteNombre,
+                clienteEmail,
+                clienteTelefono,
+            ]
+                .filter(Boolean)
+                .join(" ")
+
+            return {
+                id: String(d.id),
+                descripcion: direccionLabel,
+                searchableText,
+            }
+        })
+    }, [direcciones, clienteById])
+
+    const direccionSeleccionada = useMemo(() => {
+        if (!form.direccion_id) return null
+        return direccionById.get(String(form.direccion_id)) ?? null
+    }, [form.direccion_id, direccionById])
+
+    const propietarioSeleccionado = useMemo(() => {
+        if (!direccionSeleccionada) return null
+        const cli = clienteById.get(String(direccionSeleccionada.cliente_id))
+        return cli ?? null
+    }, [direccionSeleccionada, clienteById])
+
+    const filteredAccesos: AccesoRead[] = useMemo(() => {
+        if (!accesos) return []
+        const q = (applied.q ?? "").trim().toLowerCase()
+        if (!q) return accesos
+
+        return accesos.filter((a: AccesoRead) => {
+            const direccion = a.direccion_id
+                ? direccionById.get(String(a.direccion_id))
+                : undefined
+            const propietario = direccion
+                ? clienteById.get(String(direccion.cliente_id))
+                : undefined
+
+            const texto = [
+                a.nombre_completo,
+                a.email,
+                a.telefono,
+                a.numero_documento,
+                a.matricula_vehiculo,
+                formatClienteNombre(propietario),
+                propietario?.email,
+                (propietario as any)?.telefono,
+            ]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase()
+
+            return texto.includes(q)
+        })
+    }, [accesos, applied.q, direccionById, clienteById])
 
     const onChangeForm = (field: keyof AccesoCreate, value: any) => {
         setForm((f) => ({ ...f, [field]: value }))
@@ -698,6 +805,7 @@ function AccesosPage() {
                             <Table.Row>
                                 <Table.ColumnHeader>Nombre</Table.ColumnHeader>
                                 <Table.ColumnHeader>Edificio</Table.ColumnHeader>
+                                <Table.ColumnHeader>Propietario</Table.ColumnHeader>
                                 <Table.ColumnHeader>Entrada</Table.ColumnHeader>
                                 <Table.ColumnHeader>Salida</Table.ColumnHeader>
                                 <Table.ColumnHeader>Acompañantes</Table.ColumnHeader>
@@ -707,7 +815,7 @@ function AccesosPage() {
                             </Table.Row>
                         </Table.Header>
                         <Table.Body>
-                            {(accesos ?? []).map((a: AccesoRead) => {
+                            {filteredAccesos.map((a: AccesoRead) => {
                                 const edificioNombre =
                                     (edificios ?? []).find(
                                         (e: EdificioRead) =>
@@ -718,12 +826,37 @@ function AccesosPage() {
                                 const estadoLower = estado.toLowerCase()
                                 const estadoColor =
                                     accesoEstadoColors[estadoLower] ?? "gray.100"
+
+                                const direccion = a.direccion_id
+                                    ? direccionById.get(String(a.direccion_id))
+                                    : undefined
+                                const propietario = direccion
+                                    ? clienteById.get(String(direccion.cliente_id))
+                                    : undefined
+
                                 const canCancel = CANCELABLE_ESTADOS.has(estadoLower)
 
                                 return (
                                     <Table.Row key={a.id} _hover={{ bg: "gray.50" }}>
                                         <Table.Cell>{a.nombre_completo}</Table.Cell>
                                         <Table.Cell>{edificioNombre}</Table.Cell>
+                                        <Table.Cell>
+                                            {propietario ? (
+                                                <Box>
+                                                    <Text fontSize="sm" fontWeight="medium">
+                                                        {formatClienteNombre(propietario)}
+                                                    </Text>
+                                                    <Text fontSize="xs" color="gray.600">
+                                                        {(propietario.email || "—") +
+                                                            ((propietario as any).telefono
+                                                                ? ` · ${(propietario as any).telefono}`
+                                                                : "")}
+                                                    </Text>
+                                                </Box>
+                                            ) : (
+                                                "—"
+                                            )}
+                                        </Table.Cell>
                                         <Table.Cell>
                                             {a.fecha_hora_entrada
                                                 ? new Date(a.fecha_hora_entrada).toLocaleString()
@@ -800,7 +933,7 @@ function AccesosPage() {
                             })}
                         </Table.Body>
                     </Table.Root>
-                    {(accesos ?? []).length === 0 && (
+                    {filteredAccesos.length === 0 && (
                         <Box p={4}>
                             <Text color="gray.600">No hay accesos.</Text>
                         </Box>
@@ -881,22 +1014,13 @@ function AccesosPage() {
                                         {loadingEdificios ? (
                                             <Spinner size="sm" />
                                         ) : (
-                                            <NativeSelect.Root>
-                                                <NativeSelect.Field
-                                                    value={form.edificio_id}
-                                                    onChange={(
-                                                        e: React.ChangeEvent<HTMLSelectElement>
-                                                    ) => onChangeForm("edificio_id", e.target.value)}
-                                                >
-                                                    <option value="">Selecciona edificio</option>
-                                                    {(edificios ?? []).map((e: EdificioRead) => (
-                                                        <option key={e.id} value={e.id}>
-                                                            {e.nombre}
-                                                        </option>
-                                                    ))}
-                                                </NativeSelect.Field>
-                                                <NativeSelect.Indicator />
-                                            </NativeSelect.Root>
+                                            <SearchableSelect
+                                                placeholder="Selecciona edificio"
+                                                options={edificiosFormOptions}
+                                                value={form.edificio_id ?? ""}
+                                                onChange={(id) => onChangeForm("edificio_id", id)}
+                                                minW="100%"
+                                            />
                                         )}
                                     </Box>
 
@@ -907,29 +1031,38 @@ function AccesosPage() {
                                         {loadingDirecciones ? (
                                             <Spinner size="sm" />
                                         ) : (
-                                            <NativeSelect.Root>
-                                                <NativeSelect.Field
-                                                    value={form.direccion_id ?? ""}
-                                                    onChange={(
-                                                        e: React.ChangeEvent<HTMLSelectElement>
-                                                    ) =>
-                                                        onChangeForm(
-                                                            "direccion_id",
-                                                            e.target.value || ""
-                                                        )
-                                                    }
-                                                >
-                                                    <option value="">Selecciona dirección</option>
-                                                    {(direcciones ?? []).map(
-                                                        (d: DireccionClienteRead) => (
-                                                            <option key={d.id} value={d.id}>
-                                                                {formatDireccion(d)}
-                                                            </option>
-                                                        )
-                                                    )}
-                                                </NativeSelect.Field>
-                                                <NativeSelect.Indicator />
-                                            </NativeSelect.Root>
+                                            <SearchableSelect
+                                                placeholder="Selecciona dirección"
+                                                options={direccionesOptions}
+                                                value={form.direccion_id ?? ""}
+                                                onChange={(id) => onChangeForm("direccion_id", id)}
+                                                minW="100%"
+                                            />
+                                        )}
+
+                                        {direccionSeleccionada && (
+                                            <Box mt={2} fontSize="sm" color="gray.600">
+                                                <Text>
+                                                    <strong>Propietario:</strong>{" "}
+                                                    {formatClienteNombre(propietarioSeleccionado) ||
+                                                        "—"}
+                                                </Text>
+                                                <Text>
+                                                    <strong>Email / teléfono:</strong>{" "}
+                                                    {propietarioSeleccionado
+                                                        ? `${propietarioSeleccionado.email || "—"}${
+                                                              (propietarioSeleccionado as any)
+                                                                  .telefono
+                                                                  ? ` · ${(propietarioSeleccionado as any).telefono}`
+                                                                  : ""
+                                                          }`
+                                                        : "—"}
+                                                </Text>
+                                                <Text mt={1} fontSize="xs" color="gray.500">
+                                                    Se notificará al propietario (email y, si procede,
+                                                    WhatsApp al teléfono) al crear el acceso.
+                                                </Text>
+                                            </Box>
                                         )}
                                     </Box>
 
@@ -1005,7 +1138,6 @@ function AccesosPage() {
                                                 />
                                             </Box>
                                             <Box flex="1">
-
                                                 <PhoneField
                                                     label="Teléfono autorizado"
                                                     defaultCountry="do"
@@ -1194,90 +1326,121 @@ function AccesosPage() {
                             <Dialog.Title>Detalle del acceso</Dialog.Title>
                         </Dialog.Header>
                         <Dialog.Body maxH="70vh" overflowY="auto">
-                            {detalleAcceso ? (
-                                <Box
-                                    display="grid"
-                                    gridTemplateColumns={{ base: "1fr", md: "220px 1fr" }}
-                                    columnGap={6}
-                                    rowGap={2}
-                                >
-                                    <Text fontWeight="medium">Nombre</Text>
-                                    <Text>{detalleAcceso.nombre_completo || "—"}</Text>
+                            {detalleAcceso ? (() => {
+                                const direccionDetalle = (direcciones ?? []).find(
+                                    (d: DireccionClienteRead) =>
+                                        String(d.id) === String(detalleAcceso.direccion_id)
+                                )
+                                const propietarioDetalle = direccionDetalle
+                                    ? clienteById.get(String(direccionDetalle.cliente_id))
+                                    : undefined
 
-                                    <Text fontWeight="medium">Documento</Text>
-                                    <Text>{detalleAcceso.numero_documento || "—"}</Text>
+                                return (
+                                    <Box
+                                        display="grid"
+                                        gridTemplateColumns={{ base: "1fr", md: "220px 1fr" }}
+                                        columnGap={6}
+                                        rowGap={2}
+                                    >
+                                        <Text fontWeight="medium">Nombre</Text>
+                                        <Text>{detalleAcceso.nombre_completo || "—"}</Text>
 
-                                    <Text fontWeight="medium">Email</Text>
-                                    <Text>{detalleAcceso.email || "—"}</Text>
+                                        <Text fontWeight="medium">Documento</Text>
+                                        <Text>{detalleAcceso.numero_documento || "—"}</Text>
 
-                                    <Text fontWeight="medium">Teléfono</Text>
-                                    <Text>{detalleAcceso.telefono || "—"}</Text>
+                                        <Text fontWeight="medium">Email</Text>
+                                        <Text>{detalleAcceso.email || "—"}</Text>
 
-                                    <Text fontWeight="medium">Edificio</Text>
-                                    <Text>
-                                        {(edificios ?? []).find(
-                                            (e: EdificioRead) =>
-                                                String(e.id) === String(detalleAcceso.edificio_id)
-                                        )?.nombre ?? String(detalleAcceso.edificio_id)}
-                                    </Text>
+                                        <Text fontWeight="medium">Teléfono</Text>
+                                        <Text>{detalleAcceso.telefono || "—"}</Text>
 
-                                    <Text fontWeight="medium">Dirección</Text>
-                                    <Text>
-                                        {formatDireccion(
-                                            (direcciones ?? []).find(
-                                                (d: DireccionClienteRead) =>
-                                                    String(d.id) === String(
-                                                        detalleAcceso.direccion_id
-                                                    )
-                                            )
-                                        )}
-                                    </Text>
+                                        <Text fontWeight="medium">Edificio</Text>
+                                        <Text>
+                                            {(edificios ?? []).find(
+                                                (e: EdificioRead) =>
+                                                    String(e.id) ===
+                                                    String(detalleAcceso.edificio_id)
+                                            )?.nombre ?? String(detalleAcceso.edificio_id)}
+                                        </Text>
 
-                                    <Text fontWeight="medium">Entrada</Text>
-                                    <Text>{formatDateTime(detalleAcceso.fecha_hora_entrada)}</Text>
+                                        <Text fontWeight="medium">Dirección</Text>
+                                        <Text>
+                                            {formatDireccion(
+                                                direccionDetalle ?? undefined
+                                            )}
+                                        </Text>
 
-                                    <Text fontWeight="medium">Salida</Text>
-                                    <Text>{formatDateTime(detalleAcceso.fecha_hora_salida)}</Text>
+                                        <Text fontWeight="medium">Propietario</Text>
+                                        <Text>
+                                            {formatClienteNombre(propietarioDetalle) || "—"}
+                                        </Text>
 
-                                    <Text fontWeight="medium">Margen entrada (min)</Text>
-                                    <Text>{detalleAcceso.margen_entrada ?? 0}</Text>
+                                        <Text fontWeight="medium">
+                                            Email / teléfono propietario
+                                        </Text>
+                                        <Text>
+                                            {propietarioDetalle
+                                                ? `${propietarioDetalle.email || "—"}${
+                                                      (propietarioDetalle as any).telefono
+                                                          ? ` · ${(propietarioDetalle as any).telefono}`
+                                                          : ""
+                                                  }`
+                                                : "—"}
+                                        </Text>
 
-                                    <Text fontWeight="medium">Margen salida (min)</Text>
-                                    <Text>{detalleAcceso.margen_salida ?? 0}</Text>
+                                        <Text fontWeight="medium">Entrada</Text>
+                                        <Text>
+                                            {formatDateTime(detalleAcceso.fecha_hora_entrada)}
+                                        </Text>
 
-                                    <Text fontWeight="medium">Acompañantes</Text>
-                                    <Text>{detalleAcceso.num_acompanantes ?? 0}</Text>
+                                        <Text fontWeight="medium">Salida</Text>
+                                        <Text>
+                                            {formatDateTime(detalleAcceso.fecha_hora_salida)}
+                                        </Text>
 
-                                    <Text fontWeight="medium">Matrícula</Text>
-                                    <Text>{detalleAcceso.matricula_vehiculo || "—"}</Text>
+                                        <Text fontWeight="medium">Margen entrada (min)</Text>
+                                        <Text>{detalleAcceso.margen_entrada ?? 0}</Text>
 
-                                    <Text fontWeight="medium">Estado</Text>
-                                    <Text>{capitalize(String(detalleAcceso.estado || ""))}</Text>
+                                        <Text fontWeight="medium">Margen salida (min)</Text>
+                                        <Text>{detalleAcceso.margen_salida ?? 0}</Text>
 
-                                    <Text fontWeight="medium">Enviar al autorizado</Text>
-                                    <Text>
-                                        {(detalleAcceso.enviar_autorizado ?? false) ? "Sí" : "No"}
-                                    </Text>
+                                        <Text fontWeight="medium">Acompañantes</Text>
+                                        <Text>{detalleAcceso.num_acompanantes ?? 0}</Text>
 
-                                    <Text fontWeight="medium">ID</Text>
-                                    <Text>{String(detalleAcceso.id)}</Text>
+                                        <Text fontWeight="medium">Matrícula</Text>
+                                        <Text>{detalleAcceso.matricula_vehiculo || "—"}</Text>
 
-                                    {detalleAcceso.qr_value ? (
-                                        <>
-                                            <Text fontWeight="medium">QR</Text>
-                                            <Box
-                                                p={2}
-                                                borderWidth="1px"
-                                                borderRadius="md"
-                                                bg="white"
-                                                w="fit-content"
-                                            >
-                                                <QRCode value={detalleAcceso.qr_value} size={128} />
-                                            </Box>
-                                        </>
-                                    ) : null}
-                                </Box>
-                            ) : (
+                                        <Text fontWeight="medium">Estado</Text>
+                                        <Text>{capitalize(String(detalleAcceso.estado || ""))}</Text>
+
+                                        <Text fontWeight="medium">Enviar al autorizado</Text>
+                                        <Text>
+                                            {(detalleAcceso.enviar_autorizado ?? false) ? "Sí" : "No"}
+                                        </Text>
+
+                                        <Text fontWeight="medium">ID</Text>
+                                        <Text>{String(detalleAcceso.id)}</Text>
+
+                                        {detalleAcceso.qr_value ? (
+                                            <>
+                                                <Text fontWeight="medium">QR</Text>
+                                                <Box
+                                                    p={2}
+                                                    borderWidth="1px"
+                                                    borderRadius="md"
+                                                    bg="white"
+                                                    w="fit-content"
+                                                >
+                                                    <QRCode
+                                                        value={detalleAcceso.qr_value}
+                                                        size={128}
+                                                    />
+                                                </Box>
+                                            </>
+                                        ) : null}
+                                    </Box>
+                                )
+                            })() : (
                                 <Text color="gray.600">Sin datos.</Text>
                             )}
                         </Dialog.Body>

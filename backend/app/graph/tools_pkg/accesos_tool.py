@@ -146,6 +146,10 @@ class CrearAccesoToolFactory:
     def _crear_acceso_impl(self, **raw_kwargs) -> CrearAccesoResult:
         """
         Implementación real del tool.
+        Contempla:
+          - Validación de que, si enviar_autorizado es True, haya email y/o teléfono del autorizado.
+          - Envío de email + QR y WhatsApp al cliente asociado a la dirección (si tiene contacto).
+          - Envío opcional de email + QR y WhatsApp al autorizado, si enviar_autorizado es True.
         """
         args = CrearAccesoArgs(**raw_kwargs)
 
@@ -154,10 +158,10 @@ class CrearAccesoToolFactory:
         try:
             empresa: Empresa = self._get_ctx("empresa")
             empresa_id = empresa.id
-        except (Exception):
+        except Exception:
             try:
                 empresa_id = self._get_ctx("empresa_id")
-            except (Exception):
+            except Exception:
                 raise ValueError(
                     "No se pudo determinar la empresa en el contexto "
                     "(falta 'empresa' o 'empresa_id')."
@@ -171,7 +175,7 @@ class CrearAccesoToolFactory:
                 raise ValueError(
                     "No se encontró la empresa indicada para crear el acceso."
                 )
-                
+
         # --- Usuario: objeto.user.id o user_id plano ---
         created_by = None
         try:
@@ -182,7 +186,7 @@ class CrearAccesoToolFactory:
                 created_by = self._get_ctx("user_id")
             except Exception:
                 created_by = None  # si tu CRUD no lo requiere, seguimos sin él
-                
+
         # Validaciones básicas + resolución de IDs
         edificio_id = _resolve_edificio_id(db, empresa.id, args)
 
@@ -192,6 +196,7 @@ class CrearAccesoToolFactory:
         telefono_norm = _normalize_phone_or_none(args.telefono)
 
         # Construimos el AccesoCreate de tu backend
+        enviar_autorizado = bool(args.enviar_autorizado)
         acceso_in = AccesoCreate(
             edificio_id=edificio_id,
             direccion_id=args.direccion_id,  # puede ser None
@@ -199,7 +204,7 @@ class CrearAccesoToolFactory:
             email=args.email,
             telefono=telefono_norm,
             numero_documento=args.numero_documento,
-            enviar_autorizado=bool(args.enviar_autorizado),
+            enviar_autorizado=enviar_autorizado,
             matricula_vehiculo=args.matricula_vehiculo,
             num_acompanantes=args.num_acompanantes or 0,
             fecha_hora_entrada=fecha_entrada,
@@ -207,6 +212,13 @@ class CrearAccesoToolFactory:
             margen_entrada=args.margen_entrada or 0,
             margen_salida=args.margen_salida or 0,
         )
+
+        # Validación de negocio: si se quiere enviar al autorizado, exigir email o teléfono
+        if acceso_in.enviar_autorizado and not acceso_in.email and not acceso_in.telefono:
+            raise ValueError(
+                "Para enviar directamente al autorizado (enviar_autorizado=True) "
+                "debes indicar al menos un email o un teléfono del autorizado."
+            )
 
         # Crea el acceso vía CRUD (igual que tu ruta)
         acceso: AccesoModel = crud.crud_acceso.create(
@@ -241,9 +253,106 @@ class CrearAccesoToolFactory:
             f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n"
         )
 
-        # Notificaciones (si el usuario lo pidió)
+        # ==========================
+        # Notificaciones al CLIENTE
+        # ==========================
+        try:
+            cliente_email: Optional[str] = None
+            cliente_nombre: str = ""
+            cliente_telefono: Optional[str] = None
+
+            # acceso.direccion -> DireccionCliente; direccion.cliente -> Cliente
+            if getattr(acceso, "direccion", None) and getattr(acceso.direccion, "cliente", None):
+                cliente = acceso.direccion.cliente
+                cliente_email = getattr(cliente, "email", None)
+                cliente_telefono = getattr(cliente, "telefono", None)
+                cliente_nombre = (
+                    getattr(cliente, "nombre", None)
+                    or getattr(cliente, "razon_social", None)
+                    or ""
+                )
+
+            # Email al cliente (si tiene)
+            if cliente_email:
+                html_cliente = f"""
+                <p>Hola {cliente_nombre or ''},</p>
+
+                <p>Se ha creado una nueva gestión de acceso asociada a una de sus direcciones.</p>
+
+                <p><strong>Resumen del acceso:</strong></p>
+                <ul>
+                  <li><strong>Edificio:</strong> {edificio_label}</li>
+                  <li><strong>Visitante:</strong> {acceso.nombre_completo}</li>
+                  <li><strong>Documento:</strong> {acceso.numero_documento or '-'}</li>
+                  <li><strong>Teléfono visitante:</strong> {acceso.telefono or '-'}</li>
+                  <li><strong>Email visitante:</strong> {acceso.email or '-'}</li>
+                  <li><strong>Entrada prevista:</strong> {acceso.fecha_hora_entrada.isoformat()}</li>
+                  <li><strong>Salida prevista:</strong> {acceso.fecha_hora_salida.isoformat()}</li>
+                  <li><strong>Acompañantes:</strong> {acceso.num_acompanantes}</li>
+                  <li><strong>Matrícula vehículo:</strong> {acceso.matricula_vehiculo or '-'}</li>
+                </ul>
+
+                <p><strong>QR de acceso:</strong></p>
+                <p>
+                  <img src="cid:{qr_cid}" alt="QR de acceso" width="220" height="220" />
+                </p>
+
+                <p>Este correo es informativo para que tenga constancia del acceso gestionado.</p>
+                """
+
+                try:
+                    send_email(
+                        email_to=cliente_email,
+                        subject=f"Nueva gestión de acceso en {edificio_label}",
+                        html_content=html_cliente,
+                        inline_images=[
+                            {
+                                "cid": qr_cid,
+                                "filename": f"qr-acceso-{acceso.id}.png",
+                                "content_type": "image/png",
+                                "data": qr_png,
+                            }
+                        ],
+                    )
+                except Exception:
+                    # No rompemos la creación por fallo externo
+                    pass
+
+            # WhatsApp al cliente (si tiene teléfono)
+            if cliente_telefono:
+                try:
+                    telefono_cliente_norm = _normalize_phone_or_none(cliente_telefono)
+                    if telefono_cliente_norm:
+                        send_access_qr_whatsapp(
+                            empresa=empresa,
+                            to=telefono_cliente_norm,
+                            message=resumen,
+                            image_bytes=qr_png,
+                            template_params={
+                                "edificio": edificio_label,
+                                "nombre": acceso.nombre_completo,
+                                "documento": acceso.numero_documento or "-",
+                                "telefono": acceso.telefono or "-",
+                                "email": acceso.email or "-",
+                                "entrada": acceso.fecha_hora_entrada.isoformat(),
+                                "salida": acceso.fecha_hora_salida.isoformat(),
+                                "acompanantes": str(acceso.num_acompanantes or 0),
+                                "matricula": acceso.matricula_vehiculo or "-",
+                            },
+                        )
+                except Exception:
+                    # Tampoco rompemos la creación por fallo externo
+                    pass
+
+        except Exception:
+            # Nunca rompemos la creación del acceso por errores de notificación al cliente
+            pass
+
+        # =================================
+        # Notificaciones al AUTORIZADO
+        # =================================
         if acceso.enviar_autorizado:
-            # Email: igual que en tu ruta de FastAPI
+            # Email al autorizado
             if acceso.email:
                 html = f"""
                 <p><strong>Acceso autorizado:</strong></p>
@@ -279,10 +388,10 @@ class CrearAccesoToolFactory:
                         ],
                     )
                 except Exception:
-                    # No rompemos la creación por un fallo externo
+                    # No rompemos la creación por fallo externo
                     pass
 
-            # WhatsApp: texto + imagen del QR (según tu meta_service)
+            # WhatsApp al autorizado
             if acceso.telefono:
                 try:
                     send_access_qr_whatsapp(
@@ -291,15 +400,15 @@ class CrearAccesoToolFactory:
                         message=resumen,
                         image_bytes=qr_png,
                         template_params={
-                        "edificio": edificio_label,
-                        "nombre": acceso.nombre_completo,
-                        "documento": acceso.numero_documento or "-",
-                        "telefono": acceso.telefono or "-",
-                        "email": acceso.email or "-",
-                        "entrada": acceso.fecha_hora_entrada.isoformat(),
-                        "salida": acceso.fecha_hora_salida.isoformat(),
-                        "acompanantes": str(acceso.num_acompanantes or 0),
-                        "matricula": acceso.matricula_vehiculo or "-",
+                            "edificio": edificio_label,
+                            "nombre": acceso.nombre_completo,
+                            "documento": acceso.numero_documento or "-",
+                            "telefono": acceso.telefono or "-",
+                            "email": acceso.email or "-",
+                            "entrada": acceso.fecha_hora_entrada.isoformat(),
+                            "salida": acceso.fecha_hora_salida.isoformat(),
+                            "acompanantes": str(acceso.num_acompanantes or 0),
+                            "matricula": acceso.matricula_vehiculo or "-",
                         },
                     )
                 except Exception:
@@ -348,6 +457,9 @@ class CrearAccesoToolFactory:
                 "11) Margen de entrada (minutos) y margen de salida (minutos).\n"
                 "12) Si desea que enviemos el QR directamente al autorizado por email/WhatsApp "
                 "(campo enviar_autorizado: sí/no).\n\n"
+                "Cuando se cree el acceso, se notificará SIEMPRE al cliente asociado a la dirección (si existe) "
+                "por email (y WhatsApp si tiene teléfono) con el QR y el resumen del acceso. "
+                "Al autorizado solo se le notificará si enviar_autorizado=True.\n\n"
                 "Haz preguntas CONCRETAS, pidiendo una o dos cosas por mensaje como máximo, y si falta algo vuelve a preguntar. "
                 "NO llames a la herramienta hasta que tengas todos esos datos o el usuario diga explícitamente que algún campo "
                 "no aplica o no quiere facilitarlo.\n\n"
