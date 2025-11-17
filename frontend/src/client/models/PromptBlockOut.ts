@@ -27,6 +27,8 @@ export type PromptBlockOut = {
      * Texto del bloque o JSON (tools_catalog)
      */
     content: string;
+    version_comment?: (string | null);
+    version_name?: (string | null);
     id: string;
     created_at: string;
     updated_at: string;

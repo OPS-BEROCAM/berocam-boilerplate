@@ -1,7 +1,13 @@
-// src/routes/$dominio/accesos.tsx
+import { createFileRoute } from '@tanstack/react-router'
+
+export const Route = createFileRoute('/$dominio/accesos')({
+  component: () => <div>Hello /$dominio/accesos!</div>
+})// src/routes/$dominio/accesos.tsx
 import React, { useMemo, useState } from "react"
 import { createRoute } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { PhoneField } from "@/components/ui/PhoneField"
+
 import {
     Box,
     Button,
@@ -49,7 +55,9 @@ export const DominioAccesosRoute = createRoute({
     component: AccesosPage,
 })
 
-// ===== formato completo de dirección =====
+// ===== Helpers =====
+
+// formato completo de dirección
 function formatDireccion(d?: DireccionClienteRead | null): string {
     if (!d) return "—"
     const calleNum = [
@@ -71,6 +79,13 @@ function formatDireccion(d?: DireccionClienteRead | null): string {
         .filter(Boolean)
 
     return parts.length ? parts.join(", ") : (String(d.etiqueta ?? "").trim() || "—")
+}
+
+const isValidEmail = (email: string): boolean => {
+    const trimmed = email.trim()
+    if (!trimmed) return false
+    // Validación básica de email
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
 }
 
 // ====== SearchableSelect genérico (mismo look&feel que órdenes) ======
@@ -426,6 +441,23 @@ function CancelAccesoDialog({
     )
 }
 
+// ===== Form por defecto =====
+const DEFAULT_FORM: AccesoCreate = {
+    edificio_id: "",
+    direccion_id: "",
+    nombre_completo: "",
+    email: "",
+    telefono: "",
+    numero_documento: "",
+    enviar_autorizado: false,
+    matricula_vehiculo: "",
+    num_acompanantes: 0,
+    fecha_hora_entrada: "",
+    fecha_hora_salida: "",
+    margen_entrada: 0,
+    margen_salida: 0,
+}
+
 function AccesosPage() {
     const toast = useCustomToast()
     const qc = useQueryClient()
@@ -434,21 +466,7 @@ function AccesosPage() {
     const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
     const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
 
-    const [form, setForm] = useState<AccesoCreate>({
-        edificio_id: "",
-        direccion_id: "",
-        nombre_completo: "",
-        email: "",
-        telefono: "",
-        numero_documento: "",
-        enviar_autorizado: false,
-        matricula_vehiculo: "",
-        num_acompanantes: 0,
-        fecha_hora_entrada: "",
-        fecha_hora_salida: "",
-        margen_entrada: 0,
-        margen_salida: 0,
-    })
+    const [form, setForm] = useState<AccesoCreate>(DEFAULT_FORM)
 
     const [ultimoAcceso, setUltimoAcceso] = useState<AccesoRead | null>(null)
     const [isFormOpen, setIsFormOpen] = useState(false)
@@ -456,7 +474,7 @@ function AccesosPage() {
     const [accesoToCancel, setAccesoToCancel] = useState<AccesoRead | null>(null)
     const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
 
-    // NUEVO: modal de detalles
+    // modal de detalles
     const [detallesOpen, setDetallesOpen] = useState(false)
     const [detalleAcceso, setDetalleAcceso] = useState<AccesoRead | null>(null)
 
@@ -509,6 +527,8 @@ function AccesosPage() {
         setForm((f) => ({ ...f, [field]: value }))
     }
 
+    const resetForm = () => setForm(DEFAULT_FORM)
+
     const crearMutation = useMutation({
         mutationFn: (payload: AccesoCreate) =>
             AccesosService.accesosCrearAcceso(payload),
@@ -516,12 +536,16 @@ function AccesosPage() {
             setUltimoAcceso(data)
             toast.showSuccessToast("Acceso creado correctamente")
             qc.invalidateQueries({ queryKey: ["accesos"] })
+            resetForm()
             setIsFormOpen(false)
         },
-        onError: () => toast.showErrorToast("No se ha podido crear el acceso"),
+        onError: () =>
+            toast.showErrorToast(
+                "No se ha podido crear el acceso" + (error?.message ?? "")
+            ),
     })
 
-    // actualizar estado a "cancelado" >>
+    // actualizar estado a "cancelado"
     const cancelarMutation = useMutation({
         mutationFn: (id: string) =>
             AccesosService.accesosCancelarAcceso(id),
@@ -538,17 +562,58 @@ function AccesosPage() {
 
     const onSubmit = (e: React.FormEvent) => {
         e.preventDefault()
+
+        const {
+            edificio_id,
+            direccion_id,
+            nombre_completo,
+            fecha_hora_entrada,
+            fecha_hora_salida,
+            enviar_autorizado,
+            email,
+            telefono,
+        } = form
+
         if (
-            !form.edificio_id ||
-            !form.direccion_id ||
-            !form.nombre_completo ||
-            !form.fecha_hora_entrada ||
-            !form.fecha_hora_salida
+            !edificio_id ||
+            !direccion_id ||
+            !nombre_completo ||
+            !fecha_hora_entrada ||
+            !fecha_hora_salida
         ) {
             toast.showErrorToast("Faltan datos obligatorios")
             return
         }
-        crearMutation.mutate(form)
+
+        const emailTrim = (email ?? "").trim()
+        const telefonoTrim = (telefono ?? "").trim()
+
+        if (enviar_autorizado) {
+            // Obligatorio al menos uno
+            if (!emailTrim && !telefonoTrim) {
+                toast.showErrorToast(
+                    "Para enviar directamente al autorizado, indica al menos email o teléfono."
+                )
+                return
+            }
+            // Si hay email, debe ser válido
+            if (emailTrim && !isValidEmail(emailTrim)) {
+                toast.showErrorToast("El email autorizado no tiene un formato válido.")
+                return
+            }
+        } else {
+            // Si NO se envía pero hay email, validamos formato igualmente
+            if (emailTrim && !isValidEmail(emailTrim)) {
+                toast.showErrorToast("El email autorizado no tiene un formato válido.")
+                return
+            }
+        }
+
+        crearMutation.mutate({
+            ...form,
+            email: emailTrim || undefined,
+            telefono: telefonoTrim || undefined,
+        })
     }
 
     const applyFilters = () => setApplied(draft)
@@ -599,7 +664,10 @@ function AccesosPage() {
                 <Button
                     size="sm"
                     colorPalette="blue"
-                    onClick={() => setIsFormOpen(true)}
+                    onClick={() => {
+                        resetForm()
+                        setIsFormOpen(true)
+                    }}
                 >
                     <HStack gap={2}>
                         <Icon as={FiFilePlus} />
@@ -688,7 +756,7 @@ function AccesosPage() {
                                         </Table.Cell>
                                         <Table.Cell>
                                             <HStack>
-                                                {/* Ver: con borde fino */}
+                                                {/* Ver */}
                                                 <Button
                                                     size="xs"
                                                     variant="ghost"
@@ -706,7 +774,7 @@ function AccesosPage() {
                                                     </HStack>
                                                 </Button>
 
-                                                {/* Cancelar: icono + borde fino */}
+                                                {/* Cancelar */}
                                                 <Button
                                                     size="xs"
                                                     variant="ghost"
@@ -773,7 +841,13 @@ function AccesosPage() {
             {/* Modal de nueva solicitud de acceso */}
             <Dialog.Root
                 open={isFormOpen}
-                onOpenChange={(details: any) => setIsFormOpen(details.open)}
+                onOpenChange={(details: any) => {
+                    const open = details.open
+                    setIsFormOpen(open)
+                    if (!open) {
+                        resetForm()
+                    }
+                }}
                 size="lg"
                 scrollBehavior="inside"
             >
@@ -873,31 +947,76 @@ function AccesosPage() {
                                         />
                                     </Box>
 
-                                    <HStack>
-                                        <Box flex="1">
-                                            <Text mb={1} fontWeight="medium">
-                                                Email autorizado
-                                            </Text>
-                                            <Input
-                                                type="email"
-                                                value={form.email ?? ""}
-                                                onChange={(
-                                                    e: React.ChangeEvent<HTMLInputElement>
-                                                ) => onChangeForm("email", e.target.value)}
+                                    {/* Enviar directamente al autorizado */}
+                                    <Box>
+                                        <Switch.Root
+                                            checked={form.enviar_autorizado ?? false}
+                                            onCheckedChange={(details: any) =>
+                                                onChangeForm(
+                                                    "enviar_autorizado",
+                                                    details.checked === true
+                                                )
+                                            }
+                                        >
+                                            <Switch.HiddenInput />
+                                            <Switch.Control>
+                                                <Switch.Thumb />
+                                            </Switch.Control>
+                                            <Switch.Label>
+                                                Enviar directamente al autorizado
+                                            </Switch.Label>
+                                        </Switch.Root>
+                                    </Box>
+
+                                    {/* Email + Teléfono: bloque condicionado por enviar_autorizado */}
+                                    <Box position="relative">
+                                        {/* Overlay para bloquear interacción cuando no está activo */}
+                                        {!form.enviar_autorizado && (
+                                            <Box
+                                                position="absolute"
+                                                top={0}
+                                                left={0}
+                                                right={0}
+                                                bottom={0}
+                                                zIndex={1}
+                                                pointerEvents="auto"
                                             />
-                                        </Box>
-                                        <Box flex="1">
-                                            <Text mb={1} fontWeight="medium">
-                                                Teléfono autorizado
-                                            </Text>
-                                            <Input
-                                                value={form.telefono ?? ""}
-                                                onChange={(
-                                                    e: React.ChangeEvent<HTMLInputElement>
-                                                ) => onChangeForm("telefono", e.target.value)}
-                                            />
-                                        </Box>
-                                    </HStack>
+                                        )}
+
+                                        <HStack
+                                            opacity={form.enviar_autorizado ? 1 : 0.4}
+                                            align="flex-start"
+                                        >
+                                            <Box flex="1">
+                                                <Text mb={1} fontWeight="medium">
+                                                    Email autorizado
+                                                    {form.enviar_autorizado
+                                                        ? " * (al menos uno de los dos)"
+                                                        : ""}
+                                                </Text>
+                                                <Input
+                                                    type="email"
+                                                    value={form.email ?? ""}
+                                                    onChange={(
+                                                        e: React.ChangeEvent<HTMLInputElement>
+                                                    ) =>
+                                                        onChangeForm("email", e.target.value)
+                                                    }
+                                                />
+                                            </Box>
+                                            <Box flex="1">
+
+                                                <PhoneField
+                                                    label="Teléfono autorizado"
+                                                    defaultCountry="do"
+                                                    value={form.telefono ?? ""}
+                                                    onChange={(val) =>
+                                                        onChangeForm("telefono", val)
+                                                    }
+                                                />
+                                            </Box>
+                                        </HStack>
+                                    </Box>
 
                                     <Box>
                                         <Text mb={1} fontWeight="medium">
@@ -1014,31 +1133,14 @@ function AccesosPage() {
                                                 onChange={(
                                                     e: React.ChangeEvent<HTMLInputElement>
                                                 ) =>
-                                                    onChangeForm("matricula_vehiculo", e.target.value)
+                                                    onChangeForm(
+                                                        "matricula_vehiculo",
+                                                        e.target.value
+                                                    )
                                                 }
                                             />
                                         </Box>
                                     </HStack>
-
-                                    <Box>
-                                        <Switch.Root
-                                            checked={form.enviar_autorizado ?? false}
-                                            onCheckedChange={(details: any) =>
-                                                onChangeForm(
-                                                    "enviar_autorizado",
-                                                    details.checked === true
-                                                )
-                                            }
-                                        >
-                                            <Switch.HiddenInput />
-                                            <Switch.Control>
-                                                <Switch.Thumb />
-                                            </Switch.Control>
-                                            <Switch.Label>
-                                                Enviar directamente al autorizado
-                                            </Switch.Label>
-                                        </Switch.Root>
-                                    </Box>
                                 </VStack>
                             </Dialog.Body>
 
@@ -1046,7 +1148,10 @@ function AccesosPage() {
                                 <Button
                                     type="button"
                                     variant="ghost"
-                                    onClick={() => setIsFormOpen(false)}
+                                    onClick={() => {
+                                        setIsFormOpen(false)
+                                        resetForm()
+                                    }}
                                 >
                                     Cancelar
                                 </Button>
@@ -1077,7 +1182,13 @@ function AccesosPage() {
             >
                 <Dialog.Backdrop />
                 <Dialog.Positioner>
-                    <Dialog.Content bg="white" my={8} maxH="80vh" display="flex" flexDirection="column">
+                    <Dialog.Content
+                        bg="white"
+                        my={8}
+                        maxH="80vh"
+                        display="flex"
+                        flexDirection="column"
+                    >
                         <Dialog.CloseTrigger />
                         <Dialog.Header>
                             <Dialog.Title>Detalle del acceso</Dialog.Title>
@@ -1115,7 +1226,9 @@ function AccesosPage() {
                                         {formatDireccion(
                                             (direcciones ?? []).find(
                                                 (d: DireccionClienteRead) =>
-                                                    String(d.id) === String(detalleAcceso.direccion_id)
+                                                    String(d.id) === String(
+                                                        detalleAcceso.direccion_id
+                                                    )
                                             )
                                         )}
                                     </Text>
@@ -1152,7 +1265,13 @@ function AccesosPage() {
                                     {detalleAcceso.qr_value ? (
                                         <>
                                             <Text fontWeight="medium">QR</Text>
-                                            <Box p={2} borderWidth="1px" borderRadius="md" bg="white" w="fit-content">
+                                            <Box
+                                                p={2}
+                                                borderWidth="1px"
+                                                borderRadius="md"
+                                                bg="white"
+                                                w="fit-content"
+                                            >
                                                 <QRCode value={detalleAcceso.qr_value} size={128} />
                                             </Box>
                                         </>

@@ -15,6 +15,7 @@
 # ------------------------------------------------------------
 
 from __future__ import annotations
+import logging
 
 import mimetypes
 import pathlib
@@ -82,6 +83,8 @@ def _azure_client() -> BlobServiceClient:
     Construye el cliente de Azure Blob con credenciales por clave de cuenta.
     Si prefieres Managed Identity, aquí es donde lo cambiarías.
     """
+    logging.getLogger("azure.storage").setLevel(logging.WARNING)
+
     if not settings.AZURE_STORAGE_ACCOUNT or not settings.AZURE_STORAGE_KEY:
         raise RuntimeError("Faltan AZURE_STORAGE_ACCOUNT o AZURE_STORAGE_KEY en .env")
     return BlobServiceClient(
@@ -89,15 +92,20 @@ def _azure_client() -> BlobServiceClient:
         credential=settings.AZURE_STORAGE_KEY,
     )
 
-def _azure_upload(blob_name: str, stream, content_type: str) -> str:
+def _azure_upload(blob_name: str, stream, content_type: str,is_public = False) -> str:
     """
     Sube el stream directamente a Azure Blob Storage.
     Usa overwrite=True para reemplazar si ya existe.
     ContentSettings asegura servir el MIME correcto después.
     """
     client = _azure_client()
-    container = settings.AZURE_STORAGE_CONTAINER
+    if is_public:
+        container = settings.AZURE_STORAGE_PUBLIC_CONTAINER
+    else:
+        container = settings.AZURE_STORAGE_CONTAINER
     bc = client.get_blob_client(container=container, blob=blob_name)
+    logging.getLogger("azure.storage").setLevel(logging.WARNING)
+
     bc.upload_blob(
         stream,
         overwrite=True,
@@ -125,14 +133,14 @@ def _azure_download(blob_name: str) -> Tuple[bytes, str]:
 
 # ---------- API pública del módulo ----------
 
-def upload_stream(blob_name: str, stream, content_type: str) -> str:
+def upload_stream(blob_name: str, stream, content_type: str,is_public = False )-> str:
     """
     Sube un archivo en streaming y devuelve el blob_name (clave lógica).
     Elige backend automáticamente según ENVIRONMENT.
     """
     if _is_local():
         return _local_upload(blob_name, stream, content_type)
-    return _azure_upload(blob_name, stream, content_type)
+    return _azure_upload(blob_name, stream, content_type, is_public)
 
 def download_bytes(blob_name: str) -> Tuple[bytes, str]:
     """

@@ -68,8 +68,10 @@ def _make_qr_png(value: str) -> bytes:
     qr.make(fit=True)
 
     img = qr.make_image(fill_color="black", back_color="white")
+    img = img.convert("RGB")
+
     buf = BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="PNG", optimize=True,bits=8)
     return buf.getvalue()
 
 

@@ -40,7 +40,7 @@ from .direccion_cliente import crud_direccion_cliente
 from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
 from .help_request import crud_help_request
-from .prompt_block import crud_prompt_block, CRUDPromptBlock
+from .prompt_block import crud_prompt_block
 from .edificio import crud_edificio
 from .acceso import crud_acceso
 

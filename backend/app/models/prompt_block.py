@@ -1,12 +1,20 @@
-
 # app/models/prompt_block.py
 from __future__ import annotations
 
 from typing import Optional
 from uuid import uuid4, UUID
 from datetime import datetime
+
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Index
+from sqlalchemy import (
+    String,
+    Integer,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    text,
+)
 from app.models.base import Base
 from typing import TYPE_CHECKING, List
 
@@ -16,7 +24,15 @@ if TYPE_CHECKING:
 
 
 # Valores válidos para tipo de bloque de prompt
-PB_KINDS = ("system_core", "style", "tactical", "service_catalog", "tools_catalog", "system_extra")
+PB_KINDS = (
+    "system_core",
+    "style",
+    "tactical",
+    "service_catalog",
+    "tools_catalog",
+    "system_extra",
+)
+
 
 class PromptBlock(Base):
     """
@@ -39,7 +55,10 @@ class PromptBlock(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     # Tenant propietario del bloque (NULL = bloque base genérico)
-    empresa_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("empresa.id"), nullable=True)
+    empresa_id: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("empresa.id"),
+        nullable=True,
+    )
 
     # Tipo de bloque
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -50,6 +69,15 @@ class PromptBlock(Base):
     # Permite versionado manual del bloque (por si hay rollback)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
+    # Nombre humano de la versión (ej. "Baseline", "Tono formal v2")
+    version_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+
+    # Comentario de la versión (qué se cambió y por qué)
+    version_comment: Mapped[Optional[str]] = mapped_column(
+        String(400),
+        nullable=True,
+    )
+
     # Soft delete / vigencia sin perder histórico
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
@@ -57,13 +85,51 @@ class PromptBlock(Base):
     content: Mapped[str] = mapped_column()
 
     # Auditoría
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False,
+    )
 
     # Relación inversa con Empresa
-    empresa: Mapped[Optional["Empresa"]] = relationship(back_populates="prompt_blocks")
+    empresa: Mapped[Optional["Empresa"]] = relationship(
+        back_populates="prompt_blocks"
+    )
 
     __table_args__ = (
         # Índice optimizado para búsquedas por empresa/kind/locale/version
-        Index("IX_prompt_block_lookup", "empresa_id", "kind", "is_active", "locale", "version", "updated_at"),
+        Index(
+            "IX_prompt_block_lookup",
+            "empresa_id",
+            "kind",
+            "is_active",
+            "locale",
+            "version",
+            "updated_at",
+        ),
+        # Una sola versión activa por combinación (empresa_id, kind, locale)
+        # (índice único filtrado: solo rows con is_active = 1)
+        Index(
+            "UX_prompt_block_active",
+            "empresa_id",
+            "kind",
+            "locale",
+            unique=True,
+            mssql_where=text("is_active = 1"),
+        ),
+        # Unicidad versión por combinación
+        Index(
+            "UX_prompt_block_version",
+            "empresa_id",
+            "kind",
+            "locale",
+            "version",
+            unique=True,
+        ),
     )

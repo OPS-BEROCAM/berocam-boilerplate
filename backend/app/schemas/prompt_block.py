@@ -1,13 +1,16 @@
 # app/schemas/prompt_block.py
 from __future__ import annotations
-from typing import Optional, Literal
+
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
+from typing import Optional, Literal
 
 # -----------------------------
 # Tipos y constantes de dominio
 # -----------------------------
+
+
 
 # Tipos válidos de bloque (alineado con tu modelo/DDL)
 PBKind = Literal[
@@ -27,6 +30,17 @@ MergeMode = Literal["override", "concat"]
 # Esquemas base
 # -----------------------------
 
+class PromptBlockNewVersionRequest(BaseModel):
+    """
+    Petición para crear una nueva versión a partir de un prompt existente.
+    """
+    content: str
+    version_name: Optional[str] = None
+    version_comment: Optional[str] = None
+    activate: bool = False
+
+
+
 class PromptBlockBase(BaseModel):
     """
     Esquema común para bloques de prompt.
@@ -45,6 +59,8 @@ class PromptBlockBase(BaseModel):
     version: int = Field(1, ge=1, description="Versionado manual (>=1)")
     is_active: bool = Field(True, description="Soft enable/disable para lookup")
     content: str = Field(..., description="Texto del bloque o JSON (tools_catalog)")
+    version_comment: Optional[str] = None
+    version_name: Optional[str] = None
 
     @field_validator("locale")
     @classmethod
@@ -87,9 +103,10 @@ class PromptBlockUpdate(BaseModel):
     - locale: "" => None
     """
     locale: Optional[str] = Field(None, max_length=16)
-    version: Optional[int] = Field(None, ge=1)
     is_active: Optional[bool] = None
     content: Optional[str] = None
+    version_comment: Optional[str] = None
+    version_name: Optional[str] = None   # ← NUEVO
 
     @field_validator("locale")
     @classmethod

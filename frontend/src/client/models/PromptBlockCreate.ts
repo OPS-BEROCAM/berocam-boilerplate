@@ -29,6 +29,8 @@ export type PromptBlockCreate = {
      * Texto del bloque o JSON (tools_catalog)
      */
     content: string;
+    version_comment?: (string | null);
+    version_name?: (string | null);
 };
 export namespace PromptBlockCreate {
     export enum kind {

@@ -5,7 +5,6 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field, ConfigDict
 from app.utils.logger import logger
 from langchain_core.tools import StructuredTool
-from app.graph.make_tools import Tool, ToolBuildContext  # o como se llamen en tu proyecto
 
 
 class GetHintArgs(BaseModel):
@@ -75,7 +74,7 @@ def build_tools(ctx: Dict[str, Any] ) -> list[StructuredTool]:
         ),
         metadata={
                 "version": "v1",
-                "domain": "help_request",
+                "domain": "runtime",
                 "write": False,
                 # Evita duplicados si el LLM insiste: misma sesión+summary+kind en poco tiempo
                 "dedupe": {
@@ -93,7 +92,7 @@ def build_tools(ctx: Dict[str, Any] ) -> list[StructuredTool]:
                 "priority": 0,
                 "write": True,
                 "confirmation": "Runtime",
-                "intent_object": "solicitar_ayuda:help_request",  
+                "intent_object": "obtener_pista:runtime",  
             },
     )
     return [tool]

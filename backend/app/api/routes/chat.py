@@ -164,6 +164,7 @@ async def verify_meta_webhook(request: Request):
 
 
 @router.post("/meta/webhook")
+@router.post("/meta/webhook")
 async def meta_webhook(
     request: Request,
     db: Session = Depends(get_db),
@@ -174,6 +175,7 @@ async def meta_webhook(
     - Detecta el canal según el campo 'messaging_product'.
     - Procesa el mensaje con 'procesar_mensaje_chat'.
     - Devuelve una respuesta automática con 'send_meta_message'.
+    - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp.
     """
     try:
         logger.info("[CHAT API]Verificando webhook de Meta...")
@@ -186,52 +188,96 @@ async def meta_webhook(
             changes = entry.get("changes", [])
             for change in changes:
                 value = change.get("value", {})
-                canal = value.get("messaging_product")  # whatsapp, messenger, instagram
+
+                # Canal principal (whatsapp, messenger, instagram)
+                canal = value.get("messaging_product")
+
+                # Si no hay canal pero sí hay statuses de WhatsApp, intentamos inferirlo
+                # (en Cloud API normalmente viene messaging_product == "whatsapp")
+                statuses = value.get("statuses", [])
+                if not canal and statuses:
+                    canal = "whatsapp"
 
                 if canal not in ["whatsapp", "messenger", "instagram"]:
-                    continue  # Ignorar otros productos Meta
-                
-
-                messages = value.get("messages", [])
-                if not messages:
+                    # Ignorar otros productos Meta
                     continue
 
-                for msg in messages:
-                    canal_id = msg.get("from")  # ID del remitente
-                    text = msg.get("text", {}).get("body")
+                # ------------------------------------------------------------------
+                # 1) MENSAJES ENTRANTES (lo que ya tenías)
+                # ------------------------------------------------------------------
+                messages = value.get("messages", [])
 
-                    if not canal_id or not text:
-                        continue
-                    logger.info(f"[CHAT API]Nuevo mensaje en {canal} de {canal_id}: {text}")
-                    # Dedupe de mensajes WhatsApp   
-                    if canal == "whatsapp":
-                        wamid = msg.get("id")
-                        if not wamid or not dedupe_service.is_new_message(wamid):
-                            logger.info(f"[CHAT API]Mensaje duplicado WhatsApp ignorado: {wamid}")
+                if messages:
+                    for msg in messages:
+                        canal_id = msg.get("from")  # ID del remitente
+                        text = msg.get("text", {}).get("body")
+
+                        if not canal_id or not text:
                             continue
 
-                    # Procesar el mensaje con el motor de chat
-                    respuesta = procesar_mensaje_chat(
-                        db=db,
-                        empresa_id=empresa.id,
-                        canal=canal ,
-                        canal_id=canal_id,
-                        mensaje=text
-                    )
+                        logger.info(f"[CHAT API]Nuevo mensaje en {canal} de {canal_id}: {text}")
 
-                    # Enviar respuesta al mismo canal de Meta
-                    send_meta_message(
-                        empresa=empresa,
-                        canal=canal,
-                        to=canal_id,
-                        message=respuesta.content
-                    )
+                        # Dedupe de mensajes WhatsApp
+                        if canal == "whatsapp":
+                            wamid = msg.get("id")
+                            if not wamid or not dedupe_service.is_new_message(wamid):
+                                logger.info(f"[CHAT API]Mensaje duplicado WhatsApp ignorado: {wamid}")
+                                continue
+
+                        # Procesar el mensaje con el motor de chat
+                        respuesta = procesar_mensaje_chat(
+                            db=db,
+                            empresa_id=empresa.id,
+                            canal=canal,
+                            canal_id=canal_id,
+                            mensaje=text
+                        )
+
+                        # Enviar respuesta al mismo canal de Meta
+                        send_meta_message(
+                            empresa=empresa,
+                            canal=canal,
+                            to=canal_id,
+                            message=respuesta.content
+                        )
+
+                # ------------------------------------------------------------------
+                # 2) ESTADOS DE MENSAJES (statuses) → AQUÍ VES POR QUÉ NO LLEGA
+                # ------------------------------------------------------------------
+                if statuses:
+                    for st in statuses:
+                        # Ejemplo de campos típicos de Cloud API:
+                        # st["id"]          -> wamid del mensaje que tú enviaste
+                        # st["status"]      -> sent / delivered / read / failed
+                        # st["recipient_id"]-> número de destino
+                        # st.get("errors")  -> lista de errores si status == "failed"
+                        msg_id = st.get("id")
+                        status_str = st.get("status")
+                        recipient = st.get("recipient_id")
+                        errors = st.get("errors", [])
+
+                        logger.info(
+                            "[CHAT API][META STATUS] canal=%s msg_id=%s recipient=%s status=%s errors=%s",
+                            canal,
+                            msg_id,
+                            recipient,
+                            status_str,
+                            errors,
+                        )
+
+                        # NEW FEATURE:  guardar en BD el estado de envío de ese mensaje,
+                        # correlándolo por msg_id (wamid) con lo que devuelven tus send_meta_message / Graph API.
+                        #
+                        # if status_str == "failed" and errors:
+                        #     # persistir error en tabla de logs de notificaciones, por ejemplo
+                        #     ...
 
         return {"status": "ok"}
 
     except Exception as e:
         logger.info(f"[CHAT API]Error en webhook Meta: {e}")
         raise HTTPException(status_code=500, detail=f"Error en webhook Meta: {e}")
+
 
 @router.get("/sesiones/unificadas", response_model=UnifiedSessionResponse)
 def listar_sesiones_unificadas(

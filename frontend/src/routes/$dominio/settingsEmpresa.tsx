@@ -4,13 +4,14 @@ import { createRoute } from "@tanstack/react-router"
 
 import {EmpresaGeneralBrandingForm} from "@/components/EmpresaSettings/GeneralEmpresa"
 import {EmpresaConfTecnicaForm} from "@/components/EmpresaSettings/EmpresaÇonfTecnica"
+import PromptBlocksPage from "@/routes/$dominio/promt_blocks"
 import {useEmpresa} from "@/hooks/useEmpresa"
 import { DominioLayoutRoute } from "./_layout" // ✅ layout padre
 
 const tabsConfig = [
   { value: "General", title: "General", component: EmpresaGeneralBrandingForm },
-  { value: "Tecnica", title: "Técnica", component: EmpresaConfTecnicaForm
-   },
+  { value: "Tecnica", title: "Técnica", component: EmpresaConfTecnicaForm},
+  {value: "Prompts", title: "Prompts",component: PromptBlocksPage },
 
 ]
 

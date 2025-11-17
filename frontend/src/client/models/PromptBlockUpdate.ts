@@ -9,8 +9,9 @@
  */
 export type PromptBlockUpdate = {
     locale?: (string | null);
-    version?: (number | null);
     is_active?: (boolean | null);
     content?: (string | null);
+    version_comment?: (string | null);
+    version_name?: (string | null);
 };
 

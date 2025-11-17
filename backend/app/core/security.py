@@ -26,6 +26,7 @@ from typing import Any, Optional
 import bcrypt
 import jwt
 from sqlalchemy.orm import Session
+from app.core.settings_from_db import SettingsFromDB
 
 # Importa tus modelos reales
 from app.models import User, Role  # Asegúrate de que existan estos modelos
@@ -130,26 +131,19 @@ def create_access_token(
     return jwt.encode(claims, settings.SECRET_KEY, algorithm=ALGORITHM)
 
 
-def is_admin(user: User, session: Session) -> bool:
-    """
-    Comprueba si el usuario tiene rol 'admin'.
-
-    Optimización:
-    - Si el modelo User tiene relación 'role' ya cargada, la usa.
-    - Si no, consulta por role_id.
-    """
-    # camino rápido si tienes relación cargada
-    role_obj = getattr(user, "role", None)
-    if role_obj is not None:
-        return getattr(role_obj, "name", None) == "admin"
-
-    # fallback: consulta por role_id
-    if not getattr(user, "role_id", None):
+def user_has_role(user, db: Session, slug: str) -> bool:
+    role_id = getattr(user, "role_id", None)
+    if not role_id:
         return False
 
-    from sqlalchemy import select
-    role = session.execute(select(Role).where(Role.id == user.role_id)).scalar_one_or_none()
-    return role is not None and role.name == "admin"
+    target_role_id = SettingsFromDB.get_role_id_by_slug(db, slug=slug)
+    return role_id == target_role_id
+
+def is_admin(user, db): 
+    return user_has_role(user, db, "admin")
+
+def is_platform_admin(user, db):
+    return user_has_role(user, db, "platform_admin")
 
 
 # ============================

@@ -35,7 +35,7 @@ def init_db(session: Session) -> None:
 from sqlalchemy.orm import sessionmaker
 
 # Motor ya definido previamente en tu archivo
-from app.core.db import engine  # solo si estás en otro archivo, no lo pongas si ya estás en `db.py`
+#from app.core.db import engine  # solo si estás en otro archivo, no lo pongas si ya estás en `db.py`
 
 SessionLocal = sessionmaker(
     autocommit=False,

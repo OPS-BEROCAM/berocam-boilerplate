@@ -1,0 +1,22 @@
+# --- FRONTEND ---
+frontend/node_modules
+frontend/dist
+frontend/.env
+
+# --- BACKEND ---
+backend/app/__pycache__
+backend/.env
+backend/logs
+backend/scripts
+backend/venv
+backend/.code-workspace
+backend/.gitignore
+
+
+
+# --- ROOT ---
+.git
+.gitignore
+
+# Archivos grandes o irrelevantes
+*.log

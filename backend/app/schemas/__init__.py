@@ -69,6 +69,7 @@ from .prompt_block import (
     PromptBlockOut,
     PromptBlockQuery,
     PromptLookupRequest,
+    PromptBlockNewVersionRequest
 )
 from .edificio import EdificioCreate, EdificioRead, EdificioUpdate
 from .acceso import AccesoCreate, AccesoRead, AccesoUpdate, EstadoAcceso
@@ -148,4 +149,5 @@ __all__ = [
     "PromptBlockOut",
     "PromptBlockQuery",
     "PromptLookupRequest",
+    "PromptBlockNewVersionRequest"
 ]

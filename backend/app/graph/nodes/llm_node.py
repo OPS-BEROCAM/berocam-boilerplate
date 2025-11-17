@@ -526,7 +526,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             db=db,
             empresa_id=empresa_id,
             locale="",
-            tools_catalog_text=(sys_catalog if allow_tools else ""),
+            tools_catalog_text="", #(sys_catalog if allow_tools else ""),
             business_catalog_text=(prompt_servicios if allow_tools else ""),
             llm_ctx_text=sys_llmctx,
             summary_text=((state.get("memory") or {}).get("rolling_summary")),

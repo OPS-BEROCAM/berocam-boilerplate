@@ -18,6 +18,7 @@ import { Route as DominioSettingsImport } from './routes/$dominio/settings'
 import { Route as DominioResetPasswordImport } from './routes/$dominio/reset-password'
 import { Route as DominioRecoverPasswordImport } from './routes/$dominio/recover-password'
 import { Route as DominioQrOperadorImport } from './routes/$dominio/qr-operador'
+import { Route as DominioPromtblocksImport } from './routes/$dominio/promt_blocks'
 import { Route as DominioLoginImport } from './routes/$dominio/login'
 import { Route as DominioItemsImport } from './routes/$dominio/items'
 import { Route as DominioHelprequestImport } from './routes/$dominio/help_request'
@@ -72,6 +73,11 @@ const DominioRecoverPasswordRoute = DominioRecoverPasswordImport.update({
 
 const DominioQrOperadorRoute = DominioQrOperadorImport.update({
   path: '/$dominio/qr-operador',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioPromtblocksRoute = DominioPromtblocksImport.update({
+  path: '/$dominio/promt_blocks',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -202,6 +208,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioLoginImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/promt_blocks': {
+      preLoaderRoute: typeof DominioPromtblocksImport
+      parentRoute: typeof rootRoute
+    }
     '/$dominio/qr-operador': {
       preLoaderRoute: typeof DominioQrOperadorImport
       parentRoute: typeof rootRoute
@@ -294,6 +304,7 @@ export const routeTree = rootRoute.addChildren([
   DominioHelprequestRoute,
   DominioItemsRoute,
   DominioLoginRoute,
+  DominioPromtblocksRoute,
   DominioQrOperadorRoute,
   DominioRecoverPasswordRoute,
   DominioResetPasswordRoute,

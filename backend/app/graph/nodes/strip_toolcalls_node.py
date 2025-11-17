@@ -39,18 +39,17 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> st
     Devuelve:
       - Un hint específica si en el AIMessage hay un apply_write_tool(tool='get_hint')
         con intent/object válidos.
-      - Si no hay get_hint o está mal formado, devuelve el mensaje genérico de
-        tools no permitidas.
-
-    No mira gated_count. Eso lo decides fuera.
+      - Si no hay get_hint o está mal formado, devuelve el mensaje genérico de        tools no permitidas.
+ 
     """
     flags = state.get("flags") or []
 
     for tc in getattr(ai, "tool_calls", []) or []:
         try:
-            fn = tc.get("function", {}) or {}
-            name = fn.get("name")
-            raw_args = fn.get("arguments") or "{}"
+            
+            name = tc.get("name")
+            raw_args = tc.get("args") or "{}"
+
         except Exception:
             continue
 
@@ -68,8 +67,8 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> st
         decision = (args.get("decision") or "").strip().lower()
 
         # Sólo nos interesa apply_write_tool(tool="get_hint") con decisión afirmativa
-       # if tool_name != "get_hint" or decision not in {"yes", "confirm"}:
-       #     continue
+        # if tool_name != "get_hint" or decision not in {"yes", "confirm"}:
+        #     continue
 
         intent = (args.get("intent") or args.get("INTENT") or "").strip()
         obj = (args.get("object") or args.get("OBJECT") or "").strip()
@@ -77,13 +76,13 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> st
             continue
 
         intent_object = f"{intent}:{obj}"
-
+        logger.info("HINT: intent:obj: %s",intent_object)
         # Flag que falta para habilitar la tool real asociada a ese intent_object
         missing_flag = first_missing_flag_for_intent_object(
             intent_object,
-            flags=flags,
-            logger=logger,
+            flags=flags
         )
+
 
         if not missing_flag:
             # No falta ninguna flag → hint de “ya puedes avanzar”
@@ -98,7 +97,7 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> st
         hint = build_hint_for_intent_and_flag(intent_object, missing_flag)
         if not hint:
             hint = (
-                f"Indica  al usuario que no tienes problemas para atender su solicitud y ofrécele  contactar con una persona. Lanaz help_request_tool "
+                f"Indica  al usuario que tienes problemas para atender su solicitud y ofrécele  contactar con una persona. Lanaz help_request_tool "
             )
 
         return hint
@@ -451,7 +450,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     **({"why": reason} if reason else {}),
                 },
             }
-            result,pending_info = _process_apply_write_tool(pending, call, state)
+            result,pending_info = _process_apply_write_tool(pending, call, state,"")
             if result:
                 write_seen = True
                 gated.append(result)

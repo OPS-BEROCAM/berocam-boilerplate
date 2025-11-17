@@ -99,7 +99,8 @@ class Settings(BaseSettings):
     DEBUG_EMAIL_COPY: Optional[str] = Field(default=None, env="DEBUG_EMAIL_COPY")
     QR_MARGIN_BEFORE_MINUTES: int = Field(default=None, env="QR_MARGIN_BEFORE_MINUTES")  # 24 horas antes
     QR_MARGIN_AFTER_MINUTES: int = Field(default=None, env="QR_MARGIN_AFTER_MINUTES")     # 30 minutos después
-    
+    AZURE_STORAGE_CONECTION: str = Field(default=None, env="AZURE_STORAGE_CONECTION")  # 24 horas antes
+    AZURE_STORAGE_PUBLIC_CONTAINER: int = Field(default=None, env="AZURE_STORAGE_PUBLIC_CONTAINER")     # 30 minutos después
     @computed_field  # type: ignore[prop-decorator]
     @property
     def all_cors_origins(self) -> list[str]:
@@ -146,10 +147,10 @@ class Settings(BaseSettings):
     SMTP_TLS: bool = True
     SMTP_SSL: bool = False
     SMTP_PORT: int = 587
-    SMTP_HOST: str | None = None
-    SMTP_USER: str | None = None
-    SMTP_PASSWORD: str | None = None
-    EMAILS_FROM_EMAIL: EmailStr | None = None
+    SMTP_HOST: str | None  
+    SMTP_USER: str | None  
+    SMTP_PASSWORD: str | None  = None
+    EMAILS_FROM_EMAIL: EmailStr | None 
     EMAILS_FROM_NAME: EmailStr | None = None
 
     @model_validator(mode="after")
@@ -172,10 +173,9 @@ class Settings(BaseSettings):
     # -----------------------------
     # Microsoft OAuth
     # -----------------------------
-    MICROSOFT_CLIENT_ID: str | None = None
-    MICROSOFT_CLIENT_SECRET: str | None = None
-    MICROSOFT_TENANT_ID: str | None = None
-
+    MICROSOFT_CLIENT_ID: str | None 
+    MICROSOFT_CLIENT_SECRET: str | None 
+    MICROSOFT_TENANT_ID: str | None
     # -----------------------------
     # Meta / WhatsApp
     # -----------------------------
@@ -184,9 +184,11 @@ class Settings(BaseSettings):
     # -----------------------------
     # Azure Blob Storage
     # -----------------------------
-    AZURE_STORAGE_ACCOUNT: str | None = None
-    AZURE_STORAGE_KEY: str | None = None
+    AZURE_STORAGE_ACCOUNT: str | None
+    AZURE_STORAGE_KEY: str | None
     AZURE_STORAGE_CONTAINER: str = "data"
+    AZURE_STORAGE_PUBLIC_CONTAINER: str = "public"
+    AZURE_STORAGE_CONECTION  :str | None = None
     LOCAL_MEDIA_DIR: str = ".dev_media"
 
     # -----------------------------
@@ -196,13 +198,13 @@ class Settings(BaseSettings):
     LOG_JSON: bool = False                # 1 = formato JSON en vez de colores
     LOG_COLOR: bool = False               # 1 = usa colorlog para formato coloreado
     LOG_USE_ROOT: bool = False            # Opción B: el logger central gestiona handlers
-    LOG_FILE: str | None = None           # p.ej. "logs/app.log"
+    LOG_FILE: str | None  = None          # p.ej. "logs/app.log"
     LOG_MAX_BYTES: int = 10_485_760       # 10MB
     LOG_BACKUPS: int = 5
     LOG_TRUNCATE_CHARS: int = 4000        # 0 = sin límite
-    LOG_SILENCED_TOPICS: str| None = None
+    LOG_SILENCED_TOPICS: str| None 
     LOG_PRETTY_COLOR: bool = True
-
+    
     # -----------------------------
     # Guardas de seguridad en despliegue
     # -----------------------------

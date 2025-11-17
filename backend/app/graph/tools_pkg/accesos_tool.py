@@ -368,6 +368,7 @@ class CrearAccesoToolFactory:
                 "tags": ["accesos", "qr", "autorizaciones"],
                 "aliases": ["crear_acceso", "autorizacion_acceso", "permiso_entrada"],
                 "level": 1,
+                "intent_object": "crear:acceso",
             },
         )
         return [tool]

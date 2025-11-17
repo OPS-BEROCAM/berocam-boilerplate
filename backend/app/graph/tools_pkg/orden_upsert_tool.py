@@ -71,7 +71,7 @@ class CreateOrdenArgsLoose(BaseModel):
     """
     # Aceptar claves extra sin fallar (StructuredTool puede pasar extras)
     model_config = ConfigDict(extra='allow')
-
+    
     cliente: Optional[Union[str, Dict[str, Any]]] = None
     direccion: Optional[Union[str, Dict[str, Any]]] = None
     # aceptar también str además de dict
@@ -949,6 +949,8 @@ class _CreateImpl:
 
     # ================== trozo núcleo de tu _create_orden ===================
     def create(self, **kw) -> Dict[str, Any]:
+
+
         impl = _CreateOrdenTools_Original(self.ctx)
         return _jsonable(impl._create_orden(**kw))
     # ======================================================================
@@ -972,7 +974,33 @@ class _CreateOrdenTools_Original:
         refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
         pending_raw = self.ctx.get("pending_info") or {}
         pending_info: Dict[str, Any] = dict(pending_raw) if isinstance(pending_raw, dict) else {}
-
+        flags = self.ctx("flags") or {}
+        if f.ADDR_HAS_SELECTED not in flags:
+            return _jsonable({
+                "status": "need_more_data",
+                 "message": (
+                    "Debe seleccionar primero una dirección de servicio. Para ello pide  al usuario que sseleccione una de las registradas "
+                    "o que registre una nueva"
+                ),
+                
+            })
+        if f.CLIENT_SELECTED not in flags:
+            return _jsonable({
+                "status": "error",
+                "message": (
+                    "Debe seleccionar primero una cuenta de facturación válida. Para ello pide  al usuario que sseleccione una de las registradas "
+                    "o que registre una nueva,"
+                ),
+                
+            })
+        if f.USR_HAS_DATA_CONTACT not in flags:
+            return _jsonable({
+                "status": "error",
+                "message": (
+                    "El ususario para poder contratar debe proporcionar los datos de contacto del usuario, e-mail o teléfono y deben registrarse "
+                ),
+                
+            })
         
         if not kw.get("servicios"):
             _norm: List[Dict[str, Any]] = []
@@ -1622,8 +1650,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
 
     common_metadata = {
-        "allow": [
-            [f.ADDR_HAS_SELECTED, f.CLIENT_SELECTED, f.USR_HAS_DATA_CONTACT]],
+        "allow": [],
+            
         "forbid": [],
         "policies": [],
         "level": 3,
@@ -1685,4 +1713,4 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         metadata= {**common_metadata, "intent_object": "enviar_acceso:orden"}
     )
     
-    return [main_tool, access_tool]
+    return [main_tool]

@@ -129,6 +129,9 @@ def upload_file(
     empresa_id: str,
     is_logo: bool = False,
     blob_name: str | None = None,
+    is_public: bool= False,
+    content_type : str| None = None
+    
 ) -> str:
     """
     Sube el archivo en STREAMING y devuelve el 'blob_name' (ruta lógica en el storage).
@@ -161,7 +164,8 @@ def upload_file(
     return _upload_stream(
         final,
         file.file,
-        file.content_type or "application/octet-stream",
+        file.content_type or content_type or "application/octet-stream",
+        is_public
     )
 
 

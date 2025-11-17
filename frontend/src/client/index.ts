@@ -68,6 +68,7 @@ export type { OrdenServicioRead } from './models/OrdenServicioRead';
 export type { OrdenServicioUpdate } from './models/OrdenServicioUpdate';
 export type { PrivateUserCreate } from './models/PrivateUserCreate';
 export { PromptBlockCreate } from './models/PromptBlockCreate';
+export type { PromptBlockNewVersionRequest } from './models/PromptBlockNewVersionRequest';
 export { PromptBlockOut } from './models/PromptBlockOut';
 export type { PromptBlockUpdate } from './models/PromptBlockUpdate';
 export { PromptLookupRequest } from './models/PromptLookupRequest';

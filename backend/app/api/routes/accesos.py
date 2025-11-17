@@ -183,7 +183,9 @@ def crear_acceso(
                     file=uploadable,
                     empresa_id=str(empresa.id),
                     is_logo=False,
-                    blob_name=None,
+                    blob_name=f"{acceso.id}.png",
+                    is_public=True,
+                    content_type= "image/png"
                 )
                 safe_blob = _clean_blob(blob_name)
                 if safe_blob != blob_name:
@@ -191,8 +193,9 @@ def crear_acceso(
 
                 # 3) Construir link público al proxy /media/file
                 #    Usa el dominio del tenant en la ruta pública (importante que BACKEND_URL sea accesible desde internet)
-                dominio = getattr(empresa, "dominio", None) or getattr(empresa, "slug", None) or "default"
-                qr_public_link = f"{settings.BACKEND_URL}/api/v1/{dominio}/media/file/{quote(safe_blob, safe='')}"
+                #dominio = getattr(empresa, "dominio", None) or getattr(empresa, "slug", None) or "default"
+                qr_public_link =  f"{settings.AZURE_STORAGE_CONECTION}{settings.AZURE_STORAGE_PUBLIC_CONTAINER}/{safe_blob}"
+                #qr_public_link = f"{settings.BACKEND_URL}/api/v1/{dominio}/media/file/{quote(safe_blob, safe='')}"
 
                 # 4) Enviar por WhatsApp con plantilla (header imagen por link) o fallback imagen/link
                 send_access_qr_whatsapp(
@@ -212,7 +215,8 @@ def crear_acceso(
                         "matricula": acceso.matricula_vehiculo or "-",
                     },
                 )
-            except Exception:
+            except Exception as e:
+                logger.error("Error creación whatsapp%s",e)
                 # no rompemos la creación del acceso por un fallo externo
                 pass
 

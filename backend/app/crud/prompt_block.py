@@ -1,31 +1,68 @@
 # app/crud/prompt_block.py
 from __future__ import annotations
-from typing import List, Optional, Tuple
+
+from typing import List, Optional, Tuple, Union
 from uuid import UUID
 
-from sqlalchemy import select, update, and_, func, literal
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
-from app.models import PromptBlock  # SQLAlchemy ORM model (tabla prompt_block)
-from app.schemas import (
+from app.models.prompt_block import PromptBlock
+from app.schemas.prompt_block import (
     PromptBlockCreate,
     PromptBlockUpdate,
-    PromptBlockOut,
     PromptBlockQuery,
 )
 
 
-class CRUDPromptBlock:
+# -------------------------------------------------------------------
+# Utilidad interna: convertir Pydantic/dict a dict plano
+# -------------------------------------------------------------------
+
+def _to_data(obj_in: Union[PromptBlockCreate, PromptBlockUpdate, dict]) -> dict:
     """
-    CRUD para PromptBlock con utilidades de negocio:
-    - create(): si is_active=True, desactiva los anteriores de (empresa_id, kind, locale)
-    - list(): filtrado por empresa/kind/locale/is_active + paginación
+    Normaliza un objeto de entrada (Pydantic v2 / v1 o dict) a dict plano,
+    excluyendo campos no establecidos.
+    """
+    if isinstance(obj_in, dict):
+        return obj_in
+
+    # Pydantic v2
+    if hasattr(obj_in, "model_dump"):
+        return obj_in.model_dump(exclude_unset=True)
+
+    # Pydantic v1 (por si acaso)
+    if hasattr(obj_in, "dict"):
+        return obj_in.dict(exclude_unset=True)
+
+    raise TypeError(f"Tipo no soportado para obj_in: {type(obj_in)}")
+
+
+# -------------------------------------------------------------------
+# CRUD de PromptBlock (sin heredar de CRUDBase)
+# -------------------------------------------------------------------
+
+class PromptBlockCRUD:
+    """
+    CRUD específico para PromptBlock, incluyendo helpers de versionado.
+
+    Convenciones:
+    - Muchas versiones por combinación (empresa_id, kind, locale).
+    - A lo sumo UNA versión activa por combinación (en BBDD lo garantiza
+      el índice filtrado UX_prompt_block_active).
+    - `version` es un número incremental interno.
+    - `version_name` es un alias humano para mostrar en UI.
+    - `version_comment` documenta los cambios.
     """
 
-    # ------- Básicos -------
+    model = PromptBlock
+
+    # ============================================================
+    # Métodos básicos
+    # ============================================================
 
     def get(self, db: Session, *, id: UUID) -> Optional[PromptBlock]:
-        return db.get(PromptBlock, id)
+        return db.get(self.model, id)
 
     def list(
         self,
@@ -34,34 +71,29 @@ class CRUDPromptBlock:
         q: PromptBlockQuery,
     ) -> Tuple[List[PromptBlock], int]:
         """
-        Devuelve (items, total). Paginación con offset/limit.
+        Lista PromptBlocks según el filtro PromptBlockQuery y devuelve:
+        (items, total).
         """
-        stmt = select(PromptBlock)
-        where = []
+        query = db.query(self.model)
 
         if q.empresa_id is not None:
-            where.append(PromptBlock.empresa_id == q.empresa_id)
+            query = query.filter(self.model.empresa_id == q.empresa_id)
         if q.kind is not None:
-            where.append(PromptBlock.kind == q.kind)
+            query = query.filter(self.model.kind == q.kind)
         if q.locale is not None:
-            where.append(PromptBlock.locale == q.locale)
+            query = query.filter(self.model.locale == q.locale)
         if q.is_active is not None:
-            where.append(PromptBlock.is_active == q.is_active)
+            query = query.filter(self.model.is_active == q.is_active)
 
-        if where:
-            stmt = stmt.where(and_(*where))
+        total = query.order_by(None).count()
 
-        # Orden útil por defecto: más recientes primero, y versión más alta
-        stmt = stmt.order_by(PromptBlock.created_at.desc(), PromptBlock.version.desc())
+        items = (
+            query.order_by(self.model.updated_at.desc())
+            .offset(q.offset)
+            .limit(q.limit)
+            .all()
+        )
 
-        # Total
-        total_stmt = select(func.count(literal(1))).select_from(PromptBlock)
-        if where:
-            total_stmt = total_stmt.where(and_(*where))
-        total = db.execute(total_stmt).scalar_one()
-
-        # Page
-        items = db.execute(stmt.offset(q.offset).limit(q.limit)).scalars().all()
         return items, total
 
     def create(
@@ -71,47 +103,47 @@ class CRUDPromptBlock:
         obj_in: PromptBlockCreate,
         deactivate_previous: bool = True,
     ) -> PromptBlock:
-        if obj_in.is_active and deactivate_previous:
-            upd = (
-                update(PromptBlock)
-                .where(
-                    (PromptBlock.empresa_id.is_(None) if obj_in.empresa_id is None
-                    else PromptBlock.empresa_id == obj_in.empresa_id),
-                    PromptBlock.kind == obj_in.kind,
-                    (PromptBlock.locale.is_(None) if obj_in.locale is None
-                    else PromptBlock.locale == obj_in.locale),
-                    PromptBlock.is_active == True,   # <- clave para SQL Server (BIT)
-                )
-                .values(is_active=False)
-            )
-            db.execute(upd)
+        """
+        Crea un nuevo PromptBlock.
 
-        db_obj = PromptBlock(
-            empresa_id=obj_in.empresa_id,
-            kind=obj_in.kind,
-            locale=obj_in.locale,
-            version=obj_in.version,
-            is_active=obj_in.is_active,
-            content=obj_in.content,
-        )
-        db.add(db_obj)
+        Si `deactivate_previous=True` y el nuevo bloque se marca como activo,
+        desactiva las versiones previas de la misma combinación
+        (empresa_id, kind, locale).
+        """
+        data = _to_data(obj_in)
+        obj = self.model(**data)  # type: ignore[arg-type]
+        db.add(obj)
+        db.flush()  # para tener id y valores por defecto
+
+        if deactivate_previous and obj.is_active:
+            (
+                db.query(self.model)
+                .filter(
+                    self.model.empresa_id == obj.empresa_id,
+                    self.model.kind == obj.kind,
+                    self.model.locale == obj.locale,
+                    self.model.id != obj.id,
+                )
+                .update({"is_active": False}, synchronize_session=False)
+            )
+
         db.commit()
-        db.refresh(db_obj)
-        return db_obj
-    
+        db.refresh(obj)
+        return obj
 
     def update(
         self,
-        db,
+        db: Session,
         *,
         db_obj: PromptBlock,
         obj_in: PromptBlockUpdate,
-        deactivate_previous_on_active: bool = True,
     ) -> PromptBlock:
-        data = obj_in.model_dump(exclude_unset=True)
-
-        # Mejor: mirar el valor literal, no bool()
-        activating = (data.get("is_active") is True)
+        """
+        Actualiza un PromptBlock existente (sin cambiar versión numérica).
+        Para cambios de comportamiento relevantes, es preferible crear
+        una nueva versión.
+        """
+        data = _to_data(obj_in)
 
         for field, value in data.items():
             setattr(db_obj, field, value)
@@ -119,33 +151,201 @@ class CRUDPromptBlock:
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
-
-        if activating and deactivate_previous_on_active:
-            upd = (
-                update(PromptBlock)
-                .where(
-                    PromptBlock.id != db_obj.id,
-                    PromptBlock.kind == db_obj.kind,
-                    (PromptBlock.empresa_id.is_(None) if db_obj.empresa_id is None
-                    else PromptBlock.empresa_id == db_obj.empresa_id),
-                    (PromptBlock.locale.is_(None) if db_obj.locale is None
-                    else PromptBlock.locale == db_obj.locale),
-                    
-                    PromptBlock.is_active == True,
-                )
-                .values(is_active=False)
-            )
-            db.execute(upd)
-            db.commit()
-
         return db_obj
 
     def delete(self, db: Session, *, db_obj: PromptBlock) -> None:
-        """
-        Borrado físico. Si prefieres soft-delete, añade columna y cámbialo.
-        """
         db.delete(db_obj)
         db.commit()
 
+    # ============================================================
+    # Búsqueda por combinación & helpers de versión
+    # ============================================================
 
-crud_prompt_block = CRUDPromptBlock()
+    def get_active_by_combo(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        kind: str,
+        locale: str,
+    ) -> Optional[PromptBlock]:
+        """
+        Devuelve la versión activa para (empresa_id, kind, locale), si existe.
+        """
+        return (
+            db.query(self.model)
+            .filter(
+                self.model.empresa_id == empresa_id,
+                self.model.kind == kind,
+                self.model.locale == locale,
+                self.model.is_active == True,
+            )
+            .order_by(self.model.version.desc())
+            .first()
+        )
+
+    def get_all_versions_by_combo(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        kind: str,
+        locale: str,
+    ) -> List[PromptBlock]:
+        """
+        Devuelve todas las versiones (activas y desactivadas) para la combinación
+        (empresa_id, kind, locale), ordenadas de más reciente a más antigua.
+        """
+        return (
+            db.query(self.model)
+            .filter(
+                self.model.empresa_id == empresa_id,
+                self.model.kind == kind,
+                self.model.locale == locale,
+            )
+            .order_by(self.model.version.desc(), self.model.updated_at.desc())
+            .all()
+        )
+
+    def get_by_combo_and_version(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        kind: str,
+        locale: str,
+        version: int,
+    ) -> Optional[PromptBlock]:
+        """
+        Devuelve una versión concreta para (empresa_id, kind, locale, version),
+        o None si no existe.
+        """
+        return (
+            db.query(self.model)
+            .filter(
+                self.model.empresa_id == empresa_id,
+                self.model.kind == kind,
+                self.model.locale == locale,
+                self.model.version == version,
+            )
+            .first()
+        )
+
+    def compute_next_version_for_combo(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        kind: str,
+        locale: str,
+    ) -> int:
+        """
+        Calcula el siguiente número de versión para la combinación dada.
+        """
+        max_version = (
+            db.query(func.max(self.model.version))
+            .filter(
+                self.model.empresa_id == empresa_id,
+                self.model.kind == kind,
+                self.model.locale == locale,
+            )
+            .scalar()
+            or 0
+        )
+        return max_version + 1
+
+    def create_new_version_from_existing(
+        self,
+        db: Session,
+        *,
+        base_block: PromptBlock,
+        content: str,
+        version_name: Optional[str],
+        version_comment: Optional[str],
+        activate: bool = False,
+    ) -> PromptBlock:
+        """
+        Crea una nueva versión para la MISMA combinación (empresa_id, kind, locale)
+        a partir de un bloque existente.
+
+        - Calcula version = max(existing) + 1.
+        - Crea la nueva versión inicialmente desactivada.
+        - Si activate=True, activa la nueva versión y desactiva el resto.
+        """
+        new_version = self.compute_next_version_for_combo(
+            db,
+            empresa_id=base_block.empresa_id,
+            kind=base_block.kind,
+            locale=base_block.locale,
+        )
+
+        new_block = self.model(
+            empresa_id=base_block.empresa_id,
+            kind=base_block.kind,
+            locale=base_block.locale,
+            version=new_version,
+            is_active=False,  # siempre empieza desactivada
+            content=content,
+            version_name=version_name,
+            version_comment=version_comment,
+        )
+        db.add(new_block)
+        db.flush()  # para obtener id
+
+        if activate:
+            # Activa esta versión nueva y desactiva el resto
+            self._activate_instance(db, prompt_block=new_block, commit=False)
+
+        db.commit()
+        db.refresh(new_block)
+        return new_block
+
+    def _activate_instance(
+        self,
+        db: Session,
+        *,
+        prompt_block: PromptBlock,
+        commit: bool = True,
+    ) -> PromptBlock:
+        """
+        Implementación interna: activa una instancia concreta y desactiva
+        las demás de su combinación (empresa_id, kind, locale).
+        """
+        (
+            db.query(self.model)
+            .filter(
+                self.model.empresa_id == prompt_block.empresa_id,
+                self.model.kind == prompt_block.kind,
+                self.model.locale == prompt_block.locale,
+                self.model.id != prompt_block.id,
+            )
+            .update({"is_active": False}, synchronize_session=False)
+        )
+
+        prompt_block.is_active = True
+
+        if commit:
+            db.commit()
+            db.refresh(prompt_block)
+
+        return prompt_block
+
+    def activate_by_id(
+        self,
+        db: Session,
+        *,
+        id: UUID,
+    ) -> Optional[PromptBlock]:
+        """
+        Activa la versión identificada por id y desactiva el resto de esa
+        combinación. Devuelve el bloque activado o None si no existe.
+        """
+        block: Optional[PromptBlock] = self.get(db, id=id)
+        if not block:
+            return None
+
+        return self._activate_instance(db, prompt_block=block, commit=True)
+
+
+crud_prompt_block = PromptBlockCRUD()
+

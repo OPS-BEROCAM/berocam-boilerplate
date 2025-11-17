@@ -11,6 +11,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 from typing import Union
+from app.utils.logger import logger
  
 
 
@@ -138,7 +139,7 @@ def get_intent_object_canon(
     Se apoya en _ensure_catalog, por lo que usa el mismo caché estático.
     """
     log = logger or logging.getLogger(__name__)
-    specs = _ensure_catalog(log, force_reload=force_reload)
+    specs = _ensure_catalog(force_reload=force_reload)
 
     combos: set[str] = set()
     for spec in specs:
@@ -158,15 +159,13 @@ def get_intent_object_canon(
 
 def get_specs_by_intent_object(
     intent_object: str,
-    *,
-    logger: Optional[logging.Logger] = None,
+    
 ) -> List[ToolSpec]:
     """
     Devuelve los ToolSpec cuya metadata['intent_object'] coincide exactamente
     con intent_object (ej. 'crear:orden').
     """
-    log = logger or logging.getLogger(__name__)
-    specs = _ensure_catalog(log, force_reload=False)
+    specs = _ensure_catalog( force_reload=False)
     io = (intent_object or "").strip()
     if not io:
         return []
@@ -181,8 +180,7 @@ def get_specs_by_intent_object(
 def first_missing_flag_for_intent_object(
     intent_object: str,
     flags: Any,
-    *,
-    logger: Optional[logging.Logger] = None,
+    
 ) -> Optional[str]:
     """
     Dado un intent_object (ej. 'crear:orden') y el estado actual de flags,
@@ -196,8 +194,7 @@ def first_missing_flag_for_intent_object(
       - Recorre sus flags en orden y devuelve el primero que NO está activo.
       - Si todas las conjunciones están satisfechas → None.
     """
-    log = logger or logging.getLogger(__name__)
-    specs = get_specs_by_intent_object(intent_object, logger=log)
+    specs = get_specs_by_intent_object(intent_object)
     if not specs:
         return None
 
@@ -244,7 +241,7 @@ def get_tool_by_name(name: str, *, module_hint: Optional[str] = None, force_relo
         Instancia de la tool o None si no se encuentra.
     """
     log = logger or logging.getLogger(__name__)
-    specs = _ensure_catalog(log, force_reload=force_reload)
+    specs = _ensure_catalog( force_reload=force_reload)
 
     # Filtro opcional por módulo
     if module_hint:
@@ -287,7 +284,7 @@ def get_tool_by_name(name: str, *, module_hint: Optional[str] = None, force_relo
         return None
 
 
-def _ensure_catalog(logger: logging.Logger, *, force_reload: bool = False) -> List[ToolSpec]:
+def _ensure_catalog(*, force_reload: bool = False) -> List[ToolSpec]:
     """
     Construye UNA VEZ el catálogo estático:
     - Descubre módulos con build_tools
@@ -471,7 +468,7 @@ def make_tools(
       - no_permitidas_nombres: lista de nombres (str)
       - obligadas: lista de objetos Tool (instanciadas)
     """
-    specs = _ensure_catalog(logger, force_reload=force_reload)
+    specs = _ensure_catalog(force_reload=force_reload)
 
     # 1) Filtros por módulo y tags (sobre metadata, sin instanciar)
     if only_modules:

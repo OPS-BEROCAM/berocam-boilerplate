@@ -141,6 +141,7 @@ export class ChatService {
      * - Detecta el canal según el campo 'messaging_product'.
      * - Procesa el mensaje con 'procesar_mensaje_chat'.
      * - Devuelve una respuesta automática con 'send_meta_message'.
+     * - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp.
      * @returns any Successful Response
      * @throws ApiError
      */

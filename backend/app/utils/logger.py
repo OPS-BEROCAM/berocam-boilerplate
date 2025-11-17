@@ -23,6 +23,10 @@ Cambios 2025-11-12:
     * Primer %s → inline (prefijo).
     * Siguientes %s → cada uno en bloque pretty en línea nueva, respetando el literal
       intermedio (p.ej. "VALORA 1", "VALOR2", etc.).
+
+Cambios 2025-11-16:
+- Si NO hay settings.LOG_FILE → logging solo por consola y SIN colores ANSI
+  (ni colorlog ni pygments). Ideal para Azure/App Service/Container Apps.
 """
 
 import logging
@@ -75,8 +79,22 @@ _LEVELS = {
     "DEBUG": logging.DEBUG,
 }
 
+
 def _levelno(level: str) -> int:
     return _LEVELS.get(level.upper(), logging.INFO)
+
+
+def _has_log_file() -> bool:
+    """
+    Helper central:
+    - True  si settings.LOG_FILE viene informado y no es cadena vacía.
+    - False si no existe o es falsy.
+
+    Regla de negocio:
+      - Si NO hay LOG_FILE → solo consola y sin colores ANSI.
+      - Si SÍ hay LOG_FILE → se permiten colores/pygments y file handler.
+    """
+    return bool(getattr(settings, "LOG_FILE", None))
 
 
 # =========================
@@ -101,6 +119,7 @@ def _parse_silenced_topics(v: Any) -> Set[str]:
             pass
         return {p.strip() for p in s.split(",") if p.strip()}
     return set()
+
 
 _SILENCED: Set[str] = _parse_silenced_topics(getattr(settings, "LOG_SILENCED_TOPICS", None))
 
@@ -262,7 +281,15 @@ def _pygments_style_for_contrast() -> str:
 
 
 def _colorize_json_block(text: str) -> str:
-    use_color = getattr(settings, "LOG_PRETTY_COLOR", True)
+    """
+    Aplica color al bloque JSON solo si:
+      - LOG_PRETTY_COLOR=True
+      - HAY LOG_FILE (modo local/enriquecido)
+      - y pygments está disponible.
+
+    Si NO hay LOG_FILE → siempre texto plano (sin ANSI).
+    """
+    use_color = bool(getattr(settings, "LOG_PRETTY_COLOR", True) and _has_log_file())
     if not use_color or not _HAS_PYGMENTS:
         return text
     try:
@@ -317,17 +344,13 @@ def _render_pretty_placeholders(msg_template: str, args_iter: Iterable[Any]) -> 
     n_args = len(args)
 
     for idx, literal in enumerate(parts):
-        # Literal tal cual (puede contener texto tipo ' VALORA 1 ', ' VALOR2 ', etc.)
         out.append(literal)
 
-        # Hay un argumento asociado a este placeholder (todos menos el último literal)
         if idx < n_args:
             val = args[idx]
             if idx == 0:
-                # Primer placeholder → inline, sin pretty (prefijo)
                 out.append(str(val))
             else:
-                # Siguientes placeholders → bloque pretty en línea nueva
                 out.append("\n")
                 out.append(_pretty_block(val))
 
@@ -378,6 +401,7 @@ class JsonFormatter(logging.Formatter):
             prefix = record.msg.replace("%s", "").rstrip()
             payload["message"] = prefix
             args = record.args if isinstance(record.args, tuple) else (record.args,)
+
             try:
                 normalized = [_normalize(a) for a in args]
                 payload["data"] = normalized[0] if len(normalized) == 1 else normalized
@@ -396,11 +420,24 @@ class JsonFormatter(logging.Formatter):
 
 
 def _color_formatter() -> logging.Formatter:
+    """
+    Selector de formatter para consola.
+
+    Reglas:
+      - Si LOG_JSON=True → JsonFormatter (sin colores ANSI).
+      - Si NO hay LOG_FILE → HumanFormatter plano (sin colorlog).
+      - Solo si HAY LOG_FILE y LOG_COLOR=True y hay colorlog → formatter coloreado.
+    """
     if getattr(settings, "LOG_JSON", False):
         return HumanFormatter()
 
     DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
+    # Regla clave: sin LOG_FILE → solo texto plano, sin color ANSI
+    if not _has_log_file():
+        return HumanFormatter()
+
+    # A partir de aquí, solo si hay LOG_FILE (modo "local enriquecido")
     try:
         import colorama  # type: ignore
         colorama.just_fix_windows_console()
@@ -446,6 +483,7 @@ def _color_formatter() -> logging.Formatter:
 
         return _ColorWithPretty()
 
+    # Fallback: texto plano
     return HumanFormatter()
 
 
@@ -465,10 +503,16 @@ def _build_console_handler() -> logging.Handler:
 
 
 def _build_file_handler() -> Optional[logging.Handler]:
-    if not getattr(settings, "LOG_FILE", None):
+    """
+    Solo se crea si settings.LOG_FILE viene informado.
+    En Azure / contenedores sin LOG_FILE → None (sin handler de fichero).
+    """
+    log_file = getattr(settings, "LOG_FILE", None)
+    if not log_file:
         return None
+
     h = RotatingFileHandler(
-        filename=settings.LOG_FILE,
+        filename=log_file,
         maxBytes=getattr(settings, "LOG_MAX_BYTES", 5_000_000),
         backupCount=getattr(settings, "LOG_BACKUPS", 3),
         encoding="utf-8",
@@ -496,6 +540,11 @@ logger = _ensure_logger()
 
 
 def reload_logger() -> None:
+    """
+    Recarga configuración del logger (por si cambian settings en runtime):
+      - Recrea handlers de consola y fichero según LOG_FILE/LOG_LEVEL/etc.
+      - Recalcula la deny-list de topics.
+    """
     global logger, _SILENCED
     logger.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
 
@@ -522,17 +571,21 @@ def reload_logger() -> None:
 def set_topic(topic: str, enabled: bool) -> None:
     pass
 
+
 def is_enabled(topic: str) -> bool:
     return str(topic) not in _SILENCED
 
+
 def _fmt_topic(topic: str, msg: str) -> str:
     return f"[{topic}] {msg}"
+
 
 def log(topic: str, data: Any, level: str = "info") -> None:
     if not is_enabled(topic):
         return
     txt = pretty(data, truncate=_truncate_len())
     logger.log(_levelno(level), _fmt_topic(topic, txt))
+
 
 def log_json(topic: str, data: Any, level: str = "info") -> None:
     if not is_enabled(topic):
@@ -543,21 +596,17 @@ def log_json(topic: str, data: Any, level: str = "info") -> None:
         txt = pretty(data, truncate=_truncate_len())
     logger.log(_levelno(level), _fmt_topic(topic, txt))
 
+
 def log_text(topic: str, text: str, level: str = "info") -> None:
     if not is_enabled(topic):
         return
     logger.log(_levelno(level), _fmt_topic(topic, text))
 
+
 def log_tools(data: Any, level: str = "info") -> None:      log("tools", data, level)
-
 def log_llm(data: Any, level: str = "info") -> None:        log("llm", data, level)
-
 def log_ctx(data: Any, level: str = "debug") -> None:       log("ctx", data, level)
-
 def log_ctx_full(data: Any, level: str = "debug") -> None:  log("ctx_full", data, level)
-
 def log_cost(data: Any, level: str = "info") -> None:       log("cost", data, level)
-
 def log_catalog(data: Any, level: str = "info") -> None:    log("catalog", data, level)
-
 def log_access(data: Any, level: str = "info") -> None:     log("access", data, level)

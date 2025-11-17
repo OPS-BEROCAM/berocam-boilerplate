@@ -77,7 +77,7 @@ function AccesoAsignacionPage() {
         )}
 
         <Text fontSize="sm" color="gray.600" mb={4}>
-          Apunta la cámara al QR que te muestra el equipo de limpieza.
+          Apunta la cámara al QR que te muestra el equipo.
         </Text>
 
         <Box borderRadius="md" overflow="hidden" mb={4}>

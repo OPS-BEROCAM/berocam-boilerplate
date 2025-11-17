@@ -122,6 +122,7 @@ def _extra_tool(
       - ok,error,alredy_current: limpiar pending info y flags
       - require_confirmation: 
     """
+    pending_delta = None
     p = get_pending(state) or {}
     st = (payload or {}).get("status")
     tool = (payload or {}).get("tool") or p.get("tool")
@@ -335,15 +336,15 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             delta["pending_tool_calls"] = pending_tool_calls
 
         if pending_delta:
-            print("post_tools_update: pending_delta %s", pending_delta)
-            if pending_delta.get("pending_info") is not  None:
+            
+            if "pending_info" in pending_delta and pending_delta["pending_info"] is None:
                 delta["pending_info"] = None
             else:
                 delta["pending_info"] = pending_delta
 
         logger.info(
             "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
-            delta["flags"], list(delta["refs"].keys()), len(pending_tool_calls)
+            delta["flags"], delta["refs"], len(pending_tool_calls)
         
                 )
         return delta
@@ -437,7 +438,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
         delta["pending_tool_calls"] = pending_tool_calls
 
     if pending_delta:
-        if pending_delta.get("pending_info") is not None:
+        if "pending_info" in pending_delta and pending_delta["pending_info"] is None:
             delta["pending_info"] = None
         else:
             delta["pending_info"] = pending_delta
