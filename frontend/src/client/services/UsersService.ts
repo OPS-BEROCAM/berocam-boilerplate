@@ -6,6 +6,7 @@ import type { ClienteOut } from '../models/ClienteOut';
 import type { Message } from '../models/Message';
 import type { UpdatePassword } from '../models/UpdatePassword';
 import type { UserCreate } from '../models/UserCreate';
+import type { UserLanguageUpdate } from '../models/UserLanguageUpdate';
 import type { UserPublic } from '../models/UserPublic';
 import type { UserRegister } from '../models/UserRegister';
 import type { UsersPublic } from '../models/UsersPublic';
@@ -119,6 +120,26 @@ export class UsersService {
         return __request(OpenAPI, {
             method: 'PATCH',
             url: '/users/me/password',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Update Language Me
+     * @param requestBody
+     * @returns UserPublic Successful Response
+     * @throws ApiError
+     */
+    public static usersUpdateLanguageMe(
+        requestBody: UserLanguageUpdate,
+    ): CancelablePromise<UserPublic> {
+        return __request(OpenAPI, {
+            method: 'PATCH',
+            url: '/users/me/language',
             body: requestBody,
             mediaType: 'application/json',
             errors: {

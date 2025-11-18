@@ -1,0 +1,36 @@
+{
+  "app": {
+    "title": "Panel de gestión",
+    "loading": "Cargando...",
+    "error": "Ha ocurrido un error inesperado"
+  },
+  "menu": {
+    "dashboard": "Dashboard",
+    "orders": "Órdenes",
+    "newOrder": "Nueva orden",
+    "availability": "Disponibilidad",
+    "accesses": "Accesos",
+    "fees": "Cuotas",
+    "resources": "Recursos",
+    "settings": "Zonas y Servicios",
+    "users": "Gestión de usuarios",
+    "profile": "Mi perfil",
+    "companySettings": "Configuración Empresa"
+  },
+  "menuSection": {
+    "operation": "Operación",
+    "administration": "Administración",
+    "options": "Opciones"
+  },
+  "profile": {
+    "userSettingsTitle": "Configuración de usuario",
+    "tabs": {
+      "myProfile": "Mis datos personales",
+      "clientZone": "Mis cuentas",
+      "password": "Cambio de contraseña"
+    },
+    "languageLabel": "Idioma de la interfaz",
+    "languageHelp": "Este idioma se aplicará a los textos de la interfaz.",
+    "languageChanged": "Idioma actualizado correctamente"
+  }
+}

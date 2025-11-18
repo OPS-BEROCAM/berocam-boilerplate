@@ -27,6 +27,7 @@ from app.schemas import (
     UserUpdate,
     UserUpdateMe,
     ClienteOut,
+    UserLanguageUpdate,
 )
 from app.utils.utils import generate_new_account_email, send_email
 from app.crud import get_default_role, create_user as crud_create_user
@@ -38,6 +39,10 @@ from fastapi import status
 
 PHONE_FIELD = "telefono_contacto"
 DEFAULT_PHONE_REGION = "ES"  # República Dominicana
+
+# (Opcional) lista de idiomas permitidos
+SUPPORTED_LANGS = {"es", "en", "fr"}
+
 
 def _normalize_user_phone_or_422(user_obj):
     """
@@ -147,6 +152,8 @@ def read_users(
                 nombre=u.nombre,
                 telefono_contacto=u.telefono_contacto,
                 dominio=empresa.dominio if empresa else None,
+                language=u.language, 
+                is_active=u.is_active,
             )
             for u in users
         ],
@@ -217,6 +224,24 @@ def update_password_me(
     return Message(message="Password updated successfully")
 
 
+@router.patch("/me/language", response_model=UserPublic, operation_id="usersUpdateLanguageMe")
+def update_language_me(
+    *,
+    session: SessionDep,
+    body: UserLanguageUpdate,
+    current_user: CurrentUser,
+) -> Any:
+    # (Opcional) validación contra SUPPORTED_LANGS
+    if body.language not in SUPPORTED_LANGS:
+        raise HTTPException(status_code=400, detail="Idioma no soportado")
+
+    current_user.language = body.language
+    session.add(current_user)
+    session.commit()
+    session.refresh(current_user)
+    return current_user
+
+
 @router.get("/me", response_model=UserPublic, operation_id="usersReadUserMe")
 def read_user_me(
     *,
@@ -234,6 +259,9 @@ def read_user_me(
         telefono_contacto=current_user.telefono_contacto,
         role_name=current_user.role.name if current_user.role else None,
         dominio=current_user.empresa.dominio if current_user.empresa else None,
+        language=current_user.language,  
+        is_active=current_user.is_active,
+        role_id=current_user.role_id,
     )
 
 

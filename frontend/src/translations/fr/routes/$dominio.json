@@ -1,0 +1,36 @@
+{
+  "app": {
+    "title": "Tableau de gestion",
+    "loading": "Chargement...",
+    "error": "Une erreur inattendue s'est produite"
+  },
+  "menu": {
+    "dashboard": "Tableau de bord",
+    "orders": "Interventions",
+    "newOrder": "Nouvelle intervention",
+    "availability": "Disponibilité",
+    "accesses": "Contrôle d'accès",
+    "fees": "Charges de copropriété",
+    "resources": "Ressources",
+    "settings": "Zones et services",
+    "users": "Gestion des utilisateurs",
+    "profile": "Mon profil",
+    "companySettings": "Paramètres de l'entreprise"
+  },
+  "menuSection": {
+    "operation": "Exploitation",
+    "administration": "Administration",
+    "options": "Options"
+  },
+  "profile": {
+    "userSettingsTitle": "Paramètres utilisateur",
+    "tabs": {
+      "myProfile": "Mes données personnelles",
+      "clientZone": "Mes comptes",
+      "password": "Changer le mot de passe"
+    },
+    "languageLabel": "Langue de l’interface",
+    "languageHelp": "Cette langue sera utilisée pour les textes de l’interface.",
+    "languageChanged": "Langue mise à jour avec succès"
+  }
+}

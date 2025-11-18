@@ -26,8 +26,7 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
         apellido_2=user_create.apellido_2,
         telefono_contacto=user_create.telefono_contacto,
         role_id=user_create.role_id,
-
-        # añade otros campos según tu modelo
+        language=getattr(user_create, "language", None) or "es",
     )
 
     session.add(db_user)

@@ -32,6 +32,7 @@ import {
   FiCreditCard,
 } from "react-icons/fi"
 import type { IconType } from "react-icons"
+import { useTranslation } from "react-i18next"
 
 import { useDominio } from "@/hooks/useDominio"
 import type { UserPublic } from "@/client"
@@ -45,7 +46,7 @@ export interface SidebarItemsProps {
 
 interface Item {
   icon: IconType
-  title: string
+  titleKey: string
   to: string
 }
 
@@ -54,45 +55,47 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
   const dominio = useDominio()
   const [bgHover, bgActive] = useToken("colors", ["gray.100", "gray.200"])
+  const { t } = useTranslation("common")
 
   if (!dominio) {
     return (
       <Text color="red.600" fontSize="sm" px={3} py={2}>
-        No se encontró el dominio en la URL.
+        {t("errors.noDomain", "No se encontró el dominio en la URL.")}
       </Text>
     )
   }
 
   const role = currentUser?.role_name?.toLowerCase()
-   
+
   // Siempre visibles (solo cliente)
-  const baseItems: Item[] = role === "cliente"
-    ? [
-        { icon: FiMessageSquare, title: "Agente IA", to: "/$dominio" },
-      ]
-    : []
+  const baseItems: Item[] =
+    role === "cliente"
+      ? [
+          { icon: FiMessageSquare, titleKey: "items.agent", to: "/$dominio" },
+        ]
+      : []
 
   // Solo OPERADOR o admin
   const planningItems: Item[] =
     role === "operador" || role === "admin"
       ? [
-          { icon: FiBarChart2, title: "Dashboard", to: "/$dominio/planning/dashboard" },
-          { icon: FiMessageSquare, title: "Solicitudes de ayuda", to: "/$dominio/help_request" },
-          { icon: FiActivity, title: "Monitor chat", to: "/$dominio/chat/monitor" },
-          { icon: FiCalendar, title: "Calendario", to: "/$dominio/planning/calendar" },
-          { icon: FiShoppingCart, title: "Órdenes", to: "/$dominio/planning/orders" },
-          { icon: FiFilePlus, title: "Nueva orden", to: "/$dominio/planning/orders/new" },
-          { icon: FiClock, title: "Disponibilidad", to: "/$dominio/planning/availability" },
-          { icon: FiShield, title: "Accesos", to: "/$dominio/accesos" },
-          { icon: FiCreditCard, title: "Cuotas", to: "/$dominio/cuotas" },
+          { icon: FiBarChart2, titleKey: "items.dashboard", to: "/$dominio/planning/dashboard" },
+          { icon: FiMessageSquare, titleKey: "items.helpRequests", to: "/$dominio/help_request" },
+          { icon: FiActivity, titleKey: "items.chatMonitor", to: "/$dominio/chat/monitor" },
+          { icon: FiCalendar, titleKey: "items.calendar", to: "/$dominio/planning/calendar" },
+          { icon: FiShoppingCart, titleKey: "items.orders", to: "/$dominio/planning/orders" },
+          { icon: FiFilePlus, titleKey: "items.newOrder", to: "/$dominio/planning/orders/new" },
+          { icon: FiClock, titleKey: "items.availability", to: "/$dominio/planning/availability" },
+          { icon: FiShield, titleKey: "items.accesses", to: "/$dominio/accesos" },
+          { icon: FiCreditCard, titleKey: "items.fees", to: "/$dominio/cuotas" },
         ]
       : []
 
   const service_items: Item[] =
     role === "operador" || role === "admin"
       ? [
-          { icon: FiTool, title: "Recursos", to: "/$dominio/planning/resources" },
-          { icon: FiSettings, title: "Zonas y Servicios", to: "/$dominio/planning/settings" },
+          { icon: FiTool, titleKey: "items.resources", to: "/$dominio/planning/resources" },
+          { icon: FiSettings, titleKey: "items.zonesSettings", to: "/$dominio/planning/settings" },
         ]
       : []
 
@@ -100,19 +103,23 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
   const adminItems: Item[] =
     role === "admin"
       ? [
-          { icon: FiUsers, title: "Gestión de Usuarios", to: "/$dominio/admin" },
-          { icon: FiUser, title: "Mi perfil", to: "/$dominio/settings" },
+          { icon: FiUsers, titleKey: "items.users", to: "/$dominio/admin" },
+          { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
           {
             icon: FiSettings,
-            title: "Configuración Empresa",
+            titleKey: "items.companySettings",
             to: "/$dominio/empresa/settings",
           },
         ]
       : [
-          { icon: FiUser, title: "Mi perfil", to: "/$dominio/settings" },
+          { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
         ]
 
-  const ItemRow: React.FC<Item> = ({ icon, title, to }) => {
+  const ItemRow: React.FC<{ icon: IconType; title: string; to: string }> = ({
+    icon,
+    title,
+    to,
+  }) => {
     const rowProps = collapsed
       ? { px: 0, gap: 0, justify: "center" as const }
       : { px: 3, gap: 3, justify: "flex-start" as const }
@@ -167,7 +174,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
   return (
     <>
       {/* Sección: Opciones (oculta título si colapsado) */}
-      {!collapsed && role == "cliente" && (
+      {!collapsed && role === "cliente" && (
         <Text
           fontSize="xs"
           px={3}
@@ -177,13 +184,14 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
           textTransform="uppercase"
           truncate
         >
-          Opciones
+          {t("sections.options")}
         </Text>
       )}
       <Box>
-        {baseItems.map((it) => (
-          <ItemRow key={`${it.to}-${it.title}`} {...it} />
-        ))}
+        {baseItems.map((it) => {
+          const title = t(it.titleKey)
+          return <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+        })}
       </Box>
 
       {planningItems.length > 0 && (
@@ -198,13 +206,16 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
               textTransform="uppercase"
               truncate
             >
-              Operación
+              {t("sections.operation")}
             </Text>
           )}
           <Box>
-            {planningItems.map((it) => (
-              <ItemRow key={`${it.to}-${it.title}`} {...it} />
-            ))}
+            {planningItems.map((it) => {
+              const title = t(it.titleKey)
+              return (
+                <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+              )
+            })}
           </Box>
         </>
       )}
@@ -220,16 +231,22 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
             textTransform="uppercase"
             truncate
           >
-            Administración
+            {t("sections.administration")}
           </Text>
         )}
         <Box>
-          {service_items.map((it) => (
-            <ItemRow key={`${it.to}-${it.title}`} {...it} />
-          ))}
-          {adminItems.map((it) => (
-            <ItemRow key={`${it.to}-${it.title}`} {...it} />
-          ))}
+          {service_items.map((it) => {
+            const title = t(it.titleKey)
+            return (
+              <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+            )
+          })}
+          {adminItems.map((it) => {
+            const title = t(it.titleKey)
+            return (
+              <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+            )
+          })}
         </Box>
       </>
     </>

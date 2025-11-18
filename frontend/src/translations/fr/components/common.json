@@ -1,0 +1,27 @@
+{
+  "sections": {
+    "options": "Options",
+    "operation": "Exploitation",
+    "administration": "Administration"
+  },
+  "items": {
+    "agent": "Agent IA",
+    "dashboard": "Tableau de bord",
+    "helpRequests": "Demandes d'aide",
+    "chatMonitor": "Moniteur de chat",
+    "calendar": "Calendrier",
+    "orders": "Interventions",
+    "newOrder": "Nouvelle intervention",
+    "availability": "Disponibilité",
+    "accesses": "Contrôle d'accès",
+    "fees": "Charges de copropriété",
+    "resources": "Ressources",
+    "zonesSettings": "Zones et services",
+    "users": "Gestion des utilisateurs",
+    "profile": "Mon profil",
+    "companySettings": "Paramètres de l'entreprise"
+  },
+  "errors": {
+    "noDomain": "Domaine introuvable dans l’URL."
+  }
+}

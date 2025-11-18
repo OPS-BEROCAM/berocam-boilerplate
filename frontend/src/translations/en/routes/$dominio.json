@@ -1,0 +1,36 @@
+{
+  "app": {
+    "title": "Management panel",
+    "loading": "Loading...",
+    "error": "An unexpected error has occurred"
+  },
+  "menu": {
+    "dashboard": "Dashboard",
+    "orders": "Orders",
+    "newOrder": "New order",
+    "availability": "Availability",
+    "accesses": "Access control",
+    "fees": "Community fees",
+    "resources": "Resources",
+    "settings": "Zones & Services",
+    "users": "User management",
+    "profile": "My profile",
+    "companySettings": "Company settings"
+  },
+  "menuSection": {
+    "operation": "Operation",
+    "administration": "Administration",
+    "options": "Options"
+  },
+  "profile": {
+    "userSettingsTitle": "User settings",
+    "tabs": {
+      "myProfile": "My personal data",
+      "clientZone": "My accounts",
+      "password": "Change password"
+    },
+    "languageLabel": "Interface language",
+    "languageHelp": "This language will be used for the interface texts.",
+    "languageChanged": "Language updated successfully"
+  }
+}

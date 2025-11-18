@@ -108,6 +108,7 @@ export type { UnifiedSessionResponse } from './models/UnifiedSessionResponse';
 export type { UpdatePassword } from './models/UpdatePassword';
 export type { UploadResponse } from './models/UploadResponse';
 export type { UserCreate } from './models/UserCreate';
+export type { UserLanguageUpdate } from './models/UserLanguageUpdate';
 export type { UserPublic } from './models/UserPublic';
 export type { UserRegister } from './models/UserRegister';
 export type { UsersPublic } from './models/UsersPublic';

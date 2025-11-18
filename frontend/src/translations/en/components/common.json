@@ -1,0 +1,27 @@
+{
+  "sections": {
+    "options": "Options",
+    "operation": "Operation",
+    "administration": "Administration"
+  },
+  "items": {
+    "agent": "AI Agent",
+    "dashboard": "Dashboard",
+    "helpRequests": "Help requests",
+    "chatMonitor": "Chat monitor",
+    "calendar": "Calendar",
+    "orders": "Orders",
+    "newOrder": "New order",
+    "availability": "Availability",
+    "accesses": "Access control",
+    "fees": "Community fees",
+    "resources": "Resources",
+    "zonesSettings": "Zones & Services",
+    "users": "User management",
+    "profile": "My profile",
+    "companySettings": "Company settings"
+  },
+  "errors": {
+    "noDomain": "Domain not found in URL."
+  }
+}

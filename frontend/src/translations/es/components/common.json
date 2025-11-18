@@ -1,0 +1,24 @@
+{
+  "sections": {
+    "operation": "Operación",
+    "administration": "Administración",
+    "options": "Opciones"
+  },
+  "items": {
+    "agent": "Agente IA",
+    "dashboard": "Dashboard",
+    "helpRequests": "Solicitudes de ayuda",
+    "chatMonitor": "Monitor chat",
+    "calendar": "Calendario",
+    "orders": "Órdenes",
+    "newOrder": "Nueva orden",
+    "availability": "Disponibilidad",
+    "accesses": "Accesos",
+    "fees": "Cuotas",
+    "resources": "Recursos",
+    "zonesSettings": "Zonas y Servicios",
+    "users": "Gestión de usuarios",
+    "profile": "Mi perfil",
+    "companySettings": "Configuración Empresa"
+  }
+}
