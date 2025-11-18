@@ -12,6 +12,11 @@ import { handleError } from "@/utils"
 
 import { useDominio } from "@/hooks/useDominio"
 
+// 🔹 i18n para cambio de idioma tras login
+import i18n, { SUPPORTED_LANGS } from "@/i18n"
+
+type SupportedLang = (typeof SUPPORTED_LANGS)[number]
+
 /* ============================================================
    🔐 Utilidades
    ============================================================ */
@@ -24,8 +29,14 @@ const isLoggedIn = () => localStorage.getItem("access_token") !== null
  */
 const isCliente2 = (): boolean => {
   const raw = localStorage.getItem("rlc")
- 
   return raw === "true"
+}
+
+// Normaliza un string cualquiera a uno de los idiomas soportados (es/en/fr) o null
+function normalizeToSupportedLang(lang: string | null | undefined): SupportedLang | null {
+  if (!lang) return null
+  const short = lang.slice(0, 2).toLowerCase() as SupportedLang
+  return SUPPORTED_LANGS.includes(short) ? short : null
 }
 
 /* ============================================================
@@ -48,7 +59,7 @@ const useAuth = () => {
   const { data: user } = useQuery<UserPublic | null, Error>({
     queryKey: ["currentUser"],
     queryFn: UsersService.usersReadUserMe,
-    enabled: enabledMe,                // lo activamos nosotros
+    enabled: enabledMe, // lo activamos nosotros
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -88,34 +99,44 @@ const useAuth = () => {
     // No habilitamos aún enabledMe: primero cacheamos /me manualmente
   }
 
-const loginMutation = useMutation({
-  mutationFn: login,
-  onSuccess: async () => {
-    try {
-      // 1) Trae /me y puebla la caché
-      const me = await queryClient.fetchQuery({
-        queryKey: ["currentUser"],
-        queryFn: UsersService.usersReadUserMe,
-      });
+  const loginMutation = useMutation({
+    mutationFn: login,
+    onSuccess: async () => {
+      try {
+        // 1) Trae /me y puebla la caché
+        const me = await queryClient.fetchQuery<UserPublic>({
+          queryKey: ["currentUser"],
+          queryFn: UsersService.usersReadUserMe,
+        })
 
-      localStorage.setItem(
-        "rlc",
-        (me?.role_name ?? "").toLowerCase() === "cliente" ? "true" : "false"
-      );
+        // 2) Guardar flag de rol cliente en localStorage (lo que ya tenías)
+        localStorage.setItem(
+          "rlc",
+          (me?.role_name ?? "").toLowerCase() === "cliente" ? "true" : "false"
+        )
 
-      if (dominio) {
-        navigate({ to: "/$dominio/", params: { dominio } });
+        // 3) Autodetección de idioma según el usuario (NUEVO)
+        const langFromUser = normalizeToSupportedLang((me as any)?.language)
+        if (langFromUser) {
+          i18n.changeLanguage(langFromUser)
+        }
+
+        // 4) Opcional: a partir de ahora podemos habilitar /me "reactivo"
+        setEnabledMe(true)
+
+        // 5) Navegación: mantenemos tu comportamiento actual
+        if (dominio) {
+          navigate({ to: "/$dominio/", params: { dominio } })
+        }
+      } catch (err) {
+        console.error("Error al obtener /me tras login:", err)
       }
-    } catch (err) {
-      console.error("Error al obtener /me tras login:", err);
-    }
-  },
-  onError: (err: ApiError) => {
-    console.log(`🚀 Error durante login en dominio ${dominio}:`, err);
-    handleError(err);
-  },
-});
-
+    },
+    onError: (err: ApiError) => {
+      console.log(`🚀 Error durante login en dominio ${dominio}:`, err)
+      handleError(err)
+    },
+  })
 
   /* ------------------------------------------------------------
      🚪 Logout
