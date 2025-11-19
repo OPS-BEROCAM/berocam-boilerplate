@@ -42,5 +42,354 @@
     "languageLabel": "Langue de l’interface",
     "languageHelp": "Cette langue sera utilisée pour les textes de l’interface.",
     "languageChanged": "Langue mise à jour avec succès"
+  },
+  "planningDashboard": {
+    "title": "Tableau de planification",
+    "summaryFor": "Résumé pour {{date}}",
+    "filters": {
+      "date": "Date",
+      "zone": "Zone",
+      "serviceType": "Type de service",
+      "allZones": "Toutes les zones",
+      "allServices": "Tous les services"
+    },
+    "buttons": {
+      "createOrder": "Créer une commande",
+      "viewOrders": "Voir les commandes",
+      "clearFilters": "Réinitialiser les filtres",
+      "viewOrder": "Voir la commande"
+    },
+    "kpi": {
+      "total": "Total",
+      "assignments": "Affectations",
+      "pending": "En attente",
+      "confirmed": "Confirmées",
+      "done": "Réalisées",
+      "status": "Statut"
+    },
+    "table": {
+      "dayAssignmentsTitle": "Affectations du jour",
+      "columns": {
+        "service": "Service",
+        "zone": "Zone",
+        "time": "Heure",
+        "status": "Statut",
+        "order": "Commande",
+        "actions": "Actions"
+      },
+      "noAssignmentsClosedZoneTitle": "La zone {{zone}} est fermée le {{date}}.",
+      "noAssignmentsClosedZoneDescription": "Changez la date ou sélectionnez une autre zone pour voir les affectations.",
+      "noAssignments": "Aucune affectation pour les filtres sélectionnés."
+    },
+    "summaryByZone": {
+      "title": "Résumé par zone · {{date}}",
+      "noData": "Aucune affectation pour les filtres actuels.",
+      "columns": {
+        "zone": "Zone",
+        "total": "Total",
+        "pending": "En attente",
+        "confirmed": "Confirmées",
+        "done": "Réalisées"
+      }
+    },
+    "status": {
+      "pendiente": "En attente",
+      "confirmado": "Confirmée",
+      "realizado": "Réalisée"
+    },
+    "validation": {
+      "valido": "Valide",
+      "advertencia": "Avertissement",
+      "conflicto": "Conflit"
+    }
+  },
+  "helpRequests": {
+    "title": "Demandes d'aide",
+    "filters": {
+      "toggle": {
+        "hide": "Masquer les filtres",
+        "show": "Afficher les filtres"
+      },
+      "user": {
+        "label": "Utilisateur",
+        "placeholder": "Nom, e-mail, nom de famille ou channel_id numérique"
+      },
+      "status": {
+        "label": "Statut",
+        "placeholder": "Tous"
+      },
+      "kind": {
+        "label": "Type",
+        "placeholder": "Tous"
+      },
+      "from": "Depuis",
+      "to": "Jusqu'au",
+      "actions": {
+        "search": "Rechercher",
+        "reset": "Réinitialiser"
+      },
+      "multiSelect": {
+        "placeholder": "Sélectionner...",
+        "searchPlaceholder": "Rechercher...",
+        "noResults": "Aucun résultat",
+        "clear": "Effacer",
+        "done": "Terminé"
+      }
+    },
+    "table": {
+      "columns": {
+        "createdAt": "Date de création",
+        "kind": "Type",
+        "description": "Description",
+        "status": "Statut",
+        "comments": "Commentaires",
+        "actions": "Actions"
+      },
+      "empty": {
+        "title": "Aucune nouvelle demande enregistrée",
+        "description": "L'activité du chatbot est sous contrôle"
+      }
+    },
+    "status": {
+      "pending": "En attente",
+      "in_progress": "En cours",
+      "closed": "Fermée"
+    },
+    "kind": {
+      "user_request": "Demande utilisateur",
+      "bot_issue": "Incident du bot",
+      "notification": "Notification"
+    },
+    "common": {
+      "na": "N/A"
+    }
+  },
+  "chatMonitor": {
+    "title": "Moniteur de conversations",
+    "filters": {
+      "toggle": {
+        "hide": "Masquer les filtres",
+        "show": "Afficher les filtres"
+      },
+      "user": {
+        "label": "Utilisateur",
+        "placeholder": "Nom, e-mail, téléphone WhatsApp, ..."
+      },
+      "channel": {
+        "label": "Canal",
+        "all": "Tous",
+        "options": {
+          "whatsapp": "WhatsApp",
+          "web": "Web",
+          "voz": "Voix",
+          "email": "E-mail"
+        }
+      },
+      "fromDate": "Depuis (date)",
+      "toDate": "Jusqu'à (date)",
+      "actions": {
+        "search": "Rechercher",
+        "reset": "Réinitialiser"
+      }
+    },
+    "list": {
+      "loading": "Chargement…",
+      "error": "Erreur : {{message}}",
+      "empty": "Aucun résultat.",
+      "resultsCount": "{{count}} résultats",
+      "sessionLabel": "Session : {{id}}…",
+      "pagination": {
+        "prev": "Précédent",
+        "next": "Suivant"
+      }
+    },
+    "chat": {
+      "noSessionSelected": "Sélectionnez un résultat pour voir la conversation.",
+      "messageCount": "{{count}} messages",
+      "refresh": "Actualiser",
+      "autoRefresh": "Actualisation automatique",
+      "manual": "Manuel",
+      "activeSession": "Session active",
+      "error": "Erreur : {{message}}",
+      "footer": "Vue en lecture seule · Les opérateurs/administrateurs ne peuvent pas envoyer de messages depuis ici."
+    },
+    "tabs": {
+      "sessions": "Sessions",
+      "messages": "Messages"
+    },
+    "badges": {
+      "author": {
+        "usuario": "Utilisateur",
+        "bot": "Bot",
+        "sistema": "Système",
+        "operador": "Opérateur"
+      }
+    },
+    "common": {
+      "noDate": "Aucune date",
+      "unknownUser": "Utilisateur inconnu"
+    }
+  },
+  "planningCalendar": {
+    "title": "Calendrier des interventions",
+    "restricted": {
+      "title": "Accès restreint",
+      "description": "Cette section est réservée aux utilisateurs avec le rôle opérateur."
+    },
+    "filters": {
+      "zone": {
+        "all": "Toutes les zones"
+      },
+      "service": {
+        "all": "Tous les services"
+      },
+      "status": {
+        "all": "Tous les statuts",
+        "options": {
+          "pendiente": "En attente",
+          "confirmado": "Confirmée",
+          "realizado": "Réalisée"
+        }
+      },
+      "clear": "Réinitialiser les filtres",
+      "createOrder": "Créer une commande"
+    },
+    "status": {
+      "pendiente": "En attente",
+      "confirmado": "Confirmée",
+      "realizado": "Réalisée"
+    },
+    "labels": {
+      "holidayTag": "Jour férié",
+      "closedTag": "Fermé"
+    },
+    "reasons": {
+      "festivo": "Jour férié",
+      "sabado": "Samedi",
+      "domingo": "Dimanche",
+      "noSchedule": "Plage horaire non configurée"
+    },
+    "tooltip": {
+      "zone": "Zone",
+      "type": "Type",
+      "time": "Heure",
+      "status": "Statut"
+    },
+    "overlay": {
+      "zone": "Zone",
+      "status": "Statut",
+      "order": "Commande",
+      "viewOrder": "Voir la commande"
+    },
+    "toasts": {
+      "updateSuccess": "Intervention mise à jour",
+      "updateError": "Erreur lors de la mise à jour de l'intervention",
+      "deleteSuccess": "Intervention supprimée",
+      "deleteError": "Erreur lors de la suppression de l'intervention",
+      "blockedNoOrder": "Créez/sélectionnez d'abord une commande. Les interventions doivent être liées à une commande.",
+      "errors": {
+        "dayClosed": "Jour fermé dans {{zone}}{{reasonSuffix}}",
+        "outOfSchedule": "En dehors des horaires ({{start}}–{{end}}) pour {{zone}}",
+        "loadErrorTitle": "Erreur lors du chargement des interventions",
+        "loadErrorDescription": "Veuillez réessayer plus tard."
+      }
+    },
+    "rbc": {
+      "date": "Date",
+      "time": "Heure",
+      "event": "Événement",
+      "allDay": "Toute la journée",
+      "week": "Semaine",
+      "workWeek": "Semaine de travail",
+      "day": "Jour",
+      "month": "Mois",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "yesterday": "Hier",
+      "tomorrow": "Demain",
+      "today": "Aujourd'hui",
+      "agenda": "Agenda",
+      "noEventsInRange": "Aucun événement dans cette période",
+      "showMore": "+ Voir plus ({{total}})"
+    },
+    "aria": {
+      "edit": "Modifier l'intervention",
+      "delete": "Supprimer l'intervention"
+    }
+  },
+  "planningOrdersIndex": {
+    "title": "Commandes",
+    "description": "Recherchez, filtrez et gérez les commandes. D'ici vous pouvez accéder au détail et demander une intervention.",
+    "filters": {
+      "toggle": {
+        "hide": "Masquer les filtres",
+        "show": "Afficher les filtres"
+      },
+      "search": {
+        "label": "Rechercher",
+        "placeholder": "Commande, compte de facturation ou adresse…"
+      },
+      "fromDate": "Depuis (date)",
+      "toDate": "Jusqu'à (date)",
+      "service": {
+        "label": "Service",
+        "all": "Tous les services"
+      },
+      "status": {
+        "label": "Statut",
+        "all": "Tous",
+        "options": {
+          "pendiente": "En attente",
+          "confirmada": "Confirmée",
+          "cancelada": "Annulée",
+          "finalizada": "Terminée"
+        }
+      },
+      "actions": {
+        "search": "Rechercher",
+        "reset": "Réinitialiser"
+      }
+    },
+    "searchableSelect": {
+      "placeholder": "— Sélectionner —",
+      "searchPlaceholder": "Rechercher…",
+      "noResults": "Aucun résultat",
+      "clear": "Effacer",
+      "done": "Terminé"
+    },
+    "actions": {
+      "newOrder": "Nouvelle commande",
+      "refresh": "Rafraîchir"
+    },
+    "error": {
+      "loading": "Erreur lors du chargement des commandes."
+    },
+    "table": {
+      "columns": {
+        "order": "Commande",
+        "billingAccount": "Compte de facturation",
+        "address": "Adresse",
+        "creationDateTime": "Date/heure de création",
+        "services": "Services",
+        "status": "Statut",
+        "actions": "Actions"
+      },
+      "actions": {
+        "view": "Voir",
+        "execute": "Exécuter"
+      },
+      "empty": "Aucune commande."
+    },
+    "status": {
+      "pendiente": "En attente",
+      "confirmada": "Confirmée",
+      "reagendada": "Replanifiée",
+      "cancelada": "Annulée",
+      "finalizada": "Terminée"
+    },
+    "billingAccount": {
+      "person": "Personne",
+      "company": "Entreprise"
+    }
   }
 }

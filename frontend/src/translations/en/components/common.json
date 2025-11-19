@@ -1,8 +1,8 @@
 {
   "sections": {
-    "options": "Options",
-    "operation": "Operation",
-    "administration": "Administration"
+    "operation": "Operations",
+    "administration": "Administration",
+    "options": "Options"
   },
   "items": {
     "agent": "AI Agent",
@@ -13,15 +13,33 @@
     "orders": "Orders",
     "newOrder": "New order",
     "availability": "Availability",
-    "accesses": "Access control",
-    "fees": "Community fees",
+    "accesses": "Accesses",
+    "fees": "Fees",
     "resources": "Resources",
-    "zonesSettings": "Zones & Services",
+    "zonesSettings": "Zones & services",
     "users": "User management",
     "profile": "My profile",
     "companySettings": "Company settings"
   },
-  "errors": {
-    "noDomain": "Domain not found in URL."
+  "buttons": {
+    "menu": "Menu",
+    "logout": "Log out"
+  },
+  "labels": {
+    "session": "Session: {{email}}"
+  },
+  "aria": {
+    "sidebarNav": "Sidebar menu",
+    "openMenu": "Open menu"
+  },
+  "tooltips": {
+    "expandMenu": "Expand menu",
+    "collapseMenu": "Collapse menu",
+    "logout": "Log out"
+  },
+  "error":{
+    "notFound": "Page not found",
+    "notAvailable": "Option not available",
+    "goHome": "Go to home"
   }
 }

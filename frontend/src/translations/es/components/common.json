@@ -20,5 +20,26 @@
     "users": "Gestión de usuarios",
     "profile": "Mi perfil",
     "companySettings": "Configuración Empresa"
+  },
+  "buttons": {
+    "menu": "Menú",
+    "logout": "Cerrar sesión"
+  },
+  "labels": {
+    "session": "Sesión: {{email}}"
+  },
+  "aria": {
+    "sidebarNav": "Menú lateral",
+    "openMenu": "Abrir menú"
+  },
+  "tooltips": {
+    "expandMenu": "Expandir menú",
+    "collapseMenu": "Colapsar menú",
+    "logout": "Cerrar sesión"
+  },
+  "error":{
+    "notFound": "Página no encontrada",
+    "notAvailable": "Opción no disponible", 
+    "goHome": "Ir al inicio"
   }
 }

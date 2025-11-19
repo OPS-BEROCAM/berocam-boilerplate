@@ -22,12 +22,15 @@ import {
   OpcionesServicioService,
   RecursosService,
 } from "@/client"
+import type { ReactNode } from "react"
 import { useState, useMemo, useEffect } from "react"
 import { useDominio } from "@/hooks/useDominio"
 import useCustomToast from "@/hooks/useCustomToast"
+import { useTranslation } from "react-i18next"
 
 const CSelect = chakra("select")
 type UUID = string
+type TFn = (key: string, vars?: Record<string, any>) => string
 
 export const DominioPlanningOrderDetailRoute = createRoute({
   path: "/planning/orders/$id",
@@ -43,11 +46,15 @@ const money = (n?: number) =>
 const calcTotal = (cantidad: number, unit: number) =>
   Number.isFinite(cantidad) && Number.isFinite(unit) ? +(cantidad * unit).toFixed(2) : 0
 
-const opcionRepText = (o?: any) => {
-  if (!o) return ""
+// Texto de recurrencia (añadir servicio)
+const opcionRepText = (o?: any, t?: TFn) => {
+  if (!o || !t) return ""
   const rep = Number(o?.repetir_cada ?? 0) || 0
-  return rep > 0 ? `Repite (opción): cada ${rep} día(s)` : ""
+  return rep > 0
+    ? t("planningOrdersId.dialogs.addService.recurrenceText", { days: rep })
+    : ""
 }
+
 // Id de opción robusto: acepta múltiples nombres posibles
 const opcionIdFromDetalle = (d: any): string => {
   const oid =
@@ -60,14 +67,14 @@ const opcionIdFromDetalle = (d: any): string => {
   return oid ? String(oid) : ""
 }
 
-// Recurrencia robusta 
-const opcionRepTextRobusto = (o?: any) => {
-  if (!o) return ""
-  const rep =
-    Number(o?.repetir_cada ?? o?.repite_cada ?? 0) || 0
-  return rep > 0 ? `Repite (opción): cada ${rep} día(s)` : ""
+// Recurrencia robusta (tabla servicios)
+const opcionRepTextRobusto = (o?: any, t?: TFn) => {
+  if (!o || !t) return ""
+  const rep = Number(o?.repetir_cada ?? o?.repite_cada ?? 0) || 0
+  return rep > 0
+    ? t("planningOrdersId.dialogs.addService.recurrenceText", { days: rep })
+    : ""
 }
-
 
 // === helpers de color y formateo (como en dashboard) ===
 const confirmacionColors: Record<string, string> = {
@@ -79,7 +86,7 @@ const confirmacionColors: Record<string, string> = {
 const orderEstadoColors: Record<string, string> = {
   pendiente: "#fef3c7",
   confirmada: "#d1fae5",
-  reagendada: "#e0e7ff",
+  reagendada: "#e0f2fe",
   cancelada: "#fee2e2",
   finalizada: "#c7d2fe",
 }
@@ -91,9 +98,9 @@ function Panel({
   right,
   children,
 }: {
-  title: string | React.ReactNode
-  right?: React.ReactNode
-  children: React.ReactNode
+  title: string | ReactNode
+  right?: ReactNode
+  children: ReactNode
 }) {
   return (
     <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" flex="1 1 0">
@@ -148,6 +155,22 @@ function formatDireccion(d?: any): string {
   return parts.length ? parts.join(", ") : (String(d?.etiqueta ?? "").trim() || "—")
 }
 
+// === descripción de conflicto con fallback traducido ===
+const conflictDescription = (a: any, t: TFn) => {
+  const arr =
+    (a?.motivos_conflicto as string[]) ||
+    (a?.motivos as string[]) ||
+    (a?.detalle_validacion as string[]) ||
+    (a?.conflictos as string[]) ||
+    null
+  if (Array.isArray(arr) && arr.length) return arr.join(" · ")
+  const str =
+    (a?.motivo_conflicto as string) ||
+    (a?.detalle_conflicto as string) ||
+    (a?.validacion_mensaje as string) ||
+    ""
+  return str || t("planningOrdersId.dialogs.conflict.fallbackDescription")
+}
 
 function OrderDetailPage() {
   const { id } = DominioPlanningOrderDetailRoute.useParams()
@@ -155,7 +178,8 @@ function OrderDetailPage() {
   const dominioVal = useDominio()
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
-
+  const { t } = useTranslation("$dominio")
+  
   // === Catálogo de zonas -> helper para mostrar nombre en vez de UUID
   const { data: zonas = [] } = useQuery({
     queryKey: ["zonas"],
@@ -188,7 +212,7 @@ function OrderDetailPage() {
   })
 
   const isActive = (v: any) =>
-    v === true || v === 1 || v === "1" || v === "true";
+    v === true || v === 1 || v === "1" || v === "true"
 
   // Solo servicios activos para el selector del modal "Añadir servicio"
   const serviciosActivos = useMemo(
@@ -284,7 +308,6 @@ function OrderDetailPage() {
     return [asignacionActual, ...resto]
   }, [sortedAsignaciones, asignacionActual])
 
-
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
     ;(servicios ?? []).forEach((s: any) =>
@@ -378,43 +401,27 @@ function OrderDetailPage() {
         total: totalLinea,
       }),
     onSuccess: () => {
-      showSuccessToast("Servicio añadido")
+      showSuccessToast(t("planningOrdersId.toasts.serviceAdded"))
       qc.invalidateQueries({ queryKey: ["orden", id] })
       closeAdd()
     },
-    onError: () => showErrorToast("No se pudo añadir"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.serviceAddError")),
   })
 
   const removeLinea = useMutation({
     mutationFn: (detalleId: UUID) =>
       DetalleOrdenServicioService.detalleOrdenServicioEliminarDetalleOrdenServicio(detalleId),
     onSuccess: () => {
-      showSuccessToast("Servicio eliminado")
+      showSuccessToast(t("planningOrdersId.toasts.serviceRemoved"))
       qc.invalidateQueries({ queryKey: ["orden", id] })
     },
-    onError: () => showErrorToast("No se pudo eliminar"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.serviceRemoveError")),
   })
 
   // === modal para conflicto de validación ===
   const [forceDialogOpen, setForceDialogOpen] = useState(false)
   const [forceAsignacion, setForceAsignacion] = useState<any | null>(null)
   const [forceMode, setForceMode] = useState<"confirmar" | "finalizar">("confirmar")
-
-  const conflictDescription = (a: any) => {
-    const arr =
-      (a?.motivos_conflicto as string[]) ||
-      (a?.motivos as string[]) ||
-      (a?.detalle_validacion as string[]) ||
-      (a?.conflictos as string[]) ||
-      null
-    if (Array.isArray(arr) && arr.length) return arr.join(" · ")
-    const str =
-      (a?.motivo_conflicto as string) ||
-      (a?.detalle_conflicto as string) ||
-      (a?.validacion_mensaje as string) ||
-      ""
-    return str || "La validación devolvió 'conflicto' (capacidad, solapamientos o restricciones horarias)."
-  }
 
   const confirmarPrimeraAsignacion = useMutation({
     mutationKey: ["confirmar-primera-asignacion", id],
@@ -442,9 +449,9 @@ function OrderDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
       qc.invalidateQueries({ queryKey: ["orden", id] })
-      showSuccessToast("Asignación confirmada")
+      showSuccessToast(t("planningOrdersId.toasts.assignmentConfirmed"))
     },
-    onError: () => showErrorToast("No se pudo confirmar la asignación"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.assignmentConfirmError")),
   })
 
   // --- Modal: enviar QR al operador ---
@@ -475,10 +482,10 @@ function OrderDetailPage() {
       if (data?.ok === false) {
         showErrorToast(
           data.detail ||
-          "Se asignó el responsable, pero falló el envío por WhatsApp."
+          t("planningOrdersId.toasts.responsibleAssignPartialError")
         )
       } else {
-        showSuccessToast("Responsable asignado y notificado.")
+        showSuccessToast(t("planningOrdersId.toasts.responsibleAssigned"))
         setAssignRespOpen(false)
       }
       qc.invalidateQueries({ queryKey: ["orden", id] })
@@ -486,7 +493,7 @@ function OrderDetailPage() {
     onError: (err: any) => {
       showErrorToast(
         (err?.body as any)?.detail ||
-        "Error inesperado al asignar el responsable"
+        t("planningOrdersId.toasts.responsibleAssignError")
       )
     },
   })
@@ -518,9 +525,9 @@ function OrderDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
       qc.invalidateQueries({ queryKey: ["orden", id] })
-      showSuccessToast("Asignación resuelta")
+      showSuccessToast(t("planningOrdersId.toasts.assignmentResolved"))
     },
-    onError: () => showErrorToast("No se pudo resolver la asignación"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.assignmentResolveError")),
   })
 
   const enviarQrOperador = useMutation({
@@ -529,17 +536,21 @@ function OrderDetailPage() {
       (OrdenServicioService as any).ordenServicioEnviarQrOperador(id, { telefono }),
     onSuccess: (data) => {
       if (data.ok) {
-        showSuccessToast("QR enviado al operador")
+        showSuccessToast(t("planningOrdersId.toasts.qrSent"))
         setSendQrOpen(false)
         setOperadorTelefono("")
       }
       else {
-        showErrorToast(data.detail || "Se generó el enlace pero falló el envío por WhatsApp")
+        showErrorToast(
+          data.detail ||
+          t("planningOrdersId.toasts.qrSendPartialError")
+        )
       }
     },
     onError: (err: any) => {
       showErrorToast(
-        (err?.body as any)?.detail || "Error inesperado al enviar el QR al operador"
+        (err?.body as any)?.detail ||
+        t("planningOrdersId.toasts.qrSendError")
       )
     },
   })
@@ -550,22 +561,22 @@ function OrderDetailPage() {
       return OrdenServicioService.ordenServicioCambiarEstadoOrden(id, payload as any)
     },
     onSuccess: () => {
-      showSuccessToast("Estado actualizado")
+      showSuccessToast(t("planningOrdersId.toasts.stateUpdated"))
       qc.invalidateQueries({ queryKey: ["orden", id] })
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
     },
-    onError: () => showErrorToast("No se pudo cambiar el estado"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.stateUpdateError")),
   })
 
   const eliminarAsignacion = useMutation({
     mutationFn: (asignacionId: UUID) =>
       AsignacionesService.asignacionesEliminarAsignacion(asignacionId),
     onSuccess: () => {
-      showSuccessToast("Asignación eliminada")
+      showSuccessToast(t("planningOrdersId.toasts.assignmentDeleted"))
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
       qc.invalidateQueries({ queryKey: ["orden", id] })
     },
-    onError: () => showErrorToast("No se pudo eliminar la asignación"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.assignmentDeleteError")),
   })
 
   // ------ Editar línea (detalle) ------
@@ -609,14 +620,14 @@ function OrderDetailPage() {
       DetalleOrdenServicioService
         .detalleOrdenServicioActualizarDetalleOrdenServicio(String(editLinea.id), payload),
     onSuccess: () => {
-      showSuccessToast("Línea actualizada")
+      showSuccessToast(t("planningOrdersId.toasts.lineUpdated"))
       qc.invalidateQueries({ queryKey: ["orden", id] })
       closeEdit()
     },
-    onError: () => showErrorToast("No se pudo actualizar la línea"),
+    onError: () => showErrorToast(t("planningOrdersId.toasts.lineUpdateError")),
   })
 
-  // === (NUEVO) Cache local de opciones por id para mostrar nombre/recurrencia en la tabla
+  // === Cache local de opciones por id para mostrar nombre/recurrencia en la tabla
   const [opcionesById, setOpcionesById] = useState<Map<string, any>>(new Map())
 
   useEffect(() => {
@@ -663,7 +674,6 @@ function OrderDetailPage() {
     return oid ? opcionesById.get(oid) ?? null : null
   }
 
-
   // ---- Renders condicionales ----
   if (isLoading) {
     return (
@@ -675,12 +685,16 @@ function OrderDetailPage() {
   if (error || !orden) {
     return (
       <Container maxW="full" py={10}>
-        <Heading size="md">Orden no encontrada</Heading>
+        <Heading size="md">{t("planningOrdersId.notFound")}</Heading>
       </Container>
     )
   }
 
   const cf = cuentaFacturacionParts((orden as any)?.cliente)
+
+  const estadoOrdenKey = orden.estado
+    ? `planningOrdersId.status.${orden.estado}`
+    : ""
 
   return (
     <Container maxW="full" py={6}>
@@ -693,10 +707,15 @@ function OrderDetailPage() {
           gap={1}
         >
           <Box flex="1 1 auto">
-            <Heading size="lg" mb={1}>Orden {orden.codigo}</Heading>
+            {/* Puedes crear una key específica si quieres traducir también "Orden" */}
+            <Heading size="lg" mb={1}>
+              {`Orden ${orden.codigo}`}
+            </Heading>
             <Text color="fg.muted">
-              {/* Cuenta de facturación*/}
-              <Text as="span" textDecoration="underline">Cuenta de facturación:</Text>{" "}
+              {/* Cuenta de facturación */}
+              <Text as="span" textDecoration="underline">
+                {t("planningOrdersId.header.billingAccountLabel")}
+              </Text>{" "}
               {cf.tipoCuenta ? (
                 <>
                   <Text as="span" fontWeight="bold">{cf.tipoCuenta}</Text>
@@ -707,12 +726,12 @@ function OrderDetailPage() {
               )}
               <br />
               <Text as="span" textDecoration="underline">
-                Dirección
+                {t("planningOrdersId.header.addressLabel")}
               </Text>
               {`: ${formatDireccion((orden as any)?.direccion)}`}
               <br />
               <Text as="span" textDecoration="underline">
-                Responsable
+                {t("planningOrdersId.header.responsibleLabel")}
               </Text>
               {`: ${
                 recursoResponsable
@@ -725,7 +744,14 @@ function OrderDetailPage() {
           </Box>
 
           {/* Estado + acciones */}
-          <Box borderWidth="1px" borderRadius="lg" bg="white" p={3} flexShrink={0} alignSelf={{ base: "stretch", md: "flex-start" }}>
+          <Box
+            borderWidth="1px"
+            borderRadius="lg"
+            bg="white"
+            p={3}
+            flexShrink={0}
+            alignSelf={{ base: "stretch", md: "flex-start" }}
+          >
             <HStack gap={6} align="center">
               {/* === Estado de la orden con color === */}
               <Box
@@ -741,7 +767,10 @@ function OrderDetailPage() {
                 minW="140px"
                 textAlign="center"
               >
-                Estado: {capitalize(orden.estado ?? "")}
+                {t("planningOrdersId.status.label")}:{" "}
+                {orden.estado && estadoOrdenKey
+                  ? t(estadoOrdenKey)
+                  : "—"}
               </Box>
 
               <HStack gap={2}>
@@ -765,7 +794,7 @@ function OrderDetailPage() {
                   }}
                   disabled={cambiarEstado.isPending || confirmarPrimeraAsignacion.isPending}
                 >
-                  Confirmar
+                  {t("planningOrdersId.headerActions.confirm")}
                 </Button>
                 <Button
                   size="sm"
@@ -787,25 +816,25 @@ function OrderDetailPage() {
                   }}
                   disabled={cambiarEstado.isPending || resolverAsignacionActual.isPending}
                 >
-                  Finalizar
+                  {t("planningOrdersId.headerActions.finish")}
                 </Button>
-                {/* NUEVO: asignar responsable (recurso persona) */}
+                {/* Asignar responsable (recurso persona) */}
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => setAssignRespOpen(true)}
                   disabled={recursosPersona.length === 0 || asignarResponsable.isPending}
                 >
-                  Asignar responsable
+                  {t("planningOrdersId.headerActions.assignResponsible")}
                 </Button>
-                {/* NUEVO: enviar QR al operador */}
+                {/* Enviar QR al operador */}
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => setSendQrOpen(true)}
                   disabled={!asignacionActual || enviarQrOperador.isPending}
                 >
-                  Enviar QR operador
+                  {t("planningOrdersId.headerActions.sendOperatorQr")}
                 </Button>
                 <Button
                   size="sm"
@@ -832,7 +861,7 @@ function OrderDetailPage() {
                   }
                   disabled={cambiarEstado.isPending}
                 >
-                  Cancelar
+                  {t("planningOrdersId.headerActions.cancelOrder")}
                 </Button>
               </HStack>
             </HStack>
@@ -842,17 +871,22 @@ function OrderDetailPage() {
 
       <Tabs.Root defaultValue="asignacion" variant="subtle">
         <Tabs.List>
-          <Tabs.Trigger value="asignacion">Asignación</Tabs.Trigger>
-          <Tabs.Trigger value="servicios">Servicios de la orden</Tabs.Trigger>
+          <Tabs.Trigger value="asignacion">
+            {t("planningOrdersId.tabs.assignment")}
+          </Tabs.Trigger>
+          <Tabs.Trigger value="servicios">
+            {t("planningOrdersId.tabs.services")}
+          </Tabs.Trigger>
         </Tabs.List>
+
         {/* --- TAB: ASIGNACIÓN --- */}
         <Tabs.Content value="asignacion">
-          <Panel title="Asignación">
+          <Panel title={t("planningOrdersId.assignmentPanel.title")}>
             {fetchingAsignaciones ? (
               <Spinner />
             ) : (asignaciones ?? []).length === 0 ? (
               <VStack align="start" gap={3}>
-                <Text>No hay asignación.</Text>
+                <Text>{t("planningOrdersId.assignmentPanel.empty")}</Text>
                 <Button
                   onClick={() =>
                     navigate({
@@ -862,7 +896,7 @@ function OrderDetailPage() {
                     })
                   }
                 >
-                  Solicitar asignación
+                  {t("planningOrdersId.assignmentPanel.requestAssignment")}
                 </Button>
               </VStack>
             ) : (
@@ -876,10 +910,25 @@ function OrderDetailPage() {
                     w="full"
                   >
                     <HStack gap={2} wrap="wrap">
-                      <Tag.Root><Tag.Label>Fecha: {asignacionActual.fecha}</Tag.Label></Tag.Root>
-                      <Tag.Root><Tag.Label>Hora: {String(asignacionActual.hora_inicio ?? "").slice(0, 5)}</Tag.Label></Tag.Root>
+                      <Tag.Root>
+                        <Tag.Label>
+                          {t("planningOrdersId.assignmentPanel.tags.date")}: {asignacionActual.fecha}
+                        </Tag.Label>
+                      </Tag.Root>
+                      <Tag.Root>
+                        <Tag.Label>
+                          {t("planningOrdersId.assignmentPanel.tags.time")}:{" "}
+                          {String(asignacionActual.hora_inicio ?? "").slice(0, 5)}
+                        </Tag.Label>
+                      </Tag.Root>
                       {"duracion_total" in asignacionActual && (
-                        <Tag.Root><Tag.Label>Duración: {asignacionActual.duracion_total} min</Tag.Label></Tag.Root>
+                        <Tag.Root>
+                          <Tag.Label>
+                            {t("planningOrdersId.assignmentPanel.tags.duration")}:{" "}
+                            {asignacionActual.duracion_total}{" "}
+                            {t("planningOrdersId.assignmentPanel.tags.durationUnitMinutes")}
+                          </Tag.Label>
+                        </Tag.Root>
                       )}
                       {"estado_confirmacion" in asignacionActual && (
                         <Box
@@ -896,11 +945,17 @@ function OrderDetailPage() {
                           minW="84px"
                           textAlign="center"
                         >
-                          Estado: {capitalize(asignacionActual.estado_confirmacion ?? "")}
+                          {t("planningOrdersId.assignmentPanel.tags.status")}:{" "}
+                          {capitalize(asignacionActual.estado_confirmacion ?? "")}
                         </Box>
                       )}
                       {"estado_validacion" in asignacionActual && (
-                        <Tag.Root><Tag.Label>Validación: {asignacionActual.estado_validacion}</Tag.Label></Tag.Root>
+                        <Tag.Root>
+                          <Tag.Label>
+                            {t("planningOrdersId.assignmentPanel.tags.validation")}:{" "}
+                            {asignacionActual.estado_validacion}
+                          </Tag.Label>
+                        </Tag.Root>
                       )}
                     </HStack>
 
@@ -915,14 +970,14 @@ function OrderDetailPage() {
                           })
                         }
                       >
-                        Editar
+                        {t("planningOrdersId.assignmentPanel.actions.editCurrent")}
                       </Button>
                       <Button
                         variant="subtle"
                         colorPalette="red"
                         onClick={() => eliminarAsignacion.mutate(String(asignacionActual.id))}
                       >
-                        Eliminar
+                        {t("planningOrdersId.assignmentPanel.actions.deleteCurrent")}
                       </Button>
                       <Button
                         onClick={() =>
@@ -941,7 +996,7 @@ function OrderDetailPage() {
                           })
                         }
                       >
-                        Crear otra asignación
+                        {t("planningOrdersId.assignmentPanel.actions.createAnother")}
                       </Button>
                     </HStack>
                   </Flex>
@@ -952,11 +1007,21 @@ function OrderDetailPage() {
                   <Table.Root>
                     <Table.Header>
                       <Table.Row>
-                        <Table.ColumnHeader>Fecha</Table.ColumnHeader>
-                        <Table.ColumnHeader>Hora</Table.ColumnHeader>
-                        <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                        <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                        <Table.ColumnHeader>Acciones</Table.ColumnHeader>
+                        <Table.ColumnHeader>
+                          {t("planningOrdersId.assignmentPanel.history.date")}
+                        </Table.ColumnHeader>
+                        <Table.ColumnHeader>
+                          {t("planningOrdersId.assignmentPanel.history.time")}
+                        </Table.ColumnHeader>
+                        <Table.ColumnHeader>
+                          {t("planningOrdersId.assignmentPanel.history.zone")}
+                        </Table.ColumnHeader>
+                        <Table.ColumnHeader>
+                          {t("planningOrdersId.assignmentPanel.history.status")}
+                        </Table.ColumnHeader>
+                        <Table.ColumnHeader>
+                          {t("planningOrdersId.assignmentPanel.history.actions")}
+                        </Table.ColumnHeader>
                       </Table.Row>
                     </Table.Header>
                     <Table.Body>
@@ -996,7 +1061,7 @@ function OrderDetailPage() {
                                   })
                                 }
                               >
-                                Editar
+                                {t("planningOrdersId.assignmentPanel.history.edit")}
                               </Button>
                               <Button
                                 size="xs"
@@ -1004,7 +1069,7 @@ function OrderDetailPage() {
                                 colorPalette="red"
                                 onClick={() => eliminarAsignacion.mutate(String(a.id))}
                               >
-                                Eliminar
+                                {t("planningOrdersId.assignmentPanel.history.delete")}
                               </Button>
                             </HStack>
                           </Table.Cell>
@@ -1021,18 +1086,34 @@ function OrderDetailPage() {
         {/* --- TAB: SERVICIOS --- */}
         <Tabs.Content value="servicios">
           <Panel
-            title="Servicios de la orden"
-            right={<Button size="sm" onClick={openAdd}>Añadir servicio</Button>}
+            title={t("planningOrdersId.servicesPanel.title")}
+            right={
+              <Button size="sm" onClick={openAdd}>
+                {t("planningOrdersId.servicesPanel.addService")}
+              </Button>
+            }
           >
             <Table.Root>
               <Table.Header>
                 <Table.Row>
-                  <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningOrdersId.servicesPanel.table.service")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningOrdersId.servicesPanel.table.details")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersId.servicesPanel.table.quantity")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersId.servicesPanel.table.unitPrice")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersId.servicesPanel.table.total")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersId.servicesPanel.table.actions")}
+                  </Table.ColumnHeader>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -1057,14 +1138,16 @@ function OrderDetailPage() {
                           {(() => {
                             const opt = opcionDeDetalle(d)
                             if (opt) {
+                              const repMsg = opcionRepTextRobusto(opt, t)
                               return (
                                 <VStack align="start" gap={0}>
                                   <Text fontSize="xs" color="gray.600">
-                                    Opción: {opt.descripcion ?? opt.nombre ?? String(opt.id).slice(0, 6)}
+                                    {t("planningOrdersId.servicesPanel.optionLabelPrefix")}{" "}
+                                    {opt.descripcion ?? opt.nombre ?? String(opt.id).slice(0, 6)}
                                   </Text>
-                                  {Number(opt.repetir_cada ?? 0) > 0 && (
+                                  {repMsg && (
                                     <Text fontSize="xs" color="fg.muted">
-                                      {opcionRepTextRobusto(opt)}
+                                      {repMsg}
                                     </Text>
                                   )}
                                 </VStack>
@@ -1074,7 +1157,8 @@ function OrderDetailPage() {
                             if (oid) {
                               return (
                                 <Text fontSize="xs" color="gray.600">
-                                  Opción: {oid.slice(0, 6)}
+                                  {t("planningOrdersId.servicesPanel.optionLabelPrefix")}{" "}
+                                  {oid.slice(0, 6)}
                                 </Text>
                               )
                             }
@@ -1089,7 +1173,7 @@ function OrderDetailPage() {
                       <Table.Cell textAlign="right">
                         <HStack justify="end" gap={2}>
                           <Button size="xs" variant="subtle" onClick={() => openEdit(d)}>
-                            Editar
+                            {t("planningOrdersId.servicesPanel.table.edit")}
                           </Button>
                           <Button
                             size="xs"
@@ -1097,7 +1181,7 @@ function OrderDetailPage() {
                             colorPalette="red"
                             onClick={() => removeLinea.mutate(String(d.id))}
                           >
-                            Eliminar
+                            {t("planningOrdersId.servicesPanel.table.delete")}
                           </Button>
                         </HStack>
                       </Table.Cell>
@@ -1108,7 +1192,6 @@ function OrderDetailPage() {
             </Table.Root>
           </Panel>
         </Tabs.Content>
-
       </Tabs.Root>
 
       {/* Modal Añadir servicio */}
@@ -1117,28 +1200,43 @@ function OrderDetailPage() {
         <Dialog.Positioner>
           <Dialog.Content>
             <Dialog.Header>
-              <Dialog.Title>Añadir servicio</Dialog.Title>
+              <Dialog.Title>{t("planningOrdersId.dialogs.addService.title")}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               <VStack align="stretch" gap={3}>
-                <CSelect value={nuevoServicioId} onChange={(e) => setNuevoServicioId(e.target.value)}>
-                  <option value="">— Seleccionar —</option>
+                <CSelect
+                  value={nuevoServicioId}
+                  onChange={(e) => setNuevoServicioId(e.target.value)}
+                >
+                  <option value="">
+                    {t("planningOrdersId.dialogs.addService.servicePlaceholder")}
+                  </option>
                   {(serviciosActivos ?? []).map((s: any) => (
                     <option key={s.id} value={s.id}>{s.nombre}</option>
                   ))}
                   {serviciosActivos.length === 0 && (
-                    <option value="" disabled>No hay servicios activos</option>
+                    <option value="" disabled>
+                      {t("planningOrdersId.dialogs.addService.noActiveServices")}
+                    </option>
                   )}
                 </CSelect>
+
                 {/* Si el servicio tiene opciones, exigir elegir una */}
                 {opciones.length > 0 && (
                   <>
-                    <CSelect value={opcionId} onChange={(e) => setOpcionId(e.target.value)}>
-                      <option value="">— Seleccionar opción/tramo —</option>
+                    <CSelect
+                      value={opcionId}
+                      onChange={(e) => setOpcionId(e.target.value)}
+                    >
+                      <option value="">
+                        {t("planningOrdersId.dialogs.addService.optionPlaceholder")}
+                      </option>
                       {opciones.map((o: any) => (
                         <option key={o.id} value={o.id}>
                           {o.descripcion ?? o.nombre ?? o.id}
-                          {o?.activo === false ? " · (inactiva)" : ""}
+                          {o?.activo === false
+                            ? " " + t("planningOrdersId.dialogs.addService.optionInactiveSuffix")
+                            : ""}
                         </option>
                       ))}
                     </CSelect>
@@ -1146,9 +1244,10 @@ function OrderDetailPage() {
                     {/* Texto informativo de recurrencia */}
                     {(() => {
                       const sel = (opciones ?? []).find((o: any) => String(o.id) === opcionId)
-                      return sel && opcionRepText(sel) ? (
+                      const msg = sel ? opcionRepText(sel, t) : ""
+                      return msg ? (
                         <Text fontSize="xs" color="fg.muted">
-                          {opcionRepText(sel)}
+                          {msg}
                         </Text>
                       ) : null
                     })()}
@@ -1156,7 +1255,7 @@ function OrderDetailPage() {
                 )}
 
                 <Input
-                  placeholder="Detalles (m², habitaciones, BTU, etc.)"
+                  placeholder={t("planningOrdersId.dialogs.addService.detailsPlaceholder")}
                   value={descripcion}
                   onChange={(e) => setDescripcion(e.target.value)}
                 />
@@ -1169,7 +1268,7 @@ function OrderDetailPage() {
                     value={cantidad}
                     onChange={(e) => setCantidad(Number(e.target.value))}
                     maxW="140px"
-                    aria-label="Cantidad"
+                    aria-label={t("planningOrdersId.dialogs.addService.quantityAriaLabel")}
                   />
                   <Input
                     type="number"
@@ -1178,20 +1277,26 @@ function OrderDetailPage() {
                     value={Number.isFinite(precioUnitario) ? precioUnitario : 0}
                     onChange={(e) => setPrecioUnitario(parseFloat(e.target.value))}
                     maxW="180px"
-                    aria-label="Precio unitario"
-                    placeholder="Precio unitario"
+                    aria-label={t("planningOrdersId.dialogs.addService.unitPriceAriaLabel")}
+                    placeholder={t("planningOrdersId.dialogs.addService.unitPricePlaceholder")}
                   />
                   <Text flex="1" textAlign="right">
-                    <b>Total:</b> {money(totalLinea)}
+                    <b>{t("planningOrdersId.dialogs.addService.totalLabel")}</b>{" "}
+                    {money(totalLinea)}
                   </Text>
                 </HStack>
               </VStack>
             </Dialog.Body>
             <Dialog.Footer>
               <HStack justify="end" w="full" gap={2}>
-                <Button variant="subtle" onClick={closeAdd}>Cancelar</Button>
-                <Button onClick={() => addLinea.mutate()} disabled={!nuevoServicioId || (opciones.length > 0 && !opcionId)}
-                >Añadir
+                <Button variant="subtle" onClick={closeAdd}>
+                  {t("planningOrdersId.dialogs.addService.cancel")}
+                </Button>
+                <Button
+                  onClick={() => addLinea.mutate()}
+                  disabled={!nuevoServicioId || (opciones.length > 0 && !opcionId)}
+                >
+                  {t("planningOrdersId.dialogs.addService.add")}
                 </Button>
               </HStack>
             </Dialog.Footer>
@@ -1207,7 +1312,7 @@ function OrderDetailPage() {
           <Dialog.Positioner>
             <Dialog.Content>
               <Dialog.Header>
-                <Dialog.Title>Editar servicio</Dialog.Title>
+                <Dialog.Title>{t("planningOrdersId.dialogs.editService.title")}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
                 <VStack align="stretch" gap={3}>
@@ -1222,11 +1327,15 @@ function OrderDetailPage() {
                         value={editOpcionId}
                         onChange={(e) => setEditOpcionId(e.target.value)}
                       >
-                        <option value="">— Seleccionar opción/tramo —</option>
+                        <option value="">
+                          {t("planningOrdersId.dialogs.editService.optionPlaceholder")}
+                        </option>
                         {editOpciones.map((o: any) => (
                           <option key={String(o.id)} value={String(o.id)}>
                             {o.descripcion ?? o.nombre ?? o.id}
-                            {o?.activo === false ? " · (inactiva)" : ""}
+                            {o?.activo === false
+                              ? " " + t("planningOrdersId.dialogs.addService.optionInactiveSuffix")
+                              : ""}
                           </option>
                         ))}
                       </CSelect>
@@ -1237,7 +1346,9 @@ function OrderDetailPage() {
                         const rep = Number(sel?.repetir_cada ?? 0) || 0
                         return rep > 0 ? (
                           <Text fontSize="xs" color="fg.muted">
-                            Repite (opción): cada {rep} día(s)
+                            {t("planningOrdersId.dialogs.editService.recurrenceText", {
+                              days: rep,
+                            })}
                           </Text>
                         ) : null
                       })()}
@@ -1249,7 +1360,9 @@ function OrderDetailPage() {
                     onChange={(e) =>
                       setEditLinea((p: any) => ({ ...p, descripcion: e.target.value }))
                     }
-                    placeholder="Detalles (m², habitaciones, BTU, etc.)"
+                    placeholder={t(
+                      "planningOrdersId.dialogs.editService.detailsPlaceholder"
+                    )}
                   />
 
                   <HStack>
@@ -1269,13 +1382,18 @@ function OrderDetailPage() {
                       step="0.01"
                       value={editLinea.precio_unitario ?? 0}
                       onChange={(e) =>
-                        setEditLinea((p: any) => ({ ...p, precio_unitario: parseFloat(e.target.value) }))
+                        setEditLinea((p: any) => ({
+                          ...p,
+                          precio_unitario: parseFloat(e.target.value),
+                        }))
                       }
                       maxW="180px"
-                      placeholder="Precio unitario"
+                      placeholder={t(
+                        "planningOrdersId.dialogs.editService.unitPricePlaceholder"
+                      )}
                     />
                     <Text flex="1" textAlign="right">
-                      <b>Total:</b>{" "}
+                      <b>{t("planningOrdersId.dialogs.editService.totalLabel")}</b>{" "}
                       {money(
                         calcTotal(
                           Number(editLinea.cantidad ?? 1),
@@ -1288,7 +1406,9 @@ function OrderDetailPage() {
               </Dialog.Body>
               <Dialog.Footer>
                 <HStack justify="end" w="full" gap={2}>
-                  <Button variant="subtle" onClick={closeEdit}>Cancelar</Button>
+                  <Button variant="subtle" onClick={closeEdit}>
+                    {t("planningOrdersId.dialogs.editService.cancel")}
+                  </Button>
                   <Button
                     onClick={() =>
                       updateLinea.mutate({
@@ -1304,7 +1424,7 @@ function OrderDetailPage() {
                       })
                     }
                   >
-                    Guardar
+                    {t("planningOrdersId.dialogs.editService.save")}
                   </Button>
                 </HStack>
               </Dialog.Footer>
@@ -1320,24 +1440,25 @@ function OrderDetailPage() {
         <Dialog.Positioner>
           <Dialog.Content>
             <Dialog.Header>
-              <Dialog.Title>Asignar responsable</Dialog.Title>
+              <Dialog.Title>{t("planningOrdersId.dialogs.assignResponsible.title")}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               {recursosPersona.length === 0 ? (
                 <Text fontSize="sm" color="fg.muted">
-                  No hay recursos marcados como persona. Crea uno en el módulo de Recursos.
+                  {t("planningOrdersId.dialogs.assignResponsible.empty")}
                 </Text>
               ) : (
                 <VStack align="stretch" gap={3}>
                   <Text fontSize="sm" color="fg.muted">
-                    Selecciona el recurso que será responsable de esta orden. Se actualizará la orden
-                    y se enviará por WhatsApp el QR de acceso al teléfono configurado.
+                    {t("planningOrdersId.dialogs.assignResponsible.intro")}
                   </Text>
                   <CSelect
                     value={selectedResponsableId}
                     onChange={(e) => setSelectedResponsableId(e.target.value)}
                   >
-                    <option value="">— Seleccionar responsable —</option>
+                    <option value="">
+                      {t("planningOrdersId.dialogs.assignResponsible.placeholder")}
+                    </option>
                     {recursosPersona.map((r: any) => (
                       <option key={String(r.id)} value={String(r.id)}>
                         {r.nombre}
@@ -1353,7 +1474,7 @@ function OrderDetailPage() {
                     return (
                       <Box fontSize="sm" color="fg.muted">
                         <Text>
-                          Teléfono WhatsApp:{" "}
+                          {t("planningOrdersId.dialogs.assignResponsible.whatsAppPhoneLabel")}{" "}
                           <Text as="span" fontWeight="medium">
                             {sel.telefono || "—"}
                           </Text>
@@ -1367,7 +1488,7 @@ function OrderDetailPage() {
             <Dialog.Footer>
               <HStack justify="end" w="full" gap={2}>
                 <Button variant="subtle" onClick={() => setAssignRespOpen(false)}>
-                  Cancelar
+                  {t("planningOrdersId.dialogs.assignResponsible.cancel")}
                 </Button>
                 <Button
                   onClick={() => asignarResponsable.mutate(selectedResponsableId)}
@@ -1377,7 +1498,7 @@ function OrderDetailPage() {
                     recursosPersona.length === 0
                   }
                 >
-                  Guardar y enviar WhatsApp
+                  {t("planningOrdersId.dialogs.assignResponsible.saveAndSend")}
                 </Button>
               </HStack>
             </Dialog.Footer>
@@ -1392,16 +1513,15 @@ function OrderDetailPage() {
         <Dialog.Positioner>
           <Dialog.Content>
             <Dialog.Header>
-              <Dialog.Title>Enviar QR al operador</Dialog.Title>
+              <Dialog.Title>{t("planningOrdersId.dialogs.sendOperatorQr.title")}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               <VStack align="stretch" gap={3}>
                 <Text fontSize="sm" color="fg.muted">
-                  Introduce el número de teléfono del operador de campo. Se le enviará por WhatsApp
-                  un enlace para que pueda mostrar el código QR de acceso al cliente.
+                  {t("planningOrdersId.dialogs.sendOperatorQr.intro")}
                 </Text>
                 <Input
-                  placeholder="Teléfono del operador"
+                  placeholder={t("planningOrdersId.dialogs.sendOperatorQr.phonePlaceholder")}
                   value={operadorTelefono}
                   onChange={(e) => setOperadorTelefono(e.target.value)}
                 />
@@ -1410,13 +1530,13 @@ function OrderDetailPage() {
             <Dialog.Footer>
               <HStack justify="end" w="full" gap={2}>
                 <Button variant="subtle" onClick={() => setSendQrOpen(false)}>
-                  Cancelar
+                  {t("planningOrdersId.dialogs.sendOperatorQr.cancel")}
                 </Button>
                 <Button
                   onClick={() => enviarQrOperador.mutate(operadorTelefono)}
                   disabled={!operadorTelefono || enviarQrOperador.isPending}
                 >
-                  Enviar QR operador
+                  {t("planningOrdersId.dialogs.sendOperatorQr.send")}
                 </Button>
               </HStack>
             </Dialog.Footer>
@@ -1427,51 +1547,72 @@ function OrderDetailPage() {
 
       {/* === Modal conflicto de validación (confirmar/finalizar) === */}
       {forceAsignacion && (
-        <Dialog.Root open={forceDialogOpen} onOpenChange={(d: any) => setForceDialogOpen(!!d.open)}>
+        <Dialog.Root
+          open={forceDialogOpen}
+          onOpenChange={(d: any) => setForceDialogOpen(!!d.open)}
+        >
           <Dialog.Backdrop />
           <Dialog.Positioner>
             <Dialog.Content>
               <Dialog.Header>
                 <Dialog.Title>
-                  {forceMode === "confirmar" ? "Conflicto en la asignación" : "Finalizar con conflicto"}
+                  {forceMode === "confirmar"
+                    ? t("planningOrdersId.dialogs.conflict.confirmTitle")
+                    : t("planningOrdersId.dialogs.conflict.finishTitle")}
                 </Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
                 <VStack align="stretch" gap={2}>
                   <Text>
-                    La asignación seleccionada tiene <b>conflictos</b> y no está validada.
+                    {t("planningOrdersId.dialogs.conflict.intro")}
                   </Text>
                   <Box borderWidth="1px" borderRadius="md" p={3} bg="gray.50">
                     <Text fontSize="sm" whiteSpace="pre-wrap">
-                      {conflictDescription(forceAsignacion)}
+                      {conflictDescription(forceAsignacion, t)}
                     </Text>
                   </Box>
                   <Text fontSize="sm" color="fg.muted">
-                    Puedes cancelar para corregir la asignación o continuar igualmente (se enviará con <code>?forzar=true</code>).
+                    {t("planningOrdersId.dialogs.conflict.hint")}
                   </Text>
                 </VStack>
               </Dialog.Body>
               <Dialog.Footer>
                 <HStack justify="end" w="full" gap={2}>
-                  <Button variant="subtle" onClick={() => setForceDialogOpen(false)}>Cancelar</Button>
+                  <Button variant="subtle" onClick={() => setForceDialogOpen(false)}>
+                    {t("planningOrdersId.dialogs.conflict.cancel")}
+                  </Button>
                   <Button
                     onClick={() => {
                       const a = forceAsignacion
                       setForceDialogOpen(false)
                       if (!a?.id) return
                       if (forceMode === "confirmar") {
-                        cambiarEstado.mutate({ nuevo_estado: "confirmada", forzar: true }, {
-                          onSuccess: () => confirmarPrimeraAsignacion.mutate({ a, force: true }),
-                        })
+                        cambiarEstado.mutate(
+                          { nuevo_estado: "confirmada", forzar: true },
+                          {
+                            onSuccess: () =>
+                              confirmarPrimeraAsignacion.mutate({ a, force: true }),
+                          }
+                        )
                       } else {
-                        cambiarEstado.mutate({ nuevo_estado: "finalizada", forzar: true }, {
-                          onSuccess: () => resolverAsignacionActual.mutate({ a, force: true }),
-                        })
+                        cambiarEstado.mutate(
+                          { nuevo_estado: "finalizada", forzar: true },
+                          {
+                            onSuccess: () =>
+                              resolverAsignacionActual.mutate({ a, force: true }),
+                          }
+                        )
                       }
                     }}
-                    loading={cambiarEstado.isPending || confirmarPrimeraAsignacion.isPending || resolverAsignacionActual.isPending}
+                    loading={
+                      cambiarEstado.isPending ||
+                      confirmarPrimeraAsignacion.isPending ||
+                      resolverAsignacionActual.isPending
+                    }
                   >
-                    {forceMode === "confirmar" ? "Confirmar igualmente" : "Finalizar igualmente"}
+                    {forceMode === "confirmar"
+                      ? t("planningOrdersId.dialogs.conflict.confirmAnyway")
+                      : t("planningOrdersId.dialogs.conflict.finishAnyway")}
                   </Button>
                 </HStack>
               </Dialog.Footer>

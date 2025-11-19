@@ -42,5 +42,504 @@
     "languageLabel": "Idioma de la interfaz",
     "languageHelp": "Este idioma se aplicará a los textos de la interfaz.",
     "languageChanged": "Idioma actualizado correctamente"
+  },
+  "planningDashboard": {
+    "title": "Dashboard",
+    "summaryFor": "Resumen para {{date}}",
+    "filters": {
+      "date": "Fecha",
+      "zone": "Zona",
+      "serviceType": "Tipo de servicio",
+      "allZones": "Todas las zonas",
+      "allServices": "Todos los servicios"
+    },
+    "buttons": {
+      "createOrder": "Crear orden",
+      "viewOrders": "Ver órdenes",
+      "clearFilters": "Limpiar filtros",
+      "viewOrder": "Ver orden"
+    },
+    "kpi": {
+      "total": "Total",
+      "assignments": "Asignaciones",
+      "pending": "Pendientes",
+      "confirmed": "Confirmadas",
+      "done": "Realizadas",
+      "status": "Estado"
+    },
+    "table": {
+      "dayAssignmentsTitle": "Asignaciones del día",
+      "columns": {
+        "service": "Servicio",
+        "zone": "Zona",
+        "time": "Hora",
+        "status": "Estado",
+        "order": "Orden",
+        "actions": "Acciones"
+      },
+      "noAssignmentsClosedZoneTitle": "La zona {{zone}} está cerrada el {{date}}.",
+      "noAssignmentsClosedZoneDescription": "Cambia la fecha o selecciona otra zona para ver asignaciones.",
+      "noAssignments": "No hay asignaciones para los filtros seleccionados."
+    },
+    "summaryByZone": {
+      "title": "Resumen por zona · {{date}}",
+      "noData": "Sin asignaciones para los filtros actuales.",
+      "columns": {
+        "zone": "Zona",
+        "total": "Total",
+        "pending": "Pendientes",
+        "confirmed": "Confirmadas",
+        "done": "Realizadas"
+      }
+    },
+    "status": {
+      "pendiente": "Pendiente",
+      "confirmado": "Confirmada",
+      "realizado": "Realizada"
+    },
+    "validation": {
+      "valido": "Válido",
+      "advertencia": "Advertencia",
+      "conflicto": "Conflicto"
+    }
+  },
+  "helpRequests": {
+    "title": "Solicitudes de ayuda",
+    "filters": {
+      "toggle": {
+        "hide": "Ocultar filtros",
+        "show": "Mostrar filtros"
+      },
+      "user": {
+        "label": "Usuario",
+        "placeholder": "Nombre, email, apellidos o canal_id numérico"
+      },
+      "status": {
+        "label": "Estados",
+        "placeholder": "Todos"
+      },
+      "kind": {
+        "label": "Tipo",
+        "placeholder": "Todos"
+      },
+      "from": "Desde",
+      "to": "Hasta",
+      "actions": {
+        "search": "Buscar",
+        "reset": "Limpiar"
+      },
+      "multiSelect": {
+        "placeholder": "Selecciona...",
+        "searchPlaceholder": "Buscar...",
+        "noResults": "Sin resultados",
+        "clear": "Limpiar",
+        "done": "Hecho"
+      }
+    },
+    "table": {
+      "columns": {
+        "createdAt": "Fecha de creación",
+        "kind": "Tipo",
+        "description": "Descripción",
+        "status": "Estado",
+        "comments": "Comentarios",
+        "actions": "Acciones"
+      },
+      "empty": {
+        "title": "No se han registrado nuevas solicitudes",
+        "description": "La actividad del chatbot está controlada"
+      }
+    },
+    "status": {
+      "pending": "Pendiente",
+      "in_progress": "En curso",
+      "closed": "Cerrada"
+    },
+    "kind": {
+      "user_request": "Solicitud de usuario",
+      "bot_issue": "Incidencia del bot",
+      "notification": "Notificación"
+    },
+    "common": {
+      "na": "N/A"
+    }
+  },
+  "chatMonitor": {
+    "title": "Monitor de conversaciones",
+    "filters": {
+      "toggle": {
+        "hide": "Ocultar filtros",
+        "show": "Mostrar filtros"
+      },
+      "user": {
+        "label": "Usuario",
+        "placeholder": "Nombre, email, teléfono WhatsApp, ..."
+      },
+      "channel": {
+        "label": "Canal",
+        "all": "Todos",
+        "options": {
+          "whatsapp": "WhatsApp",
+          "web": "Web",
+          "voz": "Voz",
+          "email": "Email"
+        }
+      },
+      "fromDate": "Desde (fecha)",
+      "toDate": "Hasta (fecha)",
+      "actions": {
+        "search": "Buscar",
+        "reset": "Limpiar"
+      }
+    },
+    "list": {
+      "loading": "Cargando…",
+      "error": "Error: {{message}}",
+      "empty": "Sin resultados.",
+      "resultsCount": "{{count}} resultados",
+      "sessionLabel": "Sesión: {{id}}…",
+      "pagination": {
+        "prev": "Anterior",
+        "next": "Siguiente"
+      }
+    },
+    "chat": {
+      "noSessionSelected": "Selecciona un resultado para ver la conversación.",
+      "messageCount": "{{count}} mensajes",
+      "refresh": "Actualizar",
+      "autoRefresh": "Auto-actualizar",
+      "manual": "Manual",
+      "activeSession": "Sesión activa",
+      "error": "Error: {{message}}",
+      "footer": "Vista de sólo lectura · Operadores/Admin no pueden enviar mensajes desde aquí."
+    },
+    "tabs": {
+      "sessions": "Sesiones",
+      "messages": "Mensajes"
+    },
+    "badges": {
+      "author": {
+        "usuario": "Usuario",
+        "bot": "Bot",
+        "sistema": "Sistema",
+        "operador": "Operador"
+      }
+    },
+    "common": {
+      "noDate": "Sin fecha",
+      "unknownUser": "Usuario desconocido"
+    }
+  },
+  "planningCalendar": {
+    "title": "Calendario de asignaciones",
+    "restricted": {
+      "title": "Acceso restringido",
+      "description": "Esta sección es solo para usuarios con rol operador."
+    },
+    "filters": {
+      "zone": {
+        "all": "Todas las zonas"
+      },
+      "service": {
+        "all": "Todos los servicios"
+      },
+      "status": {
+        "all": "Todos los estados",
+        "options": {
+          "pendiente": "Pendiente",
+          "confirmado": "Confirmado",
+          "realizado": "Realizado"
+        }
+      },
+      "clear": "Limpiar filtros",
+      "createOrder": "Crear orden"
+    },
+    "status": {
+      "pendiente": "Pendiente",
+      "confirmado": "Confirmado",
+      "realizado": "Realizado"
+    },
+    "labels": {
+      "holidayTag": "Festivo",
+      "closedTag": "Cerrado"
+    },
+    "reasons": {
+      "festivo": "Festivo",
+      "sabado": "Sábado",
+      "domingo": "Domingo",
+      "noSchedule": "Jornada no configurada"
+    },
+    "tooltip": {
+      "zone": "Zona",
+      "type": "Tipo",
+      "time": "Hora",
+      "status": "Estado"
+    },
+    "overlay": {
+      "zone": "Zona",
+      "status": "Estado",
+      "order": "Orden",
+      "viewOrder": "Ver orden"
+    },
+    "toasts": {
+      "updateSuccess": "Asignación actualizada",
+      "updateError": "Error actualizando asignación",
+      "deleteSuccess": "Asignación eliminada",
+      "deleteError": "Error eliminando asignación",
+      "blockedNoOrder": "Crea/selecciona una orden primero. Las asignaciones deben estar ligadas a una orden.",
+      "errors": {
+        "dayClosed": "Día cerrado en {{zone}}{{reasonSuffix}}",
+        "outOfSchedule": "Fuera de horario ({{start}}–{{end}}) para {{zone}}",
+        "loadErrorTitle": "Error cargando asignaciones",
+        "loadErrorDescription": "Intenta de nuevo más tarde."
+      }
+    },
+    "rbc": {
+      "date": "Fecha",
+      "time": "Hora",
+      "event": "Evento",
+      "allDay": "Todo el día",
+      "week": "Semana",
+      "workWeek": "Semana laboral",
+      "day": "Día",
+      "month": "Mes",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "yesterday": "Ayer",
+      "tomorrow": "Mañana",
+      "today": "Hoy",
+      "agenda": "Agenda",
+      "noEventsInRange": "No hay eventos en este rango",
+      "showMore": "+ Ver más ({{total}})"
+    },
+    "aria": {
+      "edit": "Editar asignación",
+      "delete": "Eliminar asignación"
+    }
+  },
+  "planningOrdersIndex": {
+    "title": "Órdenes",
+    "description": "Busca, filtra y gestiona órdenes. Desde aquí puedes ir al detalle y solicitar asignación.",
+    "filters": {
+      "toggle": {
+        "hide": "Ocultar filtros",
+        "show": "Mostrar filtros"
+      },
+      "search": {
+        "label": "Buscar",
+        "placeholder": "Orden, cuenta de facturación o dirección…"
+      },
+      "fromDate": "Desde (fecha)",
+      "toDate": "Hasta (fecha)",
+      "service": {
+        "label": "Servicio",
+        "all": "Todos los servicios"
+      },
+      "status": {
+        "label": "Estado",
+        "all": "Todos",
+        "options": {
+          "pendiente": "Pendiente",
+          "confirmada": "Confirmada",
+          "cancelada": "Cancelada",
+          "finalizada": "Finalizada"
+        }
+      },
+      "actions": {
+        "search": "Buscar",
+        "reset": "Limpiar"
+      }
+    },
+    "searchableSelect": {
+      "placeholder": "— Seleccionar —",
+      "searchPlaceholder": "Buscar…",
+      "noResults": "Sin resultados",
+      "clear": "Limpiar",
+      "done": "Hecho"
+    },
+    "actions": {
+      "newOrder": "Nueva orden",
+      "refresh": "Refrescar"
+    },
+    "error": {
+      "loading": "Error cargando órdenes."
+    },
+    "table": {
+      "columns": {
+        "order": "Orden",
+        "billingAccount": "Cuenta de facturación",
+        "address": "Dirección",
+        "creationDateTime": "Fecha/Hora creación",
+        "services": "Servicios",
+        "status": "Estado",
+        "actions": "Acciones"
+      },
+      "actions": {
+        "view": "Ver",
+        "execute": "Ejecutar"
+      },
+      "empty": "No hay órdenes."
+    },
+    "status": {
+      "pendiente": "Pendiente",
+      "confirmada": "Confirmada",
+      "reagendada": "Reagendada",
+      "cancelada": "Cancelada",
+      "finalizada": "Finalizada"
+    },
+    "billingAccount": {
+      "person": "Persona",
+      "company": "Empresa"
+    }
+  },
+  "planningOrdersId": {
+  "notFound": "Orden no encontrada",
+  "header": {
+    "billingAccountLabel": "Cuenta de facturación:",
+    "addressLabel": "Dirección",
+    "responsibleLabel": "Responsable"
+  },
+  "status": {
+    "label": "Estado",
+    "pendiente": "Pendiente",
+    "confirmada": "Confirmada",
+    "reagendada": "Reagendada",
+    "cancelada": "Cancelada",
+    "finalizada": "Finalizada"
+  },
+  "tabs": {
+    "assignment": "Asignación",
+    "services": "Servicios de la orden"
+  },
+  "headerActions": {
+    "confirm": "Confirmar",
+    "finish": "Finalizar",
+    "assignResponsible": "Asignar responsable",
+    "sendOperatorQr": "Enviar QR operador",
+    "cancelOrder": "Cancelar"
+  },
+  "assignmentPanel": {
+    "title": "Asignación",
+    "empty": "No hay asignación.",
+    "requestAssignment": "Solicitar asignación",
+    "tags": {
+      "date": "Fecha",
+      "time": "Hora",
+      "duration": "Duración",
+      "durationUnitMinutes": "min",
+      "status": "Estado",
+      "validation": "Validación"
+    },
+    "history": {
+      "date": "Fecha",
+      "time": "Hora",
+      "zone": "Zona",
+      "status": "Estado",
+      "actions": "Acciones",
+      "edit": "Editar",
+      "delete": "Eliminar"
+    },
+    "actions": {
+      "editCurrent": "Editar",
+      "deleteCurrent": "Eliminar",
+      "createAnother": "Crear otra asignación"
+    }
+  },
+  "servicesPanel": {
+    "title": "Servicios de la orden",
+    "addService": "Añadir servicio",
+    "table": {
+      "service": "Servicio",
+      "details": "Detalles",
+      "quantity": "Cantidad",
+      "unitPrice": "Unitario",
+      "total": "Total",
+      "actions": "Acciones",
+      "edit": "Editar",
+      "delete": "Eliminar"
+    },
+    "optionLabelPrefix": "Opción",
+    "optionInactiveSuffix": "· (inactiva)",
+    "detailsPlaceholder": "Detalles (m², habitaciones, BTU, etc.)",
+    "quantityAriaLabel": "Cantidad",
+    "unitPriceAriaLabel": "Precio unitario",
+    "unitPricePlaceholder": "Precio unitario",
+    "totalPrefix": "Total:"
+  },
+  "dialogs": {
+    "addService": {
+      "title": "Añadir servicio",
+      "servicePlaceholder": "— Seleccionar —",
+      "noActiveServices": "No hay servicios activos",
+      "optionPlaceholder": "— Seleccionar opción/tramo —",
+      "optionInactiveSuffix": " · (inactiva)",
+      "recurrenceText": "Repite (opción): cada {{days}} día(s)",
+      "detailsPlaceholder": "Detalles (m², habitaciones, BTU, etc.)",
+      "quantityAriaLabel": "Cantidad",
+      "unitPriceAriaLabel": "Precio unitario",
+      "unitPricePlaceholder": "Precio unitario",
+      "totalLabel": "Total:",
+      "cancel": "Cancelar",
+      "add": "Añadir"
+    },
+    "editService": {
+      "title": "Editar servicio",
+      "optionPlaceholder": "— Seleccionar opción/tramo —",
+      "recurrenceText": "Repite (opción): cada {{days}} día(s)",
+      "detailsPlaceholder": "Detalles (m², habitaciones, BTU, etc.)",
+      "unitPricePlaceholder": "Precio unitario",
+      "totalLabel": "Total:",
+      "cancel": "Cancelar",
+      "save": "Guardar"
+    },
+    "assignResponsible": {
+      "title": "Asignar responsable",
+      "noResources": "No hay recursos marcados como persona. Crea uno en el módulo de Recursos.",
+      "intro": "Selecciona el recurso que será responsable de esta orden. Se actualizará la orden y se enviará por WhatsApp el QR de acceso al teléfono configurado.",
+      "placeholder": "— Seleccionar responsable —",
+      "whatsAppPhoneLabel": "Teléfono WhatsApp:",
+      "cancel": "Cancelar",
+      "saveAndSend": "Guardar y enviar WhatsApp"
+    },
+    "sendOperatorQr": {
+      "title": "Enviar QR al operador",
+      "intro": "Introduce el número de teléfono del operador de campo. Se le enviará por WhatsApp un enlace para que pueda mostrar el código QR de acceso al cliente.",
+      "phonePlaceholder": "Teléfono del operador",
+      "cancel": "Cancelar",
+      "send": "Enviar QR operador"
+    },
+    "conflict": {
+      "confirmTitle": "Conflicto en la asignación",
+      "finishTitle": "Finalizar con conflicto",
+      "intro": "La asignación seleccionada tiene conflictos y no está validada.",
+      "fallbackDescription": "La validación devolvió «conflicto» (capacidad, solapamientos o restricciones horarias).",
+      "hint": "Puedes cancelar para corregir la asignación o continuar igualmente (se enviará con ?forzar=true).",
+      "cancel": "Cancelar",
+      "confirmAnyway": "Confirmar igualmente",
+      "finishAnyway": "Finalizar igualmente"
+    }
+  },
+  "toasts": {
+    "serviceAdded": "Servicio añadido",
+    "serviceAddError": "No se pudo añadir",
+    "serviceRemoved": "Servicio eliminado",
+    "serviceRemoveError": "No se pudo eliminar",
+    "assignmentConfirmed": "Asignación confirmada",
+    "assignmentConfirmError": "No se pudo confirmar la asignación",
+    "assignmentResolved": "Asignación resuelta",
+    "assignmentResolveError": "No se pudo resolver la asignación",
+    "qrSent": "QR enviado al operador",
+    "qrSendPartialError": "Se generó el enlace pero falló el envío por WhatsApp",
+    "qrSendError": "Error inesperado al enviar el QR al operador",
+    "stateUpdated": "Estado actualizado",
+    "stateUpdateError": "No se pudo cambiar el estado",
+    "assignmentDeleted": "Asignación eliminada",
+    "assignmentDeleteError": "No se pudo eliminar la asignación",
+    "lineUpdated": "Línea actualizada",
+    "lineUpdateError": "No se pudo actualizar la línea",
+    "responsibleAssignPartialError": "Se asignó el responsable, pero falló el envío por WhatsApp.",
+    "responsibleAssigned": "Responsable asignado y notificado.",
+    "responsibleAssignError": "Error inesperado al asignar el responsable"
   }
+}
 }

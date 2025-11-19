@@ -21,12 +21,19 @@ import {
   Popover,
   Icon,
 } from "@chakra-ui/react"
-import { FiSearch, FiChevronDown, FiEye, FiPlusCircle, FiFilePlus, FiRefreshCcw, FiXCircle, FiEyeOff } from "react-icons/fi"
 import {
-  OrdenServicioService,
-  ServiciosService,
-} from "@/client"
+  FiSearch,
+  FiChevronDown,
+  FiEye,
+  FiPlusCircle,
+  FiFilePlus,
+  FiRefreshCcw,
+  FiXCircle,
+  FiEyeOff,
+} from "react-icons/fi"
+import { OrdenServicioService, ServiciosService } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
+import { useTranslation } from "react-i18next"
 
 export const DominioPlanningOrdersListRoute = createRoute({
   path: "/planning/orders",
@@ -49,7 +56,7 @@ type Opt = { id: string; descripcion: string; searchableText?: string }
 
 function SearchableSelect({
   label,
-  placeholder = "— Seleccionar —",
+  placeholder,
   options,
   value,
   onChange,
@@ -66,24 +73,34 @@ function SearchableSelect({
   disabled?: boolean
   isLoading?: boolean
 }) {
+  const { t } = useTranslation("$dominio")
+
   const [query, setQuery] = useState("")
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return options
     return options.filter((o) => {
-      const t = (o.searchableText ?? o.descripcion ?? "").toLowerCase()
-      return t.includes(q)
+      const tText = (o.searchableText ?? o.descripcion ?? "").toLowerCase()
+      return tText.includes(q)
     })
   }, [query, options])
 
   const selectedLabel = useMemo(
-    () => options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
-    [options, value]
+    () =>
+      options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
+    [options, value],
   )
+
+  const effectivePlaceholder =
+    placeholder ?? t("planningOrdersIndex.searchableSelect.placeholder")
 
   return (
     <Box minW={minW} w="100%" whiteSpace="normal" overflow="hidden">
-      {label ? <Text mb={1} color="gray.600" fontSize="sm">{label}</Text> : null}
+      {label ? (
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {label}
+        </Text>
+      ) : null}
 
       <Popover.Root>
         <Popover.Trigger disabled={disabled}>
@@ -104,9 +121,9 @@ function SearchableSelect({
                   display: "block",
                   maxWidth: "calc(100% - 18px)",
                 }}
-                title={selectedLabel || placeholder}
+                title={selectedLabel || effectivePlaceholder}
               >
-                {selectedLabel || placeholder}
+                {selectedLabel || effectivePlaceholder}
               </Text>
               <Icon as={FiChevronDown} />
             </HStack>
@@ -119,7 +136,9 @@ function SearchableSelect({
               <HStack mb={2}>
                 <Input
                   size="sm"
-                  placeholder="Buscar…"
+                  placeholder={t(
+                    "planningOrdersIndex.searchableSelect.searchPlaceholder",
+                  )}
                   value={query}
                   onChange={(e) => setQuery(e.currentTarget.value)}
                 />
@@ -127,7 +146,9 @@ function SearchableSelect({
 
               <Box maxH="240px" overflowY="auto" pr={1}>
                 {filtered.length === 0 ? (
-                  <Text color="gray.500" fontSize="sm">Sin resultados</Text>
+                  <Text color="gray.500" fontSize="sm">
+                    {t("planningOrdersIndex.searchableSelect.noResults")}
+                  </Text>
                 ) : (
                   filtered.map((opt) => (
                     <Popover.CloseTrigger key={opt.id} asChild>
@@ -145,9 +166,17 @@ function SearchableSelect({
                             borderRadius="full"
                             borderWidth="1px"
                             borderColor="gray.300"
-                            bg={String(opt.id) === String(value) ? "gray.700" : "transparent"}
+                            bg={
+                              String(opt.id) === String(value)
+                                ? "gray.700"
+                                : "transparent"
+                            }
                           />
-                          <Text overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap">
+                          <Text
+                            overflow="hidden"
+                            textOverflow="ellipsis"
+                            whiteSpace="nowrap"
+                          >
                             {opt.descripcion}
                           </Text>
                         </HStack>
@@ -161,12 +190,17 @@ function SearchableSelect({
                 <Button
                   size="xs"
                   variant="ghost"
-                  onClick={() => { onChange(""); setQuery("") }}
+                  onClick={() => {
+                    onChange("")
+                    setQuery("")
+                  }}
                 >
-                  Limpiar
+                  {t("planningOrdersIndex.searchableSelect.clear")}
                 </Button>
                 <Popover.CloseTrigger asChild>
-                  <Button size="xs" variant="subtle">Hecho</Button>
+                  <Button size="xs" variant="subtle">
+                    {t("planningOrdersIndex.searchableSelect.done")}
+                  </Button>
                 </Popover.CloseTrigger>
               </HStack>
             </Popover.Body>
@@ -178,27 +212,39 @@ function SearchableSelect({
 }
 
 // ======= Helpers cuenta facturación =======
-function tipoBonito(tipo?: string) {
-  const t = String(tipo || "").toLowerCase()
-  if (t === "persona") return "Persona"
-  if (t === "empresa") return "Empresa"
+function tipoBonito(
+  tipo: string | undefined,
+  t: (key: string) => string,
+) {
+  const tt = String(tipo || "").toLowerCase()
+  if (tt === "persona") return t("planningOrdersIndex.billingAccount.person")
+  if (tt === "empresa") return t("planningOrdersIndex.billingAccount.company")
   return capitalize(tipo || "—")
 }
-function cuentaFacturacionNodeYTexto(c?: any) {
+function cuentaFacturacionNodeYTexto(
+  c: any,
+  t: (key: string) => string,
+) {
   const tipoRaw = c?.tipo_cliente
-  const tipoFmt = tipoBonito(tipoRaw)
-  const nombre = (String(c?.nombre ?? "").trim() || "—")
+  const tipoFmt = tipoBonito(tipoRaw, t)
+  const nombre = String(c?.nombre ?? "").trim() || "—"
   const ap1 = String(c?.apellido_1 ?? "").trim()
   const ap2 = String(c?.apellido_2 ?? "").trim()
   const doc = String(c?.numero_documento ?? "").trim()
   const isPersona = String(tipoRaw || "").toLowerCase() === "persona"
   const isEmpresa = String(tipoRaw || "").toLowerCase() === "empresa"
-  const extra = isPersona ? [ap1, ap2].filter(Boolean).join(" ") : (isEmpresa ? doc : "")
+  const extra = isPersona
+    ? [ap1, ap2].filter(Boolean).join(" ")
+    : isEmpresa
+    ? doc
+    : ""
 
   const texto = `${tipoFmt} - ${nombre}${extra ? ` ${extra}` : ""}`
   const node = (
     <>
-      <Text as="span" fontWeight="bold">{tipoFmt}</Text>
+      <Text as="span" fontWeight="bold">
+        {tipoFmt}
+      </Text>
       {` - ${nombre}${extra ? ` ${extra}` : ""}`}
     </>
   )
@@ -208,7 +254,12 @@ function cuentaFacturacionNodeYTexto(c?: any) {
 // ======= formato completo de dirección =======
 function formatDireccion(d?: any): string {
   if (!d) return "—"
-  const calleNum = [d?.calle, d?.numero_calle != null && d?.numero_calle !== "" ? String(d.numero_calle) : ""]
+  const calleNum = [
+    d?.calle,
+    d?.numero_calle != null && d?.numero_calle !== ""
+      ? String(d.numero_calle)
+      : "",
+  ]
     .filter(Boolean)
     .join(" ")
   const parts = [
@@ -223,9 +274,10 @@ function formatDireccion(d?: any): string {
     .filter(Boolean)
 
   // Si no hay ningún campo, caer a etiqueta o guion.
-  return parts.length ? parts.join(", ") : (String(d?.etiqueta ?? "").trim() || "—")
+  return parts.length
+    ? parts.join(", ")
+    : String(d?.etiqueta ?? "").trim() || "—"
 }
-
 
 // ======= Filtros =======
 type FiltersDraft = {
@@ -246,8 +298,13 @@ const DEFAULT_FILTERS: FiltersDraft = {
 
 /* ===== Barra de filtros (estilo monitor) ===== */
 const OrdersFilterBar = React.memo(function OrdersFilterBar({
-  value, onChange, onSubmit, onReset, isOpen,
-  serviciosOptions, estadosOptions,
+  value,
+  onChange,
+  onSubmit,
+  onReset,
+  isOpen,
+  serviciosOptions,
+  estadosOptions,
 }: {
   value: FiltersDraft
   onChange: (f: FiltersDraft) => void
@@ -257,6 +314,8 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
   serviciosOptions: Opt[]
   estadosOptions: Opt[]
 }) {
+  const { t } = useTranslation("$dominio")
+
   if (!isOpen) return null
   const v = value
 
@@ -275,14 +334,23 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
     >
       {/* Buscar (máx 300px) */}
       <Box maxW="300px" w="100%" overflow="hidden">
-        <Text mb={1} color="gray.600" fontSize="sm">Buscar</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("planningOrdersIndex.filters.search.label")}
+        </Text>
         <Box position="relative">
-          <Box position="absolute" left="10px" top="50%" transform="translateY(-50%)" pointerEvents="none">
-          </Box>
+          <Box
+            position="absolute"
+            left="10px"
+            top="50%"
+            transform="translateY(-50%)"
+            pointerEvents="none"
+          />
           <Input
-            placeholder="Orden, cuenta facturación o dirección…"
+            placeholder={t("planningOrdersIndex.filters.search.placeholder")}
             value={v.q}
-            onChange={(e) => onChange({ ...v, q: e.currentTarget.value })}
+            onChange={(e) =>
+              onChange({ ...v, q: e.currentTarget.value })
+            }
             size="sm"
             borderColor="gray.300"
             autoComplete="off"
@@ -292,11 +360,15 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
 
       {/* Desde (fecha) */}
       <Box maxW="130px" w="100%">
-        <Text mb={1} color="gray.600" fontSize="sm">Desde (fecha)</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("planningOrdersIndex.filters.fromDate")}
+        </Text>
         <Input
           type="date"
           value={v.fromDate}
-          onChange={(e) => onChange({ ...v, fromDate: e.currentTarget.value })}
+          onChange={(e) =>
+            onChange({ ...v, fromDate: e.currentTarget.value })
+          }
           size="sm"
           borderColor="gray.300"
         />
@@ -304,11 +376,15 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
 
       {/* Hasta (fecha) */}
       <Box maxW="130px" w="100%">
-        <Text mb={1} color="gray.600" fontSize="sm">Hasta (fecha)</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("planningOrdersIndex.filters.toDate")}
+        </Text>
         <Input
           type="date"
           value={v.toDate}
-          onChange={(e) => onChange({ ...v, toDate: e.currentTarget.value })}
+          onChange={(e) =>
+            onChange({ ...v, toDate: e.currentTarget.value })
+          }
           size="sm"
           borderColor="gray.300"
         />
@@ -317,7 +393,7 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
       {/* Servicio (se expande hasta Estado) */}
       <Box minW="180px" w="100%" overflow="hidden">
         <SearchableSelect
-          label="Servicio"
+          label={t("planningOrdersIndex.filters.service.label")}
           options={serviciosOptions}
           value={v.servicioId}
           onChange={(id) => onChange({ ...v, servicioId: id })}
@@ -328,7 +404,7 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
       {/* Estado */}
       <Box minW="140px" w="100%" overflow="hidden">
         <SearchableSelect
-          label="Estado"
+          label={t("planningOrdersIndex.filters.status.label")}
           options={estadosOptions}
           value={v.estado}
           onChange={(id) => onChange({ ...v, estado: id })}
@@ -341,27 +417,24 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
         <Button size="sm" variant="solid" onClick={onSubmit}>
           <HStack gap={2}>
             <Icon as={FiSearch} />
-            <span>Buscar</span>
+            <span>{t("planningOrdersIndex.filters.actions.search")}</span>
           </HStack>
         </Button>
         <Button size="sm" variant="ghost" onClick={onReset}>
           <HStack gap={2}>
             <Icon as={FiXCircle} />
-            <span>Limpiar</span>
+            <span>{t("planningOrdersIndex.filters.actions.reset")}</span>
           </HStack>
         </Button>
       </HStack>
-
     </Box>
   )
 })
 
-
-
-
 function OrdersListPage() {
   const dominio = useDominio()
   const navigate = useNavigate()
+  const { t } = useTranslation("$dominio")
 
   const { data: servicios } = useQuery({
     queryKey: ["servicios"],
@@ -380,21 +453,45 @@ function OrdersListPage() {
   const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
   const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
 
-  const estadosOptions: Opt[] = [
-    { id: "", descripcion: "Todos" },
-    { id: "pendiente", descripcion: "pendiente" },
-    { id: "confirmada", descripcion: "confirmada" },
-    { id: "cancelada", descripcion: "cancelada" },
-    { id: "finalizada", descripcion: "finalizada" },
-  ]
+  const estadosOptions: Opt[] = useMemo(
+    () => [
+      {
+        id: "",
+        descripcion: t("planningOrdersIndex.filters.status.all"),
+      },
+      {
+        id: "pendiente",
+        descripcion: t("planningOrdersIndex.status.pendiente"),
+      },
+      {
+        id: "confirmada",
+        descripcion: t("planningOrdersIndex.status.confirmada"),
+      },
+      {
+        id: "cancelada",
+        descripcion: t("planningOrdersIndex.status.cancelada"),
+      },
+      {
+        id: "finalizada",
+        descripcion: t("planningOrdersIndex.status.finalizada"),
+      },
+    ],
+    [t],
+  )
 
-  const serviciosOptions: Opt[] = useMemo(() => [
-    { id: "", descripcion: "Todos los servicios" },
-    ...((servicios ?? []) as any[]).map((s: any) => ({
-      id: String(s.id),
-      descripcion: s.nombre ?? String(s.id),
-    })),
-  ], [servicios])
+  const serviciosOptions: Opt[] = useMemo(
+    () => [
+      {
+        id: "",
+        descripcion: t("planningOrdersIndex.filters.service.all"),
+      },
+      ...((servicios ?? []) as any[]).map((s: any) => ({
+        id: String(s.id),
+        descripcion: s.nombre ?? String(s.id),
+      })),
+    ],
+    [servicios, t],
+  )
 
   // ====== Helpers fecha/hora sobre fecha_creacion ======
   const toCreationTs = (o: any) => {
@@ -402,10 +499,15 @@ function OrdersListPage() {
     if (!raw) return { ts: 0, hhmm: "" }
     const s = String(raw)
     const norm = s.length > 24 ? s.slice(0, 23) : s
-    const t = Date.parse(norm)
-    const hhmm = (s.slice(11, 16) || "")
-    return { ts: Number.isNaN(t) ? 0 : t, hhmm }
+    const tNum = Date.parse(norm)
+    const hhmm = s.slice(11, 16) || ""
+    return { ts: Number.isNaN(tNum) ? 0 : tNum, hhmm }
   }
+
+  const statusLabel = (estado?: string | null) =>
+    estado
+      ? t(`planningOrdersIndex.status.${estado}`, capitalize(estado))
+      : ""
 
   // ====== Filtrado cliente-side ======
   const ordenesFiltradas = useMemo(() => {
@@ -414,18 +516,24 @@ function OrdersListPage() {
     const q = (applied.q || "").toLowerCase().trim()
     const estado = applied.estado
     const servicioId = applied.servicioId
-    const fromD = applied.fromDate ? new Date(`${applied.fromDate}T00:00:00`).getTime() : undefined
-    const toD = applied.toDate ? new Date(`${applied.toDate}T23:59:59`).getTime() : undefined
+    const fromD = applied.fromDate
+      ? new Date(`${applied.fromDate}T00:00:00`).getTime()
+      : undefined
+    const toD = applied.toDate
+      ? new Date(`${applied.toDate}T23:59:59`).getTime()
+      : undefined
 
     const keep = (o: any) => {
       // unificado: orden, cuenta (formateada), dirección
       if (q) {
-        //const idText = `#${String(o.id)}`
-        const codigoText = o.codigo
+        const codigoText = String(o.codigo ?? "").toLowerCase()
         const dirText = formatDireccion(o?.direccion).toLowerCase()
-        const { texto: cuentaText } = cuentaFacturacionNodeYTexto(o?.cliente ?? {})
+        const { texto: cuentaText } = cuentaFacturacionNodeYTexto(
+          o?.cliente ?? {},
+          t,
+        )
         const hay =
-          codigoText.toLowerCase().includes(q) ||
+          codigoText.includes(q) ||
           dirText.includes(q) ||
           cuentaText.toLowerCase().includes(q)
         if (!hay) return false
@@ -434,7 +542,9 @@ function OrdersListPage() {
       if (estado && o.estado !== estado) return false
 
       if (servicioId) {
-        const ids = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
+        const ids = (o.detalles ?? []).map((d: any) =>
+          String(d.servicio_id),
+        )
         if (!ids.includes(servicioId)) return false
       }
 
@@ -448,24 +558,38 @@ function OrdersListPage() {
     const out = list.filter(keep)
     out.sort((a, b) => toCreationTs(b).ts - toCreationTs(a).ts)
     return out
-  }, [ordenes, applied])
+  }, [ordenes, applied, t])
 
   const applyFilters = () => setApplied(draft)
-  const resetFilters = () => { setDraft(DEFAULT_FILTERS); setApplied(DEFAULT_FILTERS) }
+  const resetFilters = () => {
+    setDraft(DEFAULT_FILTERS)
+    setApplied(DEFAULT_FILTERS)
+  }
 
   return (
     <Container maxW="full" pb={6}>
       <HStack justify="space-between" mb={2}>
-        <Heading size="lg">Órdenes</Heading>
-        <Button size="sm" variant="ghost" onClick={() => setFiltersOpen(v => !v)}
+        <Heading size="lg">
+          {t("planningOrdersIndex.title")}
+        </Heading>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setFiltersOpen((v) => !v)}
         >
           <HStack gap={2}>
             <Icon as={filtersOpen ? FiEyeOff : FiEye} />
-            <span>{filtersOpen ? "Ocultar filtros" : "Mostrar filtros"}</span>
+            <span>
+              {filtersOpen
+                ? t("planningOrdersIndex.filters.toggle.hide")
+                : t("planningOrdersIndex.filters.toggle.show")}
+            </span>
           </HStack>
         </Button>
       </HStack>
-      <Text mb={4}>Busca, filtra y gestiona órdenes. Desde aquí puedes ir al detalle y solicitar asignación.</Text>
+      <Text mb={4}>
+        {t("planningOrdersIndex.description")}
+      </Text>
 
       <Box mb={4} borderWidth="1px" borderRadius="lg" p={3} bg="white">
         <OrdersFilterBar
@@ -486,63 +610,115 @@ function OrdersListPage() {
             navigate({
               to: "/$dominio/planning/orders/new",
               params: { dominio: dominio! },
-              search: { zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" },
+              search: {
+                zonaId: "",
+                servicioId: "",
+                opcionId: "",
+                fecha: "",
+                hora: "",
+              },
             })
           }
         >
           <HStack gap={2}>
             <Icon as={FiFilePlus} />
-            <span>Nueva Orden</span>
+            <span>{t("planningOrdersIndex.actions.newOrder")}</span>
           </HStack>
         </Button>
         <Button onClick={() => refetch()} loading={isFetching}>
           <HStack gap={2}>
             <Icon as={FiRefreshCcw} />
-            <span>Refrescar</span>
+            <span>{t("planningOrdersIndex.actions.refresh")}</span>
           </HStack>
         </Button>
       </HStack>
 
       {isLoading ? (
-        <Flex justify="center" py={10}><Spinner size="lg" /></Flex>
+        <Flex justify="center" py={10}>
+          <Spinner size="lg" />
+        </Flex>
       ) : error ? (
         <Box borderWidth="1px" p={4} borderRadius="lg" bg="red.50">
-          Error cargando órdenes.
+          {t("planningOrdersIndex.error.loading")}
         </Box>
       ) : (
         <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
           <Table.Root>
             <Table.Header>
               <Table.Row>
-                <Table.ColumnHeader>Orden</Table.ColumnHeader>
-                <Table.ColumnHeader>Cuenta de facturación</Table.ColumnHeader>
-                <Table.ColumnHeader>Dirección</Table.ColumnHeader>
-                <Table.ColumnHeader>Fecha/Hora creación</Table.ColumnHeader>
-                <Table.ColumnHeader>Servicios</Table.ColumnHeader>
-                <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                <Table.ColumnHeader textAlign="left">Acciones</Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("planningOrdersIndex.table.columns.order")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {
+                    t(
+                      "planningOrdersIndex.table.columns.billingAccount",
+                    )
+                  }
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("planningOrdersIndex.table.columns.address")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {
+                    t(
+                      "planningOrdersIndex.table.columns.creationDateTime",
+                    )
+                  }
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("planningOrdersIndex.table.columns.services")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("planningOrdersIndex.table.columns.status")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader textAlign="left">
+                  {t("planningOrdersIndex.table.columns.actions")}
+                </Table.ColumnHeader>
               </Table.Row>
             </Table.Header>
             <Table.Body>
               {ordenesFiltradas.map((o: any) => {
-                //const idShort = String(o.id).slice(-9)
                 const codigo = o.codigo
                 const fecha = o.fecha_creacion?.slice(0, 10)
                 const hora = o.fecha_creacion?.slice(11, 16) ?? ""
-                const serviciosIds = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
-                const { node: cuentaNode } = cuentaFacturacionNodeYTexto(o?.cliente ?? {})
+                const serviciosIds = (o.detalles ?? []).map((d: any) =>
+                  String(d.servicio_id),
+                )
+                const { node: cuentaNode } = cuentaFacturacionNodeYTexto(
+                  o?.cliente ?? {},
+                  t,
+                )
 
                 return (
-                  <Table.Row key={o.id} _hover={{ bg: "gray.50" }}>
-                    <Table.Cell><Text fontWeight="semibold" whiteSpace="nowrap">{codigo}</Text></Table.Cell>
+                  <Table.Row
+                    key={o.id}
+                    _hover={{ bg: "gray.50" }}
+                  >
+                    <Table.Cell>
+                      <Text
+                        fontWeight="semibold"
+                        whiteSpace="nowrap"
+                      >
+                        {codigo}
+                      </Text>
+                    </Table.Cell>
                     <Table.Cell>{cuentaNode}</Table.Cell>
-                    <Table.Cell>{formatDireccion(o?.direccion)}</Table.Cell>
-                    <Table.Cell>{fecha}{hora ? ` · ${hora}` : ""}</Table.Cell>
+                    <Table.Cell>
+                      {formatDireccion(o?.direccion)}
+                    </Table.Cell>
+                    <Table.Cell>
+                      {fecha}
+                      {hora ? ` · ${hora}` : ""}
+                    </Table.Cell>
                     <Table.Cell>
                       <HStack gap={2} wrap="wrap">
                         {serviciosIds.map((sid: string) => (
                           <Tag.Root key={sid} size="sm" variant="subtle">
-                              {((servicios ?? []) as any[]).find((s: any) => String(s.id) === sid)?.nombre ?? sid.slice(0, 6)}
+                            {((servicios ?? []) as any[]).find(
+                              (s: any) => String(s.id) === sid,
+                            )?.nombre ??
+                              sid.slice(0, 6)}
                           </Tag.Root>
                         ))}
                       </HStack>
@@ -564,7 +740,7 @@ function OrdersListPage() {
                         minW="100px"
                         textAlign="center"
                       >
-                        {capitalize(o.estado)}
+                        {statusLabel(o.estado)}
                       </Box>
                     </Table.Cell>
 
@@ -573,28 +749,47 @@ function OrdersListPage() {
                         <Button
                           size="sm"
                           variant="subtle"
-                          onClick={() => navigate({
-                            to: "/$dominio/planning/orders/$id",
-                            params: { dominio: dominio!, id: String(o.id) }
-                          })}
+                          onClick={() =>
+                            navigate({
+                              to: "/$dominio/planning/orders/$id",
+                              params: {
+                                dominio: dominio!,
+                                id: String(o.id),
+                              },
+                            })
+                          }
                         >
                           <HStack gap={2}>
                             <Icon as={FiEye} />
-                            <span>Ver</span>
+                            <span>
+                              {
+                                t(
+                                  "planningOrdersIndex.table.actions.view",
+                                )
+                              }
+                            </span>
                           </HStack>
                         </Button>
 
                         <Button
                           size="sm"
-                          onClick={() => navigate({
-                            to: "/$dominio/planning/new",
-                            params: { dominio: dominio! },
-                            search: { orderId: String(o.id) }
-                          })}
+                          onClick={() =>
+                            navigate({
+                              to: "/$dominio/planning/new",
+                              params: { dominio: dominio! },
+                              search: { orderId: String(o.id) },
+                            })
+                          }
                         >
                           <HStack gap={2}>
                             <Icon as={FiPlusCircle} />
-                            <span>Ejecutar</span>
+                            <span>
+                              {
+                                t(
+                                  "planningOrdersIndex.table.actions.execute",
+                                )
+                              }
+                            </span>
                           </HStack>
                         </Button>
                       </HStack>
@@ -605,7 +800,11 @@ function OrdersListPage() {
             </Table.Body>
           </Table.Root>
           {(ordenesFiltradas ?? []).length === 0 && (
-            <Box p={4}><Text color="gray.600">No hay órdenes.</Text></Box>
+            <Box p={4}>
+              <Text color="gray.600">
+                {t("planningOrdersIndex.table.empty")}
+              </Text>
+            </Box>
           )}
         </Box>
       )}

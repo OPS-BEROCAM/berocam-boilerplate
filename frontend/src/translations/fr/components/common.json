@@ -1,27 +1,45 @@
 {
   "sections": {
-    "options": "Options",
-    "operation": "Exploitation",
-    "administration": "Administration"
+    "operation": "Opérations",
+    "administration": "Administration",
+    "options": "Options"
   },
   "items": {
     "agent": "Agent IA",
     "dashboard": "Tableau de bord",
     "helpRequests": "Demandes d'aide",
-    "chatMonitor": "Moniteur de chat",
+    "chatMonitor": "Suivi du chat",
     "calendar": "Calendrier",
-    "orders": "Interventions",
-    "newOrder": "Nouvelle intervention",
+    "orders": "Commandes",
+    "newOrder": "Nouvelle commande",
     "availability": "Disponibilité",
-    "accesses": "Contrôle d'accès",
-    "fees": "Charges de copropriété",
+    "accesses": "Accès",
+    "fees": "Frais",
     "resources": "Ressources",
     "zonesSettings": "Zones et services",
     "users": "Gestion des utilisateurs",
     "profile": "Mon profil",
     "companySettings": "Paramètres de l'entreprise"
   },
-  "errors": {
-    "noDomain": "Domaine introuvable dans l’URL."
+  "buttons": {
+    "menu": "Menu",
+    "logout": "Se déconnecter"
+  },
+  "labels": {
+    "session": "Session : {{email}}"
+  },
+  "aria": {
+    "sidebarNav": "Menu latéral",
+    "openMenu": "Ouvrir le menu"
+  },
+  "tooltips": {
+    "expandMenu": "Développer le menu",
+    "collapseMenu": "Réduire le menu",
+    "logout": "Se déconnecter"
+  },
+  "error":{
+    "notFound": "Page non trouvée",
+    "notAvailable": "Option non disponible",
+    "goHome": "Aller à l'accueil"
   }
 }
