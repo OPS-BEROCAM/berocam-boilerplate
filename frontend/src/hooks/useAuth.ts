@@ -1,3 +1,4 @@
+// src/hooks/useAuth.ts
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useState, useTransition } from "react"
@@ -11,13 +12,7 @@ import type { ApiError } from "@/client/core/ApiError"
 import { handleError } from "@/utils"
 
 import { useDominio } from "@/hooks/useDominio"
-
 import i18n, { SUPPORTED_LANGS } from "@/i18n"
-type SupportedLang = (typeof SUPPORTED_LANGS)[number]
-
-/* ============================================================
-   🔐 Utilidades
-   ============================================================ */
 
 const isLoggedIn = () => localStorage.getItem("access_token") !== null
 
@@ -30,31 +25,7 @@ const isCliente2 = (): boolean => {
   return raw === "true"
 }
 
-/* Idioma efectivo a usar tras login */
-const resolveLang = (me?: UserPublic | null): SupportedLang => {
-  // 1) idioma guardado en usuario
-  const userLang = (me as any)?.language as SupportedLang | undefined
-  if (userLang && SUPPORTED_LANGS.includes(userLang)) return userLang
-
-  // 2) lo último guardado en localStorage (login anterior)
-  if (typeof window !== "undefined") {
-    const stored = window.localStorage.getItem("ui_lang") as
-      | SupportedLang
-      | null
-    if (stored && SUPPORTED_LANGS.includes(stored)) return stored
-  }
-
-  // 3) idioma del navegador
-  const navLang = (navigator.language || "").slice(0, 2) as SupportedLang
-  if (SUPPORTED_LANGS.includes(navLang)) return navLang
-
-  // 4) fallback
-  return "es"
-}
-
-/* ============================================================
-   🧠 Hook principal
-   ============================================================ */
+type SupportedLang = (typeof SUPPORTED_LANGS)[number]
 
 const useAuth = () => {
   const dominio = useDominio()
@@ -72,7 +43,7 @@ const useAuth = () => {
   const { data: user } = useQuery<UserPublic | null, Error>({
     queryKey: ["currentUser"],
     queryFn: UsersService.usersReadUserMe,
-    enabled: enabledMe, // lo activamos nosotros
+    enabled: enabledMe,
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -109,41 +80,88 @@ const useAuth = () => {
       password: data.password,
     })
     localStorage.setItem("access_token", response.access_token)
-    // enabledMe lo activamos después de poblar la caché
+    // No habilitamos aún enabledMe: primero cacheamos /me manualmente
   }
 
   const loginMutation = useMutation({
     mutationFn: login,
     onSuccess: async () => {
       try {
-        // 1) Trae /me y puebla la caché
-        const me = await queryClient.fetchQuery({
+        // 1) Traer /me y poblar la caché
+        let me = await queryClient.fetchQuery<UserPublic>({
           queryKey: ["currentUser"],
           queryFn: UsersService.usersReadUserMe,
         })
 
-        // 2) Marca si es cliente
-        const isClient = (me?.role_name ?? "").toLowerCase() === "cliente"
-        localStorage.setItem("rlc", isClient ? "true" : "false")
+        // Guardar si es cliente
+        localStorage.setItem(
+          "rlc",
+          (me?.role_name ?? "").toLowerCase() === "cliente" ? "true" : "false",
+        )
 
-        // 3) Idioma efectivo
-        const langToUse = resolveLang(me)
-        i18n.changeLanguage(langToUse)
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("ui_lang", langToUse)
+        // 2) Idioma desde servidor y desde localStorage (login público)
+        const langFromServer = (me as any)?.language as
+          | SupportedLang
+          | undefined
+
+        const storedLang =
+          (typeof window !== "undefined"
+            ? (window.localStorage.getItem("ui_lang") as SupportedLang | null)
+            : null) ?? null
+
+        const isValid = (lng: any): lng is SupportedLang =>
+          !!lng && SUPPORTED_LANGS.includes(lng)
+
+        let langToUse: SupportedLang = "es"
+
+        if (isValid(storedLang)) {
+          langToUse = storedLang
+
+          // Si difiere de lo que hay en BBDD, actualizamos el backend
+          if (!isValid(langFromServer) || langFromServer !== storedLang) {
+            try {
+              const updated = await UsersService.usersUpdateLanguageMe({
+                language: storedLang,
+              })
+
+              // Fusionar manteniendo dominio / role_name / full_name
+              me = {
+                ...me,
+                ...(updated as any),
+                dominio: me.dominio ?? (updated as any).dominio ?? undefined,
+                role_name:
+                  (updated as any).role_name ?? me.role_name ?? undefined,
+                full_name:
+                  (updated as any).full_name ?? me.full_name ?? undefined,
+              }
+
+              queryClient.setQueryData<UserPublic>(["currentUser"], me)
+            } catch (e) {
+              console.error("Error actualizando idioma en login:", e)
+            }
+          }
+        } else if (isValid(langFromServer)) {
+          // No hay preferencia en localStorage, usamos la de BBDD
+          langToUse = langFromServer
+        } else {
+          // Fallback final
+          langToUse = "es"
         }
 
-        // 4) Activa query /me en adelante
+        // 3) Aplicar idioma global de la UI
+        i18n.changeLanguage(langToUse)
+
+        // 4) Habilitamos /me por si en el futuro se necesita refetch automático
         setEnabledMe(true)
 
-        // 5) Navega usando SIEMPRE el dominio de la URL,
-        //    NO el dominio que venga (o no) desde /me
+        // 5) Navegación manteniendo el dominio de la URL
         if (dominio) {
-          startTransition(() => {
-            navigate({
-              to: isClient ? "/$dominio" : "/$dominio/planning/dashboard",
-              params: { dominio },
-            })
+          // cliente a raíz, resto a dashboard
+          const isClienteRole =
+            (me?.role_name ?? "").toLowerCase() === "cliente"
+          navigate({
+            to: isClienteRole ? "/$dominio/" : "/$dominio/planning/dashboard",
+            params: { dominio },
           })
         }
       } catch (err) {
@@ -162,9 +180,7 @@ const useAuth = () => {
   const logout = () => {
     localStorage.removeItem("access_token")
     localStorage.removeItem("rlc")
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem("ui_lang")
-    }
+    // NO tocamos ui_lang: preferencia de idioma para la próxima sesión
     queryClient.removeQueries({ queryKey: ["currentUser"] })
     queryClient.setQueryData(["currentUser"], null)
 
@@ -195,8 +211,5 @@ const useAuth = () => {
   }
 }
 
-/* ============================================================
-   🧩 Exports
-   ============================================================ */
 export { isLoggedIn, isCliente2 }
 export default useAuth
