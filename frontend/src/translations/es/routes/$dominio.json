@@ -4,6 +4,16 @@
     "loading": "Cargando...",
     "error": "Ha ocurrido un error inesperado"
   },
+  "login": {
+    "emailPlaceholder": "Dirección de correo electrónico",
+    "emailRequired": "Se requiere un correo electrónico",
+    "emailInvalid": "Introduzca un correo electrónico válido",
+    "passwordPlaceholder": "Contraseña",
+    "forgotPassword": "¿Ha olvidado su contraseña?",
+    "loginButton": "Iniciar sesión",
+    "noAccount": "¿No tiene cuenta?",
+    "signupHere": "Regístrese aquí"
+  },
   "menu": {
     "dashboard": "Dashboard",
     "orders": "Órdenes",

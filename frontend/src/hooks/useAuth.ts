@@ -12,9 +12,7 @@ import { handleError } from "@/utils"
 
 import { useDominio } from "@/hooks/useDominio"
 
-// 🔹 i18n para cambio de idioma tras login
 import i18n, { SUPPORTED_LANGS } from "@/i18n"
-
 type SupportedLang = (typeof SUPPORTED_LANGS)[number]
 
 /* ============================================================
@@ -32,11 +30,26 @@ const isCliente2 = (): boolean => {
   return raw === "true"
 }
 
-// Normaliza un string cualquiera a uno de los idiomas soportados (es/en/fr) o null
-function normalizeToSupportedLang(lang: string | null | undefined): SupportedLang | null {
-  if (!lang) return null
-  const short = lang.slice(0, 2).toLowerCase() as SupportedLang
-  return SUPPORTED_LANGS.includes(short) ? short : null
+/* Idioma efectivo a usar tras login */
+const resolveLang = (me?: UserPublic | null): SupportedLang => {
+  // 1) idioma guardado en usuario
+  const userLang = (me as any)?.language as SupportedLang | undefined
+  if (userLang && SUPPORTED_LANGS.includes(userLang)) return userLang
+
+  // 2) lo último guardado en localStorage (login anterior)
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("ui_lang") as
+      | SupportedLang
+      | null
+    if (stored && SUPPORTED_LANGS.includes(stored)) return stored
+  }
+
+  // 3) idioma del navegador
+  const navLang = (navigator.language || "").slice(0, 2) as SupportedLang
+  if (SUPPORTED_LANGS.includes(navLang)) return navLang
+
+  // 4) fallback
+  return "es"
 }
 
 /* ============================================================
@@ -96,7 +109,7 @@ const useAuth = () => {
       password: data.password,
     })
     localStorage.setItem("access_token", response.access_token)
-    // No habilitamos aún enabledMe: primero cacheamos /me manualmente
+    // enabledMe lo activamos después de poblar la caché
   }
 
   const loginMutation = useMutation({
@@ -104,29 +117,34 @@ const useAuth = () => {
     onSuccess: async () => {
       try {
         // 1) Trae /me y puebla la caché
-        const me = await queryClient.fetchQuery<UserPublic>({
+        const me = await queryClient.fetchQuery({
           queryKey: ["currentUser"],
           queryFn: UsersService.usersReadUserMe,
         })
 
-        // 2) Guardar flag de rol cliente en localStorage (lo que ya tenías)
-        localStorage.setItem(
-          "rlc",
-          (me?.role_name ?? "").toLowerCase() === "cliente" ? "true" : "false"
-        )
+        // 2) Marca si es cliente
+        const isClient = (me?.role_name ?? "").toLowerCase() === "cliente"
+        localStorage.setItem("rlc", isClient ? "true" : "false")
 
-        // 3) Autodetección de idioma según el usuario (NUEVO)
-        const langFromUser = normalizeToSupportedLang((me as any)?.language)
-        if (langFromUser) {
-          i18n.changeLanguage(langFromUser)
+        // 3) Idioma efectivo
+        const langToUse = resolveLang(me)
+        i18n.changeLanguage(langToUse)
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("ui_lang", langToUse)
         }
 
-        // 4) Opcional: a partir de ahora podemos habilitar /me "reactivo"
+        // 4) Activa query /me en adelante
         setEnabledMe(true)
 
-        // 5) Navegación: mantenemos tu comportamiento actual
+        // 5) Navega usando SIEMPRE el dominio de la URL,
+        //    NO el dominio que venga (o no) desde /me
         if (dominio) {
-          navigate({ to: "/$dominio/", params: { dominio } })
+          startTransition(() => {
+            navigate({
+              to: isClient ? "/$dominio" : "/$dominio/planning/dashboard",
+              params: { dominio },
+            })
+          })
         }
       } catch (err) {
         console.error("Error al obtener /me tras login:", err)
@@ -144,10 +162,12 @@ const useAuth = () => {
   const logout = () => {
     localStorage.removeItem("access_token")
     localStorage.removeItem("rlc")
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("ui_lang")
+    }
     queryClient.removeQueries({ queryKey: ["currentUser"] })
     queryClient.setQueryData(["currentUser"], null)
 
-    // Igual: diferir para salir fuera del tick y evitar suspender
     setTimeout(() => {
       startTransition(() => {
         setEnabledMe(false)

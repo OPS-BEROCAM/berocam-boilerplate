@@ -4,6 +4,16 @@
     "loading": "Chargement...",
     "error": "Une erreur inattendue s'est produite"
   },
+  "login": {
+    "emailPlaceholder": "Adresse e-mail",
+    "emailRequired": "L’e-mail est requis",
+    "emailInvalid": "Veuillez entrer un e-mail valide",
+    "passwordPlaceholder": "Mot de passe",
+    "forgotPassword": "Mot de passe oublié ?",
+    "loginButton": "Se connecter",
+    "noAccount": "Vous n’avez pas de compte ?",
+    "signupHere": "Inscrivez-vous ici"
+  },
   "menu": {
     "dashboard": "Tableau de bord",
     "orders": "Interventions",

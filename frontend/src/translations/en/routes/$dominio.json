@@ -4,6 +4,16 @@
     "loading": "Loading...",
     "error": "An unexpected error has occurred"
   },
+  "login": {
+    "emailPlaceholder": "Email address",
+    "emailRequired": "Email is required",
+    "emailInvalid": "Please enter a valid email",
+    "passwordPlaceholder": "Password",
+    "forgotPassword": "Forgot your password?",
+    "loginButton": "Log in",
+    "noAccount": "Don't have an account?",
+    "signupHere": "Sign up here"
+  },
   "menu": {
     "dashboard": "Dashboard",
     "orders": "Orders",

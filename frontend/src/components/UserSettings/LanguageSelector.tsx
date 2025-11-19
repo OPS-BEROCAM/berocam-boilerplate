@@ -1,5 +1,5 @@
 // src/components/settings/LanguageSelector.tsx
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useState } from "react"
 import { Box, Text, HStack, NativeSelect } from "@chakra-ui/react"
 import { useQueryClient, useMutation } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
@@ -18,82 +18,92 @@ const LANG_LABELS: Record<SupportedLang, string> = {
 }
 
 export const LanguageSelector: React.FC = () => {
-  const { t } = useTranslation("$dominio")
+  const { t, i18n: i18nextInstance } = useTranslation("settings")
   const queryClient = useQueryClient()
   const toast = useCustomToast()
 
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
 
-  const initialLang: SupportedLang = useMemo(() => {
-    // 1) idioma guardado en user (si lo tienes)
-    const userLang = (currentUser as any)?.language as SupportedLang | undefined
+  // Función para calcular el idioma "real" en cada momento
+  const computeLang = (): SupportedLang => {
+    // 1) Lo que venga del usuario (cuando el schema lo incluya)
+    const userLang = (currentUser as any)?.language as
+      | SupportedLang
+      | undefined
     if (userLang && SUPPORTED_LANGS.includes(userLang)) return userLang
 
-    // 2) idioma actual de i18next
-    const i18nLang = (i18n.language || "").slice(0, 2) as SupportedLang
+    // 2) Idioma actual de i18n (incluye lo elegido en el login)
+    const i18nLang = (i18nextInstance.language || "").slice(0, 2) as
+      | SupportedLang
     if (SUPPORTED_LANGS.includes(i18nLang)) return i18nLang
 
-    // 3) idioma del navegador
+    // 3) Lo último guardado en localStorage (por si acaso)
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem("ui_lang") as
+        | SupportedLang
+        | null
+      if (stored && SUPPORTED_LANGS.includes(stored)) return stored
+    }
+
+    // 4) Navegador
     const navLang = (navigator.language || "").slice(0, 2) as SupportedLang
     if (SUPPORTED_LANGS.includes(navLang)) return navLang
 
-    // 4) fallback
+    // 5) Fallback
     return "es"
-  }, [currentUser])
+  }
 
-  const [selectedLang, setSelectedLang] = useState<SupportedLang>(initialLang)
+  const [selectedLang, setSelectedLang] = useState<SupportedLang>(computeLang)
+
+  // 🔄 Mantener el selector sincronizado con i18n y con currentUser
+  useEffect(() => {
+    setSelectedLang(computeLang())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, i18nextInstance.language])
 
   const updateLanguageMutation = useMutation({
     mutationFn: (lang: SupportedLang) =>
-      UsersService.usersUpdateLanguageMe({
-        language: lang,
-      }),
-    // usamos la variable `lang` que hemos enviado, no nos fiamos de la respuesta
-    onSuccess: (_data, lang) => {
-      // Cambiar idioma en i18next y en el selector
-      i18n.changeLanguage(lang)
-      setSelectedLang(lang)
-
-      // Refrescar currentUser desde /users/me sin tocarlo a mano
-      queryClient.invalidateQueries({ queryKey: ["currentUser"] })
-
+      UsersService.usersUpdateLanguageMe({ language: lang }),
+    onSuccess: (updatedUser) => {
+      // Actualizamos la caché de currentUser con el usuario devuelto
+      queryClient.setQueryData(["currentUser"], updatedUser)
       toast.showSuccessToast(
-        t("profile.languageChanged", "Idioma actualizado correctamente")
+        t("profile.languageChanged", "Language updated successfully"),
       )
     },
     onError: () => {
-      // si falla, volvemos al idioma que tenía el usuario antes
-      const userLang = (currentUser as any)?.language as SupportedLang | undefined
-      if (userLang && SUPPORTED_LANGS.includes(userLang)) {
-        setSelectedLang(userLang)
-        i18n.changeLanguage(userLang)
-      }
-
       toast.showErrorToast(
         t(
           "profile.languageChangeError",
-          "No se ha podido actualizar el idioma. Inténtalo de nuevo."
-        )
+          "Error updating language. Please try again.",
+        ),
       )
     },
   })
 
   const handleChangeLanguage = (lang: SupportedLang) => {
-    // reflejamos inmediatamente la elección
     setSelectedLang(lang)
-    // y pedimos al backend que lo guarde
+
+    // Cambia idioma en i18n
+    i18n.changeLanguage(lang)
+
+    // Guárdalo también en localStorage para login anónimo
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("ui_lang", lang)
+    }
+
+    // Persiste en backend
     updateLanguageMutation.mutate(lang)
   }
 
   return (
     <Box>
       <Text mb={1} fontWeight="medium">
-        {t("profile.languageLabel", "Idioma de la interfaz")}
+        {t("profile.languageLabel", "Interface language")}
       </Text>
       <HStack align="flex-start">
         <Box flex="1">
-          {/* Chakra NativeSelect: Root admite `disabled` */}
-          <NativeSelect.Root disabled={updateLanguageMutation.isPending}>
+          <NativeSelect.Root>
             <NativeSelect.Field
               value={selectedLang}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
@@ -108,11 +118,10 @@ export const LanguageSelector: React.FC = () => {
             </NativeSelect.Field>
             <NativeSelect.Indicator />
           </NativeSelect.Root>
-
           <Text mt={1} fontSize="xs" color="gray.500">
             {t(
               "profile.languageHelp",
-              "Este idioma se aplicará a los textos de la interfaz."
+              "This language will be used for the interface texts.",
             )}
           </Text>
         </Box>

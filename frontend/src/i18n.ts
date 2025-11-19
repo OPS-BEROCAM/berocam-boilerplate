@@ -11,13 +11,24 @@ import en$dominio from "./translations/en/routes/$dominio.json"
 import fr$dominio from "./translations/fr/routes/$dominio.json"
 
 
-
 export const SUPPORTED_LANGS = ["es", "en", "fr"] as const
+export type SupportedLang = (typeof SUPPORTED_LANGS)[number]
+
+function getInitialLang(): SupportedLang {
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("ui_lang") as SupportedLang | null
+    if (stored && SUPPORTED_LANGS.includes(stored)) return stored
+
+    const nav = (window.navigator.language || "").slice(0, 2) as SupportedLang
+    if (SUPPORTED_LANGS.includes(nav)) return nav
+  }
+  return "es"
+}
 
 i18n
   .use(initReactI18next)
   .init({
-    lng: "es",
+    lng: getInitialLang(),
     fallbackLng: "es",
     supportedLngs: SUPPORTED_LANGS,
     resources: {
