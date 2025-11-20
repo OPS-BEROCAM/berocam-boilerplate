@@ -8,6 +8,7 @@ import i18n, { SUPPORTED_LANGS } from "@/i18n"
 import type { UserPublic } from "@/client"
 import { UsersService } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
+import { useEmpresaPublica } from "@/hooks/useEmpresaPublica"
 
 type SupportedLang = (typeof SUPPORTED_LANGS)[number]
 
@@ -21,29 +22,42 @@ export const LanguageSelector: React.FC = () => {
   const { t } = useTranslation("settings")
   const queryClient = useQueryClient()
   const toast = useCustomToast()
+  const { data: empresa } = useEmpresaPublica()
 
   const currentUser = queryClient.getQueryData<UserPublic | null>([
     "currentUser",
   ])
 
   const initialLang: SupportedLang = useMemo(() => {
-    // 1) idioma guardado en user (si existe)
+    // 1) idioma guardado en el propio usuario
     const userLang = (currentUser as any)?.language as
       | SupportedLang
       | undefined
     if (userLang && SUPPORTED_LANGS.includes(userLang)) return userLang
 
-    // 2) idioma actual de i18next
+    // 2) lo que haya en localStorage (ui_lang), si existe
+    let stored: string | null = null
+    if (typeof window !== "undefined") {
+      stored = window.localStorage.getItem("ui_lang")
+    }
+    const storedLang = stored?.slice(0, 2) as SupportedLang | undefined
+    if (storedLang && SUPPORTED_LANGS.includes(storedLang)) return storedLang
+
+    // 3) idioma por defecto de la empresa 
+    const empresaLang = empresa?.default_language as SupportedLang | undefined
+    if (empresaLang && SUPPORTED_LANGS.includes(empresaLang)) return empresaLang
+
+    // 4) idioma actual de i18next
     const i18nLang = (i18n.language || "").slice(0, 2) as SupportedLang
     if (SUPPORTED_LANGS.includes(i18nLang)) return i18nLang
 
-    // 3) navegador
+    // 5) navegador
     const navLang = (navigator.language || "").slice(0, 2) as SupportedLang
     if (SUPPORTED_LANGS.includes(navLang)) return navLang
 
-    // 4) fallback
+    // 6) fallback
     return "es"
-  }, [currentUser])
+  }, [currentUser, empresa])
 
   const [selectedLang, setSelectedLang] = useState<SupportedLang>(initialLang)
 

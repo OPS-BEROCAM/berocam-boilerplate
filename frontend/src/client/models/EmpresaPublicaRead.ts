@@ -7,5 +7,6 @@ export type EmpresaPublicaRead = {
     dominio: string;
     logo_url?: (string | null);
     color_primario?: (string | null);
+    default_language?: string;
 };
 

@@ -17,6 +17,7 @@ export type EmpresaOut = {
     facebook_access_token?: (string | null);
     instagram_account_id?: (string | null);
     instagram_access_token?: (string | null);
+    default_language?: string;
     id: string;
 };
 
