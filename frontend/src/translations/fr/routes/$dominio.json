@@ -391,5 +391,313 @@
       "person": "Personne",
       "company": "Entreprise"
     }
+  },
+  "planningOrdersId": {
+    "notFound": "Commande introuvable",
+    "header": {
+      "billingAccountLabel": "Compte de facturation :",
+      "addressLabel": "Adresse",
+      "responsibleLabel": "Responsable"
+    },
+    "status": {
+      "label": "Statut",
+      "pendiente": "En attente",
+      "confirmada": "Confirmée",
+      "reagendada": "Replanifiée",
+      "cancelada": "Annulée",
+      "finalizada": "Terminée"
+    },
+    "tabs": {
+      "assignment": "Affectation",
+      "services": "Services de la commande"
+    },
+    "headerActions": {
+      "confirm": "Confirmer",
+      "finish": "Terminer",
+      "assignResponsible": "Assigner un responsable",
+      "sendOperatorQr": "Envoyer le QR à l'opérateur",
+      "cancelOrder": "Annuler"
+    },
+    "assignmentPanel": {
+      "title": "Affectation",
+      "empty": "Il n'y a pas d'affectation.",
+      "requestAssignment": "Demander une affectation",
+      "tags": {
+        "date": "Date",
+        "time": "Heure",
+        "duration": "Durée",
+        "durationUnitMinutes": "min",
+        "status": "Statut",
+        "validation": "Validation"
+      },
+      "history": {
+        "date": "Date",
+        "time": "Heure",
+        "zone": "Zone",
+        "status": "Statut",
+        "actions": "Actions",
+        "edit": "Modifier",
+        "delete": "Supprimer"
+      },
+      "actions": {
+        "editCurrent": "Modifier",
+        "deleteCurrent": "Supprimer",
+        "createAnother": "Créer une autre affectation"
+      }
+    },
+    "servicesPanel": {
+      "title": "Services de la commande",
+      "addService": "Ajouter un service",
+      "table": {
+        "service": "Service",
+        "details": "Détails",
+        "quantity": "Quantité",
+        "unitPrice": "Prix unitaire",
+        "total": "Total",
+        "actions": "Actions",
+        "edit": "Modifier",
+        "delete": "Supprimer"
+      },
+      "optionLabelPrefix": "Option",
+      "optionInactiveSuffix": "· (inactif)",
+      "detailsPlaceholder": "Détails (m², pièces, BTU, etc.)",
+      "quantityAriaLabel": "Quantité",
+      "unitPriceAriaLabel": "Prix unitaire",
+      "unitPricePlaceholder": "Prix unitaire",
+      "totalPrefix": "Total :"
+    },
+    "dialogs": {
+      "addService": {
+        "title": "Ajouter un service",
+        "servicePlaceholder": "— Sélectionner —",
+        "noActiveServices": "Aucun service actif",
+        "optionPlaceholder": "— Sélectionner une option / un créneau —",
+        "optionInactiveSuffix": " · (inactif)",
+        "recurrenceText": "Répète (option) : tous les {{days}} jour(s)",
+        "detailsPlaceholder": "Détails (m², pièces, BTU, etc.)",
+        "quantityAriaLabel": "Quantité",
+        "unitPriceAriaLabel": "Prix unitaire",
+        "unitPricePlaceholder": "Prix unitaire",
+        "totalLabel": "Total :",
+        "cancel": "Annuler",
+        "add": "Ajouter"
+      },
+      "editService": {
+        "title": "Modifier le service",
+        "optionPlaceholder": "— Sélectionner une option / un créneau —",
+        "recurrenceText": "Répète (option) : tous les {{days}} jour(s)",
+        "detailsPlaceholder": "Détails (m², pièces, BTU, etc.)",
+        "unitPricePlaceholder": "Prix unitaire",
+        "totalLabel": "Total :",
+        "cancel": "Annuler",
+        "save": "Enregistrer"
+      },
+      "assignResponsible": {
+        "title": "Assigner un responsable",
+        "noResources": "Aucune ressource marquée comme personne. Créez-en une dans le module Ressources.",
+        "intro": "Sélectionnez la ressource qui sera responsable de cette commande. La commande sera mise à jour et le QR d'accès sera envoyé par WhatsApp au téléphone configuré.",
+        "placeholder": "— Sélectionner un responsable —",
+        "whatsAppPhoneLabel": "Téléphone WhatsApp :",
+        "cancel": "Annuler",
+        "saveAndSend": "Enregistrer et envoyer un WhatsApp"
+      },
+      "sendOperatorQr": {
+        "title": "Envoyer le QR à l'opérateur",
+        "intro": "Saisissez le numéro de téléphone de l'opérateur de terrain. Un message WhatsApp avec un lien lui sera envoyé pour qu'il puisse montrer le code QR d'accès au client.",
+        "phonePlaceholder": "Téléphone de l'opérateur",
+        "cancel": "Annuler",
+        "send": "Envoyer le QR à l'opérateur"
+      },
+      "conflict": {
+        "confirmTitle": "Conflit dans l'affectation",
+        "finishTitle": "Terminer avec conflit",
+        "intro": "L'affectation sélectionnée présente des conflits et n'est pas validée.",
+        "fallbackDescription": "La validation a renvoyé « conflit » (capacité, chevauchements ou restrictions horaires).",
+        "hint": "Vous pouvez annuler pour corriger l'affectation ou continuer quand même (elle sera envoyée avec ?forzar=true).",
+        "cancel": "Annuler",
+        "confirmAnyway": "Confirmer quand même",
+        "finishAnyway": "Terminer quand même"
+      }
+    },
+    "toasts": {
+      "serviceAdded": "Service ajouté",
+      "serviceAddError": "Impossible d'ajouter le service",
+      "serviceRemoved": "Service supprimé",
+      "serviceRemoveError": "Impossible de supprimer le service",
+      "assignmentConfirmed": "Affectation confirmée",
+      "assignmentConfirmError": "Impossible de confirmer l'affectation",
+      "assignmentResolved": "Affectation terminée",
+      "assignmentResolveError": "Impossible de terminer l'affectation",
+      "qrSent": "QR envoyé à l'opérateur",
+      "qrSendPartialError": "Lien généré mais l'envoi WhatsApp a échoué",
+      "qrSendError": "Erreur inattendue lors de l'envoi du QR à l'opérateur",
+      "stateUpdated": "Statut mis à jour",
+      "stateUpdateError": "Impossible de changer le statut",
+      "assignmentDeleted": "Affectation supprimée",
+      "assignmentDeleteError": "Impossible de supprimer l'affectation",
+      "lineUpdated": "Ligne mise à jour",
+      "lineUpdateError": "Impossible de mettre à jour la ligne",
+      "responsibleAssignPartialError": "Le responsable a été assigné, mais l'envoi WhatsApp a échoué.",
+      "responsibleAssigned": "Responsable assigné et notifié.",
+      "responsibleAssignError": "Erreur inattendue lors de l'assignation du responsable"
+    }
+  },
+  "planningOrdersNew": {
+    "title": "Nouvelle commande",
+    "subtitle": "Utilisateur → Compte de facturation → Adresse → Services → Agenda.",
+    "tabs": {
+      "user": "Utilisateur",
+      "billing": "Compte de facturation",
+      "address": "Adresse",
+      "services": "Services",
+      "agenda": "Agenda"
+    },
+    "searchableSelect": {
+      "placeholder": "— Sélectionner —",
+      "searchPlaceholder": "Rechercher...",
+      "empty": "Aucun résultat",
+      "clear": "Effacer",
+      "done": "Terminé"
+    },
+    "stepUser": {
+      "title": "Sélectionner un utilisateur",
+      "clear": "Effacer",
+      "error403": "Vous n'avez pas l'autorisation de lister les utilisateurs.",
+      "errorGeneric": "Erreur lors du chargement des utilisateurs."
+    },
+    "stepBilling": {
+      "requiresUser": "Sélectionnez d'abord un utilisateur.",
+      "title": "Compte de facturation de l'utilisateur",
+      "placeholder": "— Sélectionner —",
+      "clear": "Effacer",
+      "newBilling": "Nouveau compte de facturation…",
+      "emptyText": "Cet utilisateur n'a pas encore de comptes de facturation associés."
+    },
+    "stepAddress": {
+      "requiresClient": "Sélectionnez d'abord un client.",
+      "titleSelect": "Sélectionner une adresse",
+      "placeholder": "— Sélectionner —",
+      "clear": "Effacer",
+      "titleCreate": "…ou créer une adresse",
+      "inputs": {
+        "label": "Libellé (Maison, Bureau…)",
+        "street": "Rue",
+        "number": "N° *",
+        "postalCode": "Code postal",
+        "city": "Ville",
+        "province": "Province"
+      },
+      "createButton": "Créer",
+      "successCreated": "Adresse créée",
+      "errors": {
+        "numberNaN": "Le numéro de rue doit être numérique",
+        "createFailed": "Impossible de créer l'adresse"
+      }
+    },
+    "servicesStep": {
+      "title": "Ajouter des services",
+      "preloaded": {
+        "titleWithOption": "Service et option préchargés",
+        "titleNoOption": "Service préchargé",
+        "descriptionWithOption": "Vérifiez les Détails, la Quantité et le Prix unitaire puis cliquez sur Ajouter.",
+        "descriptionNoOption": "Le service est préchargé. Si ce service possède des options/tranches, sélectionnez-en une avant d'ajouter.",
+        "understood": "Compris"
+      },
+      "table": {
+        "headers": {
+          "service": "Service",
+          "details": "Détails",
+          "quantity": "Quantité",
+          "unitPrice": "Unitaire",
+          "total": "Total",
+          "actions": ""
+        },
+        "edit": "Modifier",
+        "delete": "Supprimer"
+      },
+      "line": {
+        "optionPrefix": "Option :",
+        "noDescription": "—"
+      }
+    },
+    "agendaStep": {
+      "title": "Agenda",
+      "description": "Sélectionnez une zone, un service de base (pour la disponibilité), une date et une heure.",
+      "fields": {
+        "zone": "Zone",
+        "baseService": "Service de base (pour la disponibilité)",
+        "date": "Date",
+        "time": "Heure"
+      },
+      "selects": {
+        "selectZone": "Sélectionnez une zone",
+        "selectBaseService": "Sélectionnez un service de base",
+        "selectHour": "Sélectionnez une heure"
+      },
+      "baseServiceInfo": {
+        "selectedOptionPrefix": "Option sélectionnée :",
+        "durationPrefix": "Durée :",
+        "durationUnitMinutes": "min",
+        "quantityPrefixShort": "Qté :",
+        "optionRepeat": "Répète (option) : tous les {{days}} jour(s)"
+      },
+      "closedDay": {
+        "title": "Jour non disponible",
+        "description": "{{reason}}. Modifiez la date ou sélectionnez une autre zone.",
+        "saturdayNotEnabled": "Samedi non disponible dans cette zone",
+        "sundayNotEnabled": "Dimanche non disponible dans cette zone",
+        "holidayNotEnabled": "Jour férié non disponible dans cette zone"
+      }
+    },
+    "lineaPicker": {
+      "placeholders": {
+        "selectService": "— Sélectionner un service —",
+        "selectOption": "— Sélectionner une option/tranche —",
+        "details": "Détails (m², pièces, BTU, etc.)",
+        "unitPrice": "Prix unitaire"
+      },
+      "hints": {
+        "selectOptionRequired": "Sélectionnez une tranche/option pour pouvoir ajouter le service."
+      },
+      "inputs": {
+        "quantityAria": "Quantité",
+        "unitPriceAria": "Prix unitaire"
+      },
+      "labels": {
+        "total": "Total :",
+        "add": "Ajouter"
+      }
+    },
+    "footer": {
+      "cancel": "Annuler",
+      "createOrder": "Créer la commande"
+    },
+    "toasts": {
+      "orderCreated": "Commande créée",
+      "orderCreateError": "Impossible de créer la commande",
+      "assignmentConflict": "Conflit d'attribution. Modifiez la zone/la date/l'heure."
+    },
+    "dialogs": {
+      "creatingOrder": {
+        "title": "Création de la commande…",
+        "descriptionSimple": "Traitement de la création…",
+        "descriptionWithRecurrence": "Traitement de la création et configuration des répétitions…"
+      },
+      "editLine": {
+        "title": "Modifier le service",
+        "detailsPlaceholder": "Détails",
+        "quantityAria": "Quantité",
+        "unitPricePlaceholder": "Prix unitaire",
+        "unitPriceAria": "Prix unitaire",
+        "totalLabel": "Total :",
+        "cancel": "Annuler",
+        "save": "Enregistrer"
+      }
+    },
+    "recurrence": {
+      "serviceBase": "Répète : tous les {{days}} jour(s)",
+      "serviceWithEnd": "Répète : tous les {{days}} jour(s) · sera étendu jusqu'au {{endDate}}",
+      "option": "Répète : tous les {{days}} jour(s)"
+    }
   }
 }

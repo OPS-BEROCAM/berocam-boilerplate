@@ -393,153 +393,311 @@
     }
   },
   "planningOrdersId": {
-  "notFound": "Order not found",
-  "header": {
-    "billingAccountLabel": "Billing account:",
-    "addressLabel": "Address",
-    "responsibleLabel": "Person in charge"
-  },
-  "status": {
-    "label": "Status",
-    "pendiente": "Pending",
-    "confirmada": "Confirmed",
-    "reagendada": "Rescheduled",
-    "cancelada": "Cancelled",
-    "finalizada": "Completed"
-  },
-  "tabs": {
-    "assignment": "Assignment",
-    "services": "Order services"
-  },
-  "headerActions": {
-    "confirm": "Confirm",
-    "finish": "Finish",
-    "assignResponsible": "Assign responsible",
-    "sendOperatorQr": "Send QR to operator",
-    "cancelOrder": "Cancel"
-  },
-  "assignmentPanel": {
-    "title": "Assignment",
-    "empty": "There is no assignment.",
-    "requestAssignment": "Request assignment",
-    "tags": {
-      "date": "Date",
-      "time": "Time",
-      "duration": "Duration",
-      "durationUnitMinutes": "min",
-      "status": "Status",
-      "validation": "Validation"
+    "notFound": "Order not found",
+    "header": {
+      "billingAccountLabel": "Billing account:",
+      "addressLabel": "Address",
+      "responsibleLabel": "Person in charge"
     },
-    "history": {
-      "date": "Date",
-      "time": "Time",
-      "zone": "Zone",
-      "status": "Status",
-      "actions": "Actions",
-      "edit": "Edit",
-      "delete": "Delete"
+    "status": {
+      "label": "Status",
+      "pendiente": "Pending",
+      "confirmada": "Confirmed",
+      "reagendada": "Rescheduled",
+      "cancelada": "Cancelled",
+      "finalizada": "Completed"
     },
-    "actions": {
-      "editCurrent": "Edit",
-      "deleteCurrent": "Delete",
-      "createAnother": "Create another assignment"
-    }
-  },
-  "servicesPanel": {
-    "title": "Order services",
-    "addService": "Add service",
-    "table": {
-      "service": "Service",
-      "details": "Details",
-      "quantity": "Quantity",
-      "unitPrice": "Unit price",
-      "total": "Total",
-      "actions": "Actions",
-      "edit": "Edit",
-      "delete": "Delete"
+    "tabs": {
+      "assignment": "Assignment",
+      "services": "Order services"
     },
-    "optionLabelPrefix": "Option",
-    "optionInactiveSuffix": "· (inactive)",
-    "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
-    "quantityAriaLabel": "Quantity",
-    "unitPriceAriaLabel": "Unit price",
-    "unitPricePlaceholder": "Unit price",
-    "totalPrefix": "Total:"
-  },
-  "dialogs": {
-    "addService": {
-      "title": "Add service",
-      "servicePlaceholder": "— Select —",
-      "noActiveServices": "There are no active services",
-      "optionPlaceholder": "— Select option/time slot —",
-      "optionInactiveSuffix": " · (inactive)",
-      "recurrenceText": "Repeats (option): every {{days}} day(s)",
+    "headerActions": {
+      "confirm": "Confirm",
+      "finish": "Finish",
+      "assignResponsible": "Assign responsible",
+      "sendOperatorQr": "Send QR to operator",
+      "cancelOrder": "Cancel"
+    },
+    "assignmentPanel": {
+      "title": "Assignment",
+      "empty": "There is no assignment.",
+      "requestAssignment": "Request assignment",
+      "tags": {
+        "date": "Date",
+        "time": "Time",
+        "duration": "Duration",
+        "durationUnitMinutes": "min",
+        "status": "Status",
+        "validation": "Validation"
+      },
+      "history": {
+        "date": "Date",
+        "time": "Time",
+        "zone": "Zone",
+        "status": "Status",
+        "actions": "Actions",
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "actions": {
+        "editCurrent": "Edit",
+        "deleteCurrent": "Delete",
+        "createAnother": "Create another assignment"
+      }
+    },
+    "servicesPanel": {
+      "title": "Order services",
+      "addService": "Add service",
+      "table": {
+        "service": "Service",
+        "details": "Details",
+        "quantity": "Quantity",
+        "unitPrice": "Unit price",
+        "total": "Total",
+        "actions": "Actions",
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "optionLabelPrefix": "Option",
+      "optionInactiveSuffix": "· (inactive)",
       "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
       "quantityAriaLabel": "Quantity",
       "unitPriceAriaLabel": "Unit price",
       "unitPricePlaceholder": "Unit price",
-      "totalLabel": "Total:",
-      "cancel": "Cancel",
-      "add": "Add"
+      "totalPrefix": "Total:"
     },
-    "editService": {
-      "title": "Edit service",
-      "optionPlaceholder": "— Select option/time slot —",
-      "recurrenceText": "Repeats (option): every {{days}} day(s)",
-      "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
-      "unitPricePlaceholder": "Unit price",
-      "totalLabel": "Total:",
-      "cancel": "Cancel",
-      "save": "Save"
+    "dialogs": {
+      "addService": {
+        "title": "Add service",
+        "servicePlaceholder": "— Select —",
+        "noActiveServices": "There are no active services",
+        "optionPlaceholder": "— Select option/time slot —",
+        "optionInactiveSuffix": " · (inactive)",
+        "recurrenceText": "Repeats (option): every {{days}} day(s)",
+        "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
+        "quantityAriaLabel": "Quantity",
+        "unitPriceAriaLabel": "Unit price",
+        "unitPricePlaceholder": "Unit price",
+        "totalLabel": "Total:",
+        "cancel": "Cancel",
+        "add": "Add"
+      },
+      "editService": {
+        "title": "Edit service",
+        "optionPlaceholder": "— Select option/time slot —",
+        "recurrenceText": "Repeats (option): every {{days}} day(s)",
+        "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
+        "unitPricePlaceholder": "Unit price",
+        "totalLabel": "Total:",
+        "cancel": "Cancel",
+        "save": "Save"
+      },
+      "assignResponsible": {
+        "title": "Assign responsible",
+        "noResources": "There are no resources marked as a person. Create one in the Resources module.",
+        "intro": "Select the resource that will be responsible for this order. The order will be updated and the access QR will be sent by WhatsApp to the configured phone.",
+        "placeholder": "— Select responsible —",
+        "whatsAppPhoneLabel": "WhatsApp phone:",
+        "cancel": "Cancel",
+        "saveAndSend": "Save and send WhatsApp"
+      },
+      "sendOperatorQr": {
+        "title": "Send QR to operator",
+        "intro": "Enter the field operator's phone number. A WhatsApp message will be sent with a link so they can show the access QR code to the customer.",
+        "phonePlaceholder": "Operator phone number",
+        "cancel": "Cancel",
+        "send": "Send QR to operator"
+      },
+      "conflict": {
+        "confirmTitle": "Assignment conflict",
+        "finishTitle": "Finish with conflict",
+        "intro": "The selected assignment has conflicts and is not validated.",
+        "fallbackDescription": "Validation returned “conflict” (capacity, overlaps or schedule restrictions).",
+        "hint": "You can cancel to fix the assignment or continue anyway (it will be sent with ?force=true).",
+        "cancel": "Cancel",
+        "confirmAnyway": "Confirm anyway",
+        "finishAnyway": "Finish anyway"
+      }
     },
-    "assignResponsible": {
-      "title": "Assign responsible",
-      "noResources": "There are no resources marked as a person. Create one in the Resources module.",
-      "intro": "Select the resource that will be responsible for this order. The order will be updated and the access QR will be sent by WhatsApp to the configured phone.",
-      "placeholder": "— Select responsible —",
-      "whatsAppPhoneLabel": "WhatsApp phone:",
-      "cancel": "Cancel",
-      "saveAndSend": "Save and send WhatsApp"
-    },
-    "sendOperatorQr": {
-      "title": "Send QR to operator",
-      "intro": "Enter the field operator's phone number. A WhatsApp message will be sent with a link so they can show the access QR code to the customer.",
-      "phonePlaceholder": "Operator phone number",
-      "cancel": "Cancel",
-      "send": "Send QR to operator"
-    },
-    "conflict": {
-      "confirmTitle": "Assignment conflict",
-      "finishTitle": "Finish with conflict",
-      "intro": "The selected assignment has conflicts and is not validated.",
-      "fallbackDescription": "Validation returned “conflict” (capacity, overlaps or schedule restrictions).",
-      "hint": "You can cancel to fix the assignment or continue anyway (it will be sent with ?force=true).",
-      "cancel": "Cancel",
-      "confirmAnyway": "Confirm anyway",
-      "finishAnyway": "Finish anyway"
+    "toasts": {
+      "serviceAdded": "Service added",
+      "serviceAddError": "Could not add service",
+      "serviceRemoved": "Service removed",
+      "serviceRemoveError": "Could not remove service",
+      "assignmentConfirmed": "Assignment confirmed",
+      "assignmentConfirmError": "Could not confirm assignment",
+      "assignmentResolved": "Assignment completed",
+      "assignmentResolveError": "Could not complete assignment",
+      "qrSent": "QR sent to operator",
+      "qrSendPartialError": "Link generated but WhatsApp sending failed",
+      "qrSendError": "Unexpected error when sending QR to operator",
+      "stateUpdated": "Status updated",
+      "stateUpdateError": "Could not change status",
+      "assignmentDeleted": "Assignment deleted",
+      "assignmentDeleteError": "Could not delete assignment",
+      "lineUpdated": "Line updated",
+      "lineUpdateError": "Could not update line",
+      "responsibleAssignPartialError": "Responsible was assigned but WhatsApp sending failed.",
+      "responsibleAssigned": "Responsible assigned and notified.",
+      "responsibleAssignError": "Unexpected error when assigning responsible"
     }
   },
-  "toasts": {
-    "serviceAdded": "Service added",
-    "serviceAddError": "Could not add service",
-    "serviceRemoved": "Service removed",
-    "serviceRemoveError": "Could not remove service",
-    "assignmentConfirmed": "Assignment confirmed",
-    "assignmentConfirmError": "Could not confirm assignment",
-    "assignmentResolved": "Assignment completed",
-    "assignmentResolveError": "Could not complete assignment",
-    "qrSent": "QR sent to operator",
-    "qrSendPartialError": "Link generated but WhatsApp sending failed",
-    "qrSendError": "Unexpected error when sending QR to operator",
-    "stateUpdated": "Status updated",
-    "stateUpdateError": "Could not change status",
-    "assignmentDeleted": "Assignment deleted",
-    "assignmentDeleteError": "Could not delete assignment",
-    "lineUpdated": "Line updated",
-    "lineUpdateError": "Could not update line",
-    "responsibleAssignPartialError": "Responsible was assigned but WhatsApp sending failed.",
-    "responsibleAssigned": "Responsible assigned and notified.",
-    "responsibleAssignError": "Unexpected error when assigning responsible"
+  "planningOrdersNew": {
+    "title": "New order",
+    "subtitle": "User → Billing account → Address → Services → Agenda.",
+    "tabs": {
+      "user": "User",
+      "billing": "Billing account",
+      "address": "Address",
+      "services": "Services",
+      "agenda": "Agenda"
+    },
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search...",
+      "empty": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "stepUser": {
+      "title": "Select user",
+      "clear": "Clear",
+      "error403": "You do not have permission to list users.",
+      "errorGeneric": "Error loading users."
+    },
+    "stepBilling": {
+      "requiresUser": "Select a user first.",
+      "title": "User billing account",
+      "placeholder": "— Select —",
+      "clear": "Clear",
+      "newBilling": "New billing account…",
+      "emptyText": "This user has no billing accounts associated yet."
+    },
+    "stepAddress": {
+      "requiresClient": "Select a customer first.",
+      "titleSelect": "Select address",
+      "placeholder": "— Select —",
+      "clear": "Clear",
+      "titleCreate": "…or create address",
+      "inputs": {
+        "label": "Label (Home, Office…)",
+        "street": "Street",
+        "number": "No. *",
+        "postalCode": "Postcode",
+        "city": "City",
+        "province": "Province"
+      },
+      "createButton": "Create",
+      "successCreated": "Address created",
+      "errors": {
+        "numberNaN": "Street number must be numeric",
+        "createFailed": "Could not create address"
+      }
+    },
+    "servicesStep": {
+      "title": "Add services",
+      "preloaded": {
+        "titleWithOption": "Service and option preloaded",
+        "titleNoOption": "Service preloaded",
+        "descriptionWithOption": "Review Details, Quantity and Unit price and click Add.",
+        "descriptionNoOption": "The service comes preloaded. If this service has options/tiers, select one before adding.",
+        "understood": "Got it"
+      },
+      "table": {
+        "headers": {
+          "service": "Service",
+          "details": "Details",
+          "quantity": "Quantity",
+          "unitPrice": "Unit price",
+          "total": "Total",
+          "actions": ""
+        },
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "line": {
+        "optionPrefix": "Option:",
+        "noDescription": "—"
+      }
+    },
+    "agendaStep": {
+      "title": "Agenda",
+      "description": "Select zone, base service (for availability), date and time.",
+      "fields": {
+        "zone": "Zone",
+        "baseService": "Base service (for availability)",
+        "date": "Date",
+        "time": "Time"
+      },
+      "selects": {
+        "selectZone": "Select a zone",
+        "selectBaseService": "Select base service",
+        "selectHour": "Select a time"
+      },
+      "baseServiceInfo": {
+        "selectedOptionPrefix": "Selected option:",
+        "durationPrefix": "Duration:",
+        "durationUnitMinutes": "min",
+        "quantityPrefixShort": "Qty:",
+        "optionRepeat": "Repeats (option): every {{days}} day(s)"
+      },
+      "closedDay": {
+        "title": "Non-working day",
+        "description": "{{reason}}. Change the date or select another zone.",
+        "saturdayNotEnabled": "Saturday not enabled in this zone",
+        "sundayNotEnabled": "Sunday not enabled in this zone",
+        "holidayNotEnabled": "Holiday not enabled in this zone"
+      }
+    },
+    "lineaPicker": {
+      "placeholders": {
+        "selectService": "— Select service —",
+        "selectOption": "— Select option/tier —",
+        "details": "Details (m², rooms, BTU, etc.)",
+        "unitPrice": "Unit price"
+      },
+      "hints": {
+        "selectOptionRequired": "Select a tier/option to be able to add the service."
+      },
+      "inputs": {
+        "quantityAria": "Quantity",
+        "unitPriceAria": "Unit price"
+      },
+      "labels": {
+        "total": "Total:",
+        "add": "Add"
+      }
+    },
+    "footer": {
+      "cancel": "Cancel",
+      "createOrder": "Create order"
+    },
+    "toasts": {
+      "orderCreated": "Order created",
+      "orderCreateError": "Could not create order",
+      "assignmentConflict": "Assignment conflict. Change zone/date/time."
+    },
+    "dialogs": {
+      "creatingOrder": {
+        "title": "Creating order…",
+        "descriptionSimple": "Processing creation…",
+        "descriptionWithRecurrence": "Processing creation and setting up recurrences…"
+      },
+      "editLine": {
+        "title": "Edit service",
+        "detailsPlaceholder": "Details",
+        "quantityAria": "Quantity",
+        "unitPricePlaceholder": "Unit price",
+        "unitPriceAria": "Unit price",
+        "totalLabel": "Total:",
+        "cancel": "Cancel",
+        "save": "Save"
+      }
+    },
+    "recurrence": {
+      "serviceBase": "Repeats: every {{days}} day(s)",
+      "serviceWithEnd": "Repeats: every {{days}} day(s) · will expand until {{endDate}}",
+      "option": "Repeats: every {{days}} day(s)"
+    }
   }
-}
 }
