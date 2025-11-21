@@ -19,7 +19,7 @@ const LANG_LABELS: Record<SupportedLang, string> = {
 }
 
 export const LanguageSelector: React.FC = () => {
-  const { t } = useTranslation("settings")
+  const { t } = useTranslation("$dominio")
   const queryClient = useQueryClient()
   const toast = useCustomToast()
   const { data: empresa } = useEmpresaPublica()

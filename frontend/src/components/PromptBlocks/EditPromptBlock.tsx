@@ -35,6 +35,7 @@ import type { ApiError } from "@/client/core/ApiError"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 import PromptBlockVersions from "@/components/PromptBlocks/PromptBlockVersions"
+import { useTranslation } from "react-i18next"
 
 interface EditPromptBlockProps {
   block: PromptBlockOut
@@ -48,16 +49,9 @@ type FormValues = {
   is_active: boolean
 }
 
-const KIND_LABELS: Record<string, string> = {
-  system_core: "System Core",
-  style: "Style",
-  tactical: "Tactical",
-  service_catalog: "Service Catalog",
-  tools_catalog: "Tools Catalog",
-  system_extra: "System Extra",
-}
-
 const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
+  const { t } = useTranslation("promptBlocks")
+
   const [isOpen, setIsOpen] = useState(false)
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
@@ -99,7 +93,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
     mutationFn: (payload: PromptBlockUpdate) =>
       PromptBlocksService.promptBlocksUpdatePromptBlock(block.id, payload),
     onSuccess: () => {
-      showSuccessToast("Bloque de prompt actualizado correctamente.")
+      showSuccessToast(t("promptBlocks.edit.toast.updated"))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -119,10 +113,10 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
     mutationFn: (payload: PromptBlockNewVersionRequest) =>
       PromptBlocksService.promptBlocksCreateNewVersionFromPrompt(
         block.id,
-        payload
+        payload,
       ),
     onSuccess: () => {
-      showSuccessToast("Nueva versión creada correctamente.")
+      showSuccessToast(t("promptBlocks.edit.toast.newVersion"))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -132,7 +126,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
           block.locale ?? "",
         ],
       })
-      // No cierro el modal: así puedes seguir viendo/ajustando
+      // no cerramos el modal: puedes seguir ajustando
     },
     onError: (err: ApiError) => handleError(err),
   })
@@ -154,7 +148,6 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
       content: values.content,
       version_name: values.version_name.trim() || null,
       version_comment: values.version_comment.trim() || null,
-      // Si marcas "activo", esta nueva versión se activa
       activate: values.is_active ?? false,
     }
     newVersionMutation.mutate(payload)
@@ -163,7 +156,9 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
   const contentValue = watch("content") ?? ""
   const canSave = !isSubmitting && contentValue.trim().length > 0
 
-  const kindLabel = KIND_LABELS[block.kind] ?? block.kind
+  const kindLabel = t(`promptBlocks.kind.${block.kind}`, {
+    defaultValue: block.kind,
+  })
 
   return (
     <DialogRoot
@@ -180,10 +175,10 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
       >
         <HStack gap={1}>
           <FaEdit fontSize="14px" />
-          <Text>Editar</Text>
+          <Text>{t("promptBlocks.edit.trigger.button")}</Text>
           {block.is_active && (
             <Badge colorPalette="green" variant="subtle">
-              activo
+              {t("promptBlocks.edit.trigger.badgeActive")}
             </Badge>
           )}
         </HStack>
@@ -195,7 +190,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
         h="90vh"
         display="flex"
         flexDirection="column"
-        overflow="hidden" // evitamos scroll externo
+        overflow="hidden"
       >
         <form
           onSubmit={handleSubmit(onSubmit)}
@@ -206,28 +201,32 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
             <HStack justify="space-between" align="flex-start">
               <Box>
                 <DialogTitle>
-                  Editar bloque de prompt – {kindLabel}{" "}
+                  {t("promptBlocks.edit.header.title", {
+                    kind: kindLabel,
+                  })}{" "}
                   {block.locale ? `(${block.locale})` : ""}
                 </DialogTitle>
                 <Text fontSize="sm" color="gray.600">
-                  Versión actual: v{block.version ?? "?"}
+                  {t("promptBlocks.edit.header.currentVersion", {
+                    version: block.version ?? "?",
+                  })}
                 </Text>
               </Box>
-              {/* Historial / gestión de versiones (incluido crear nueva desde ahí) */}
+              {/* Historial / gestión de versiones */}
               <PromptBlockVersions block={block} />
             </HStack>
           </DialogHeader>
 
           <DialogBody
             flex="1"
-            overflow="hidden" // sin scroll aquí; solo en el contenido
+            overflow="hidden"
             display="flex"
             flexDirection="column"
           >
             <VStack align="stretch" gap={4} flex="1" minH={0}>
-              {/* Fila 1: Kind (select cerrado, no editable) + Locale + Activo */}
+              {/* Fila 1: Kind (no editable) + Locale + Activo */}
               <HStack gap={3} align="flex-end">
-                <Field label="Kind">
+                <Field label={t("promptBlocks.edit.fields.kind")}>
                   <select
                     value={block.kind}
                     disabled
@@ -240,18 +239,35 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
                       backgroundColor: "var(--chakra-colors-gray-100)",
                     }}
                   >
-                    <option value="system_core">System Core</option>
-                    <option value="style">Style</option>
-                    <option value="tactical">Tactical</option>
-                    <option value="service_catalog">Service Catalog</option>
-                    <option value="tools_catalog">Tools Catalog</option>
-                    <option value="system_extra">System Extra</option>
+                    <option value="system_core">
+                      {t("promptBlocks.kind.system_core")}
+                    </option>
+                    <option value="style">
+                      {t("promptBlocks.kind.style")}
+                    </option>
+                    <option value="tactical">
+                      {t("promptBlocks.kind.tactical")}
+                    </option>
+                    <option value="service_catalog">
+                      {t("promptBlocks.kind.service_catalog")}
+                    </option>
+                    <option value="tools_catalog">
+                      {t("promptBlocks.kind.tools_catalog")}
+                    </option>
+                    <option value="system_extra">
+                      {t("promptBlocks.kind.system_extra")}
+                    </option>
                   </select>
                 </Field>
 
-                <Field label="Locale" invalid={!!errors.locale}>
+                <Field
+                  label={t("promptBlocks.edit.fields.locale")}
+                  invalid={!!errors.locale}
+                >
                   <Input
-                    placeholder="es-DO, es, en-US..."
+                    placeholder={t(
+                      "promptBlocks.edit.fields.localePlaceholder",
+                    )}
                     {...register("locale")}
                   />
                 </Field>
@@ -267,43 +283,50 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
                           field.onChange(checked)
                         }
                       >
-                        ¿Está activo?
+                        {t("promptBlocks.edit.fields.isActiveQuestion")}
                       </Checkbox>
                     </Field>
                   )}
                 />
               </HStack>
 
-              {/* Fila 2: Nombre de versión (fila única) */}
+              {/* Fila 2: Nombre de versión */}
               <Field
-                label="Nombre de versión"
+                label={t("promptBlocks.edit.fields.versionName")}
                 invalid={!!errors.version_name}
               >
                 <Input
-                  placeholder="v1 inicial, versión test A, ..."
+                  placeholder={t(
+                    "promptBlocks.edit.fields.versionNamePlaceholder",
+                  )}
                   {...register("version_name")}
                 />
               </Field>
 
               {/* Fila 3: Comentario de versión */}
               <Field
-                label="Comentario de versión"
+                label={t("promptBlocks.edit.fields.versionComment")}
                 invalid={!!errors.version_comment}
               >
                 <Textarea
                   rows={2}
-                  placeholder="Describe cambios relevantes respecto a versiones anteriores."
+                  placeholder={t(
+                    "promptBlocks.edit.fields.versionCommentPlaceholder",
+                  )}
                   {...register("version_comment")}
                 />
               </Field>
 
-              {/* Fila 4: Contenido (prompt) ocupando todo el espacio restante, con un solo scroll */}
+              {/* Fila 4: Contenido del prompt */}
               <Box flex="1" minH={0}>
                 <Field
                   required
                   invalid={!!errors.content}
                   errorText={errors.content?.message}
-                  label={`Contenido del prompt (${contentValue.length} caracteres)`}
+                  label={t(
+                    "promptBlocks.edit.fields.contentWithCount",
+                    { count: contentValue.length },
+                  )}
                 >
                   <Box
                     w="100%"
@@ -311,16 +334,18 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
                     maxH="100%"
                     borderWidth="1px"
                     borderRadius="md"
-                    overflowY="auto" // único scroll
+                    overflowY="auto"
                     bg="gray.50"
                     p={2}
                   >
                     <Textarea
                       {...register("content", {
-                        required: "El contenido del prompt es obligatorio",
+                        required: t(
+                          "promptBlocks.edit.validations.contentRequired",
+                        ),
                         validate: (v) =>
                           (v?.trim()?.length ?? 0) > 0 ||
-                          "El contenido no puede estar vacío",
+                          t("promptBlocks.edit.validations.contentEmpty"),
                       })}
                       w="100%"
                       minH="50vh"
@@ -344,10 +369,10 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
               onClick={() => setIsOpen(false)}
               disabled={isSubmitting || updateMutation.isPending}
             >
-              Cancelar
+              {t("promptBlocks.edit.buttons.cancel")}
             </Button>
 
-            {/* Botón guardar como nueva versión */}
+            {/* Guardar como nueva versión */}
             <Button
               type="button"
               variant="outline"
@@ -358,7 +383,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
                 handleSaveAsNewVersion()
               }}
             >
-              Guardar como nueva versión
+              {t("promptBlocks.edit.buttons.saveAsNewVersion")}
             </Button>
 
             {/* Guardar cambios en esta versión */}
@@ -368,7 +393,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
               disabled={!canSave || updateMutation.isPending}
               loading={isSubmitting || updateMutation.isPending}
             >
-              Guardar cambios
+              {t("promptBlocks.edit.buttons.saveChanges")}
             </Button>
           </DialogFooter>
 

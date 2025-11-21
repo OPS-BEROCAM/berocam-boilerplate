@@ -1,0 +1,122 @@
+{
+    "userInformation": {
+        "fields": {
+            "firstName": "First name",
+            "lastName1": "Last name",
+            "lastName2": "Second surname",
+            "contactPhone": "Contact phone",
+            "email": "Email"
+        },
+        "display": {
+            "notAvailable": "N/A"
+        },
+        "validation": {
+            "emailRequired": "Email is required",
+            "phoneInvalid": "Invalid phone number",
+            "invalidValue": "Invalid value"
+        },
+        "buttons": {
+            "edit": "Edit",
+            "save": "Save",
+            "cancel": "Cancel"
+        },
+        "toasts": {
+            "updateSuccess": "User updated successfully."
+        }
+    },
+    "changePassword": {
+        "title": "Change Password",
+        "fields": {
+            "currentPassword": "Current Password",
+            "newPassword": "New Password",
+            "confirmPassword": "Confirm Password"
+        },
+        "placeholders": {
+            "currentPassword": "Current Password",
+            "newPassword": "New Password",
+            "confirmPassword": "Confirm Password"
+        },
+        "buttons": {
+            "save": "Save"
+        },
+        "toasts": {
+            "updateSuccess": "Password updated successfully."
+        }
+    },
+    "clientsTable": {
+        "columns": {
+            "fullName": "Full name",
+            "document": "Document ID",
+            "email": "Email",
+            "phone": "Phone",
+            "actions": "Actions"
+        },
+        "aria": {
+            "edit": "Edit",
+            "delete": "Delete"
+        },
+        "messages": {
+            "loadingError": "Error loading data.",
+            "empty": "No account is associated yet."
+        },
+        "button": {
+            "newBilling": "New Billing Account"
+        }
+    },
+    "clientModal": {
+        "title": {
+            "edit": "Edit billing account",
+            "create": "New billing account"
+        },
+        "loading": "Loading…",
+        "fields": {
+            "clientType": "Customer type",
+            "clientTypePlaceholder": "Select type",
+            "documentType": "Document type",
+            "documentTypePlaceholder": "Select document",
+            "documentNumber": "Document number",
+            "officialInvoice": "Official invoice",
+            "officialInvoiceToggle": "Enable",
+            "officialInvoiceHelper": "If enabled, document type and number will be required.",
+            "nationality": "Nationality",
+            "firstName": "First name",
+            "lastName1": "Last name",
+            "lastName2": "Second last name",
+            "gender": "Gender",
+            "birthDate": "Date of birth",
+            "phone": "Phone",
+            "email": "Email"
+        },
+        "options": {
+            "clientType": {
+                "person": "Person",
+                "company": "Company"
+            },
+            "documentType": {
+                "cedula": "ID card",
+                "passport": "Passport",
+                "dni": "DNI",
+                "rnc": "RNC"
+            }
+        },
+        "buttons": {
+            "cancel": "Cancel",
+            "save": "Save",
+            "saving": "Saving..."
+        },
+        "messages": {
+            "successUpdate": "Customer updated",
+            "successCreate": "Customer created",
+            "saveErrorTitle": "Error saving customer"
+        },
+        "validation": {
+            "required": "Required field",
+            "email": "Invalid email",
+            "officialInvoiceDocTypeRequired": "Required when issuing an official invoice",
+            "officialInvoiceDocNumberRequired": "Required when issuing an official invoice",
+            "officialInvoiceCompanyMustBeRnc": "To invoice a company the document must be RNC",
+            "phoneInvalid": "Invalid phone number",
+            "phoneFormatInvalid": "Incorrect phone format"
+        }
+    }
+}

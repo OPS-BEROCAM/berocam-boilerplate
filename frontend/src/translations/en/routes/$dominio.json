@@ -699,5 +699,808 @@
       "serviceWithEnd": "Repeats: every {{days}} day(s) · will expand until {{endDate}}",
       "option": "Repeats: every {{days}} day(s)"
     }
+  },
+  "planningAvailability": {
+    "title": "Availability",
+    "subtitle": "Check available times by date and zone (add service type or order as needed).",
+    "calculationHint": {
+      "fromOrderOnly": "Using order duration (longest service + buffer)",
+      "fromOrderAndService": "Using order + service type; the order is prioritized when calculating",
+      "fromServiceOption": "Using the requirements of the service option",
+      "fromService": "Using the duration of the service type"
+    },
+    "order": {
+      "notFound": "Order not found",
+      "associatedTitle": "Associated order #{{id}}",
+      "clientAndAddress": "Customer: {{client}} · Address: {{address}}",
+      "viewOrder": "View order"
+    },
+    "filters": {
+      "zone": "Zone",
+      "serviceType": "Service type",
+      "serviceOption": "Option / tier (if applicable)",
+      "date": "Date",
+      "refresh": "Refresh",
+      "clear": "Clear filters"
+    },
+    "selects": {
+      "zone": "Select a zone",
+      "service": "Select a service",
+      "serviceOption": "— Select option/tier —"
+    },
+    "optionRecurrence": "Repeats (option): every {{days}} day(s)",
+    "zoneClosed": {
+      "title": "Zone {{name}} is closed on {{date}}.",
+      "description": "Change the date or select another zone to see available times."
+    },
+    "legend": {
+      "valid": "Valid",
+      "warning": "Warning"
+    },
+    "dayWarnings": {
+      "title": "Day warnings",
+      "saturdayNotEnabled": "Saturday not enabled",
+      "sundayNotEnabled": "Sunday not enabled",
+      "holidayNotEnabled": "Holiday not enabled"
+    },
+    "stats": {
+      "total": {
+        "label": "Total slots"
+      },
+      "valid": {
+        "label": "Valid",
+        "help": "Available without conflicts"
+      },
+      "warning": {
+        "label": "Warnings",
+        "help": "Review before assigning"
+      }
+    },
+    "emptyStates": {
+      "selectFilters": "Select zone and date, and add service type or order to see availability.",
+      "zoneClosed": "The zone is closed for the selected date.",
+      "noSlots": "There are no available times for the selected filters."
+    },
+    "error": {
+      "title": "Error getting availability",
+      "fallbackMessage": "Please try again later.",
+      "responseNonJson": "Non-JSON response (Content-Type: {{contentType}})",
+      "parseError": "Could not parse availability JSON response"
+    },
+    "slot": {
+      "range": "until {{end}} · {{status}}"
+    },
+    "loadMore": {
+      "label": "Show more ({{count}} more)"
+    },
+    "goToCalendar": "Go to calendar"
+  },
+  "accesos": {
+    "title": "Access management",
+    "description": "Search, filter and manage authorized accesses. From here you can create new requests and view existing accesses.",
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search…",
+      "empty": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "filters": {
+      "search": {
+        "label": "Search",
+        "placeholder": "Name, email, document, license plate, owner…"
+      },
+      "from": "From (date/time)",
+      "to": "To (date/time)",
+      "building": "Building",
+      "status": "Status",
+      "searchButton": "Search",
+      "clearButton": "Clear",
+      "allBuildings": "All buildings",
+      "allStates": "All statuses",
+      "show": "Show filters",
+      "hide": "Hide filters"
+    },
+    "actions": {
+      "newAccess": "New access request",
+      "refresh": "Refresh"
+    },
+    "error": {
+      "loading": "Error loading accesses."
+    },
+    "table": {
+      "headers": {
+        "name": "Name",
+        "building": "Building",
+        "owner": "Owner",
+        "entry": "Entry",
+        "exit": "Exit",
+        "companions": "Companions",
+        "plate": "License plate",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "noData": "No accesses.",
+      "actions": {
+        "view": "View",
+        "cancelAccess": "Cancel access"
+      }
+    },
+    "qr": {
+      "lastAccessTitle": "Last created access – QR",
+      "shareUrlLabel": "QR URL to share:"
+    },
+    "form": {
+      "title": "New access request",
+      "buildingLabel": "Building / facility *",
+      "selectBuildingPlaceholder": "Select building",
+      "addressLabel": "Address *",
+      "selectAddressPlaceholder": "Select address",
+      "ownerLabel": "Owner:",
+      "ownerContactLabel": "Owner email / phone:",
+      "ownerNotice": "The owner will be notified (by email and, if applicable, WhatsApp to the phone) when the access is created.",
+      "authorizedFullNameLabel": "Authorized full name *",
+      "sendToAuthorizedSwitch": "Send directly to the authorized person",
+      "authorizedEmailLabel": "Authorized email",
+      "authorizedContactRequiredSuffix": " * (at least one of the two)",
+      "authorizedPhoneLabel": "Authorized phone",
+      "documentNumberLabel": "Document number",
+      "entryDateTimeLabel": "Entry date/time *",
+      "exitDateTimeLabel": "Exit date/time *",
+      "entryMarginLabel": "Entry margin (min)",
+      "exitMarginLabel": "Exit margin (min)",
+      "companionsLabel": "Number of companions",
+      "vehiclePlateLabel": "Vehicle license plate",
+      "cancelButton": "Cancel",
+      "submitButton": "Create access"
+    },
+    "detail": {
+      "title": "Access details",
+      "fields": {
+        "name": "Name",
+        "document": "Document",
+        "email": "Email",
+        "phone": "Phone",
+        "building": "Building",
+        "address": "Address",
+        "owner": "Owner",
+        "ownerContact": "Owner email / phone",
+        "entry": "Entry",
+        "exit": "Exit",
+        "entryMargin": "Entry margin (min)",
+        "exitMargin": "Exit margin (min)",
+        "companions": "Companions",
+        "plate": "License plate",
+        "status": "Status",
+        "sendToAuthorized": "Send to authorized person",
+        "id": "ID",
+        "qr": "QR"
+      },
+      "noData": "No data.",
+      "closeButton": "Close"
+    },
+    "cancelDialog": {
+      "title": "Cancel access",
+      "questionPrefix": "Are you sure you want to cancel the access for",
+      "questionSuffix": "? This action cannot be undone.",
+      "fallbackName": "this user",
+      "keepButton": "Keep access",
+      "confirmButton": "Yes, cancel access"
+    },
+    "toasts": {
+      "createSuccess": "Access created successfully",
+      "createError": "Could not create access{{error}}",
+      "cancelSuccess": "Access cancelled successfully",
+      "cancelError": "Could not cancel access"
+    },
+    "validation": {
+      "missingRequired": "Required data is missing",
+      "missingAuthorizedContact": "To send directly to the authorized person, provide at least an email or a phone number.",
+      "invalidEmail": "The authorized email format is not valid."
+    }
+  },
+  "cuotas": {
+    "title": "Community fees",
+    "description": "Manage community fees by address and owner. You can see the payment status, the breakdown of items and create new fees.",
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search…",
+      "empty": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "filters": {
+      "search": {
+        "label": "Search",
+        "placeholder": "Owner, email, phone, address…"
+      },
+      "year": "Year",
+      "month": "Month",
+      "address": "Address",
+      "paymentStatus": "Payment status",
+      "searchButton": "Search",
+      "clearButton": "Clear",
+      "allAddresses": "All addresses",
+      "allStates": "All statuses",
+      "show": "Show filters",
+      "hide": "Hide filters"
+    },
+    "actions": {
+      "newQuota": "New fee",
+      "refresh": "Refresh"
+    },
+    "error": {
+      "loading": "Error loading fees."
+    },
+    "table": {
+      "headers": {
+        "address": "Address",
+        "owner": "Owner",
+        "period": "Period",
+        "totalAmount": "Total amount",
+        "status": "Status",
+        "paymentType": "Payment type",
+        "actions": "Actions"
+      },
+      "noData": "No fees.",
+      "actions": {
+        "view": "View",
+        "paid": "Paid",
+        "markPaid": "Mark as paid"
+      }
+    },
+    "form": {
+      "title": "New community fee",
+      "addressLabel": "Address *",
+      "selectAddressPlaceholder": "Select address",
+      "ownerLabel": "Owner:",
+      "ownerContactLabel": "Contact:",
+      "yearLabel": "Year *",
+      "monthLabel": "Month *",
+      "dueDateLabel": "Due date",
+      "paymentStatusLabel": "Payment status",
+      "selectStatusPlaceholder": "Select status",
+      "paymentTypeLabel": "Payment type",
+      "selectPaymentTypePlaceholder": "Select payment type",
+      "notesLabel": "Notes",
+      "linesTitle": "Fee items *",
+      "addLineButton": "Add line",
+      "noLines": "No lines. Add at least one.",
+      "line": {
+        "conceptLabel": "Concept *",
+        "descriptionLabel": "Description",
+        "amountLabel": "Amount *",
+        "removeButton": "Remove"
+      },
+      "totalEstimatedLabel": "Estimated total:",
+      "cancelButton": "Cancel",
+      "submitButton": "Create fee"
+    },
+    "detail": {
+      "title": "Fee details",
+      "fields": {
+        "address": "Address",
+        "owner": "Owner",
+        "period": "Period",
+        "dueDate": "Due date",
+        "paymentStatus": "Payment status",
+        "paymentType": "Payment type",
+        "paymentDate": "Payment date",
+        "totalAmount": "Total amount",
+        "notes": "Notes",
+        "createdAt": "Created at",
+        "updatedAt": "Last updated",
+        "lines": "Items"
+      },
+      "lines": {
+        "headers": {
+          "concept": "Concept",
+          "description": "Description",
+          "amount": "Amount"
+        },
+        "empty": "No items registered."
+      },
+      "noData": "No data.",
+      "closeButton": "Close"
+    },
+    "markPaidDialog": {
+      "title": "Mark fee as paid",
+      "questionPrefix": "Are you sure you want to mark the fee for",
+      "questionSuffix": " as paid?",
+      "cancelButton": "No, go back",
+      "confirmButton": "Yes, mark as paid"
+    },
+    "toasts": {
+      "createSuccess": "Fee created successfully",
+      "createErrorDefault": "Could not create fee",
+      "markPaidSuccess": "Fee marked as paid",
+      "markPaidError": "Could not mark as paid"
+    },
+    "validation": {
+      "missingAddress": "You must select an address",
+      "missingOwner": "The owner of the address could not be determined",
+      "missingPeriod": "Year and month are required",
+      "missingLines": "You must add at least one fee item"
+    }
+  },
+  "planningResources": {
+    "title": "Resources",
+    "common": {
+      "selectPlaceholder": "— Select —",
+      "days": {
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      },
+      "daysShort": {
+        "monday": "M",
+        "tuesday": "T",
+        "wednesday": "W",
+        "thursday": "T",
+        "friday": "F",
+        "saturday": "S",
+        "sunday": "S"
+      }
+    },
+    "filters": {
+      "searchPlaceholder": "Name or type…",
+      "allZones": "All zones",
+      "allTypes": "All types",
+      "clearButton": "Clear filters"
+    },
+    "actions": {
+      "newResource": "New resource",
+      "viewTable": "Table",
+      "viewCalendar": "Calendar"
+    },
+    "table": {
+      "headers": {
+        "name": "Name",
+        "type": "Type",
+        "personPhone": "Person / Phone",
+        "zone": "Zone",
+        "periodAvailability": "Period / Availability",
+        "company": "Company"
+      },
+      "badgePerson": "Person",
+      "noPhone": "No phone",
+      "noFiltered": "No resources for the applied filters.",
+      "aria": {
+        "edit": "Edit",
+        "delete": "Delete"
+      }
+    },
+    "modal": {
+      "titleNew": "New resource",
+      "titleEdit": "Edit resource",
+      "fields": {
+        "name": "Name",
+        "resourceType": "Resource type",
+        "resourceTypePlaceholder": "technician / vehicle / equipment...",
+        "zone": "Zone",
+        "isPersonLabel": "Is a person?",
+        "isPersonHelp": "Check if this resource is a person (technician / manager)",
+        "phoneLabel": "Phone (WhatsApp)",
+        "periodStart": "Period start",
+        "periodEnd": "Period end"
+      },
+      "weeklyAvailability": {
+        "title": "Weekly availability",
+        "startLabel": "Start",
+        "endLabel": "End"
+      },
+      "buttons": {
+        "cancel": "Cancel",
+        "save": "Save",
+        "create": "Create"
+      },
+      "validation": {
+        "requiredFields": "Fill in the required fields",
+        "periodRequired": "Specify the full period",
+        "invalidRange": "Start date cannot be after end date",
+        "phoneRequired": "Enter a phone number for the responsible person",
+        "phoneInvalid": "Invalid phone number",
+        "missingHours": "Fill in hours on {{day}}",
+        "invalidDayRange": "Invalid range on {{day}}"
+      }
+    },
+    "availability": {
+      "loading": "Loading availability…",
+      "noConfigured": "No availability configured"
+    },
+    "toasts": {
+      "createSuccess": "Resource created",
+      "createError": "Could not create resource",
+      "createAvailabilityError": "Resource created, but availability could not be saved",
+      "updateSuccess": "Resource updated",
+      "updateError": "Could not update resource",
+      "updateAvailabilityError": "Updated, but availability could not be saved",
+      "deleteSuccess": "Resource deleted",
+      "deleteError": "Could not delete resource"
+    },
+    "calendar": {
+      "nav": {
+        "prevAria": "Previous month",
+        "nextAria": "Next month"
+      },
+      "messages": {
+        "date": "Date",
+        "time": "Time",
+        "event": "Event",
+        "allDay": "All day",
+        "week": "Week",
+        "work_week": "Work week",
+        "day": "Day",
+        "month": "Month",
+        "previous": "Previous",
+        "next": "Next",
+        "yesterday": "Yesterday",
+        "tomorrow": "Tomorrow",
+        "today": "Today",
+        "agenda": "Agenda",
+        "noEventsInRange": "No events in this range",
+        "showMore": "+ Show more ({{count}})"
+      },
+      "tooltip": {
+        "type": "Type",
+        "zone": "Zone"
+      }
+    }
+  },
+  "planningSettings": {
+    "title": "Settings · Working hours by zone, Service types & Requirements",
+    "tabs": {
+      "zones": "Working hours by zone",
+      "services": "Service types and requirements"
+    },
+    "common": {
+      "states": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "optionActive": "Active",
+        "optionInactive": "Inactive"
+      },
+      "buttons": {
+        "cancel": "Cancel",
+        "save": "Save",
+        "create": "Create",
+        "delete": "Delete",
+        "close": "Close",
+        "new": "New",
+        "newZone": "New zone",
+        "newService": "New service",
+        "newOption": "New option",
+        "addRequirement": "Add req.",
+        "manageHolidays": "Manage"
+      },
+      "confirm": {
+        "genericTitle": "Confirm action",
+        "genericMessage": "Are you sure you want to continue?"
+      },
+      "labels": {
+        "order": "Order",
+        "dateStart": "Start date",
+        "dateEnd": "End date"
+      }
+    },
+    "zones": {
+      "panel": {
+        "title": "Geographic zones & working hours",
+        "buttonNew": "New zone",
+        "tableHeaders": {
+          "name": "Name",
+          "description": "Description",
+          "workingDay": "Working hours",
+          "holidays": "Holidays",
+          "actions": "Actions"
+        },
+        "workingDaySummary": {
+          "weekdayPrefix": "Mon–Fri",
+          "saturdayPrefix": "Sat",
+          "sundayPrefix": "Sun",
+          "holidayPrefix": "Holiday",
+          "closed": "closed"
+        },
+        "empty": "No zones yet. Create the first one to define its working hours."
+      },
+      "modal": {
+        "titleNew": "New zone",
+        "titleEdit": "Edit zone",
+        "fields": {
+          "name": "Name",
+          "description": "Description (optional)",
+          "descriptionPlaceholder": "Zone details, internal notes, etc.",
+          "workingStart": "Working day start",
+          "workingEnd": "Working day end",
+          "saturdayTitle": "Saturday",
+          "sundayTitle": "Sunday",
+          "holidayTitle": "Holiday",
+          "enabled": "Enabled",
+          "start": "Start",
+          "end": "End"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "validation": {
+          "startBeforeEnd": "Start time must be earlier than end time"
+        },
+        "toasts": {
+          "createSuccess": "Zone created",
+          "createError": "Could not create zone",
+          "updateSuccess": "Zone updated",
+          "updateError": "Could not update zone",
+          "deleteSuccess": "Zone deleted",
+          "deleteError": "Could not delete zone"
+        },
+        "confirmDelete": {
+          "title": "Delete zone",
+          "message": "Are you sure you want to delete the zone \"{{name}}\"? Its holidays will also be deleted.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      },
+      "holidays": {
+        "listModal": {
+          "titlePrefix": "Holidays · {{zoneName}}",
+          "buttonNew": "New holiday",
+          "tableHeaders": {
+            "rule": "Date / Rule",
+            "description": "Description",
+            "actions": "Actions"
+          },
+          "empty": "No holidays defined for this zone.",
+          "closeButton": "Close"
+        },
+        "modal": {
+          "titleNew": "New holiday",
+          "titleEdit": "Edit holiday",
+          "fields": {
+            "recurrentAnnual": "Annual recurring",
+            "date": "Date",
+            "day": "Day",
+            "month": "Month",
+            "description": "Description (optional)",
+            "descriptionPlaceholder": "E.g.: Region holiday"
+          },
+          "buttons": {
+            "cancel": "Cancel",
+            "save": "Save",
+            "create": "Create"
+          },
+          "toasts": {
+            "createSuccess": "Holiday created",
+            "updateSuccess": "Holiday updated",
+            "saveError": "Could not save holiday",
+            "deleteSuccess": "Holiday deleted",
+            "deleteError": "Could not delete holiday"
+          }
+        },
+        "summaryCell": {
+          "noneUpcoming": "—",
+          "manageButton": "Manage",
+          "annualSuffix": "· yearly"
+        }
+      }
+    },
+    "services": {
+      "panel": {
+        "title": "Service types",
+        "buttonNew": "New",
+        "empty": "No services yet. Create the first one.",
+        "badges": {
+          "active": "Active",
+          "inactive": "Inactive",
+          "orderPrefix": "#"
+        },
+        "fields": {
+          "datesLabel": "Dates",
+          "restrictionsLabel": "Restrictions",
+          "conditionsLabel": "Conditions"
+        }
+      },
+      "modal": {
+        "titleNew": "New service",
+        "titleEdit": "Edit service",
+        "fields": {
+          "name": "Name",
+          "description": "Description",
+          "coverageRestrictions": "Coverage restrictions",
+          "specialConditions": "Special conditions",
+          "order": "Order",
+          "dateStart": "Start date",
+          "dateEnd": "End date",
+          "active": "Active"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "toasts": {
+          "createSuccess": "Service created",
+          "createError": "Could not create service",
+          "updateSuccess": "Service updated",
+          "updateError": "Could not update service",
+          "deleteSuccess": "Service deleted",
+          "deleteError": "Could not delete service"
+        },
+        "confirmDelete": {
+          "title": "Delete service",
+          "message": "Are you sure you want to delete the service \"{{name}}\"? This action cannot be undone.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      }
+    },
+    "options": {
+      "panel": {
+        "title": "Options",
+        "titleWithService": "Options · {{serviceName}}",
+        "buttonNew": "New option",
+        "empty": "No options yet. Create the first one.",
+        "badges": {
+          "active": "Active",
+          "inactive": "Inactive",
+          "orderPrefix": "#"
+        },
+        "labels": {
+          "priceRule": "Price rule",
+          "noPriceRule": "—",
+          "repeatEvery": "Repeats every {{days}} day(s)"
+        },
+        "mobile": {
+          "tabTypes": "Types",
+          "tabOptions": "Options",
+          "tabRequirements": "Requirements",
+          "selectService": "Select a service.",
+          "selectOption": "Select an option."
+        }
+      },
+      "modal": {
+        "titleNew": "New option",
+        "titleEdit": "Edit option",
+        "fields": {
+          "description": "Description",
+          "descriptionPlaceholder": "Morning / Slot 1 / Express...",
+          "priceRule": "Price rule",
+          "priceRulePlaceholder": "E.g.: \"€10/m² if > 50 m²\"",
+          "repeatEvery": "Repeat every (days)",
+          "repeatEveryPlaceholder": "(empty = no repetition)",
+          "order": "Order",
+          "active": "Active"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "toasts": {
+          "createSuccess": "Option created",
+          "updateSuccess": "Option updated",
+          "saveError": "Could not save option",
+          "deleteSuccess": "Option deleted",
+          "deleteError": "Could not delete option"
+        },
+        "confirmDelete": {
+          "title": "Delete option",
+          "message": "Are you sure you want to delete the option \"{{description}}\"? This action cannot be undone.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      }
+    },
+    "requirements": {
+      "panel": {
+        "title": "Requirements",
+        "titleWithOption": "Requirements · {{optionDescription}}",
+        "buttonAdd": "Add req.",
+        "tableHeaders": {
+          "resourceType": "Resource type",
+          "quantity": "Quantity",
+          "duration": "Duration (min)",
+          "buffer": "Buffer (min)",
+          "actions": "Actions"
+        },
+        "summary": {
+          "totalEstimated": "Estimated total duration",
+          "minutesSuffix": "min."
+        }
+      },
+      "modal": {
+        "titleNew": "New requirement",
+        "titleEdit": "Edit requirement",
+        "fields": {
+          "resourceType": "Resource type",
+          "loadingTypes": "Loading types...",
+          "selectTypePlaceholder": "Select a type",
+          "noResourceTypes": "No resource types defined yet.",
+          "quantity": "Quantity",
+          "duration": "Duration (min)",
+          "buffer": "Buffer (min)"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "toasts": {
+          "createSuccess": "Requirement created",
+          "updateSuccess": "Requirement updated",
+          "saveError": "Could not save requirement",
+          "deleteSuccess": "Requirement deleted",
+          "deleteError": "Could not delete requirement"
+        },
+        "confirmDelete": {
+          "title": "Delete requirement",
+          "message": "Are you sure you want to delete the requirement \"{{resourceType}}\"? This action cannot be undone.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      }
+    }
+  },
+  "dashboard": {
+    "greeting": "Hi, {{name}} 👋🏼",
+    "welcomeBack": "Welcome back!",
+    "fallbackName": "user"
+  },
+  "empresaSettings": {
+    "title": "Company administration",
+    "tabs": {
+      "general": "General",
+      "technical": "Technical",
+      "prompts": "Prompts",
+      "language": "Language"
+    },
+    "language": {
+      "defaultLabel": "Company default language",
+      "helper": "This language will be used as the company default (for example, for new users or communications).",
+      "success": "Company language updated successfully.",
+      "error": "Could not update the company's default language."
+    }
+  },
+  "promptBlocks": {
+    "title": "Prompt management",
+    "filters": {
+      "kind": "Kind",
+      "all": "All",
+      "locale": "Locale",
+      "localePlaceholder": "es-DO, es, en-US...",
+      "onlyActive": "Only active",
+      "clear": "Clear"
+    },
+    "kind": {
+      "system_core": "System Core",
+      "style": "Style",
+      "tactical": "Tactical",
+      "service_catalog": "Service catalog",
+      "tools_catalog": "Tools catalog",
+      "system_extra": "System extra"
+    },
+    "empty": {
+      "title": "No blocks configured",
+      "description": "Create a new block to start customizing your prompts."
+    },
+    "table": {
+      "headers": {
+        "kind": "Kind",
+        "locale": "Locale",
+        "version": "Version",
+        "versionName": "Version name",
+        "active": "Active",
+        "updatedAt": "Updated",
+        "actions": "Actions"
+      },
+      "active": "Active",
+      "inactive": "Inactive",
+      "na": "N/A"
+    }
   }
 }

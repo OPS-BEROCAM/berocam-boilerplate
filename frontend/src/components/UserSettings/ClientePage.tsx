@@ -8,8 +8,12 @@ import { useState } from "react"
 import type { ClienteOut } from "@/client"
 import { ClienteModal } from "@/components/Clientes/ClientesModal"
 import { ClientesTable } from "@/components/Clientes/ClientesTable"
+import { useTranslation } from "react-i18next"
+
 
 export function ClientesPage() {
+  const { t } = useTranslation("userSettings")
+
   const { open, onOpen, onClose } = useDisclosure()
   const [clienteSeleccionado, setClienteSeleccionado] = useState<ClienteOut | undefined>()
 
@@ -28,7 +32,7 @@ export function ClientesPage() {
       <Flex justifyContent="space-between" alignItems="center" pt={12}>
        {/* <Heading size="lg">Datos de clientes gestionados</Heading> */}
         <Button colorScheme="teal" onClick={abrirNuevoCliente}>
-          Nueva Cuenta de facturación
+          {t("clientsTable.button.newBilling")}
         </Button>
       </Flex>
 

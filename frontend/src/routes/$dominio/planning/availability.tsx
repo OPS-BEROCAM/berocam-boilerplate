@@ -19,12 +19,19 @@ import {
 import { createRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
-import { ServiciosService, ZonasGeograficasService, OpenAPI, OrdenServicioService, OpcionesServicioService } from "@/client"
+import {
+  ServiciosService,
+  ZonasGeograficasService,
+  OpenAPI,
+  OrdenServicioService,
+  OpcionesServicioService,
+} from "@/client"
 import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
 import moment from "moment"
 import "moment/locale/es"
+import { useTranslation } from "react-i18next"
 
 type FiltroValues = {
   zona_id: string
@@ -61,6 +68,7 @@ export const DominioPlanningAvailabilityRoute = createRoute({
 })
 
 function PantallaDisponibilidad() {
+  const { t } = useTranslation("$dominio")
   const dominio = useDominio()
   const navigate = useNavigate()
   const search = DominioPlanningAvailabilityRoute.useSearch() as {
@@ -109,12 +117,14 @@ function PantallaDisponibilidad() {
     ;(async () => {
       setLoadingOpciones(true)
       try {
-        const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(tipoServicioId)
+        const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(
+          tipoServicioId
+        )
         if (!cancel) {
           const arr = Array.isArray(data) ? data : []
           setOpcionesServicio(arr)
           // si venía precargada y existe en el catálogo, respétala
-          if (search.opcionId && arr.some(o => String(o.id) === String(search.opcionId))) {
+          if (search.opcionId && arr.some((o) => String(o.id) === String(search.opcionId))) {
             setValue("opcion_servicio_id", String(search.opcionId))
           }
         }
@@ -125,8 +135,10 @@ function PantallaDisponibilidad() {
       }
     })()
 
-    return () => { cancel = true }
-  }, [tipoServicioId, setValue])
+    return () => {
+      cancel = true
+    }
+  }, [tipoServicioId, setValue, search.opcionId])
 
   const { data: zonas, isLoading: loadingZonas } = useQuery({
     queryKey: ["zonas"],
@@ -185,17 +197,20 @@ function PantallaDisponibilidad() {
   }, [zonaActual, fecha, esDiaFestivoSeleccionado])
 
   const zonaOptions = useMemo(
-    () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
-    [zonas]
+    () => [
+      { id: "", descripcion: t("planningAvailability.selects.zone") },
+      ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre })),
+    ],
+    [zonas, t]
   )
   const servicioOptions = useMemo(
     () => [
-      { id: "", descripcion: "Selecciona un servicio" },
+      { id: "", descripcion: t("planningAvailability.selects.service") },
       ...(servicios ?? [])
         .filter((s: any) => (s as any)?.activo !== false) // solo activos
         .map((s: any) => ({ id: String(s.id), descripcion: s.nombre })),
     ],
-    [servicios]
+    [servicios, t]
   )
 
   const { data: orden, isLoading: loadingOrden } = useQuery({
@@ -206,16 +221,24 @@ function PantallaDisponibilidad() {
   })
 
   const calculoHint = useMemo(() => {
-    if (search.orderId && !tipoServicioId) return "Usando duración de la orden (servicio más largo + buffer)"
-    if (search.orderId && tipoServicioId) return "Usando orden + tipo de servicio; se prioriza la orden al calcular"
-    if (!search.orderId && tipoServicioId && opcionServicioId) return "Usando requisitos de la opción del servicio"
-    if (!search.orderId && tipoServicioId) return "Usando duración del tipo de servicio"
+    if (search.orderId && !tipoServicioId)
+      return t("planningAvailability.calculationHint.fromOrderOnly")
+    if (search.orderId && tipoServicioId)
+      return t("planningAvailability.calculationHint.fromOrderAndService")
+    if (!search.orderId && tipoServicioId && opcionServicioId)
+      return t("planningAvailability.calculationHint.fromServiceOption")
+    if (!search.orderId && tipoServicioId)
+      return t("planningAvailability.calculationHint.fromService")
     return ""
-  }, [search.orderId, tipoServicioId, opcionServicioId])
+  }, [search.orderId, tipoServicioId, opcionServicioId, t])
 
-  const toHHmm = (t: any) => {
-    if (typeof t === "string") return t.slice(0, 5)
-    try { return String(t).slice(0, 5) } catch { return "--:--" }
+  const toHHmm = (tVal: any) => {
+    if (typeof tVal === "string") return tVal.slice(0, 5)
+    try {
+      return String(tVal).slice(0, 5)
+    } catch {
+      return "--:--"
+    }
   }
 
   const normalizeResponse = (data: any) => {
@@ -240,7 +263,9 @@ function PantallaDisponibilidad() {
   }
 
   // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
-  const enabled = Boolean(zonaId && fecha && (tipoServicioId || opcionServicioId || search.orderId) && !isZonaCerrada)
+  const enabled = Boolean(
+    zonaId && fecha && (tipoServicioId || opcionServicioId || search.orderId) && !isZonaCerrada
+  )
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: [
@@ -254,11 +279,9 @@ function PantallaDisponibilidad() {
       search.ignoreAsignacionId || undefined,
     ],
     enabled,
-    // keepPreviousData: true, // Removed because it's not a valid option
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: 1,
-    // ⚠️ cambio mínimo: usamos la señal de React Query
     queryFn: async ({ signal }) => {
       const base: string = (OpenAPI as any)?.BASE || ""
       const endpoint = `${base?.replace(/\/$/, "")}/disponibilidad/`
@@ -274,7 +297,7 @@ function PantallaDisponibilidad() {
 
       const res = await fetch(`${endpoint}?${params.toString()}`, {
         credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
-        signal, // ← importante
+        signal,
       })
 
       const ct = res.headers.get("content-type") || ""
@@ -284,9 +307,11 @@ function PantallaDisponibilidad() {
         return JSON.parse(bodyText)
       } catch {
         if (!ct.includes("application/json")) {
-          throw new Error(`Respuesta no JSON (Content-Type: ${ct})`)
+          throw new Error(
+            t("planningAvailability.error.responseNonJson", { contentType: ct })
+          )
         }
-        throw new Error("No se pudo parsear la respuesta JSON de disponibilidad")
+        throw new Error(t("planningAvailability.error.parseError"))
       }
     },
   })
@@ -297,7 +322,9 @@ function PantallaDisponibilidad() {
 
   // Contadores
   const [visibleCount, setVisibleCount] = useState(10)
-  useEffect(() => { setVisibleCount(10) }, [zonaId, tipoServicioId, fecha, search.orderId])
+  useEffect(() => {
+    setVisibleCount(10)
+  }, [zonaId, tipoServicioId, fecha, search.orderId])
   const visibleSlots = useMemo(() => slots.slice(0, visibleCount), [slots, visibleCount])
   const hasMore = visibleCount < slots.length
 
@@ -351,38 +378,49 @@ function PantallaDisponibilidad() {
   // Etiquetas legibles para avisos del día
   const avisosDiaTexto = useMemo(() => {
     const map: Record<string, string> = {
-      sabado_no_habil: "Sábado no habilitado",
-      domingo_no_habil: "Domingo no habilitado",
-      festivo_no_habil: "Festivo no habilitado",
+      sabado_no_habil: t("planningAvailability.dayWarnings.saturdayNotEnabled"),
+      domingo_no_habil: t("planningAvailability.dayWarnings.sundayNotEnabled"),
+      festivo_no_habil: t("planningAvailability.dayWarnings.holidayNotEnabled"),
     }
-    const keys: string[] = Array.isArray((data as any)?.avisos_dia) ? (data as any).avisos_dia : []
-    return keys.map(k => map[k] || k).join(" • ")
-  }, [data])
+    const keys: string[] = Array.isArray((data as any)?.avisos_dia)
+      ? (data as any).avisos_dia
+      : []
+    return keys.map((k) => map[k] || k).join(" • ")
+  }, [data, t])
 
   return (
     <Container maxW="full" pb={6}>
       <Flex align="center" justify="space-between" mb={2}>
-        <Heading size="lg">Disponibilidad</Heading>
+        <Heading size="lg">{t("planningAvailability.title")}</Heading>
         {calculoHint && (
           <Tag.Root variant="subtle" size="sm" colorPalette="blue">
             <Tag.Label>{calculoHint}</Tag.Label>
           </Tag.Root>
         )}
       </Flex>
-      <Text mb={4}>Consulta de horas disponibles por fecha y zona (añade tipo de servicio u orden según el caso).</Text>
+      <Text mb={4}>{t("planningAvailability.subtitle")}</Text>
 
       {search.orderId && (
         <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" p={3}>
           {loadingOrden ? (
-            <Flex justify="center"><Spinner size="sm" /></Flex>
+            <Flex justify="center">
+              <Spinner size="sm" />
+            </Flex>
           ) : !orden ? (
-            <Text>Orden no encontrada</Text>
+            <Text>{t("planningAvailability.order.notFound")}</Text>
           ) : (
             <Flex align="center" justify="space-between" gap={3}>
               <Box>
-                <Heading size="sm" mb={1}>Orden asociada #{String(orden.id).slice(-6)}</Heading>
+                <Heading size="sm" mb={1}>
+                  {t("planningAvailability.order.associatedTitle", {
+                    id: String(orden.id).slice(-6),
+                  })}
+                </Heading>
                 <Text color="fg.muted">
-                  Cliente: {(orden as any)?.cliente?.nombre ?? "—"} · Dirección: {(orden as any)?.direccion?.etiqueta ?? "—"}
+                  {t("planningAvailability.order.clientAndAddress", {
+                    client: (orden as any)?.cliente?.nombre ?? "—",
+                    address: (orden as any)?.direccion?.etiqueta ?? "—",
+                  })}
                 </Text>
               </Box>
               <HStack gap={2}>
@@ -396,7 +434,7 @@ function PantallaDisponibilidad() {
                     })
                   }
                 >
-                  Ver orden
+                  {t("planningAvailability.order.viewOrder")}
                 </Button>
               </HStack>
             </Flex>
@@ -407,9 +445,11 @@ function PantallaDisponibilidad() {
       <FormProvider {...methods}>
         <Box overflowX="auto" mb={4}>
           <HStack gap={3} align="end" wrap="nowrap" minW="max-content" pr={2}>
-            <Field required label="Zona">
+            <Field required label={t("planningAvailability.filters.zone")}>
               {loadingZonas ? (
-                <Flex justify="center" minW="260px"><Spinner /></Flex>
+                <Flex justify="center" minW="260px">
+                  <Spinner />
+                </Flex>
               ) : (
                 <Box minW="260px">
                   <NativeSelect.Root size="md">
@@ -419,7 +459,9 @@ function PantallaDisponibilidad() {
                       aria-required
                     >
                       {zonaOptions.map((o) => (
-                        <option key={o.id} value={o.id}>{o.descripcion}</option>
+                        <option key={o.id} value={o.id}>
+                          {o.descripcion}
+                        </option>
                       ))}
                     </NativeSelect.Field>
                     <NativeSelect.Indicator />
@@ -428,9 +470,11 @@ function PantallaDisponibilidad() {
               )}
             </Field>
 
-            <Field label="Tipo de servicio">
+            <Field label={t("planningAvailability.filters.serviceType")}>
               {loadingServicios ? (
-                <Flex justify="center" minW="260px"><Spinner /></Flex>
+                <Flex justify="center" minW="260px">
+                  <Spinner />
+                </Flex>
               ) : (
                 <Box minW="260px">
                   <NativeSelect.Root size="md">
@@ -439,7 +483,9 @@ function PantallaDisponibilidad() {
                       onChange={(e) => setValue("tipo_servicio_id", e.target.value)}
                     >
                       {servicioOptions.map((o) => (
-                        <option key={o.id} value={o.id}>{o.descripcion}</option>
+                        <option key={o.id} value={o.id}>
+                          {o.descripcion}
+                        </option>
                       ))}
                     </NativeSelect.Field>
                     <NativeSelect.Indicator />
@@ -450,9 +496,11 @@ function PantallaDisponibilidad() {
 
             {/* Opción del servicio (si el servicio tiene opciones) */}
             {(opcionesServicio ?? []).length > 0 && (
-              <Field label="Opción / tramo (si aplica)">
+              <Field label={t("planningAvailability.filters.serviceOption")}>
                 {loadingOpciones ? (
-                  <Flex justify="center" minW="260px"><Spinner /></Flex>
+                  <Flex justify="center" minW="260px">
+                    <Spinner />
+                  </Flex>
                 ) : (
                   <Box minW="260px">
                     <NativeSelect.Root size="md">
@@ -460,10 +508,13 @@ function PantallaDisponibilidad() {
                         value={opcionServicioId ?? ""}
                         onChange={(e) => setValue("opcion_servicio_id", e.target.value)}
                       >
-                        <option value="">— Seleccionar opción/tramo —</option>
+                        <option value="">
+                          {t("planningAvailability.selects.serviceOption")}
+                        </option>
                         {opcionesServicio.map((o: any) => (
                           <option key={o.id} value={o.id}>
-                            {o.descripcion ?? o.nombre ?? o.id}{o?.activo === false ? " · (inactiva)" : ""}
+                            {o.descripcion ?? o.nombre ?? o.id}
+                            {o?.activo === false ? " · (inactiva)" : ""}
                           </option>
                         ))}
                       </NativeSelect.Field>
@@ -474,34 +525,41 @@ function PantallaDisponibilidad() {
 
                 {/* Texto de ayuda de recurrencia por opción */}
                 {(() => {
-                  const o = (opcionesServicio ?? []).find((x: any) => String(x.id) === String(opcionServicioId))
+                  const o = (opcionesServicio ?? []).find(
+                    (x: any) => String(x.id) === String(opcionServicioId)
+                  )
                   const rep = Number(o?.repetir_cada ?? 0) || 0
                   return rep > 0 ? (
                     <Text fontSize="xs" color="fg.muted" mt={1}>
-                      Repite (opción): cada {rep} día(s)
+                      {t("planningAvailability.optionRecurrence", { days: rep })}
                     </Text>
                   ) : null
                 })()}
               </Field>
             )}
 
-            <Field required label="Fecha">
+            <Field required label={t("planningAvailability.filters.date")}>
               <Box minW="180px">
                 <input
                   type="date"
                   value={fecha}
                   onChange={(e) => setValue("fecha", e.target.value)}
-                  style={{ padding: 8, borderRadius: 6, border: "1px solid var(--chakra-colors-border)", width: "100%" }}
+                  style={{
+                    padding: 8,
+                    borderRadius: 6,
+                    border: "1px solid var(--chakra-colors-border)",
+                    width: "100%",
+                  }}
                 />
               </Box>
             </Field>
 
             <Button onClick={() => refetch()} disabled={!enabled} loading={isFetching}>
-              Refrescar
+              {t("planningAvailability.filters.refresh")}
             </Button>
 
             <Button variant="subtle" onClick={clearFilters}>
-              Limpiar filtros
+              {t("planningAvailability.filters.clear")}
             </Button>
           </HStack>
         </Box>
@@ -509,12 +567,21 @@ function PantallaDisponibilidad() {
 
       {/* Aviso de zona cerrada (como en dashboard) */}
       {Boolean(zonaId && fecha) && isZonaCerrada && (
-        <Box p={4} mb={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
+        <Box
+          p={4}
+          mb={4}
+          border="1px solid var(--chakra-colors-yellow-200)"
+          bg="yellow.50"
+          borderRadius="lg"
+        >
           <Text fontWeight="semibold">
-            La zona <b>{(zonaActual as any)?.nombre ?? zonaId}</b> está cerrada el {fecha}.
+            {t("planningAvailability.zoneClosed.title", {
+              name: (zonaActual as any)?.nombre ?? zonaId,
+              date: fecha,
+            })}
           </Text>
           <Text fontSize="sm" color="gray.700">
-            Cambia la fecha o selecciona otra zona para ver horas disponibles.
+            {t("planningAvailability.zoneClosed.description")}
           </Text>
         </Box>
       )}
@@ -522,58 +589,87 @@ function PantallaDisponibilidad() {
       <HStack gap={6} mb={4} wrap="wrap">
         <Flex align="center" gap={2}>
           <Box w="14px" h="14px" bg="#10b981" borderRadius="2px" />
-          <Text fontSize="sm">Válido</Text>
+          <Text fontSize="sm">{t("planningAvailability.legend.valid")}</Text>
         </Flex>
         <Flex align="center" gap={2}>
           <Box w="14px" h="14px" bg="#f59e0b" borderRadius="2px" />
-          <Text fontSize="sm">Advertencia</Text>
+          <Text fontSize="sm">{t("planningAvailability.legend.warning")}</Text>
         </Flex>
       </HStack>
 
-      <Grid templateColumns={{ base: "repeat(1, 1fr)", sm: "repeat(3, 1fr)" }} gap={4} mb={4}>
+      <Grid
+        templateColumns={{ base: "repeat(1, 1fr)", sm: "repeat(3, 1fr)" }}
+        gap={4}
+        mb={4}
+      >
         {avisosDiaTexto && avisosDiaTexto.length > 0 && (
-          <Box p={3} mb={3} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
-            <Text fontWeight="semibold" mb={1}>Avisos para el día</Text>
-            <Text fontSize="sm" color="gray.800">{avisosDiaTexto}</Text>
+          <Box
+            p={3}
+            mb={3}
+            border="1px solid var(--chakra-colors-yellow-200)"
+            bg="yellow.50"
+            borderRadius="lg"
+          >
+            <Text fontWeight="semibold" mb={1}>
+              {t("planningAvailability.dayWarnings.title")}
+            </Text>
+            <Text fontSize="sm" color="gray.800">
+              {avisosDiaTexto}
+            </Text>
           </Box>
         )}
 
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
-          <Stat.Label>Total slots</Stat.Label>
+          <Stat.Label>{t("planningAvailability.stats.total.label")}</Stat.Label>
           {/* ⛔ Cuando la zona está cerrada, mostramos "-" y no el valor previo */}
           <Stat.ValueText>{enabled ? total : "-"}</Stat.ValueText>
           <Stat.HelpText>{fecha || "-"}</Stat.HelpText>
         </Stat.Root>
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
-          <Stat.Label>Válidos</Stat.Label>
+          <Stat.Label>{t("planningAvailability.stats.valid.label")}</Stat.Label>
           <Stat.ValueText>{enabled ? totalValido : "-"}</Stat.ValueText>
-          <Stat.HelpText>Disponibles sin conflictos</Stat.HelpText>
+          <Stat.HelpText>
+            {t("planningAvailability.stats.valid.help")}
+          </Stat.HelpText>
         </Stat.Root>
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
-          <Stat.Label>Advertencias</Stat.Label>
+          <Stat.Label>{t("planningAvailability.stats.warning.label")}</Stat.Label>
           <Stat.ValueText>{enabled ? totalAdvertencia : "-"}</Stat.ValueText>
-          <Stat.HelpText>Revisar antes de asignar</Stat.HelpText>
+          <Stat.HelpText>
+            {t("planningAvailability.stats.warning.help")}
+          </Stat.HelpText>
         </Stat.Root>
       </Grid>
 
       {!Boolean(zonaId && fecha && (tipoServicioId || search.orderId || opcionServicioId)) ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
-          Selecciona zona y fecha, y añade tipo de servicio u orden para ver la disponibilidad.
+          {t("planningAvailability.emptyStates.selectFilters")}
         </Box>
       ) : isZonaCerrada ? (
         <Box border="1px solid var(--chakra-colors-border)" p={6} borderRadius="lg">
-          La zona está cerrada para la fecha seleccionada.
+          {t("planningAvailability.emptyStates.zoneClosed")}
         </Box>
       ) : isLoading ? (
-        <Flex justify="center" py={10}><Spinner size="lg" /></Flex>
+        <Flex justify="center" py={10}>
+          <Spinner size="lg" />
+        </Flex>
       ) : error && !isAbortError ? (
-        <Box border="1px solid var(--chakra-colors-red-200)" p={4} borderRadius="lg" bg="red.50">
-          <Text fontWeight="bold" mb={1}>Error obteniendo disponibilidad</Text>
-          <Text fontSize="sm">{(error as any)?.message ?? "Intenta de nuevo más tarde."}</Text>
+        <Box
+          border="1px solid var(--chakra-colors-red-200)"
+          p={4}
+          borderRadius="lg"
+          bg="red.50"
+        >
+          <Text fontWeight="bold" mb={1}>
+            {t("planningAvailability.error.title")}
+          </Text>
+          <Text fontSize="sm">
+            {(error as any)?.message ?? t("planningAvailability.error.fallbackMessage")}
+          </Text>
         </Box>
       ) : slots.length === 0 ? (
         <Box border="1px solid var(--chakra-colors-border)" p={6} borderRadius="lg">
-          No hay horas disponibles para los filtros seleccionados.
+          {t("planningAvailability.emptyStates.noSlots")}
         </Box>
       ) : (
         <>
@@ -583,6 +679,14 @@ function PantallaDisponibilidad() {
                 (b.estado === "valido" && "#10b981") ||
                 (b.estado === "advertencia" && "#f59e0b") ||
                 "#d1d5db"
+
+              const estadoLabel =
+                b.estado === "valido"
+                  ? t("planningAvailability.legend.valid")
+                  : b.estado === "advertencia"
+                  ? t("planningAvailability.legend.warning")
+                  : String(b.estado)
+
               return (
                 <GridItem key={`${b.hora_inicio}-${idx}`}>
                   <Box
@@ -594,11 +698,16 @@ function PantallaDisponibilidad() {
                     onClick={() => openCreateAt(b.hora_inicio)}
                   >
                     <Flex justify="space-between" align="center" mb={1}>
-                      <Text fontWeight="bold" fontSize="md">{b.hora_inicio}</Text>
+                      <Text fontWeight="bold" fontSize="md">
+                        {b.hora_inicio}
+                      </Text>
                       <Box w="10px" h="10px" borderRadius="full" bg={color} />
                     </Flex>
                     <Text fontSize="sm" color="fg.muted">
-                      hasta {b.hora_fin} • {b.estado}
+                      {t("planningAvailability.slot.range", {
+                        end: b.hora_fin,
+                        status: estadoLabel,
+                      })}
                     </Text>
                   </Box>
                 </GridItem>
@@ -610,9 +719,13 @@ function PantallaDisponibilidad() {
             <Flex justify="center" mt={3}>
               <Button
                 variant="subtle"
-                onClick={() => setVisibleCount(c => Math.min(c + 10, slots.length))}
+                onClick={() =>
+                  setVisibleCount((c) => Math.min(c + 10, slots.length))
+                }
               >
-                Mostrar más ({Math.min(slots.length - visibleCount, 10)} más)
+                {t("planningAvailability.loadMore.label", {
+                  count: Math.min(slots.length - visibleCount, 10),
+                })}
               </Button>
             </Flex>
           )}
@@ -627,7 +740,7 @@ function PantallaDisponibilidad() {
                 })
               }
             >
-              Ir al calendario
+              {t("planningAvailability.goToCalendar")}
             </Button>
           </Flex>
         </>

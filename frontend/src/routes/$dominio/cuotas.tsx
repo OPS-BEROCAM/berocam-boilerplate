@@ -1,10 +1,10 @@
+// src/routes/$dominio/cuotas.tsx
 import { createFileRoute } from "@tanstack/react-router"
 
 export const Route = createFileRoute("/$dominio/cuotas")({
   component: () => <div>Hello /$dominio/cuotas!</div>,
 })
 
-// src/routes/$dominio/cuotas.tsx
 import React, { useMemo, useState } from "react"
 import { createRoute } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
@@ -47,6 +47,7 @@ import {
   TipoPagoCuota,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
+import { useTranslation } from "react-i18next"
 
 export const DominioCuotasRoute = createRoute({
   path: "/cuotas",
@@ -101,7 +102,7 @@ type Opt = { id: string; descripcion: string; searchableText?: string }
 
 function SearchableSelect({
   label,
-  placeholder = "— Seleccionar —",
+  placeholder,
   options,
   value,
   onChange,
@@ -118,14 +119,15 @@ function SearchableSelect({
   disabled?: boolean
   isLoading?: boolean
 }) {
+  const { t } = useTranslation("$dominio")
   const [query, setQuery] = useState("")
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return options
     return options.filter((o) => {
-      const t = (o.searchableText ?? o.descripcion ?? "").toLowerCase()
-      return t.includes(q)
+      const text = (o.searchableText ?? o.descripcion ?? "").toLowerCase()
+      return text.includes(q)
     })
   }, [query, options])
 
@@ -133,6 +135,9 @@ function SearchableSelect({
     () => options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
     [options, value]
   )
+
+  const finalPlaceholder =
+    placeholder ?? t("cuotas.searchableSelect.placeholder")
 
   return (
     <Box minW={minW} w="100%" whiteSpace="normal" overflow="hidden">
@@ -161,9 +166,9 @@ function SearchableSelect({
                   display: "block",
                   maxWidth: "calc(100% - 18px)",
                 }}
-                title={selectedLabel || placeholder}
+                title={selectedLabel || finalPlaceholder}
               >
-                {selectedLabel || placeholder}
+                {selectedLabel || finalPlaceholder}
               </Text>
               <Icon as={FiChevronDown} />
             </HStack>
@@ -176,7 +181,7 @@ function SearchableSelect({
               <HStack mb={2}>
                 <Input
                   size="sm"
-                  placeholder="Buscar…"
+                  placeholder={t("cuotas.searchableSelect.searchPlaceholder")}
                   value={query}
                   onChange={(e) => setQuery(e.currentTarget.value)}
                 />
@@ -185,7 +190,7 @@ function SearchableSelect({
               <Box maxH="240px" overflowY="auto" pr={1}>
                 {filtered.length === 0 ? (
                   <Text color="gray.500" fontSize="sm">
-                    Sin resultados
+                    {t("cuotas.searchableSelect.empty")}
                   </Text>
                 ) : (
                   filtered.map((opt) => (
@@ -205,7 +210,9 @@ function SearchableSelect({
                             borderWidth="1px"
                             borderColor="gray.300"
                             bg={
-                              String(opt.id) === String(value) ? "gray.700" : "transparent"
+                              String(opt.id) === String(value)
+                                ? "gray.700"
+                                : "transparent"
                             }
                           />
                           <Text
@@ -231,11 +238,11 @@ function SearchableSelect({
                     setQuery("")
                   }}
                 >
-                  Limpiar
+                  {t("cuotas.searchableSelect.clear")}
                 </Button>
                 <Popover.CloseTrigger asChild>
                   <Button size="xs" variant="subtle">
-                    Hecho
+                    {t("cuotas.searchableSelect.done")}
                   </Button>
                 </Popover.CloseTrigger>
               </HStack>
@@ -282,6 +289,8 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
   direccionesOptions: Opt[]
   estadosOptions: Opt[]
 }) {
+  const { t } = useTranslation("$dominio")
+
   if (!isOpen) return null
   const v = value
 
@@ -299,10 +308,10 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
         {/* Buscar */}
         <Box maxW="260px" w="100%" overflow="hidden">
           <Text mb={1} color="gray.600" fontSize="sm">
-            Buscar
+            {t("cuotas.filters.search.label")}
           </Text>
           <Input
-            placeholder="Propietario, email, teléfono, dirección…"
+            placeholder={t("cuotas.filters.search.placeholder")}
             value={v.q}
             onChange={(e) => onChange({ ...v, q: e.currentTarget.value })}
             size="sm"
@@ -314,7 +323,7 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
         {/* Año */}
         <Box maxW="160px" w="100%">
           <Text mb={1} color="gray.600" fontSize="sm">
-            Año
+            {t("cuotas.filters.year")}
           </Text>
           <Input
             type="number"
@@ -328,7 +337,7 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
         {/* Mes */}
         <Box maxW="120px" w="100%">
           <Text mb={1} color="gray.600" fontSize="sm">
-            Mes
+            {t("cuotas.filters.month")}
           </Text>
           <Input
             type="number"
@@ -344,7 +353,7 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
         {/* Dirección */}
         <Box maxW="220px" w="100%" overflow="hidden">
           <SearchableSelect
-            label="Dirección"
+            label={t("cuotas.filters.address")}
             options={direccionesOptions}
             value={v.direccion_id}
             onChange={(id) => onChange({ ...v, direccion_id: id })}
@@ -355,7 +364,7 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
         {/* Estado pago */}
         <Box maxW="220px" w="100%" overflow="hidden">
           <SearchableSelect
-            label="Estado pago"
+            label={t("cuotas.filters.paymentStatus")}
             options={estadosOptions}
             value={v.estado_pago}
             onChange={(id) => onChange({ ...v, estado_pago: id })}
@@ -369,13 +378,13 @@ const CuotasFilterBar = React.memo(function CuotasFilterBar({
         <Button size="sm" variant="solid" onClick={onSubmit}>
           <HStack gap={2}>
             <Icon as={FiSearch} />
-            <span>Buscar</span>
+            <span>{t("cuotas.filters.searchButton")}</span>
           </HStack>
         </Button>
         <Button size="sm" variant="ghost" onClick={onReset}>
           <HStack gap={2}>
             <Icon as={FiXCircle} />
-            <span>Limpiar</span>
+            <span>{t("cuotas.filters.clearButton")}</span>
           </HStack>
         </Button>
       </HStack>
@@ -405,6 +414,8 @@ function MarcarPagadaDialog({
   onClose: () => void
   loading?: boolean
 }) {
+  const { t } = useTranslation("$dominio")
+
   return (
     <Dialog.Root
       open={open}
@@ -416,24 +427,24 @@ function MarcarPagadaDialog({
       <Dialog.Positioner>
         <Dialog.Content bg="white">
           <Dialog.Header>
-            <Dialog.Title>Marcar cuota como pagada</Dialog.Title>
+            <Dialog.Title>{t("cuotas.markPaidDialog.title")}</Dialog.Title>
           </Dialog.Header>
           <Dialog.Body>
             <Text>
-              ¿Seguro que quieres marcar como pagada la cuota de{" "}
+              {t("cuotas.markPaidDialog.questionPrefix")}{" "}
               <strong>
                 {cuota?.propietario_nombre ?? "este propietario"} (
                 {cuota?.anio}/{cuota?.mes})
               </strong>
-              ?
+              {t("cuotas.markPaidDialog.questionSuffix")}
             </Text>
           </Dialog.Body>
           <Dialog.Footer justifyContent="flex-end" gap={2} bg="white">
             <Button variant="ghost" onClick={onClose}>
-              No, volver
+              {t("cuotas.markPaidDialog.cancelButton")}
             </Button>
             <Button colorPalette="green" onClick={onConfirm} loading={loading}>
-              Sí, marcar como pagada
+              {t("cuotas.markPaidDialog.confirmButton")}
             </Button>
           </Dialog.Footer>
         </Dialog.Content>
@@ -481,6 +492,7 @@ const DEFAULT_FORM: CuotaForm = {
 }
 
 function CuotasPage() {
+  const { t } = useTranslation("$dominio")
   const toast = useCustomToast()
   const qc = useQueryClient()
 
@@ -553,13 +565,13 @@ function CuotasPage() {
 
   const estadosOptions: Opt[] = useMemo(
     () => [
-      { id: "", descripcion: "Todos los estados" },
+      { id: "", descripcion: t("cuotas.filters.allStates") },
       ...Object.values(EstadoCuota).map((est) => ({
         id: String(est),
         descripcion: capitalize(String(est)),
       })),
     ],
-    []
+    [t]
   )
 
   const direccionSeleccionada = useMemo(() => {
@@ -608,15 +620,15 @@ function CuotasPage() {
   const crearMutation = useMutation({
     mutationFn: async () => {
       if (!form.direccion_id) {
-        throw new Error("Debe seleccionar una dirección")
+        throw new Error(t("cuotas.validation.missingAddress"))
       }
       if (!form.cliente_id) {
-        throw new Error("No se ha podido determinar el propietario de la dirección")
+        throw new Error(t("cuotas.validation.missingOwner"))
       }
       const anioNum = Number(form.anio)
       const mesNum = Number(form.mes)
       if (!anioNum || !mesNum) {
-        throw new Error("Año y mes son obligatorios")
+        throw new Error(t("cuotas.validation.missingPeriod"))
       }
 
       const lineasPayload = form.lineas
@@ -629,7 +641,7 @@ function CuotasPage() {
         }))
 
       if (!lineasPayload.length) {
-        throw new Error("Debe añadir al menos un concepto de cuota")
+        throw new Error(t("cuotas.validation.missingLines"))
       }
 
       const payload = {
@@ -647,13 +659,14 @@ function CuotasPage() {
       return CuotasService.cuotasCrearCuota(payload as any)
     },
     onSuccess: () => {
-      toast.showSuccessToast("Cuota creada correctamente")
+      toast.showSuccessToast(t("cuotas.toasts.createSuccess"))
       qc.invalidateQueries({ queryKey: ["cuotas"] })
       resetForm()
       setIsFormOpen(false)
     },
     onError: (err: any) => {
-      const msg = err?.body?.detail ?? err?.message ?? "No se ha podido crear la cuota"
+      const fallback = t("cuotas.toasts.createErrorDefault")
+      const msg = err?.body?.detail ?? err?.message ?? fallback
       toast.showErrorToast(String(msg))
     },
   })
@@ -665,10 +678,10 @@ function CuotasPage() {
         fecha_pago: new Date().toISOString().slice(0, 10),
       } as any),
     onSuccess: () => {
-      toast.showSuccessToast("Cuota marcada como pagada")
+      toast.showSuccessToast(t("cuotas.toasts.markPaidSuccess"))
       qc.invalidateQueries({ queryKey: ["cuotas"] })
     },
-    onError: () => toast.showErrorToast("No se ha podido marcar como pagada"),
+    onError: () => toast.showErrorToast(t("cuotas.toasts.markPaidError")),
     onSettled: () => {
       setMarkPaidDialogOpen(false)
       setCuotaToMarkPaid(null)
@@ -702,7 +715,7 @@ function CuotasPage() {
   return (
     <Container maxW="full" pb={6}>
       <HStack justify="space-between" mb={2}>
-        <Heading size="lg">Cuotas de comunidad</Heading>
+        <Heading size="lg">{t("cuotas.title")}</Heading>
         <Button
           size="sm"
           variant="ghost"
@@ -710,15 +723,16 @@ function CuotasPage() {
         >
           <HStack gap={2}>
             <Icon as={filtersOpen ? FiEyeOff : FiEye} />
-            <span>{filtersOpen ? "Ocultar filtros" : "Mostrar filtros"}</span>
+            <span>
+              {filtersOpen
+                ? t("cuotas.filters.hide")
+                : t("cuotas.filters.show")}
+            </span>
           </HStack>
         </Button>
       </HStack>
 
-      <Text mb={4}>
-        Controla las cuotas de comunidad por dirección y propietario. Puedes ver el
-        estado de pago, el desglose de conceptos y registrar nuevas cuotas.
-      </Text>
+      <Text mb={4}>{t("cuotas.description")}</Text>
 
       {/* Barra de filtros */}
       <Box mb={4} borderWidth="1px" borderRadius="lg" p={3} bg="white">
@@ -728,7 +742,10 @@ function CuotasPage() {
           onSubmit={applyFilters}
           onReset={resetFilters}
           isOpen={filtersOpen}
-          direccionesOptions={[{ id: "", descripcion: "Todas las direcciones" }, ...direccionesOptions]}
+          direccionesOptions={[
+            { id: "", descripcion: t("cuotas.filters.allAddresses") },
+            ...direccionesOptions,
+          ]}
           estadosOptions={estadosOptions}
         />
       </Box>
@@ -745,13 +762,13 @@ function CuotasPage() {
         >
           <HStack gap={2}>
             <Icon as={FiFilePlus} />
-            <span>Nueva cuota</span>
+            <span>{t("cuotas.actions.newQuota")}</span>
           </HStack>
         </Button>
         <Button onClick={() => refetch()} loading={isFetching} size="sm">
           <HStack gap={2}>
             <Icon as={FiRefreshCcw} />
-            <span>Refrescar</span>
+            <span>{t("cuotas.actions.refresh")}</span>
           </HStack>
         </Button>
       </HStack>
@@ -763,20 +780,34 @@ function CuotasPage() {
         </Flex>
       ) : error ? (
         <Box borderWidth="1px" p={4} borderRadius="lg" bg="red.50">
-          Error cargando cuotas.
+          {t("cuotas.error.loading")}
         </Box>
       ) : (
         <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
           <Table.Root size="sm">
             <Table.Header>
               <Table.Row>
-                <Table.ColumnHeader>Dirección</Table.ColumnHeader>
-                <Table.ColumnHeader>Propietario</Table.ColumnHeader>
-                <Table.ColumnHeader>Periodo</Table.ColumnHeader>
-                <Table.ColumnHeader>Importe total</Table.ColumnHeader>
-                <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                <Table.ColumnHeader>Tipo pago</Table.ColumnHeader>
-                <Table.ColumnHeader>Acciones</Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.address")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.owner")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.period")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.totalAmount")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.status")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.paymentType")}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("cuotas.table.headers.actions")}
+                </Table.ColumnHeader>
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -840,7 +871,7 @@ function CuotasPage() {
                         >
                           <HStack gap={1}>
                             <Icon as={FiEye} />
-                            <span>Ver</span>
+                            <span>{t("cuotas.table.actions.view")}</span>
                           </HStack>
                         </Button>
 
@@ -864,7 +895,9 @@ function CuotasPage() {
                           <HStack gap={1}>
                             <Icon as={FiCheckCircle} />
                             <span>
-                              {isPagada ? "Pagada" : "Marcar pagada"}
+                              {isPagada
+                                ? t("cuotas.table.actions.paid")
+                                : t("cuotas.table.actions.markPaid")}
                             </span>
                           </HStack>
                         </Button>
@@ -877,7 +910,7 @@ function CuotasPage() {
           </Table.Root>
           {(cuotas ?? []).length === 0 && (
             <Box p={4}>
-              <Text color="gray.600">No hay cuotas.</Text>
+              <Text color="gray.600">{t("cuotas.table.noData")}</Text>
             </Box>
           )}
         </Box>
@@ -917,7 +950,7 @@ function CuotasPage() {
               h="100%"
             >
               <Dialog.Header>
-                <Dialog.Title>Nueva cuota de comunidad</Dialog.Title>
+                <Dialog.Title>{t("cuotas.form.title")}</Dialog.Title>
               </Dialog.Header>
 
               <Dialog.Body maxH="70vh" overflowY="auto">
@@ -925,13 +958,15 @@ function CuotasPage() {
                   {/* Dirección */}
                   <Box>
                     <Text mb={1} fontWeight="medium">
-                      Dirección *
+                      {t("cuotas.form.addressLabel")}
                     </Text>
                     {loadingDirecciones || loadingClientes ? (
                       <Spinner size="sm" />
                     ) : (
                       <SearchableSelect
-                        placeholder="Selecciona dirección"
+                        placeholder={t(
+                          "cuotas.form.selectAddressPlaceholder"
+                        )}
                         options={direccionesOptions}
                         value={form.direccion_id ?? ""}
                         onChange={(id) => {
@@ -950,14 +985,14 @@ function CuotasPage() {
                     {direccionSeleccionada && (
                       <Box mt={2} fontSize="sm" color="gray.600">
                         <Text>
-                          <strong>Propietario:</strong>{" "}
+                          <strong>{t("cuotas.form.ownerLabel")} </strong>
                           {propietarioSeleccionado
-                            ? `${(propietarioSeleccionado.nombre ?? "").trim()} ${(propietarioSeleccionado.apellido_1 ?? "").trim()}`
-                                .trim() || propietarioSeleccionado.nombre
+                            ? `${(propietarioSeleccionado.nombre ?? "").trim()} ${(propietarioSeleccionado.apellido_1 ?? "").trim()}`.trim() ||
+                              propietarioSeleccionado.nombre
                             : "—"}
                         </Text>
                         <Text>
-                          <strong>Contacto:</strong>{" "}
+                          <strong>{t("cuotas.form.ownerContactLabel")} </strong>
                           {propietarioSeleccionado?.email || "—"}{" "}
                           {propietarioSeleccionado?.telefono
                             ? `· ${propietarioSeleccionado.telefono}`
@@ -971,7 +1006,7 @@ function CuotasPage() {
                   <HStack>
                     <Box flex="1">
                       <Text mb={1} fontWeight="medium">
-                        Año *
+                        {t("cuotas.form.yearLabel")}
                       </Text>
                       <Input
                         type="number"
@@ -983,7 +1018,7 @@ function CuotasPage() {
                     </Box>
                     <Box flex="1">
                       <Text mb={1} fontWeight="medium">
-                        Mes *
+                        {t("cuotas.form.monthLabel")}
                       </Text>
                       <Input
                         type="number"
@@ -1000,7 +1035,7 @@ function CuotasPage() {
                   {/* Fecha vencimiento */}
                   <Box>
                     <Text mb={1} fontWeight="medium">
-                      Fecha de vencimiento
+                      {t("cuotas.form.dueDateLabel")}
                     </Text>
                     <Input
                       type="date"
@@ -1011,14 +1046,14 @@ function CuotasPage() {
                     />
                   </Box>
 
-                  {/* Estado + tipo pago (por ahora solo visible, pero se pueden cambiar) */}
+                  {/* Estado + tipo pago */}
                   <HStack>
                     <Box flex="1">
                       <Text mb={1} fontWeight="medium">
-                        Estado de pago
+                        {t("cuotas.form.paymentStatusLabel")}
                       </Text>
                       <SearchableSelect
-                        placeholder="Selecciona estado"
+                        placeholder={t("cuotas.form.selectStatusPlaceholder")}
                         options={Object.values(EstadoCuota).map((est) => ({
                           id: String(est),
                           descripcion: capitalize(String(est)),
@@ -1032,10 +1067,12 @@ function CuotasPage() {
                     </Box>
                     <Box flex="1">
                       <Text mb={1} fontWeight="medium">
-                        Tipo de pago
+                        {t("cuotas.form.paymentTypeLabel")}
                       </Text>
                       <SearchableSelect
-                        placeholder="Selecciona tipo de pago"
+                        placeholder={t(
+                          "cuotas.form.selectPaymentTypePlaceholder"
+                        )}
                         options={Object.values(TipoPagoCuota).map((tp) => ({
                           id: String(tp),
                           descripcion: capitalize(String(tp).replace("_", " ")),
@@ -1052,7 +1089,7 @@ function CuotasPage() {
                   {/* Notas */}
                   <Box>
                     <Text mb={1} fontWeight="medium">
-                      Notas
+                      {t("cuotas.form.notesLabel")}
                     </Text>
                     <Input
                       value={form.notas}
@@ -1065,19 +1102,21 @@ function CuotasPage() {
                   {/* Líneas / conceptos */}
                   <Box>
                     <HStack justify="space-between" mb={2}>
-                      <Text fontWeight="medium">Conceptos de cuota *</Text>
+                      <Text fontWeight="medium">
+                        {t("cuotas.form.linesTitle")}
+                      </Text>
                       <Button
                         size="xs"
                         variant="outline"
                         onClick={addLinea}
                       >
-                        Añadir línea
+                        {t("cuotas.form.addLineButton")}
                       </Button>
                     </HStack>
 
                     {form.lineas.length === 0 ? (
                       <Text fontSize="sm" color="gray.500">
-                        No hay líneas. Añade al menos una.
+                        {t("cuotas.form.noLines")}
                       </Text>
                     ) : (
                       <VStack align="stretch" gap={2}>
@@ -1092,7 +1131,7 @@ function CuotasPage() {
                             <HStack align="flex-start" gap={2}>
                               <Box flex="2">
                                 <Text mb={1} fontSize="sm">
-                                  Concepto *
+                                  {t("cuotas.form.line.conceptLabel")}
                                 </Text>
                                 <Input
                                   value={l.concepto}
@@ -1109,7 +1148,7 @@ function CuotasPage() {
                               </Box>
                               <Box flex="3">
                                 <Text mb={1} fontSize="sm">
-                                  Descripción
+                                  {t("cuotas.form.line.descriptionLabel")}
                                 </Text>
                                 <Input
                                   value={l.descripcion}
@@ -1126,7 +1165,7 @@ function CuotasPage() {
                               </Box>
                               <Box flex="1">
                                 <Text mb={1} fontSize="sm">
-                                  Importe *
+                                  {t("cuotas.form.line.amountLabel")}
                                 </Text>
                                 <Input
                                   type="number"
@@ -1150,7 +1189,7 @@ function CuotasPage() {
                                   colorPalette="red"
                                   onClick={() => removeLinea(idx)}
                                 >
-                                  Quitar
+                                  {t("cuotas.form.line.removeButton")}
                                 </Button>
                               </Box>
                             </HStack>
@@ -1161,7 +1200,10 @@ function CuotasPage() {
 
                     <Box mt={3}>
                       <Text fontSize="sm" color="gray.700">
-                        <strong>Total estimado:</strong> {formatMoney(totalFormImporte)}
+                        <strong>
+                          {t("cuotas.form.totalEstimatedLabel")}
+                        </strong>{" "}
+                        {formatMoney(totalFormImporte)}
                       </Text>
                     </Box>
                   </Box>
@@ -1177,14 +1219,14 @@ function CuotasPage() {
                     resetForm()
                   }}
                 >
-                  Cancelar
+                  {t("cuotas.form.cancelButton")}
                 </Button>
                 <Button
                   type="submit"
                   colorPalette="blue"
                   loading={crearMutation.isPending}
                 >
-                  Crear cuota
+                  {t("cuotas.form.submitButton")}
                 </Button>
               </Dialog.Footer>
             </Box>
@@ -1215,7 +1257,7 @@ function CuotasPage() {
           >
             <Dialog.CloseTrigger />
             <Dialog.Header>
-              <Dialog.Title>Detalle de la cuota</Dialog.Title>
+              <Dialog.Title>{t("cuotas.detail.title")}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body maxH="70vh" overflowY="auto">
               {detalleCuota ? (
@@ -1225,10 +1267,14 @@ function CuotasPage() {
                   columnGap={6}
                   rowGap={2}
                 >
-                  <Text fontWeight="medium">Dirección</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.address")}
+                  </Text>
                   <Text>{detalleCuota.direccion_label || "—"}</Text>
 
-                  <Text fontWeight="medium">Propietario</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.owner")}
+                  </Text>
                   <Box>
                     <Text>
                       {detalleCuota.propietario_nombre || "—"}
@@ -1241,46 +1287,70 @@ function CuotasPage() {
                     </Text>
                   </Box>
 
-                  <Text fontWeight="medium">Periodo</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.period")}
+                  </Text>
                   <Text>
                     {detalleCuota.mes}/{detalleCuota.anio}
                   </Text>
 
-                  <Text fontWeight="medium">Fecha vencimiento</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.dueDate")}
+                  </Text>
                   <Text>{formatDate(detalleCuota.fecha_vencimiento)}</Text>
 
-                  <Text fontWeight="medium">Estado de pago</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.paymentStatus")}
+                  </Text>
                   <Text>{capitalize(String(detalleCuota.estado_pago || ""))}</Text>
 
-                  <Text fontWeight="medium">Tipo de pago</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.paymentType")}
+                  </Text>
                   <Text>{capitalize(String(detalleCuota.tipo_pago || ""))}</Text>
 
-                  <Text fontWeight="medium">Fecha de pago</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.paymentDate")}
+                  </Text>
                   <Text>{formatDate(detalleCuota.fecha_pago)}</Text>
 
-                  <Text fontWeight="medium">Importe total</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.totalAmount")}
+                  </Text>
                   <Text>{formatMoney(detalleCuota.importe_total)}</Text>
 
-                  <Text fontWeight="medium">Notas</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.notes")}
+                  </Text>
                   <Text>{detalleCuota.notas || "—"}</Text>
 
-                  <Text fontWeight="medium">Creación</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.createdAt")}
+                  </Text>
                   <Text>{formatDateTime(detalleCuota.created_at)}</Text>
 
-                  <Text fontWeight="medium">Última actualización</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.updatedAt")}
+                  </Text>
                   <Text>{formatDateTime(detalleCuota.updated_at)}</Text>
 
                   {/* Líneas */}
-                  <Text fontWeight="medium">Conceptos</Text>
+                  <Text fontWeight="medium">
+                    {t("cuotas.detail.fields.lines")}
+                  </Text>
                   <Box>
                     {detalleCuota.lineas && detalleCuota.lineas.length > 0 ? (
                       <Table.Root size="sm">
                         <Table.Header>
                           <Table.Row>
-                            <Table.ColumnHeader>Concepto</Table.ColumnHeader>
-                            <Table.ColumnHeader>Descripción</Table.ColumnHeader>
+                            <Table.ColumnHeader>
+                              {t("cuotas.detail.lines.headers.concept")}
+                            </Table.ColumnHeader>
+                            <Table.ColumnHeader>
+                              {t("cuotas.detail.lines.headers.description")}
+                            </Table.ColumnHeader>
                             <Table.ColumnHeader style={{ textAlign: "right" }}>
-                              Importe
+                              {t("cuotas.detail.lines.headers.amount")}
                             </Table.ColumnHeader>
                           </Table.Row>
                         </Table.Header>
@@ -1298,18 +1368,18 @@ function CuotasPage() {
                       </Table.Root>
                     ) : (
                       <Text color="gray.600" fontSize="sm">
-                        Sin conceptos registrados.
+                        {t("cuotas.detail.lines.empty")}
                       </Text>
                     )}
                   </Box>
                 </Box>
               ) : (
-                <Text color="gray.600">Sin datos.</Text>
+                <Text color="gray.600">{t("cuotas.detail.noData")}</Text>
               )}
             </Dialog.Body>
             <Dialog.Footer justifyContent="flex-end" bg="white">
               <Button variant="ghost" onClick={() => setDetalleOpen(false)}>
-                Cerrar
+                {t("cuotas.detail.closeButton")}
               </Button>
             </Dialog.Footer>
           </Dialog.Content>

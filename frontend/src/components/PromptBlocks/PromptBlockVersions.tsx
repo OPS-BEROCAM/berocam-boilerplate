@@ -34,6 +34,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
+import { useTranslation } from "react-i18next"
 
 interface PromptBlockVersionsProps {
   block: PromptBlockOut
@@ -50,6 +51,8 @@ const toBool = (next: unknown): boolean => {
 }
 
 const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
+  const { t } = useTranslation("promptBlocks")
+
   const [isOpen, setIsOpen] = useState(false)
   const [nvName, setNvName] = useState("")
   const [nvComment, setNvComment] = useState("")
@@ -76,12 +79,11 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       if (!block.empresa_id) {
         return []
       }
-      // CancelablePromise -> Promise “normal” vía async/await
       const res =
         await PromptBlocksService.promptBlocksListPromptBlockVersions(
           block.empresa_id,
           block.kind,
-          block.locale ?? ""
+          block.locale ?? "",
         )
       return res
     },
@@ -91,10 +93,10 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
     mutationFn: (payload: PromptBlockNewVersionRequest) =>
       PromptBlocksService.promptBlocksCreateNewVersionFromPrompt(
         block.id,
-        payload
+        payload,
       ),
     onSuccess: () => {
-      showSuccessToast("Nueva versión creada correctamente.")
+      showSuccessToast(t("promptBlocks.versions.toast.newVersionCreated"))
       queryClient.invalidateQueries({
         queryKey: [
           "promptBlockVersions",
@@ -114,7 +116,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
     mutationFn: (id: string) =>
       PromptBlocksService.promptBlocksActivatePromptVersion(id),
     onSuccess: () => {
-      showSuccessToast("Versión activada correctamente.")
+      showSuccessToast(t("promptBlocks.versions.toast.versionActivated"))
       queryClient.invalidateQueries({
         queryKey: [
           "promptBlockVersions",
@@ -141,36 +143,43 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
     createVersionMutation.mutate(payload)
   }
 
-  return (
-        <DialogRoot
-        size={{ base: "xs", md: "full" }}
-        placement="center"
-        open={isOpen}
-        onOpenChange={({ open }) => setIsOpen(open)}
-        >
+  const kindLabel = t(`promptBlocks.kind.${block.kind}`, {
+    defaultValue: block.kind,
+  })
+  const localeLabel =
+    block.locale || t("promptBlocks.versions.header.noLocale")
 
+  return (
+    <DialogRoot
+      size={{ base: "xs", md: "full" }}
+      placement="center"
+      open={isOpen}
+      onOpenChange={({ open }) => setIsOpen(open)}
+    >
       <DialogTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setIsOpen(true)}
         >
-          Versiones
+          {t("promptBlocks.versions.trigger.button")}
         </Button>
       </DialogTrigger>
 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Versiones - {block.kind} ({block.locale || "sin locale"})
+            {t("promptBlocks.versions.header.title", {
+              kind: kindLabel,
+              locale: localeLabel,
+            })}
           </DialogTitle>
         </DialogHeader>
 
         <DialogBody>
           {!canListVersions ? (
             <Text color="gray.600">
-              Este bloque no tiene <code>empresa_id</code>, por lo que el
-              historial de versiones no está disponible en esta pantalla.
+              {t("promptBlocks.versions.noEmpresaId")}
             </Text>
           ) : isLoading ? (
             <PendingItems />
@@ -179,35 +188,44 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
               {/* Nueva versión */}
               <Box borderWidth="1px" borderRadius="md" p={3}>
                 <Text mb={2} fontWeight="medium">
-                  Crear nueva versión a partir de esta
+                  {t("promptBlocks.versions.new.title")}
                 </Text>
                 <Text mb={3} fontSize="sm" color="gray.600">
-                  El contenido se inicializa con la versión actual. Puedes
-                  ajustarlo, asignar un nombre y un comentario, y decidir si se
-                  activa inmediatamente.
+                  {t("promptBlocks.versions.new.description")}
                 </Text>
 
                 <VStack gap={3} align="stretch">
-                  <Field label="Nombre de versión">
+                  <Field label={t("promptBlocks.versions.new.fields.versionName")}>
                     <Input
                       size="sm"
-                      placeholder="Ej. 'Tono amable v3'"
+                      placeholder={t(
+                        "promptBlocks.versions.new.fields.versionNamePlaceholder",
+                      )}
                       value={nvName}
                       onChange={(e) => setNvName(e.target.value)}
                     />
                   </Field>
 
-                  <Field label="Comentario de versión">
+                  <Field
+                    label={t(
+                      "promptBlocks.versions.new.fields.versionComment",
+                    )}
+                  >
                     <Textarea
                       rows={2}
-                      placeholder="Describe cambios relevantes respecto a la anterior."
+                      placeholder={t(
+                        "promptBlocks.versions.new.fields.versionCommentPlaceholder",
+                      )}
                       value={nvComment}
                       onChange={(e) => setNvComment(e.target.value)}
                     />
                   </Field>
 
                   <Field
-                    label={`Contenido (${(nvContent ?? "").length} caracteres)`}
+                    label={t(
+                      "promptBlocks.versions.new.fields.contentWithCount",
+                      { count: (nvContent ?? "").length },
+                    )}
                   >
                     <Textarea
                       rows={8}
@@ -219,10 +237,16 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                   <HStack justify="space-between" mt={2}>
                     <HStack>
                       <Badge colorPalette="blue">
-                        v{block.version ?? "?"} base
+                        {t("promptBlocks.versions.new.baseBadge", {
+                          version: block.version ?? "?",
+                        })}
                       </Badge>
                       {block.is_active && (
-                        <Badge colorPalette="green">Actual activa</Badge>
+                        <Badge colorPalette="green">
+                          {t(
+                            "promptBlocks.versions.new.currentActiveBadge",
+                          )}
+                        </Badge>
                       )}
                     </HStack>
 
@@ -233,7 +257,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                           setNvActivate(toBool(next))
                         }
                       >
-                        Activar tras crear
+                        {t("promptBlocks.versions.new.activateLabel")}
                       </Checkbox>
                       <Button
                         size="sm"
@@ -242,7 +266,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                         disabled={!nvContent.trim().length}
                         loading={createVersionMutation.isPending}
                       >
-                        Crear nueva versión
+                        {t("promptBlocks.versions.new.createButton")}
                       </Button>
                     </HStack>
                   </HStack>
@@ -252,33 +276,67 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
               {/* Historial */}
               <Box borderWidth="1px" borderRadius="md" p={3}>
                 <Text mb={3} fontWeight="medium">
-                  Historial de versiones ({versions.length})
+                  {t("promptBlocks.versions.history.title", {
+                    count: versions.length,
+                  })}
                 </Text>
                 {versions.length === 0 ? (
-                  <Text color="gray.500">No hay versiones registradas.</Text>
+                  <Text color="gray.500">
+                    {t("promptBlocks.versions.history.empty")}
+                  </Text>
                 ) : (
                   <Box overflowX="auto">
                     <Table.Root size="sm" tableLayout="auto">
                       <Table.Header>
                         <Table.Row>
-                          <Table.ColumnHeader>Versión</Table.ColumnHeader>
-                          <Table.ColumnHeader>Nombre</Table.ColumnHeader>
-                          <Table.ColumnHeader>Activo</Table.ColumnHeader>
-                          <Table.ColumnHeader>Comentario</Table.ColumnHeader>
-                          <Table.ColumnHeader>Actualizado</Table.ColumnHeader>
-                          <Table.ColumnHeader>Acciones</Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            {t(
+                              "promptBlocks.versions.history.table.version",
+                            )}
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            {t("promptBlocks.versions.history.table.name")}
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            {t(
+                              "promptBlocks.versions.history.table.active",
+                            )}
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            {t(
+                              "promptBlocks.versions.history.table.comment",
+                            )}
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            {t(
+                              "promptBlocks.versions.history.table.updated",
+                            )}
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            {t(
+                              "promptBlocks.versions.history.table.actions",
+                            )}
+                          </Table.ColumnHeader>
                         </Table.Row>
                       </Table.Header>
                       <Table.Body>
                         {versions.map((v) => (
                           <Table.Row key={v.id}>
-                            <Table.Cell>v{v.version ?? "?"}</Table.Cell>
-                            <Table.Cell>{v.version_name || "—"}</Table.Cell>
+                            <Table.Cell>
+                              v{v.version ?? "?"}
+                            </Table.Cell>
+                            <Table.Cell>
+                              {v.version_name || "—"}
+                            </Table.Cell>
                             <Table.Cell>
                               {v.is_active ? (
-                                <Badge colorPalette="green">Activo</Badge>
+                                <Badge colorPalette="green">
+                                  {t("promptBlocks.common.active")}
+                                </Badge>
                               ) : (
-                                <Badge colorPalette="gray">Inactivo</Badge>
+                                <Badge colorPalette="gray">
+                                  {t("promptBlocks.common.inactive")}
+                                </Badge>
                               )}
                             </Table.Cell>
                             <Table.Cell
@@ -298,11 +356,20 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                                   disabled={v.is_active}
                                   loading={
                                     activateMutation.isPending &&
-                                    (activateMutation.variables as any) === v.id
+                                    (activateMutation.variables as any) ===
+                                      v.id
                                   }
-                                  onClick={() => activateMutation.mutate(v.id)}
+                                  onClick={() =>
+                                    activateMutation.mutate(v.id)
+                                  }
                                 >
-                                  {v.is_active ? "Activo" : "Activar"}
+                                  {v.is_active
+                                    ? t(
+                                        "promptBlocks.versions.history.activateButton.active",
+                                      )
+                                    : t(
+                                        "promptBlocks.versions.history.activateButton.inactive",
+                                      )}
                                 </Button>
                               </HStack>
                             </Table.Cell>
@@ -323,7 +390,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
             colorPalette="gray"
             onClick={() => setIsOpen(false)}
           >
-            Cerrar
+            {t("promptBlocks.versions.close")}
           </Button>
         </DialogFooter>
 

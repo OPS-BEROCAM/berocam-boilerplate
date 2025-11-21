@@ -1,0 +1,122 @@
+{
+    "userInformation": {
+        "fields": {
+            "firstName": "Nombre",
+            "lastName1": "Primer apellido",
+            "lastName2": "Segundo apellido",
+            "contactPhone": "Teléfono de contacto",
+            "email": "Email"
+        },
+        "display": {
+            "notAvailable": "N/A"
+        },
+        "validation": {
+            "emailRequired": "El correo es obligatorio",
+            "phoneInvalid": "Número de teléfono no válido",
+            "invalidValue": "Valor no válido"
+        },
+        "buttons": {
+            "edit": "Editar",
+            "save": "Guardar",
+            "cancel": "Cancelar"
+        },
+        "toasts": {
+            "updateSuccess": "Usuario actualizado correctamente."
+        }
+    },
+    "changePassword": {
+        "title": "Cambiar contraseña",
+        "fields": {
+            "currentPassword": "Contraseña actual",
+            "newPassword": "Nueva contraseña",
+            "confirmPassword": "Confirmar contraseña"
+        },
+        "placeholders": {
+            "currentPassword": "Contraseña actual",
+            "newPassword": "Nueva contraseña",
+            "confirmPassword": "Confirmar contraseña"
+        },
+        "buttons": {
+            "save": "Guardar"
+        },
+        "toasts": {
+            "updateSuccess": "Contraseña actualizada correctamente."
+        }
+    },
+    "clientsTable": {
+        "columns": {
+            "fullName": "Nombre completo",
+            "document": "Documento",
+            "email": "Email",
+            "phone": "Teléfono",
+            "actions": "Acciones"
+        },
+        "aria": {
+            "edit": "Editar",
+            "delete": "Eliminar"
+        },
+        "messages": {
+            "loadingError": "Error al cargar los datos.",
+            "empty": "No hay ninguna cuenta asociada todavía."
+        },
+        "button": {
+            "newBilling": "Nueva Cuenta de facturación"
+        }
+    },
+    "clientModal": {
+        "title": {
+            "edit": "Editar cuenta de facturación",
+            "create": "Nueva cuenta de facturación"
+        },
+        "loading": "Cargando…",
+        "fields": {
+            "clientType": "Tipo de cliente",
+            "clientTypePlaceholder": "Selecciona tipo",
+            "documentType": "Tipo de documento",
+            "documentTypePlaceholder": "Selecciona documento",
+            "documentNumber": "Número de documento",
+            "officialInvoice": "Factura oficial",
+            "officialInvoiceToggle": "Activar",
+            "officialInvoiceHelper": "Si está activado, tipo y número de documento serán obligatorios.",
+            "nationality": "Nacionalidad",
+            "firstName": "Nombre",
+            "lastName1": "Primer apellido",
+            "lastName2": "Segundo apellido",
+            "gender": "Sexo",
+            "birthDate": "Fecha de nacimiento",
+            "phone": "Teléfono",
+            "email": "Email"
+        },
+        "options": {
+            "clientType": {
+                "person": "Persona",
+                "company": "Empresa"
+            },
+            "documentType": {
+                "cedula": "Cédula",
+                "passport": "Pasaporte",
+                "dni": "DNI",
+                "rnc": "RNC"
+            }
+        },
+        "buttons": {
+            "cancel": "Cancelar",
+            "save": "Guardar",
+            "saving": "Guardando..."
+        },
+        "messages": {
+            "successUpdate": "Cliente actualizado",
+            "successCreate": "Cliente creado",
+            "saveErrorTitle": "Error al guardar cliente"
+        },
+        "validation": {
+            "required": "Campo requerido",
+            "email": "Email no válido",
+            "officialInvoiceDocTypeRequired": "Requerido si se emite factura oficial",
+            "officialInvoiceDocNumberRequired": "Requerido si se emite factura oficial",
+            "officialInvoiceCompanyMustBeRnc": "Para facturar a empresa el documento debe ser RNC",
+            "phoneInvalid": "Número de teléfono no válido",
+            "phoneFormatInvalid": "Formato de teléfono incorrecto"
+        }
+    }
+}

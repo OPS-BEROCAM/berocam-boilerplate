@@ -15,6 +15,7 @@ import {
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { createRoute } from "@tanstack/react-router"
+import { useTranslation } from "react-i18next"
 
 import { PromptBlocksService, type PromptBlockOut } from "@/client"
 import { DominioLayoutRoute } from "./_layout"
@@ -45,17 +46,6 @@ const checkboxToBool = (value: unknown): boolean => {
   return !!value
 }
 
-/* Kinds → etiquetas legibles */
-const KIND_LABELS: Record<string, string> = {
-  system_core: "System Core",
-  style: "Style",
-  tactical: "Tactical",
-  service_catalog: "Service Catalog",
-  tools_catalog: "Tools Catalog",
-  system_extra: "System Extra",
-}
-const tKind = (k?: string | null) => (k ? KIND_LABELS[k] ?? k : "N/A")
-
 const normStr = (v?: string) => {
   const s = (v ?? "").trim()
   return s.length ? s : undefined
@@ -69,6 +59,8 @@ type PBFilters = {
 
 /* Página principal */
 function PromptBlocksPage() {
+  const { t } = useTranslation("$dominio")
+
   const [filters, setFilters] = useState<PBFilters>({
     kind: "",
     locale: "",
@@ -79,11 +71,7 @@ function PromptBlocksPage() {
   const locale = normStr(filters.locale)
   const isActive = filters.onlyActive ? true : undefined
 
-  const {
-    data,
-    isLoading,
-    isPlaceholderData,
-  } = useQuery<PromptBlockOut[]>({
+  const { data, isLoading, isPlaceholderData } = useQuery<PromptBlockOut[]>({
     queryKey: [
       "promptBlocks",
       {
@@ -99,7 +87,7 @@ function PromptBlocksPage() {
         locale ?? null,
         isActive ?? null,
         200,
-        0
+        0,
       )
       return res
     },
@@ -107,11 +95,16 @@ function PromptBlocksPage() {
 
   const items = data ?? []
 
+  const renderKindLabel = (k?: string | null) => {
+    if (!k) return t("promptBlocks.table.na")
+    return t(`promptBlocks.kind.${k}`, { defaultValue: k })
+  }
+
   return (
     <Container maxW="full" px={{ base: 3, md: 6 }} h="100dvh">
       <Flex direction="column" gap={3} h="full" minH={0}>
         <Heading size="lg" pt={2}>
-          Administración de prompts
+          {t("promptBlocks.title")}
         </Heading>
 
         {/* Filtros */}
@@ -121,45 +114,55 @@ function PromptBlocksPage() {
             direction={{ base: "column", md: "row" }}
             align={{ base: "stretch", md: "flex-end" }}
           >
-   {/* Filtro kind: select cerrado */}
-<Box minW={{ base: "100%", md: "240px" }}>
-  <Text mb={1} fontSize="sm" color="gray.600">
-    Kind
-  </Text>
-        <select
-            value={filters.kind ?? ""}
-            onChange={(e) =>
-            setFilters((prev) => ({
-                ...prev,
-                kind: e.target.value,
-            }))
-            }
-            style={{
-            width: "100%",
-            padding: "6px 8px",
-            borderRadius: "4px",
-            border: "1px solid var(--chakra-colors-gray-200)",
-            fontSize: "0.875rem",
-            }}
-        >
-            <option value="">Todos</option>
-            <option value="system_core">System Core</option>
-            <option value="style">Style</option>
-            <option value="tactical">Tactical</option>
-            <option value="service_catalog">Service Catalog</option>
-            <option value="tools_catalog">Tools Catalog</option>
-            <option value="system_extra">System Extra</option>
-        </select>
-        </Box>
+            {/* Filtro kind: select cerrado */}
+            <Box minW={{ base: "100%", md: "240px" }}>
+              <Text mb={1} fontSize="sm" color="gray.600">
+                {t("promptBlocks.filters.kind")}
+              </Text>
+              <select
+                value={filters.kind ?? ""}
+                onChange={(e) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    kind: e.target.value,
+                  }))
+                }
+                style={{
+                  width: "100%",
+                  padding: "6px 8px",
+                  borderRadius: "4px",
+                  border: "1px solid var(--chakra-colors-gray-200)",
+                  fontSize: "0.875rem",
+                }}
+              >
+                <option value="">{t("promptBlocks.filters.all")}</option>
+                <option value="system_core">
+                  {t("promptBlocks.kind.system_core")}
+                </option>
+                <option value="style">{t("promptBlocks.kind.style")}</option>
+                <option value="tactical">
+                  {t("promptBlocks.kind.tactical")}
+                </option>
+                <option value="service_catalog">
+                  {t("promptBlocks.kind.service_catalog")}
+                </option>
+                <option value="tools_catalog">
+                  {t("promptBlocks.kind.tools_catalog")}
+                </option>
+                <option value="system_extra">
+                  {t("promptBlocks.kind.system_extra")}
+                </option>
+              </select>
+            </Box>
 
             {/* Filtro locale */}
             <Box minW={{ base: "100%", md: "220px" }}>
               <Text mb={1} fontSize="sm" color="gray.600">
-                Locale
+                {t("promptBlocks.filters.locale")}
               </Text>
               <Input
                 size="sm"
-                placeholder="es-DO, es, en-US..."
+                placeholder={t("promptBlocks.filters.localePlaceholder")}
                 value={filters.locale ?? ""}
                 onChange={(e) =>
                   setFilters((prev) => ({ ...prev, locale: e.target.value }))
@@ -169,18 +172,17 @@ function PromptBlocksPage() {
 
             {/* Solo activos */}
             <HStack gap={2} align="center">
-            <Checkbox
-            checked={!!filters.onlyActive}
-            onCheckedChange={(next) =>
-                setFilters((prev) => ({
-                ...prev,
-                onlyActive: checkboxToBool(next), // <-- siempre boolean
-                }))
-            }
-            >
-            Solo activos
-            </Checkbox>
-               
+              <Checkbox
+                checked={!!filters.onlyActive}
+                onCheckedChange={(next) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    onlyActive: checkboxToBool(next),
+                  }))
+                }
+              >
+                {t("promptBlocks.filters.onlyActive")}
+              </Checkbox>
             </HStack>
 
             <Box flex="1" />
@@ -193,7 +195,7 @@ function PromptBlocksPage() {
                   setFilters({ kind: "", locale: "", onlyActive: true })
                 }
               >
-                Limpiar
+                {t("promptBlocks.filters.clear")}
               </Button>
             </HStack>
           </Flex>
@@ -218,10 +220,11 @@ function PromptBlocksPage() {
             <EmptyState.Root>
               <EmptyState.Content>
                 <VStack textAlign="center">
-                  <EmptyState.Title>Sin bloques configurados</EmptyState.Title>
+                  <EmptyState.Title>
+                    {t("promptBlocks.empty.title")}
+                  </EmptyState.Title>
                   <EmptyState.Description>
-                    Crea un nuevo bloque para empezar a personalizar los
-                    prompts.
+                    {t("promptBlocks.empty.description")}
                   </EmptyState.Description>
                 </VStack>
               </EmptyState.Content>
@@ -235,13 +238,27 @@ function PromptBlocksPage() {
               >
                 <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                   <Table.Row>
-                    <Table.ColumnHeader>Kind</Table.ColumnHeader>
-                    <Table.ColumnHeader>Locale</Table.ColumnHeader>
-                    <Table.ColumnHeader>Versión</Table.ColumnHeader>
-                    <Table.ColumnHeader>Nombre versión</Table.ColumnHeader>
-                    <Table.ColumnHeader>Activo</Table.ColumnHeader>
-                    <Table.ColumnHeader>Actualizado</Table.ColumnHeader>
-                    <Table.ColumnHeader>Acciones</Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.kind")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.locale")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.version")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.versionName")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.active")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.updatedAt")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.actions")}
+                    </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
 
@@ -251,17 +268,19 @@ function PromptBlocksPage() {
                       key={item.id}
                       opacity={isPlaceholderData ? 0.5 : 1}
                     >
-                      <Table.Cell>{tKind(item.kind)}</Table.Cell>
+                      <Table.Cell>{renderKindLabel(item.kind)}</Table.Cell>
                       <Table.Cell>{item.locale || "—"}</Table.Cell>
                       <Table.Cell>{item.version ?? "—"}</Table.Cell>
                       <Table.Cell>{item.version_name || "—"}</Table.Cell>
                       <Table.Cell>
                         {item.is_active ? (
                           <Text color="green.600" fontWeight="medium">
-                            Activo
+                            {t("promptBlocks.table.active")}
                           </Text>
                         ) : (
-                          <Text color="gray.500">Inactivo</Text>
+                          <Text color="gray.500">
+                            {t("promptBlocks.table.inactive")}
+                          </Text>
                         )}
                       </Table.Cell>
                       <Table.Cell>

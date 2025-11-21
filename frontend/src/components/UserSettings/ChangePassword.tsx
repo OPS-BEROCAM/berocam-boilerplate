@@ -2,6 +2,7 @@ import { Box, Button, Container, Heading, VStack } from "@chakra-ui/react"
 import { useMutation } from "@tanstack/react-query"
 import { type SubmitHandler, useForm } from "react-hook-form"
 import { FiLock } from "react-icons/fi"
+import { useTranslation } from "react-i18next"
 
 import { type ApiError, type UpdatePassword, UsersService } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -13,7 +14,9 @@ interface UpdatePasswordForm extends UpdatePassword {
 }
 
 const ChangePassword = () => {
+  const { t } = useTranslation("userSettings")
   const { showSuccessToast } = useCustomToast()
+
   const {
     register,
     handleSubmit,
@@ -27,9 +30,9 @@ const ChangePassword = () => {
 
   const mutation = useMutation({
     mutationFn: (data: UpdatePassword) =>
-      UsersService.usersUpdatePasswordMe( data ),
+      UsersService.usersUpdatePasswordMe(data),
     onSuccess: () => {
-      showSuccessToast("Password updated successfully.")
+      showSuccessToast(t("changePassword.toasts.updateSuccess"))
       reset()
     },
     onError: (err: ApiError) => {
@@ -42,47 +45,49 @@ const ChangePassword = () => {
   }
 
   return (
-    <>
-      <Container maxW="full">
-        <Heading size="sm" py={4}>
-          Change Password
-        </Heading>
-        <Box as="form" onSubmit={handleSubmit(onSubmit)}>
-          <VStack gap={4} w={{ base: "100%", md: "sm" }}>
-            <PasswordInput
-              type="current_password"
-              startElement={<FiLock />}
-              {...register("current_password", passwordRules())}
-              placeholder="Current Password"
-              errors={errors}
-            />
-            <PasswordInput
-              type="new_password"
-              startElement={<FiLock />}
-              {...register("new_password", passwordRules())}
-              placeholder="New Password"
-              errors={errors}
-            />
-            <PasswordInput
-              type="confirm_password"
-              startElement={<FiLock />}
-              {...register("confirm_password", confirmPasswordRules(getValues))}
-              placeholder="Confirm Password"
-              errors={errors}
-            />
-          </VStack>
-          <Button
-            variant="solid"
-            mt={4}
-            type="submit"
-            loading={isSubmitting}
-            disabled={!isValid}
-          >
-            Save
-          </Button>
-        </Box>
-      </Container>
-    </>
+    <Container maxW="full">
+      <Heading size="sm" py={4}>
+        {t("changePassword.title")}
+      </Heading>
+      <Box as="form" onSubmit={handleSubmit(onSubmit)}>
+        <VStack gap={4} w={{ base: "100%", md: "sm" }}>
+          <PasswordInput
+            type="current_password"
+            startElement={<FiLock />}
+            {...register("current_password", passwordRules())}
+            placeholder={t("changePassword.placeholders.currentPassword")}
+            errors={errors}
+          />
+          <PasswordInput
+            type="new_password"
+            startElement={<FiLock />}
+            {...register("new_password", passwordRules())}
+            placeholder={t("changePassword.placeholders.newPassword")}
+            errors={errors}
+          />
+          <PasswordInput
+            type="confirm_password"
+            startElement={<FiLock />}
+            {...register(
+              "confirm_password",
+              confirmPasswordRules(getValues),
+            )}
+            placeholder={t("changePassword.placeholders.confirmPassword")}
+            errors={errors}
+          />
+        </VStack>
+        <Button
+          variant="solid"
+          mt={4}
+          type="submit"
+          loading={isSubmitting}
+          disabled={!isValid}
+        >
+          {t("changePassword.buttons.save")}
+        </Button>
+      </Box>
+    </Container>
   )
 }
+
 export default ChangePassword

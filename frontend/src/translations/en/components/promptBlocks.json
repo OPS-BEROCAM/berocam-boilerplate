@@ -1,0 +1,125 @@
+{
+    "promptBlocks": {
+        "add": {
+            "buttonNew": "New block",
+            "modalTitle": "Create new prompt block",
+            "description": "Choose the kind, locale and content of the block. If it is marked as active, it will deactivate previous versions with the same combination (company, kind, locale).",
+            "fields": {
+                "kind": "Kind",
+                "locale": "Locale",
+                "localePlaceholder": "es-DO, es, en-US... (optional)",
+                "versionName": "Version name",
+                "versionNamePlaceholder": "e.g. \"Baseline\", \"Neutral tone v2\"...",
+                "versionComment": "Version comment",
+                "versionCommentPlaceholder": "Describe what changed compared to the previous version (optional)",
+                "content": "Content",
+                "contentWithCount": "Content ({{count}} characters)",
+                "contentPlaceholder": "Prompt text or JSON (tools_catalog)...",
+                "active": "Mark as active"
+            },
+            "buttons": {
+                "cancel": "Cancel",
+                "save": "Save"
+            },
+            "toastCreated": "Block created successfully.",
+            "validations": {
+                "kindRequired": "Kind is required",
+                "kindInvalid": "It must be one of: system_core, style, tactical, service_catalog, tools_catalog, system_extra",
+                "contentRequired": "Content is required",
+                "contentEmpty": "Content cannot be empty"
+            }
+        },
+        "kind": {
+            "system_core": "System Core",
+            "style": "Style",
+            "tactical": "Tactical",
+            "service_catalog": "Service catalog",
+            "tools_catalog": "Tools catalog",
+            "system_extra": "System extra"
+        },
+        "edit": {
+            "trigger": {
+                "button": "Edit",
+                "badgeActive": "active"
+            },
+            "toast": {
+                "updated": "Prompt block updated successfully.",
+                "newVersion": "New version created successfully."
+            },
+            "header": {
+                "title": "Edit prompt block – {{kind}}",
+                "currentVersion": "Current version: v{{version}}"
+            },
+            "fields": {
+                "kind": "Kind",
+                "locale": "Locale",
+                "localePlaceholder": "es-DO, es, en-US...",
+                "isActiveQuestion": "Is active?",
+                "versionName": "Version name",
+                "versionNamePlaceholder": "v1 initial, test version A, ...",
+                "versionComment": "Version comment",
+                "versionCommentPlaceholder": "Describe the relevant changes compared to previous versions.",
+                "contentWithCount": "Prompt content ({{count}} characters)"
+            },
+            "buttons": {
+                "cancel": "Cancel",
+                "saveAsNewVersion": "Save as new version",
+                "saveChanges": "Save changes"
+            },
+            "validations": {
+                "contentRequired": "Prompt content is required",
+                "contentEmpty": "Prompt content cannot be empty"
+            }
+        },
+        "common": {
+            "active": "Active",
+            "inactive": "Inactive"
+        },
+        "versions": {
+            "trigger": {
+                "button": "Versions"
+            },
+            "header": {
+                "title": "Versions - {{kind}} ({{locale}})",
+                "noLocale": "no locale"
+            },
+            "toast": {
+                "newVersionCreated": "New version created successfully.",
+                "versionActivated": "Version activated successfully."
+            },
+            "noEmpresaId": "This block does not have an empresa_id, so the version history is not available on this screen.",
+            "new": {
+                "title": "Create new version from this one",
+                "description": "The content is initialized with the current version. You can adjust it, set a name and a comment, and decide whether to activate it immediately.",
+                "fields": {
+                    "versionName": "Version name",
+                    "versionNamePlaceholder": "E.g. 'Friendly tone v3'",
+                    "versionComment": "Version comment",
+                    "versionCommentPlaceholder": "Describe the relevant changes compared to the previous one.",
+                    "contentWithCount": "Content ({{count}} characters)"
+                },
+                "baseBadge": "v{{version}} base",
+                "currentActiveBadge": "Currently active",
+                "activateLabel": "Activate after creating",
+                "createButton": "Create new version"
+            },
+            "history": {
+                "title": "Version history ({{count}})",
+                "empty": "No versions registered.",
+                "table": {
+                    "version": "Version",
+                    "name": "Name",
+                    "active": "Active",
+                    "comment": "Comment",
+                    "updated": "Updated",
+                    "actions": "Actions"
+                },
+                "activateButton": {
+                    "active": "Active",
+                    "inactive": "Activate"
+                }
+            },
+            "close": "Close"
+        }
+    }
+}

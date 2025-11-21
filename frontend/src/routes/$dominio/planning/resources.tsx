@@ -64,6 +64,7 @@ import {
 import { PhoneInput } from "react-international-phone"
 import { parsePhoneNumberFromString } from "libphonenumber-js"
 import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
+import { useTranslation } from "react-i18next"
 
 moment.locale("es")
 const localizer = momentLocalizer(moment)
@@ -148,6 +149,7 @@ function RecursoModal({
   onSaved?: () => void
   apiRoot: string
 }) {
+  const { t } = useTranslation("$dominio")
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
@@ -228,15 +230,35 @@ function RecursoModal({
     }
   }, [dispApi, isOpen, emptyWeek])
 
-  const dias = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+  const dias = [
+    t("planningResources.common.days.monday"),
+    t("planningResources.common.days.tuesday"),
+    t("planningResources.common.days.wednesday"),
+    t("planningResources.common.days.thursday"),
+    t("planningResources.common.days.friday"),
+    t("planningResources.common.days.saturday"),
+    t("planningResources.common.days.sunday"),
+  ]
 
   const validarDisponibilidad = () => {
     for (const it of disp) {
       if (it.habil) {
-        if (!it.hora_inicio || !it.hora_fin)
-          return showErrorToast(`Completa horas en ${dias[it.dia_semana]}`), false
-        if (it.hora_fin <= it.hora_inicio)
-          return showErrorToast(`Rango inválido en ${dias[it.dia_semana]}`), false
+        if (!it.hora_inicio || !it.hora_fin) {
+          showErrorToast(
+            t("planningResources.modal.validation.missingHours", {
+              day: dias[it.dia_semana],
+            })
+          )
+          return false
+        }
+        if (it.hora_fin <= it.hora_inicio) {
+          showErrorToast(
+            t("planningResources.modal.validation.invalidDayRange", {
+              day: dias[it.dia_semana],
+            })
+          )
+          return false
+        }
       }
     }
     return true
@@ -264,17 +286,17 @@ function RecursoModal({
   const validateTelefonoFront = (raw: string): string | null => {
     const trimmed = raw.trim()
     if (!trimmed) {
-      return "Indica un teléfono para la persona responsable"
+      return t("planningResources.modal.validation.phoneRequired")
     }
 
     try {
       const phone = parsePhoneNumberFromString(trimmed, "DO")
       if (!phone || !phone.isValid()) {
-        return "Número de teléfono no válido"
+        return t("planningResources.modal.validation.phoneInvalid")
       }
       return null
     } catch {
-      return "Número de teléfono no válido"
+      return t("planningResources.modal.validation.phoneInvalid")
     }
   }
 
@@ -308,7 +330,7 @@ function RecursoModal({
             matchedTelefono = true
             let friendly = msg
             if (msg === "PHONE_INVALID") {
-              friendly = "Número de teléfono no válido"
+              friendly = t("planningResources.modal.validation.phoneInvalid")
             }
             setTelefonoError(friendly)
           }
@@ -337,16 +359,18 @@ function RecursoModal({
         await guardarDisponibilidad(created.id)
         qc.invalidateQueries({ queryKey: ["recurso-disponibilidad", created.id] })
       } catch (e: any) {
-        showErrorToast(e?.message || "Recurso creado, pero falló guardar la disponibilidad")
+        showErrorToast(
+          e?.message || t("planningResources.toasts.createAvailabilityError")
+        )
       }
-      showSuccessToast("Recurso creado")
+      showSuccessToast(t("planningResources.toasts.createSuccess"))
       qc.invalidateQueries({ queryKey: ["recursos"] })
       onSaved?.()
       onClose()
     },
     onError: (err: any) => {
       if (mapTelefonoApiError(err)) return
-      showErrorToast("No se pudo crear el recurso")
+      showErrorToast(t("planningResources.toasts.createError"))
     },
   })
 
@@ -366,27 +390,29 @@ function RecursoModal({
         await guardarDisponibilidad(recurso!.id)
         qc.invalidateQueries({ queryKey: ["recurso-disponibilidad", recurso!.id] })
       } catch (e: any) {
-        showErrorToast(e?.message || "Actualizado, pero falló guardar la disponibilidad")
+        showErrorToast(
+          e?.message || t("planningResources.toasts.updateAvailabilityError")
+        )
       }
-      showSuccessToast("Recurso actualizado")
+      showSuccessToast(t("planningResources.toasts.updateSuccess"))
       qc.invalidateQueries({ queryKey: ["recursos"] })
       onSaved?.()
       onClose()
     },
     onError: (err: any) => {
       if (mapTelefonoApiError(err)) return
-      showErrorToast("No se pudo actualizar el recurso")
+      showErrorToast(t("planningResources.toasts.updateError"))
     },
   })
 
   const onSubmit = () => {
     const v = form
     if (!v.nombre || !v.tipo_recurso || !v.zona_id)
-      return showErrorToast("Completa los campos requeridos")
+      return showErrorToast(t("planningResources.modal.validation.requiredFields"))
     if (!v.periodo_inicio || !v.periodo_fin)
-      return showErrorToast("Indica el periodo completo")
+      return showErrorToast(t("planningResources.modal.validation.periodRequired"))
     if (parseDateOnly(v.periodo_inicio) > parseDateOnly(v.periodo_fin))
-      return showErrorToast("El inicio no puede ser mayor que el fin")
+      return showErrorToast(t("planningResources.modal.validation.invalidRange"))
 
     // si es persona, exigir teléfono + validación front
     if (v.es_persona) {
@@ -408,32 +434,40 @@ function RecursoModal({
     <DialogRoot open={isOpen} onOpenChange={({ open }) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{recurso ? "Editar recurso" : "Nuevo recurso"}</DialogTitle>
+          <DialogTitle>
+            {recurso
+              ? t("planningResources.modal.titleEdit")
+              : t("planningResources.modal.titleNew")}
+          </DialogTitle>
         </DialogHeader>
         <DialogBody>
           <HStack gap={4} wrap="wrap">
-            <Field label="Nombre" required>
+            <Field label={t("planningResources.modal.fields.name")} required>
               <Input
                 value={form.nombre}
                 onChange={(e) => setForm((f) => ({ ...f, nombre: e.target.value }))}
               />
             </Field>
-            <Field label="Tipo de recurso" required>
+            <Field label={t("planningResources.modal.fields.resourceType")} required>
               <Input
-                placeholder="técnico / vehículo / equipo..."
+                placeholder={t(
+                  "planningResources.modal.fields.resourceTypePlaceholder"
+                )}
                 value={form.tipo_recurso}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, tipo_recurso: e.target.value }))
                 }
               />
             </Field>
-            <Field label="Zona" required>
+            <Field label={t("planningResources.modal.fields.zone")} required>
               <Select
                 maxW="xs"
                 value={form.zona_id}
                 onChange={(e) => setForm((f) => ({ ...f, zona_id: e.target.value }))}
               >
-                <option value="">— Seleccionar —</option>
+                <option value="">
+                  {t("planningResources.common.selectPlaceholder")}
+                </option>
                 {zonas.map((z) => (
                   <option key={z.id} value={z.id}>
                     {z.nombre}
@@ -445,7 +479,7 @@ function RecursoModal({
 
           {/* Marca si el recurso es una PERSONA */}
           <HStack gap={4} wrap="wrap" mt={3}>
-            <Field label="¿Es persona?">
+            <Field label={t("planningResources.modal.fields.isPersonLabel")}>
               <HStack>
                 <input
                   type="checkbox"
@@ -459,14 +493,14 @@ function RecursoModal({
                   }
                 />
                 <Text fontSize="sm">
-                  Marca si este recurso es una persona (técnico / responsable)
+                  {t("planningResources.modal.fields.isPersonHelp")}
                 </Text>
               </HStack>
             </Field>
 
             {form.es_persona && (
               <Field
-                label="Teléfono (WhatsApp)"
+                label={t("planningResources.modal.fields.phoneLabel")}
                 invalid={!!telefonoError}
                 errorText={telefonoError ?? undefined}
               >
@@ -486,7 +520,7 @@ function RecursoModal({
           </HStack>
 
           <HStack gap={4} wrap="wrap" mt={4}>
-            <Field label="Inicio del periodo" required>
+            <Field label={t("planningResources.modal.fields.periodStart")} required>
               <Input
                 type="date"
                 value={form.periodo_inicio}
@@ -495,7 +529,7 @@ function RecursoModal({
                 }
               />
             </Field>
-            <Field label="Fin del periodo" required>
+            <Field label={t("planningResources.modal.fields.periodEnd")} required>
               <Input
                 type="date"
                 value={form.periodo_fin}
@@ -509,7 +543,7 @@ function RecursoModal({
           {/* --- DISPONIBILIDAD SEMANAL --- */}
           <Box borderWidth="1px" borderRadius="lg" p={3} mt={2}>
             <Heading size="sm" mb={2}>
-              Disponibilidad semanal
+              {t("planningResources.modal.weeklyAvailability.title")}
             </Heading>
             <VStack align="stretch" gap={3}>
               {disp.map((d, idx) => (
@@ -530,7 +564,7 @@ function RecursoModal({
                     <Text>{dias[d.dia_semana]}</Text>
                   </HStack>
                   <HStack>
-                    <Field label="Inicio">
+                    <Field label={t("planningResources.modal.weeklyAvailability.startLabel")}>
                       <Input
                         type="time"
                         step={60}
@@ -546,7 +580,7 @@ function RecursoModal({
                         }}
                       />
                     </Field>
-                    <Field label="Fin">
+                    <Field label={t("planningResources.modal.weeklyAvailability.endLabel")}>
                       <Input
                         type="time"
                         step={60}
@@ -570,9 +604,13 @@ function RecursoModal({
         </DialogBody>
         <DialogFooter gap={2}>
           <Button variant="ghost" onClick={onClose} type="button">
-            Cancelar
+            {t("planningResources.modal.buttons.cancel")}
           </Button>
-          <Button onClick={onSubmit}>{recurso ? "Guardar" : "Crear"}</Button>
+          <Button onClick={onSubmit}>
+            {recurso
+              ? t("planningResources.modal.buttons.save")
+              : t("planningResources.modal.buttons.create")}
+          </Button>
         </DialogFooter>
         <DialogCloseTrigger />
       </DialogContent>
@@ -582,6 +620,7 @@ function RecursoModal({
 
 /* ---- Subcomponente: resumen de disponibilidad para la tabla ---- */
 function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: string }) {
+  const { t } = useTranslation("$dominio")
   const { data, isLoading, isError } = useQuery({
     queryKey: ["recurso-disponibilidad", recursoId],
     queryFn: async () => {
@@ -603,7 +642,16 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
 
   const summary = useMemo(() => {
     if (!data || data.length === 0) return ""
-    const dias = ["L", "M", "X", "J", "V", "S", "D"]
+    const diasShort = [
+      t("planningResources.common.daysShort.monday"),
+      t("planningResources.common.daysShort.tuesday"),
+      t("planningResources.common.daysShort.wednesday"),
+      t("planningResources.common.daysShort.thursday"),
+      t("planningResources.common.daysShort.friday"),
+      t("planningResources.common.daysShort.saturday"),
+      t("planningResources.common.daysShort.sunday"),
+    ]
+
     const by = (d: number) =>
       data.find((x) => x.dia_semana === d) || {
         habil: false,
@@ -619,7 +667,7 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
 
     const sig0 = daySig(0)
     const allEqual = [1, 2, 3, 4, 5, 6].every((i) => daySig(i) === sig0)
-    if (allEqual) return `L–D ${sig0}`
+    if (allEqual) return `${diasShort[0]}–${diasShort[6]} ${sig0}`
 
     type Run = { start: number; end: number; sig: string }
     const runs: Run[] = []
@@ -635,17 +683,20 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     runs.push(cur)
 
     const fmtRun = (r: Run) => {
-      const label = r.start === r.end ? dias[r.start] : `${dias[r.start]}–${dias[r.end]}`
+      const label =
+        r.start === r.end
+          ? diasShort[r.start]
+          : `${diasShort[r.start]}–${diasShort[r.end]}`
       return `${label} ${r.sig}`
     }
 
     return runs.map(fmtRun).join(" · ")
-  }, [data])
+  }, [data, t])
 
   if (isLoading)
     return (
       <Text fontSize="xs" color="fg.muted">
-        Cargando disponibilidad…
+        {t("planningResources.availability.loading")}
       </Text>
     )
   if (isError)
@@ -659,7 +710,7 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
     <Text
       fontSize="xs"
       color="fg.muted"
-      title={summary || "Sin disponibilidad configurada"}
+      title={summary || t("planningResources.availability.noConfigured")}
     >
       {summary || "—"}
     </Text>
@@ -668,6 +719,7 @@ function RecursoDispCell({ recursoId, apiRoot }: { recursoId: string; apiRoot: s
 
 /* ------------------ Página ------------------ */
 function PlanningResourcesPage() {
+  const { t } = useTranslation("$dominio")
   const dominio = useDominio()
   const apiRoot = useMemo(() => {
     const base = (OpenAPI as any)?.BASE || ""
@@ -763,10 +815,10 @@ function PlanningResourcesPage() {
   const deleteRecurso = useMutation({
     mutationFn: (id: string) => RecursosService.recursosEliminarRecurso(id),
     onSuccess: () => {
-      showSuccessToast("Recurso eliminado")
+      showSuccessToast(t("planningResources.toasts.deleteSuccess"))
       qc.invalidateQueries({ queryKey: ["recursos"] })
     },
-    onError: () => showErrorToast("No se pudo eliminar el recurso"),
+    onError: () => showErrorToast(t("planningResources.toasts.deleteError")),
   })
 
   // navegación mes calendario
@@ -778,7 +830,7 @@ function PlanningResourcesPage() {
   return (
     <Container maxW="full" pb={6}>
       <Heading size="lg" mb={2}>
-        Recursos
+        {t("planningResources.title")}
       </Heading>
 
       {/* Filtros */}
@@ -802,7 +854,7 @@ function PlanningResourcesPage() {
               pl="32px"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Nombre o tipo…"
+              placeholder={t("planningResources.filters.searchPlaceholder")}
             />
           </Box>
 
@@ -811,7 +863,9 @@ function PlanningResourcesPage() {
             value={zonaFilter}
             onChange={(e) => setZonaFilter(e.target.value)}
           >
-            <option value="__all__">Todas las zonas</option>
+            <option value="__all__">
+              {t("planningResources.filters.allZones")}
+            </option>
             {(zonas ?? []).map((z: any) => (
               <option key={z.id} value={z.id}>
                 {z.nombre}
@@ -824,9 +878,11 @@ function PlanningResourcesPage() {
             value={tipoFilter}
             onChange={(e) => setTipoFilter(e.target.value)}
           >
-            {tiposDisponibles.map((t) => (
-              <option key={t} value={t}>
-                {t === "__all__" ? "Todos los tipos" : t}
+            {tiposDisponibles.map((tipo) => (
+              <option key={tipo} value={tipo}>
+                {tipo === "__all__"
+                  ? t("planningResources.filters.allTypes")
+                  : tipo}
               </option>
             ))}
           </Select>
@@ -839,7 +895,7 @@ function PlanningResourcesPage() {
               setQ("")
             }}
           >
-            Limpiar filtros
+            {t("planningResources.filters.clearButton")}
           </Button>
         </Flex>
       </Box>
@@ -854,7 +910,7 @@ function PlanningResourcesPage() {
         >
           <HStack gap={2}>
             <FiPlus />
-            <span>Nuevo recurso</span>
+            <span>{t("planningResources.actions.newResource")}</span>
           </HStack>
         </Button>
 
@@ -865,7 +921,7 @@ function PlanningResourcesPage() {
           >
             <HStack gap={2}>
               <FiList />
-              <span>Tabla</span>
+              <span>{t("planningResources.actions.viewTable")}</span>
             </HStack>
           </Button>
           <Button
@@ -874,7 +930,7 @@ function PlanningResourcesPage() {
           >
             <HStack gap={2}>
               <FiCalendar />
-              <span>Calendario</span>
+              <span>{t("planningResources.actions.viewCalendar")}</span>
             </HStack>
           </Button>
         </HStack>
@@ -891,12 +947,24 @@ function PlanningResourcesPage() {
             <Table.Root>
               <Table.Header>
                 <Table.Row>
-                  <Table.ColumnHeader>Nombre</Table.ColumnHeader>
-                  <Table.ColumnHeader>Tipo</Table.ColumnHeader>
-                  <Table.ColumnHeader>Persona / Teléfono</Table.ColumnHeader>
-                  <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                  <Table.ColumnHeader>Periodo/Disponibilidad</Table.ColumnHeader>
-                  <Table.ColumnHeader>Empresa</Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningResources.table.headers.name")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningResources.table.headers.type")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningResources.table.headers.personPhone")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningResources.table.headers.zone")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningResources.table.headers.periodAvailability")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningResources.table.headers.company")}
+                  </Table.ColumnHeader>
                   <Table.ColumnHeader />
                 </Table.Row>
               </Table.Header>
@@ -911,7 +979,7 @@ function PlanningResourcesPage() {
                           {r.nombre}
                           {esPersona && (
                             <Badge ml={2} colorPalette="green">
-                              Persona
+                              {t("planningResources.table.badgePerson")}
                             </Badge>
                           )}
                         </Text>
@@ -924,14 +992,18 @@ function PlanningResourcesPage() {
                             disabled
                             checked={!!esPersona}
                           />
-                        {esPersona ? (
+                          {esPersona ? (
                             telefono ? (
                               <PhoneDisplay value={telefono} />
                             ) : (
-                              <Text fontSize="xs" color="fg.muted">Sin teléfono</Text>
+                              <Text fontSize="xs" color="fg.muted">
+                                {t("planningResources.table.noPhone")}
+                              </Text>
                             )
                           ) : (
-                            <Text fontSize="xs" color="fg.muted">—</Text>
+                            <Text fontSize="xs" color="fg.muted">
+                              —
+                            </Text>
                           )}
                         </HStack>
                       </Table.Cell>
@@ -951,7 +1023,7 @@ function PlanningResourcesPage() {
                       <Table.Cell>
                         <HStack justify="end" gap={2}>
                           <IconButton
-                            aria-label="Editar"
+                            aria-label={t("planningResources.table.aria.edit")}
                             size="xs"
                             variant="ghost"
                             onClick={() => {
@@ -962,7 +1034,7 @@ function PlanningResourcesPage() {
                             <FiEdit2 />
                           </IconButton>
                           <IconButton
-                            aria-label="Eliminar"
+                            aria-label={t("planningResources.table.aria.delete")}
                             size="xs"
                             variant="ghost"
                             onClick={() => deleteRecurso.mutate(r.id)}
@@ -980,7 +1052,7 @@ function PlanningResourcesPage() {
             {(recursosFiltrados ?? []).length === 0 && (
               <Box p={6}>
                 <Text color="gray.600">
-                  No hay recursos con los filtros aplicados.
+                  {t("planningResources.table.noFiltered")}
                 </Text>
               </Box>
             )}
@@ -990,13 +1062,21 @@ function PlanningResourcesPage() {
         <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" p={3}>
           <HStack justify="space-between" mb={3} wrap="wrap" gap={3}>
             <HStack>
-              <IconButton aria-label="Mes anterior" variant="ghost" onClick={onPrev}>
+              <IconButton
+                aria-label={t("planningResources.calendar.nav.prevAria")}
+                variant="ghost"
+                onClick={onPrev}
+              >
                 <FiChevronLeft />
               </IconButton>
               <Text fontWeight="bold">
                 {moment(currentDate).format("MMMM YYYY")}
               </Text>
-              <IconButton aria-label="Mes siguiente" variant="ghost" onClick={onNext}>
+              <IconButton
+                aria-label={t("planningResources.calendar.nav.nextAria")}
+                variant="ghost"
+                onClick={onNext}
+              >
                 <FiChevronRight />
               </IconButton>
             </HStack>
@@ -1004,16 +1084,16 @@ function PlanningResourcesPage() {
             <HStack gap={3} wrap="wrap">
               {Array.from(
                 new Set((recursosFiltrados ?? []).map((r) => r.tipo_recurso)),
-              ).map((t) => (
-                <HStack key={t} gap={2}>
+              ).map((tipo) => (
+                <HStack key={tipo} gap={2}>
                   <Box
                     w="12px"
                     h="12px"
                     borderRadius="2px"
-                    bg={getTipoColor(t)}
+                    bg={getTipoColor(tipo)}
                     border="1px solid rgba(0,0,0,0.15)"
                   />
-                  <Text fontSize="sm">{t}</Text>
+                  <Text fontSize="sm">{tipo}</Text>
                 </HStack>
               ))}
             </HStack>
@@ -1039,22 +1119,27 @@ function PlanningResourcesPage() {
             onNavigate={(d) => setCurrentDate(d)}
             style={{ height: "86vh" }}
             messages={{
-              date: "Fecha",
-              time: "Hora",
-              event: "Evento",
-              allDay: "Todo el día",
-              week: "Semana",
-              work_week: "Semana laboral",
-              day: "Día",
-              month: "Mes",
-              previous: "Anterior",
-              next: "Siguiente",
-              yesterday: "Ayer",
-              tomorrow: "Mañana",
-              today: "Hoy",
-              agenda: "Agenda",
-              noEventsInRange: "No hay eventos en este rango",
-              showMore: (total: number) => `+ Ver más (${total})`,
+              date: t("planningResources.calendar.messages.date"),
+              time: t("planningResources.calendar.messages.time"),
+              event: t("planningResources.calendar.messages.event"),
+              allDay: t("planningResources.calendar.messages.allDay"),
+              week: t("planningResources.calendar.messages.week"),
+              work_week: t("planningResources.calendar.messages.work_week"),
+              day: t("planningResources.calendar.messages.day"),
+              month: t("planningResources.calendar.messages.month"),
+              previous: t("planningResources.calendar.messages.previous"),
+              next: t("planningResources.calendar.messages.next"),
+              yesterday: t("planningResources.calendar.messages.yesterday"),
+              tomorrow: t("planningResources.calendar.messages.tomorrow"),
+              today: t("planningResources.calendar.messages.today"),
+              agenda: t("planningResources.calendar.messages.agenda"),
+              noEventsInRange: t(
+                "planningResources.calendar.messages.noEventsInRange"
+              ),
+              showMore: (total: number) =>
+                t("planningResources.calendar.messages.showMore", {
+                  count: total,
+                }),
             } as any}
             eventPropGetter={(event) => {
               const c = getTipoColor(event?.resource?.tipo_recurso)
@@ -1067,9 +1152,11 @@ function PlanningResourcesPage() {
                   fontWeight: 600,
                   padding: "2px 4px",
                 },
-                title: `${event.title}\nTipo: ${
-                  event?.resource?.tipo_recurso
-                }\nZona: ${zoneLabel(event?.resource?.zona_id)}`,
+                title: `${event.title}\n${t(
+                  "planningResources.calendar.tooltip.type"
+                )}: ${event?.resource?.tipo_recurso}\n${t(
+                  "planningResources.calendar.tooltip.zone"
+                )}: ${zoneLabel(event?.resource?.zona_id)}`,
               }
             }}
           />
@@ -1089,4 +1176,3 @@ function PlanningResourcesPage() {
 }
 
 export default PlanningResourcesPage
- 

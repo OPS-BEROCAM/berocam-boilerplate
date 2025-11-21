@@ -1,0 +1,29 @@
+{
+  "empresaGeneralBranding": {
+    "toastUpdated": "Empresa actualizada.",
+    "labels": {
+      "domain": "Dominio",
+      "name": "Nombre",
+      "contactEmail": "Email de contacto",
+      "phone": "Teléfono",
+      "logo": "Logo de la empresa",
+      "primaryColor": "Color primario",
+      "coverageRestrictions": "Restricciones generales de cobertura"
+    },
+    "text": {
+      "noLogo": "Sin logo.",
+      "na": "N/D"
+    },
+    "buttons": {
+      "save": "Guardar",
+      "edit": "Editar",
+      "cancel": "Cancelar",
+      "changeLogo": "Cambiar logo",
+      "clearPendingLogo": "Quitar logo pendiente"
+    },
+    "errors": {
+      "domainRequired": "Dominio obligatorio",
+      "nameRequired": "Nombre obligatorio"
+    }
+  }
+}

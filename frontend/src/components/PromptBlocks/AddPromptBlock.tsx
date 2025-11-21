@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Checkbox } from "@/components/ui/checkbox"
-
+import { useTranslation } from "react-i18next"
 
 /* Kinds permitidos */
 const KIND_IDS = [
@@ -56,6 +56,8 @@ type FormValues = {
 }
 
 const AddPromptBlock = () => {
+  const { t } = useTranslation("promptBlocks")
+
   const [isOpen, setIsOpen] = useState(false)
   const [isActive, setIsActive] = useState(true)
 
@@ -84,7 +86,7 @@ const AddPromptBlock = () => {
     mutationFn: (payload: PromptBlockCreate) =>
       PromptBlocksService.promptBlocksCreatePromptBlock(payload, true),
     onSuccess: () => {
-      showSuccessToast("Bloque creado correctamente.")
+      showSuccessToast(t("promptBlocks.add.toastCreated"))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       reset()
       setIsActive(true)
@@ -132,21 +134,21 @@ const AddPromptBlock = () => {
           variant="solid"
           onClick={() => setIsOpen(true)}
         >
-          Nuevo bloque
+          {t("promptBlocks.add.buttonNew")}
         </Button>
       </DialogActionTrigger>
 
       <DialogContent>
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <DialogHeader>
-            <DialogTitle>Crear nuevo bloque de prompt</DialogTitle>
+            <DialogTitle>
+              {t("promptBlocks.add.modalTitle")}
+            </DialogTitle>
           </DialogHeader>
 
           <DialogBody>
             <Text mb={3} fontSize="sm" color="gray.600">
-              Define el tipo, locale y contenido del bloque. Si se marca como
-              activo, desactivará versiones previas de la misma combinación
-              (empresa, kind, locale).
+              {t("promptBlocks.add.description")}
             </Text>
 
             <VStack gap={4} align="stretch">
@@ -155,15 +157,15 @@ const AddPromptBlock = () => {
                 required
                 invalid={!!errors.kind}
                 errorText={errors.kind?.toString()}
-                label="Kind"
+                label={t("promptBlocks.add.fields.kind")}
               >
                 <Box
                   as="select"
                   {...register("kind", {
-                    required: "El kind es obligatorio",
+                    required: t("promptBlocks.add.validations.kindRequired"),
                     validate: (v) =>
                       isKindId(v) ||
-                      "Debe ser uno de: system_core, style, tactical, service_catalog, tools_catalog, system_extra",
+                      t("promptBlocks.add.validations.kindInvalid"),
                   })}
                   style={{
                     width: "100%",
@@ -173,73 +175,98 @@ const AddPromptBlock = () => {
                     fontSize: "0.875rem",
                   }}
                 >
-                  <option value="system_core">System Core</option>
-                  <option value="style">Style</option>
-                  <option value="tactical">Tactical</option>
-                  <option value="service_catalog">Service Catalog</option>
-                  <option value="tools_catalog">Tools Catalog</option>
-                  <option value="system_extra">System Extra</option>
+                  <option value="system_core">
+                    {t("promptBlocks.kind.system_core")}
+                  </option>
+                  <option value="style">
+                    {t("promptBlocks.kind.style")}
+                  </option>
+                  <option value="tactical">
+                    {t("promptBlocks.kind.tactical")}
+                  </option>
+                  <option value="service_catalog">
+                    {t("promptBlocks.kind.service_catalog")}
+                  </option>
+                  <option value="tools_catalog">
+                    {t("promptBlocks.kind.tools_catalog")}
+                  </option>
+                  <option value="system_extra">
+                    {t("promptBlocks.kind.system_extra")}
+                  </option>
                 </Box>
               </Field>
 
-              <Field label="Locale" invalid={!!errors.locale}>
+              <Field
+                label={t("promptBlocks.add.fields.locale")}
+                invalid={!!errors.locale}
+              >
                 <Input
                   size="sm"
-                  placeholder="es-DO, es, en-US... (opcional)"
+                  placeholder={t(
+                    "promptBlocks.add.fields.localePlaceholder",
+                  )}
                   {...register("locale")}
                 />
               </Field>
 
               <Field
-                label="Nombre de versión"
+                label={t("promptBlocks.add.fields.versionName")}
                 invalid={!!errors.version_name}
                 errorText={errors.version_name?.toString()}
               >
                 <Input
                   size="sm"
-                  placeholder="Ej. 'Baseline', 'Tono neutro v2'..."
+                  placeholder={t(
+                    "promptBlocks.add.fields.versionNamePlaceholder",
+                  )}
                   {...register("version_name")}
                 />
               </Field>
 
               <Field
-                label="Comentario de versión"
+                label={t("promptBlocks.add.fields.versionComment")}
                 invalid={!!errors.version_comment}
                 errorText={errors.version_comment?.toString()}
               >
                 <Textarea
                   rows={2}
-                  placeholder="Describe el cambio respecto a la versión anterior (opcional)"
+                  placeholder={t(
+                    "promptBlocks.add.fields.versionCommentPlaceholder",
+                  )}
                   {...register("version_comment")}
                 />
               </Field>
 
               <Field
                 required
-                label={`Contenido (${contentLen} caracteres)`}
+                label={t("promptBlocks.add.fields.contentWithCount", {
+                  count: contentLen,
+                })}
                 invalid={!!errors.content}
                 errorText={errors.content?.message}
               >
                 <Textarea
                   rows={10}
-                  placeholder="Texto del prompt o JSON (tools_catalog)..."
+                  placeholder={t(
+                    "promptBlocks.add.fields.contentPlaceholder",
+                  )}
                   {...register("content", {
-                    required: "El contenido es obligatorio",
+                    required: t(
+                      "promptBlocks.add.validations.contentRequired",
+                    ),
                     validate: (v) =>
                       (v?.trim()?.length ?? 0) > 0 ||
-                      "El contenido no puede estar vacío",
+                      t("promptBlocks.add.validations.contentEmpty"),
                   })}
                 />
               </Field>
 
-
-        
-          <Checkbox
-            checked={isActive}
-            onCheckedChange={(checked) => setIsActive(!!checked)}
-          >
-            Marcar como activo
-          </Checkbox>
+              <Checkbox
+                checked={isActive}
+                onCheckedChange={(checked) => setIsActive(!!checked)}
+              >
+                {t("promptBlocks.add.fields.active")}
+              </Checkbox>
             </VStack>
           </DialogBody>
 
@@ -250,7 +277,7 @@ const AddPromptBlock = () => {
                 colorPalette="gray"
                 disabled={isSubmitting}
               >
-                Cancelar
+                {t("promptBlocks.add.buttons.cancel")}
               </Button>
             </DialogActionTrigger>
             <Button
@@ -259,7 +286,7 @@ const AddPromptBlock = () => {
               disabled={!isValid || isSubmitting}
               loading={isSubmitting || mutation.isPending}
             >
-              Guardar
+              {t("promptBlocks.add.buttons.save")}
             </Button>
           </DialogFooter>
         </form>

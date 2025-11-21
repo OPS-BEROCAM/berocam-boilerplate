@@ -1,0 +1,122 @@
+{
+    "userInformation": {
+        "fields": {
+            "firstName": "Prénom",
+            "lastName1": "Premier nom de famille",
+            "lastName2": "Deuxième nom de famille",
+            "contactPhone": "Téléphone de contact",
+            "email": "E-mail"
+        },
+        "display": {
+            "notAvailable": "N/A"
+        },
+        "validation": {
+            "emailRequired": "L'e-mail est obligatoire",
+            "phoneInvalid": "Numéro de téléphone non valide",
+            "invalidValue": "Valeur non valide"
+        },
+        "buttons": {
+            "edit": "Modifier",
+            "save": "Enregistrer",
+            "cancel": "Annuler"
+        },
+        "toasts": {
+            "updateSuccess": "Utilisateur mis à jour avec succès."
+        }
+    },
+    "changePassword": {
+        "title": "Modifier le mot de passe",
+        "fields": {
+            "currentPassword": "Mot de passe actuel",
+            "newPassword": "Nouveau mot de passe",
+            "confirmPassword": "Confirmer le mot de passe"
+        },
+        "placeholders": {
+            "currentPassword": "Mot de passe actuel",
+            "newPassword": "Nouveau mot de passe",
+            "confirmPassword": "Confirmer le mot de passe"
+        },
+        "buttons": {
+            "save": "Enregistrer"
+        },
+        "toasts": {
+            "updateSuccess": "Mot de passe mis à jour avec succès."
+        }
+    },
+    "clientsTable": {
+        "columns": {
+            "fullName": "Nom complet",
+            "document": "Document",
+            "email": "E-mail",
+            "phone": "Téléphone",
+            "actions": "Actions"
+        },
+        "aria": {
+            "edit": "Modifier",
+            "delete": "Supprimer"
+        },
+        "messages": {
+            "loadingError": "Erreur lors du chargement des données.",
+            "empty": "Aucun compte n'est encore associé."
+        },
+        "button": {
+            "newBilling": "Nouveau compte de facturation"
+        }
+    },
+    "clientModal": {
+        "title": {
+            "edit": "Modifier le compte de facturation",
+            "create": "Nouveau compte de facturation"
+        },
+        "loading": "Chargement…",
+        "fields": {
+            "clientType": "Type de client",
+            "clientTypePlaceholder": "Sélectionnez un type",
+            "documentType": "Type de document",
+            "documentTypePlaceholder": "Sélectionnez un document",
+            "documentNumber": "Numéro de document",
+            "officialInvoice": "Facture officielle",
+            "officialInvoiceToggle": "Activer",
+            "officialInvoiceHelper": "Si activé, le type et le numéro de document seront obligatoires.",
+            "nationality": "Nationalité",
+            "firstName": "Prénom",
+            "lastName1": "Nom de famille",
+            "lastName2": "Deuxième nom de famille",
+            "gender": "Genre",
+            "birthDate": "Date de naissance",
+            "phone": "Téléphone",
+            "email": "E-mail"
+        },
+        "options": {
+            "clientType": {
+                "person": "Personne",
+                "company": "Entreprise"
+            },
+            "documentType": {
+                "cedula": "Carte d'identité",
+                "passport": "Passeport",
+                "dni": "DNI",
+                "rnc": "RNC"
+            }
+        },
+        "buttons": {
+            "cancel": "Annuler",
+            "save": "Enregistrer",
+            "saving": "Enregistrement..."
+        },
+        "messages": {
+            "successUpdate": "Client mis à jour",
+            "successCreate": "Client créé",
+            "saveErrorTitle": "Erreur lors de l'enregistrement du client"
+        },
+        "validation": {
+            "required": "Champ obligatoire",
+            "email": "E-mail invalide",
+            "officialInvoiceDocTypeRequired": "Requis lors de l'émission d'une facture officielle",
+            "officialInvoiceDocNumberRequired": "Requis lors de l'émission d'une facture officielle",
+            "officialInvoiceCompanyMustBeRnc": "Pour facturer une entreprise, le document doit être un RNC",
+            "phoneInvalid": "Numéro de téléphone non valide",
+            "phoneFormatInvalid": "Format de numéro de téléphone incorrect"
+        }
+    }
+}

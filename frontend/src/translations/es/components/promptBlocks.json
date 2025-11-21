@@ -1,0 +1,125 @@
+{
+    "promptBlocks": {
+        "add": {
+            "buttonNew": "Nuevo bloque",
+            "modalTitle": "Crear nuevo bloque de prompt",
+            "description": "Define el tipo (kind), locale y contenido del bloque. Si se marca como activo, desactivará versiones previas de la misma combinación (empresa, kind, locale).",
+            "fields": {
+                "kind": "Kind",
+                "locale": "Locale",
+                "localePlaceholder": "es-DO, es, en-US... (opcional)",
+                "versionName": "Nombre de versión",
+                "versionNamePlaceholder": "Ej. \"Baseline\", \"Tono neutro v2\"...",
+                "versionComment": "Comentario de versión",
+                "versionCommentPlaceholder": "Describe el cambio respecto a la versión anterior (opcional)",
+                "content": "Contenido",
+                "contentWithCount": "Contenido ({{count}} caracteres)",
+                "contentPlaceholder": "Texto del prompt o JSON (tools_catalog)...",
+                "active": "Marcar como activo"
+            },
+            "buttons": {
+                "cancel": "Cancelar",
+                "save": "Guardar"
+            },
+            "toastCreated": "Bloque creado correctamente.",
+            "validations": {
+                "kindRequired": "El kind es obligatorio",
+                "kindInvalid": "Debe ser uno de: system_core, style, tactical, service_catalog, tools_catalog, system_extra",
+                "contentRequired": "El contenido es obligatorio",
+                "contentEmpty": "El contenido no puede estar vacío"
+            }
+        },
+        "kind": {
+            "system_core": "System Core",
+            "style": "Estilo",
+            "tactical": "Táctico",
+            "service_catalog": "Catálogo de servicios",
+            "tools_catalog": "Catálogo de herramientas",
+            "system_extra": "System Extra"
+        },
+        "edit": {
+            "trigger": {
+                "button": "Editar",
+                "badgeActive": "activo"
+            },
+            "toast": {
+                "updated": "Bloque de prompt actualizado correctamente.",
+                "newVersion": "Nueva versión creada correctamente."
+            },
+            "header": {
+                "title": "Editar bloque de prompt – {{kind}}",
+                "currentVersion": "Versión actual: v{{version}}"
+            },
+            "fields": {
+                "kind": "Kind",
+                "locale": "Locale",
+                "localePlaceholder": "es-DO, es, en-US...",
+                "isActiveQuestion": "¿Está activo?",
+                "versionName": "Nombre de versión",
+                "versionNamePlaceholder": "v1 inicial, versión test A, ...",
+                "versionComment": "Comentario de versión",
+                "versionCommentPlaceholder": "Describe cambios relevantes respecto a versiones anteriores.",
+                "contentWithCount": "Contenido del prompt ({{count}} caracteres)"
+            },
+            "buttons": {
+                "cancel": "Cancelar",
+                "saveAsNewVersion": "Guardar como nueva versión",
+                "saveChanges": "Guardar cambios"
+            },
+            "validations": {
+                "contentRequired": "El contenido del prompt es obligatorio",
+                "contentEmpty": "El contenido no puede estar vacío"
+            }
+        },
+        "common": {
+            "active": "Activo",
+            "inactive": "Inactivo"
+        },
+        "versions": {
+            "trigger": {
+                "button": "Versiones"
+            },
+            "header": {
+                "title": "Versiones - {{kind}} ({{locale}})",
+                "noLocale": "sin locale"
+            },
+            "toast": {
+                "newVersionCreated": "Nueva versión creada correctamente.",
+                "versionActivated": "Versión activada correctamente."
+            },
+            "noEmpresaId": "Este bloque no tiene empresa_id, por lo que el historial de versiones no está disponible en esta pantalla.",
+            "new": {
+                "title": "Crear nueva versión a partir de esta",
+                "description": "El contenido se inicializa con la versión actual. Puedes ajustarlo, asignar un nombre y un comentario, y decidir si se activa inmediatamente.",
+                "fields": {
+                    "versionName": "Nombre de versión",
+                    "versionNamePlaceholder": "Ej. 'Tono amable v3'",
+                    "versionComment": "Comentario de versión",
+                    "versionCommentPlaceholder": "Describe cambios relevantes respecto a la anterior.",
+                    "contentWithCount": "Contenido ({{count}} caracteres)"
+                },
+                "baseBadge": "v{{version}} base",
+                "currentActiveBadge": "Actual activa",
+                "activateLabel": "Activar tras crear",
+                "createButton": "Crear nueva versión"
+            },
+            "history": {
+                "title": "Historial de versiones ({{count}})",
+                "empty": "No hay versiones registradas.",
+                "table": {
+                    "version": "Versión",
+                    "name": "Nombre",
+                    "active": "Activo",
+                    "comment": "Comentario",
+                    "updated": "Actualizado",
+                    "actions": "Acciones"
+                },
+                "activateButton": {
+                    "active": "Activo",
+                    "inactive": "Activar"
+                }
+            },
+            "close": "Cerrar"
+        }
+    }
+}
