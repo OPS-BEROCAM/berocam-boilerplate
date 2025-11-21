@@ -140,6 +140,12 @@ class Settings(BaseSettings):
     AZURE_OPENAI_ENDPOINT: str = ""
     AZURE_OPENAI_DEPLOYMENT_NAME: str = ""
     AZURE_OPENAI_API_VERSION: str = ""
+    
+    # -----------------------------
+    # Transcripción de audio (Azure OpenAI Whisper)
+    # -----------------------------
+    TRANSCRIPTION_API_URL: Optional[str] = None
+    TRANSCRIPTION_API_KEY: Optional[str] = None
 
     # -----------------------------
     # SMTP / Email

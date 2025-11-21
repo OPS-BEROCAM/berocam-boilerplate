@@ -1,13 +1,25 @@
-from typing import Optional, Literal
+from typing import List, Optional, Literal
 from datetime import date
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path, Request, Query
-from typing import List, Optional
-from sqlalchemy.orm import Session
 from uuid import uuid4, UUID
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    UploadFile,
+    File,
+    HTTPException,
+    Form,
+    Path,
+    Request,
+    Query,
+)
+from fastapi.responses import PlainTextResponse
+from sqlalchemy.orm import Session
+
 from app.models.usuario_canal import CanalAcceso
-from app.services.agent_executor import procesar_mensaje_chat 
+from app.services.agent_executor import procesar_mensaje_chat
 from app.api.deps import get_db, get_current_user, get_empresa_actual
-from app.services.usuarios_canal import get_or_create_usuario_canal 
+from app.services.usuarios_canal import get_or_create_usuario_canal
 from app.crud import (
     get_or_create_session_for_today,
     create_message,
@@ -18,7 +30,7 @@ from app.crud import (
 from app.schemas import ChatMessageRead, ChatSessionRead, UnifiedSessionResponse
 from app.models import User, Item, Empresa, ChatSession
 from app.services.meta_service import send_meta_message
-from fastapi.responses import PlainTextResponse
+from app.services.audio_transcription import transcribir_audio_whatsapp
 from app.services.whatsapp_dedupe import dedupe_service
 from app.services.chatsession import listar_sesiones_unificadas_srv
 from app.utils.logger import logger
@@ -164,11 +176,10 @@ async def verify_meta_webhook(request: Request):
 
 
 @router.post("/meta/webhook")
-@router.post("/meta/webhook")
 async def meta_webhook(
     request: Request,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
     """
     Webhook universal para mensajes entrantes desde WhatsApp, Messenger o Instagram.
@@ -176,9 +187,10 @@ async def meta_webhook(
     - Procesa el mensaje con 'procesar_mensaje_chat'.
     - Devuelve una respuesta automática con 'send_meta_message'.
     - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp.
+    - ADAPTADO: soporta mensajes de audio/voz descargando el media y transcribiéndolo.
     """
     try:
-        logger.info("[CHAT API]Verificando webhook de Meta...")
+        logger.info("[CHAT API]Webhook de Meta recibido")
         data = await request.json()
         entries = data.get("entry", [])
         if not entries:
@@ -193,7 +205,6 @@ async def meta_webhook(
                 canal = value.get("messaging_product")
 
                 # Si no hay canal pero sí hay statuses de WhatsApp, intentamos inferirlo
-                # (en Cloud API normalmente viene messaging_product == "whatsapp")
                 statuses = value.get("statuses", [])
                 if not canal and statuses:
                     canal = "whatsapp"
@@ -203,26 +214,85 @@ async def meta_webhook(
                     continue
 
                 # ------------------------------------------------------------------
-                # 1) MENSAJES ENTRANTES (lo que ya tenías)
+                # 1) MENSAJES ENTRANTES
                 # ------------------------------------------------------------------
                 messages = value.get("messages", [])
 
                 if messages:
                     for msg in messages:
                         canal_id = msg.get("from")  # ID del remitente
-                        text = msg.get("text", {}).get("body")
-
-                        if not canal_id or not text:
-                            continue
-
-                        logger.info(f"[CHAT API]Nuevo mensaje en {canal} de {canal_id}: {text}")
+                        msg_type = msg.get("type")
+                        texto: Optional[str] = None
 
                         # Dedupe de mensajes WhatsApp
                         if canal == "whatsapp":
                             wamid = msg.get("id")
                             if not wamid or not dedupe_service.is_new_message(wamid):
-                                logger.info(f"[CHAT API]Mensaje duplicado WhatsApp ignorado: {wamid}")
+                                logger.info(
+                                    "[CHAT API]Mensaje duplicado WhatsApp ignorado: %s",
+                                    wamid,
+                                )
                                 continue
+
+                        # --- Texto normal ---
+                        if msg_type == "text":
+                            texto = msg.get("text", {}).get("body")
+
+                        # --- Audio / voz ---
+                        elif msg_type in ("audio", "voice"):
+                            media_obj = msg.get("audio") or msg.get("voice") or {}
+                            media_id = media_obj.get("id")
+
+                            if not media_id:
+                                logger.warning(
+                                    "[CHAT API] Mensaje de audio sin media_id: %s", msg
+                                )
+                                continue
+
+                            try:
+                                texto = transcribir_audio_whatsapp(
+                                    empresa=empresa,
+                                    media_id=media_id,
+                                )
+                                logger.info(
+                                    "[CHAT API] Audio transcrito correctamente para %s: %s",
+                                    canal_id,
+                                    texto,
+                                )
+                            except Exception as e:
+                                logger.exception(
+                                    "[CHAT API] Error transcribiendo audio: %s", e
+                                )
+                                # Mensaje de error al usuario (opcional)
+                                try:
+                                    send_meta_message(
+                                        empresa=empresa,
+                                        canal=canal,
+                                        to=canal_id,
+                                        message=(
+                                            "No he podido entender el audio, "
+                                            "¿puedes intentarlo de nuevo o escribirlo en texto?"
+                                        ),
+                                    )
+                                except Exception:
+                                    logger.exception(
+                                        "[CHAT API] Error enviando mensaje de fallo de transcripción"
+                                    )
+                                continue
+
+                        # --- Otros tipos (imagen, botones, etc.) ---
+                        else:
+                            logger.info(
+                                "[CHAT API] Mensaje de tipo %s ignorado", msg_type
+                            )
+                            continue
+
+                        if not canal_id or not texto:
+                            continue
+
+                        logger.info(
+                            f"[CHAT API]Nuevo mensaje en {canal} de {canal_id}: {texto}"
+                        )
 
                         # Procesar el mensaje con el motor de chat
                         respuesta = procesar_mensaje_chat(
@@ -230,7 +300,7 @@ async def meta_webhook(
                             empresa_id=empresa.id,
                             canal=canal,
                             canal_id=canal_id,
-                            mensaje=text
+                            mensaje=texto,
                         )
 
                         # Enviar respuesta al mismo canal de Meta
@@ -238,11 +308,11 @@ async def meta_webhook(
                             empresa=empresa,
                             canal=canal,
                             to=canal_id,
-                            message=respuesta.content
+                            message=respuesta.content,
                         )
 
                 # ------------------------------------------------------------------
-                # 2) ESTADOS DE MENSAJES (statuses) → AQUÍ VES POR QUÉ NO LLEGA
+                # 2) ESTADOS DE MENSAJES (statuses)
                 # ------------------------------------------------------------------
                 if statuses:
                     for st in statuses:
@@ -265,18 +335,17 @@ async def meta_webhook(
                             errors,
                         )
 
-                        # NEW FEATURE:  guardar en BD el estado de envío de ese mensaje,
-                        # correlándolo por msg_id (wamid) con lo que devuelven tus send_meta_message / Graph API.
-                        #
-                        # if status_str == "failed" and errors:
-                        #     # persistir error en tabla de logs de notificaciones, por ejemplo
-                        #     ...
+                        # Aquí podrías guardar en BD el estado de envío de ese mensaje
+                        # correlándolo por msg_id (wamid) con send_meta_message / Graph API.
 
         return {"status": "ok"}
 
     except Exception as e:
-        logger.info(f"[CHAT API]Error en webhook Meta: {e}")
-        raise HTTPException(status_code=500, detail=f"Error en webhook Meta: {e}")
+        logger.exception(f"[CHAT API]Error en webhook Meta: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error en webhook Meta: {e}",
+        )
 
 
 @router.get("/sesiones/unificadas", response_model=UnifiedSessionResponse)
@@ -284,8 +353,12 @@ def listar_sesiones_unificadas(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
     current_user: User = Depends(get_current_user),
-    user_q: Optional[str] = Query(None, description="nombre/apellidos/canal_id/user_id/sesion_id"),
-    canal: Optional[str] = Query(None, description="web/whatsapp/voz/email/...; 'all' para todos"),
+    user_q: Optional[str] = Query(
+        None, description="nombre/apellidos/canal_id/user_id/sesion_id"
+    ),
+    canal: Optional[str] = Query(
+        None, description="web/whatsapp/voz/email/...; 'all' para todos"
+    ),
     from_: Optional[date] = Query(None, alias="from"),
     to: Optional[date] = Query(None),
     skip: int = Query(0, ge=0),

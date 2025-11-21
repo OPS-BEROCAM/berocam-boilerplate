@@ -362,3 +362,49 @@ def send_access_qr_whatsapp(
     if response.status_code >= 300:
         raise Exception(f"Error enviando acceso por WhatsApp: {response.status_code} {response.text}")
     return response.json()
+
+
+# ----------------------------- Descarga de media WhatsApp -----------------------------
+
+def download_whatsapp_media(*, empresa: Empresa, media_id: str) -> tuple[bytes, str]:
+    """
+    Descarga un fichero de media de la WhatsApp Cloud API.
+
+    Flujo:
+      1) GET https://graph.facebook.com/vXX.0/{media_id}  -> devuelve JSON con 'url'.
+      2) GET {url} con el mismo Bearer token               -> devuelve el binario.
+
+    Devuelve:
+        (contenido_bytes, content_type)
+    """
+    if not empresa.whatsapp_access_token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (access_token)")
+
+    token = empresa.whatsapp_access_token
+
+    # 1) Resolver la URL del media
+    meta_url = f"{settings.META_API_BASE_URL}/{media_id}"
+    logger.info("[META SERVICE] Resolviendo media WhatsApp: %s", meta_url)
+
+    r = requests.get(
+        meta_url,
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=30,
+    )
+    r.raise_for_status()
+    data = r.json()
+    media_url = data.get("url")
+    if not media_url:
+        raise RuntimeError(f"WhatsApp media sin URL: {data}")
+
+    # 2) Descargar el binario del media
+    logger.info("[META SERVICE] Descargando media WhatsApp desde URL firmada")
+    r2 = requests.get(
+        media_url,
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=60,
+    )
+    r2.raise_for_status()
+
+    content_type = r2.headers.get("Content-Type") or "application/octet-stream"
+    return r2.content, content_type
