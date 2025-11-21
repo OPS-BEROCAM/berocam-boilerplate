@@ -1502,5 +1502,88 @@
       "inactive": "Inactivo",
       "na": "N/D"
     }
+  },
+  "planningNewAssignment": {
+    "restrictedTitle": "Acceso restringido",
+    "restrictedMessage": "Esta sección es solo para usuarios con rol operador.",
+    "backToHome": "Volver al inicio",
+    "errors": {
+      "mustSelectOrderFirst": "Crea o selecciona una orden primero para poder asignar."
+    }
+  },
+  "planningAssignmentModal": {
+    "selectHour": "Selecciona una hora",
+    "closedZoneOption": "Zona cerrada en la fecha seleccionada",
+    "selectService": "Selecciona un servicio",
+    "selectZone": "Selecciona una zona",
+    "unlistedOptionLabel": "Opción asignada (no listada / inactiva)",
+    "inactiveServiceSuffix": " (inactivo)",
+    "optionInactiveSuffix": " · (inactiva)",
+    "hourWithWarningLabel": "{{hour}} (advertencia)",
+    "hourCurrentLabel": "{{hour}} (actual)",
+    "serviceRepeat": {
+      "base": "Repite: cada {{days}} día(s)",
+      "withEnd": "Repite: cada {{days}} día(s) · se expandirá hasta el {{endDate}}"
+    },
+    "recurringHelp": {
+      "oneYear": "Este servicio se repetirá automáticamente cada {{days}} días, como mucho hasta el {{endDate}} (1 año vista).",
+      "withCatalogEnd": "Este servicio se repetirá automáticamente cada {{days}} días, como mucho hasta el {{endDate}} (y nunca más allá de la Fecha fin del servicio: {{catalogEndDate}})."
+    },
+    "optionRepeat": "Repite (opción): cada {{days}} día(s)",
+    "fields": {
+      "zone": "Zona",
+      "serviceType": "Tipo de servicio",
+      "serviceTypeWithHint": "Tipo de servicio (opcional si re-agendas)",
+      "optionTramo": "Opción / tramo (si aplica)",
+      "optionTramoPlaceholder": "— Seleccionar opción/tramo —",
+      "date": "Fecha",
+      "time": "Hora",
+      "duration": "Duración (min)",
+      "confirmationStatus": "Estado de confirmación"
+    },
+    "validation": {
+      "dateRequired": "La fecha es obligatoria",
+      "durationRequired": "La duración es obligatoria",
+      "durationMin": "Mínimo 15 minutos",
+      "selectHour": "Selecciona una hora"
+    },
+    "confirmationStatus": {
+      "pending": "pendiente",
+      "confirmed": "confirmado",
+      "completed": "realizado"
+    },
+    "forceAssignmentLabel": "Forzar asignación (permitir advertencia/conflicto)",
+    "title": {
+      "edit": "Editar asignación",
+      "new": "Nueva asignación"
+    },
+    "orderTag": "Orden #{{id}}",
+    "description": {
+      "edit": "Modifica los datos de la asignación.",
+      "new": "Completa la información para crear una nueva asignación."
+    },
+    "orderRequired": "Esta asignación debe estar ligada a una orden. Abre esta ventana desde el detalle de la orden.",
+    "zoneClosed": {
+      "title": "La zona {{zoneName}} está cerrada el {{date}}.",
+      "subtitle": "Cambia la fecha o selecciona otra zona para ver horas disponibles."
+    },
+    "buttons": {
+      "cancel": "Cancelar",
+      "saveChanges": "Guardar cambios",
+      "create": "Crear"
+    },
+    "savingDialog": {
+      "titleEdit": "Guardando cambios…",
+      "titleNew": "Creando asignación…",
+      "processingWithRecurrent": "Procesando y generando repeticiones…",
+      "processing": "Procesando…"
+    },
+    "toasts": {
+      "createdWithRepetitions": "Asignación creada. Repeticiones generadas automáticamente según la configuración del servicio.",
+      "created": "Asignación creada.",
+      "createError": "Error creando la asignación.",
+      "updated": "Asignación actualizada.",
+      "updateError": "Error actualizando la asignación."
+    }
   }
 }

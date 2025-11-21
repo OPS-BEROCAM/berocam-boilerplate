@@ -1502,5 +1502,88 @@
       "inactive": "Inactive",
       "na": "N/A"
     }
+  },
+  "planningNewAssignment": {
+    "restrictedTitle": "Restricted access",
+    "restrictedMessage": "This section is only available for users with the operator role.",
+    "backToHome": "Back to home",
+    "errors": {
+      "mustSelectOrderFirst": "Create or select an order first before assigning."
+    }
+  },
+  "planningAssignmentModal": {
+    "selectHour": "Select a time",
+    "closedZoneOption": "Zone closed on the selected date",
+    "selectService": "Select a service",
+    "selectZone": "Select a zone",
+    "unlistedOptionLabel": "Assigned option (not listed / inactive)",
+    "inactiveServiceSuffix": " (inactive)",
+    "optionInactiveSuffix": " · (inactive)",
+    "hourWithWarningLabel": "{{hour}} (warning)",
+    "hourCurrentLabel": "{{hour}} (current)",
+    "serviceRepeat": {
+      "base": "Repeats every {{days}} day(s)",
+      "withEnd": "Repeats every {{days}} day(s) · will be expanded until {{endDate}}"
+    },
+    "recurringHelp": {
+      "oneYear": "This service will automatically repeat every {{days}} days, at most until {{endDate}} (1-year horizon).",
+      "withCatalogEnd": "This service will automatically repeat every {{days}} days, at most until {{endDate}} (and never beyond the service end date: {{catalogEndDate}})."
+    },
+    "optionRepeat": "Repeats (option): every {{days}} day(s)",
+    "fields": {
+      "zone": "Zone",
+      "serviceType": "Service type",
+      "serviceTypeWithHint": "Service type (optional if rescheduling)",
+      "optionTramo": "Option / slot (if applicable)",
+      "optionTramoPlaceholder": "— Select option/slot —",
+      "date": "Date",
+      "time": "Time",
+      "duration": "Duration (min)",
+      "confirmationStatus": "Confirmation status"
+    },
+    "validation": {
+      "dateRequired": "Date is required",
+      "durationRequired": "Duration is required",
+      "durationMin": "Minimum 15 minutes",
+      "selectHour": "Select a time"
+    },
+    "confirmationStatus": {
+      "pending": "pending",
+      "confirmed": "confirmed",
+      "completed": "completed"
+    },
+    "forceAssignmentLabel": "Force assignment (allow warnings/conflicts)",
+    "title": {
+      "edit": "Edit assignment",
+      "new": "New assignment"
+    },
+    "orderTag": "Order #{{id}}",
+    "description": {
+      "edit": "Edit the assignment details.",
+      "new": "Fill in the information to create a new assignment."
+    },
+    "orderRequired": "This assignment must be linked to an order. Open this dialog from the order details.",
+    "zoneClosed": {
+      "title": "Zone {{zoneName}} is closed on {{date}}.",
+      "subtitle": "Change the date or select another zone to see available times."
+    },
+    "buttons": {
+      "cancel": "Cancel",
+      "saveChanges": "Save changes",
+      "create": "Create"
+    },
+    "savingDialog": {
+      "titleEdit": "Saving changes…",
+      "titleNew": "Creating assignment…",
+      "processingWithRecurrent": "Processing and generating recurrences…",
+      "processing": "Processing…"
+    },
+    "toasts": {
+      "createdWithRepetitions": "Assignment created. Recurrences generated automatically according to the service configuration.",
+      "created": "Assignment created.",
+      "createError": "Error creating assignment.",
+      "updated": "Assignment updated.",
+      "updateError": "Error updating assignment."
+    }
   }
 }

@@ -1502,5 +1502,88 @@
       "inactive": "Inactif",
       "na": "N/D"
     }
+  },
+  "planningNewAssignment": {
+    "restrictedTitle": "Accès restreint",
+    "restrictedMessage": "Cette section est réservée aux utilisateurs ayant le rôle d’opérateur.",
+    "backToHome": "Retour à l’accueil",
+    "errors": {
+      "mustSelectOrderFirst": "Créez ou sélectionnez d’abord une commande avant de l’assigner."
+    }
+  },
+  "planningAssignmentModal": {
+    "selectHour": "Sélectionnez une heure",
+    "closedZoneOption": "Zone fermée à la date sélectionnée",
+    "selectService": "Sélectionnez un service",
+    "selectZone": "Sélectionnez une zone",
+    "unlistedOptionLabel": "Option assignée (non listée / inactive)",
+    "inactiveServiceSuffix": " (inactif)",
+    "optionInactiveSuffix": " · (inactive)",
+    "hourWithWarningLabel": "{{hour}} (avertissement)",
+    "hourCurrentLabel": "{{hour}} (actuelle)",
+    "serviceRepeat": {
+      "base": "Se répète tous les {{days}} jour(s)",
+      "withEnd": "Se répète tous les {{days}} jour(s) · sera planifié jusqu’au {{endDate}}"
+    },
+    "recurringHelp": {
+      "oneYear": "Ce service se répétera automatiquement tous les {{days}} jours, au plus tard jusqu’au {{endDate}} (horizon d’un an).",
+      "withCatalogEnd": "Ce service se répétera automatiquement tous les {{days}} jours, au plus tard jusqu’au {{endDate}} (et jamais au-delà de la date de fin du service : {{catalogEndDate}})."
+    },
+    "optionRepeat": "Répétition (option) : tous les {{days}} jour(s)",
+    "fields": {
+      "zone": "Zone",
+      "serviceType": "Type de service",
+      "serviceTypeWithHint": "Type de service (facultatif en cas de replanification)",
+      "optionTramo": "Option / créneau (le cas échéant)",
+      "optionTramoPlaceholder": "— Sélectionnez une option / un créneau —",
+      "date": "Date",
+      "time": "Heure",
+      "duration": "Durée (min)",
+      "confirmationStatus": "Statut de confirmation"
+    },
+    "validation": {
+      "dateRequired": "La date est obligatoire",
+      "durationRequired": "La durée est obligatoire",
+      "durationMin": "15 minutes minimum",
+      "selectHour": "Sélectionnez une heure"
+    },
+    "confirmationStatus": {
+      "pending": "en attente",
+      "confirmed": "confirmé",
+      "completed": "réalisé"
+    },
+    "forceAssignmentLabel": "Forcer l’assignation (autoriser avertissements / conflits)",
+    "title": {
+      "edit": "Modifier l’assignation",
+      "new": "Nouvelle assignation"
+    },
+    "orderTag": "Commande n°{{id}}",
+    "description": {
+      "edit": "Modifiez les données de l’assignation.",
+      "new": "Complétez les informations pour créer une nouvelle assignation."
+    },
+    "orderRequired": "Cette assignation doit être liée à une commande. Ouvrez cette fenêtre depuis le détail de la commande.",
+    "zoneClosed": {
+      "title": "La zone {{zoneName}} est fermée le {{date}}.",
+      "subtitle": "Changez la date ou sélectionnez une autre zone pour voir les horaires disponibles."
+    },
+    "buttons": {
+      "cancel": "Annuler",
+      "saveChanges": "Enregistrer les modifications",
+      "create": "Créer"
+    },
+    "savingDialog": {
+      "titleEdit": "Enregistrement des modifications…",
+      "titleNew": "Création de l’assignation…",
+      "processingWithRecurrent": "Traitement et génération des répétitions…",
+      "processing": "Traitement en cours…"
+    },
+    "toasts": {
+      "createdWithRepetitions": "Assignation créée. Les répétitions ont été générées automatiquement selon la configuration du service.",
+      "created": "Assignation créée.",
+      "createError": "Erreur lors de la création de l’assignation.",
+      "updated": "Assignation mise à jour.",
+      "updateError": "Erreur lors de la mise à jour de l’assignation."
+    }
   }
 }

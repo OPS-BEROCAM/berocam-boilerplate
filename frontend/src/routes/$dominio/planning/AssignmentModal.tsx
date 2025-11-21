@@ -12,6 +12,7 @@ import {
   VStack,
   Tag,
 } from "@chakra-ui/react"
+import { useTranslation } from "react-i18next"
 
 import {
   AsignacionesService,
@@ -24,7 +25,6 @@ import {
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 
-// UI helpers
 import {
   DialogBody,
   DialogCloseTrigger,
@@ -83,6 +83,7 @@ export default function AssignmentModal({
   onSuccess,
   orderId,
 }: Props) {
+  const { t } = useTranslation("$dominio")
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const isEdit = Boolean(asignacionId)
@@ -103,13 +104,14 @@ export default function AssignmentModal({
   // Asignación en edición
   const { data: asignacion, isLoading: loadingAsignacion } = useQuery({
     queryKey: ["asignacion", asignacionId],
-    queryFn: () => AsignacionesService.asignacionesObtenerAsignacion(asignacionId!),
+    queryFn: () =>
+      AsignacionesService.asignacionesObtenerAsignacion(asignacionId!),
     enabled: isEdit,
   })
 
   const effectiveOrderId = useMemo(
     () => orderId ?? (asignacion ? String(asignacion.orden_id) : undefined),
-    [orderId, asignacion]
+    [orderId, asignacion],
   )
 
   const methods = useForm<FormValues>({
@@ -140,7 +142,9 @@ export default function AssignmentModal({
   // Precarga en edición
   useEffect(() => {
     if (!asignacion) return
-    const optId = asignacion?.opcion_servicio_id ? String(asignacion.opcion_servicio_id) : ""
+    const optId = asignacion?.opcion_servicio_id
+      ? String(asignacion.opcion_servicio_id)
+      : ""
     reset({
       zona_id: String(asignacion.zona_id),
       tipo_servicio_id: String(asignacion.tipo_servicio_id),
@@ -148,8 +152,12 @@ export default function AssignmentModal({
       fecha: String(asignacion.fecha),
       hora_inicio: String(asignacion.hora_inicio).slice(0, 5),
       duracion_total: asignacion.duracion_total,
-      estado_confirmacion: String(asignacion.estado_confirmacion).toLowerCase(),
-      estado_validacion: String(asignacion.estado_validacion).toLowerCase(),
+      estado_confirmacion: String(
+        asignacion.estado_confirmacion,
+      ).toLowerCase(),
+      estado_validacion: String(
+        asignacion.estado_validacion,
+      ).toLowerCase(),
       forzar: false,
     })
     setPendingOpcionId(optId)
@@ -157,8 +165,13 @@ export default function AssignmentModal({
 
   // ====== HORAS DISPONIBLES (endpoint /disponibilidad) ======
   const [loadingHoras, setLoadingHoras] = useState(false)
-  const [horaOptions, setHoraOptions] = useState<{ id: string; descripcion: string }[]>([
-    { id: "", descripcion: "Selecciona una hora" },
+  const [horaOptions, setHoraOptions] = useState<
+    { id: string; descripcion: string }[]
+  >([
+    {
+      id: "",
+      descripcion: t("planningAssignmentModal.selectHour"),
+    },
   ])
 
   const zonaId = watch("zona_id")
@@ -168,7 +181,7 @@ export default function AssignmentModal({
   // ---------- Festivos & jornadas no hábiles ----------
   const zonaActual = useMemo(
     () => (zonas ?? []).find((z: any) => String(z.id) === String(zonaId)),
-    [zonas, zonaId]
+    [zonas, zonaId],
   )
 
   const { data: festivosZona } = useQuery({
@@ -176,8 +189,13 @@ export default function AssignmentModal({
     enabled: Boolean(zonaId),
     queryFn: async () => {
       const base = (OpenAPI as any)?.BASE || ""
-      const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
-      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${zonaId}`
+      const cred = (OpenAPI as any)?.WITH_CREDENTIALS
+        ? "include"
+        : "same-origin"
+      const url = `${String(base).replace(
+        /\/$/,
+        "",
+      )}/festivos/?zona_id=${zonaId}`
       const resp = await fetch(url, { credentials: cred as RequestCredentials })
       if (!resp.ok) throw new Error(await resp.text())
       return (await resp.json()) as Festivo[]
@@ -215,8 +233,11 @@ export default function AssignmentModal({
   const tipoServicioIdValue = watch("tipo_servicio_id")
 
   const servicioActual = useMemo(
-    () => (servicios ?? []).find((s: any) => String(s.id) === String(tipoServicioIdValue)),
-    [servicios, tipoServicioIdValue]
+    () =>
+      (servicios ?? []).find(
+        (s: any) => String(s.id) === String(tipoServicioIdValue),
+      ),
+    [servicios, tipoServicioIdValue],
   )
 
   // catálogo de opciones del servicio seleccionado
@@ -232,13 +253,19 @@ export default function AssignmentModal({
       methods.setValue("opcion_servicio_id", "")
       return
     }
-    (async () => {
+    ;(async () => {
       setLoadingOpciones(true)
       try {
-        const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(tipoServicioId)
+        const data =
+          await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(
+            tipoServicioId,
+          )
         if (cancel) return
         const fetched = Array.isArray(data) ? data : []
-        const currentOpt = methods.getValues("opcion_servicio_id") || pendingOpcionId || ""
+        const currentOpt =
+          methods.getValues("opcion_servicio_id") ||
+          pendingOpcionId ||
+          ""
         const exists = currentOpt
           ? fetched.some((o: any) => String(o.id) === String(currentOpt))
           : false
@@ -248,7 +275,9 @@ export default function AssignmentModal({
           finalList = [
             {
               id: currentOpt,
-              descripcion: "Opción asignada (no listada / inactiva)",
+              descripcion: t(
+                "planningAssignmentModal.unlistedOptionLabel",
+              ),
               servicio_id: tipoServicioId,
             },
             ...fetched,
@@ -269,8 +298,10 @@ export default function AssignmentModal({
         if (!cancel) setLoadingOpciones(false)
       }
     })()
-    return () => { cancel = true }
-  }, [tipoServicioId, methods, pendingOpcionId])
+    return () => {
+      cancel = true
+    }
+  }, [tipoServicioId, methods, pendingOpcionId, t])
 
   const repetirCadaDias = useMemo(() => {
     const v = Number((servicioActual as any)?.repetir_cada ?? 0)
@@ -293,7 +324,9 @@ export default function AssignmentModal({
     return d
   }
   const fmtES = (d: Date) =>
-    `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`
+    `${String(d.getDate()).padStart(2, "0")}/${String(
+      d.getMonth() + 1,
+    ).padStart(2, "0")}/${d.getFullYear()}`
 
   const servicioRepText = (s: any) => {
     if (!s) return ""
@@ -301,42 +334,83 @@ export default function AssignmentModal({
       Number(s?.repite_cada ?? s?.repetir_cada ?? s?.cada_dias ?? 0) || 0
     if (rep <= 0) return ""
     const fin = s?.fecha_fin ?? s?.fecha_fin_servicio ?? null
-    const base = `Repite: cada ${rep} día(s)`
-    return fin
-      ? `${base} · se expandirá hasta el ${fmtES(new Date(`${String(fin).slice(0, 10)}T00:00:00`))}`
-      : base
+    if (fin) {
+      const finDate = new Date(`${String(fin).slice(0, 10)}T00:00:00`)
+      return t("planningAssignmentModal.serviceRepeat.withEnd", {
+        days: rep,
+        endDate: fmtES(finDate),
+      })
+    }
+    return t("planningAssignmentModal.serviceRepeat.base", { days: rep })
   }
 
   const fechaBase = watch("fecha") || ""
   const textoAyudaRecurrencia = useMemo(() => {
     if (!repetirCadaDias || !fechaBase) return null
     const end1yExclusive = addYears(fechaBase, 1)
-    const endCatExclusive = fechaFinCatalogo ? addDays(fechaFinCatalogo, 1) : null
+    const endCatExclusive = fechaFinCatalogo
+      ? addDays(fechaFinCatalogo, 1)
+      : null
     const exclusiveEnd = endCatExclusive
-      ? (endCatExclusive < end1yExclusive ? endCatExclusive : end1yExclusive)
+      ? endCatExclusive < end1yExclusive
+        ? endCatExclusive
+        : end1yExclusive
       : end1yExclusive
     const inclusiveHorizon = addDays(
-      `${exclusiveEnd.getFullYear()}-${String(exclusiveEnd.getMonth() + 1).padStart(2, "0")}-${String(exclusiveEnd.getDate()).padStart(2, "0")}`,
-      -1
+      `${exclusiveEnd.getFullYear()}-${String(
+        exclusiveEnd.getMonth() + 1,
+      ).padStart(2, "0")}-${String(exclusiveEnd.getDate()).padStart(
+        2,
+        "0",
+      )}`,
+      -1,
     )
-    let msg = `Este servicio se repetirá automáticamente cada ${repetirCadaDias} días, como mucho hasta el ${fmtES(inclusiveHorizon)}`
+
+    const endDateStr = fmtES(inclusiveHorizon)
+
     if (fechaFinCatalogo) {
-      msg += ` (y nunca más allá de la Fecha fin del servicio: ${fmtES(new Date(`${fechaFinCatalogo}T00:00:00`))}).`
-    } else {
-      msg += ` (1 año vista).`
+      const catEnd = fmtES(
+        new Date(`${fechaFinCatalogo.slice(0, 10)}T00:00:00`),
+      )
+      return {
+        msg: t(
+          "planningAssignmentModal.recurringHelp.withCatalogEnd",
+          {
+            days: repetirCadaDias,
+            endDate: endDateStr,
+            catalogEndDate: catEnd,
+          },
+        ),
+      }
     }
-    return { msg }
-  }, [repetirCadaDias, fechaBase, fechaFinCatalogo])
+
+    return {
+      msg: t("planningAssignmentModal.recurringHelp.oneYear", {
+        days: repetirCadaDias,
+        endDate: endDateStr,
+      }),
+    }
+  }, [repetirCadaDias, fechaBase, fechaFinCatalogo, t])
 
   useEffect(() => {
     // Condición mínima: zona + fecha + (tipo_servicio o orderId)
     if (!zonaId || !fechaSel || (!tipoServicioId && !effectiveOrderId)) {
-      setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+      setHoraOptions([
+        {
+          id: "",
+          descripcion: t("planningAssignmentModal.selectHour"),
+        },
+      ])
       return
     }
 
     if (isZonaCerrada) {
-      setHoraOptions([{ id: "", descripcion: "Zona cerrada en la fecha seleccionada" }])
+      setHoraOptions([
+        {
+          id: "",
+          descripcion: t("planningAssignmentModal.closedZoneOption"),
+        },
+      ])
       return
     }
 
@@ -355,52 +429,97 @@ export default function AssignmentModal({
         const optId = methods.getValues("opcion_servicio_id")
         if (optId) params.set("opcion_servicio_id", String(optId))
 
-        // IMPORTANTE: no enviar orden_id aquí. En edición hacía que solo apareciera la hora actual.
-        // En su lugar, pasamos preferencia de hora y una cantidad por defecto.
-        const currentHora = (methods.getValues("hora_inicio") || "").slice(0, 5)
+        // Preferencia de hora, no orden_id
+        const currentHora = (methods.getValues("hora_inicio") || "").slice(
+          0,
+          5,
+        )
         if (currentHora) params.set("prefer_hora", currentHora)
         params.set("cantidad", "1")
 
         const res = await fetch(`${endpoint}?${params.toString()}`, {
-          credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
+          credentials: (OpenAPI as any)?.WITH_CREDENTIALS
+            ? "include"
+            : "same-origin",
         })
 
         const ct = res.headers.get("content-type") || ""
         const bodyText = await res.text().catch(() => "")
         if (!res.ok) throw new Error(bodyText || `Error ${res.status}`)
-        if (!ct.includes("application/json")) throw new Error("Respuesta no JSON")
+        if (!ct.includes("application/json"))
+          throw new Error("Respuesta no JSON")
 
         const data = JSON.parse(bodyText)
 
-        const toHHmm = (t: any) => (typeof t === "string" ? t.slice(0, 5) : String(t).slice(0, 5))
+        const toHHmm = (tVal: any) =>
+          typeof tVal === "string"
+            ? tVal.slice(0, 5)
+            : String(tVal).slice(0, 5)
+
         const slots =
           Array.isArray(data?.slots)
             ? data.slots
-              .filter((s: any) => s.capacidad_cumplida)
-              .map((s: any) => ({
-                hora_inicio: toHHmm(s.hora_inicio),
-                hora_fin: toHHmm(s.hora_fin),
-                estado: s.motivos && s.motivos.length ? "advertencia" : "valido",
-              }))
+                .filter((s: any) => s.capacidad_cumplida)
+                .map((s: any) => ({
+                  hora_inicio: toHHmm(s.hora_inicio),
+                  hora_fin: toHHmm(s.hora_fin),
+                  estado:
+                    s.motivos && s.motivos.length
+                      ? "advertencia"
+                      : "valido",
+                }))
             : Array.isArray(data?.disponibilidad)
               ? data.disponibilidad
               : []
 
-        let optionsFromApi = (slots as any[]).map((b: any) => ({
-          id: String(b.hora_inicio),
-          descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
-        })) as { id: string; descripcion: string }[]
+        let optionsFromApi = (slots as any[]).map((b: any) => {
+          const hour = String(b.hora_inicio)
+          const label =
+            b.estado === "advertencia"
+              ? t(
+                  "planningAssignmentModal.hourWithWarningLabel",
+                  { hour },
+                )
+              : hour
+          return { id: hour, descripcion: label }
+        })
 
         // Mantén la hora actual si existe pero ya no está en la lista
         const current = methods.getValues("hora_inicio")
-        if (current && current !== "" && !optionsFromApi.some((o) => o.id === current)) {
-          optionsFromApi = [{ id: current, descripcion: `${current} (actual)` }, ...optionsFromApi]
+        if (
+          current &&
+          current !== "" &&
+          !optionsFromApi.some((o) => o.id === current)
+        ) {
+          optionsFromApi = [
+            {
+              id: current,
+              descripcion: t(
+                "planningAssignmentModal.hourCurrentLabel",
+                { hour: current },
+              ),
+            },
+            ...optionsFromApi,
+          ]
         }
 
-        const finalOptions = [{ id: "", descripcion: "Selecciona una hora" }, ...optionsFromApi]
+        const finalOptions = [
+          {
+            id: "",
+            descripcion: t("planningAssignmentModal.selectHour"),
+          },
+          ...optionsFromApi,
+        ]
         if (!cancel) setHoraOptions(finalOptions)
       } catch {
-        if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+        if (!cancel) {
+          setHoraOptions([
+            {
+              id: "",
+              descripcion: t("planningAssignmentModal.selectHour"),
+            },
+          ])
+        }
       } finally {
         if (!cancel) setLoadingHoras(false)
       }
@@ -409,34 +528,68 @@ export default function AssignmentModal({
     return () => {
       cancel = true
     }
-  }, [zonaId, tipoServicioId, fechaSel, effectiveOrderId, isZonaCerrada, methods, opcionServicioId])
+  }, [
+    zonaId,
+    tipoServicioId,
+    fechaSel,
+    effectiveOrderId,
+    isZonaCerrada,
+    methods,
+    opcionServicioId,
+    t,
+  ])
   // ====== FIN HORAS DISPONIBLES ======
 
   // Opciones catálogos (con placeholder)
   const servicioOptions = useMemo(() => {
-    const activos = (servicios ?? []).filter((s: any) => (s as any)?.activo !== false)
-    const base = activos.map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))
+    const activos = (servicios ?? []).filter(
+      (s: any) => (s as any)?.activo !== false,
+    )
+    const base = activos.map((s: any) => ({
+      id: String(s.id),
+      descripcion: s.nombre,
+    }))
 
     const currentId = methods.getValues("tipo_servicio_id")
     const currentExists = base.some((o) => o.id === String(currentId))
     if (currentId && !currentExists) {
-      const sOrig = (servicios ?? []).find((s: any) => String(s.id) === String(currentId))
+      const sOrig = (servicios ?? []).find(
+        (s: any) => String(s.id) === String(currentId),
+      )
       if (sOrig) {
         base.unshift({
           id: String(sOrig.id),
-          descripcion: `${sOrig.nombre} (inactivo)`,
+          descripcion: `${sOrig.nombre}${t(
+            "planningAssignmentModal.inactiveServiceSuffix",
+          )}`,
         })
       }
     }
-    return [{ id: "", descripcion: "Selecciona un servicio" }, ...base]
-  }, [servicios, methods])
+    return [
+      {
+        id: "",
+        descripcion: t("planningAssignmentModal.selectService"),
+      },
+      ...base,
+    ]
+  }, [servicios, methods, t])
 
   const zonaOptions = useMemo(
-    () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
-    [zonas]
+    () => [
+      {
+        id: "",
+        descripcion: t("planningAssignmentModal.selectZone"),
+      },
+      ...(zonas ?? []).map((z: any) => ({
+        id: String(z.id),
+        descripcion: z.nombre,
+      })),
+    ],
+    [zonas, t],
   )
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["asignaciones"] })
+  const invalidate = () =>
+    qc.invalidateQueries({ queryKey: ["asignaciones"] })
   const onDone = () => {
     invalidate()
     onSuccess?.()
@@ -457,18 +610,27 @@ export default function AssignmentModal({
           estado_validacion: data.estado_validacion as any,
           estado_confirmacion: data.estado_confirmacion as any,
         },
-        !!data.forzar
+        !!data.forzar,
       ),
     onSuccess: () => {
       if (repetirCadaDias > 0) {
-        showSuccessToast("Asignación creada. Repeticiones generadas automáticamente según conf. servicio.")
+        showSuccessToast(
+          t(
+            "planningAssignmentModal.toasts.createdWithRepetitions",
+          ),
+        )
       } else {
-        showSuccessToast("Asignación creada")
+        showSuccessToast(
+          t("planningAssignmentModal.toasts.created"),
+        )
       }
       reset()
       onDone()
     },
-    onError: () => showErrorToast("Error creando la asignación"),
+    onError: () =>
+      showErrorToast(
+        t("planningAssignmentModal.toasts.createError"),
+      ),
   })
 
   const updateMutation = useMutation({
@@ -485,26 +647,42 @@ export default function AssignmentModal({
         orden_id: effectiveOrderId as any,
       }),
     onSuccess: () => {
-      showSuccessToast("Asignación actualizada")
+      showSuccessToast(
+        t("planningAssignmentModal.toasts.updated"),
+      )
       onDone()
     },
-    onError: () => showErrorToast("Error actualizando la asignación"),
+    onError: () =>
+      showErrorToast(
+        t("planningAssignmentModal.toasts.updateError"),
+      ),
   })
 
   const onSubmit = (values: FormValues) => {
     if (isEdit) return updateMutation.mutate(values)
     if (!orderId) {
-      showErrorToast("Esta asignación debe estar ligada a una orden. Abre desde el detalle de la orden.")
+      showErrorToast(
+        t("planningAssignmentModal.orderRequired"),
+      )
       return
     }
     return createMutation.mutate(values)
   }
 
-  const isMutating = createMutation.isPending || updateMutation.isPending
+  const isMutating =
+    createMutation.isPending || updateMutation.isPending
 
   register("hora_inicio", {
-    validate: (v) => (v && v !== "") || "Selecciona una hora",
+    validate: (v) =>
+      (v && v !== "") ||
+      t("planningAssignmentModal.validation.selectHour"),
   })
+
+  const serviceFieldLabel = orderId
+    ? t(
+        "planningAssignmentModal.fields.serviceTypeWithHint",
+      )
+    : t("planningAssignmentModal.fields.serviceType")
 
   return (
     <>
@@ -519,10 +697,25 @@ export default function AssignmentModal({
             <form onSubmit={handleSubmit(onSubmit)}>
               <DialogHeader>
                 <Flex direction="column" gap={2}>
-                  <DialogTitle>{isEdit ? "Editar asignación" : "Nueva asignación"}</DialogTitle>
+                  <DialogTitle>
+                    {isEdit
+                      ? t("planningAssignmentModal.title.edit")
+                      : t("planningAssignmentModal.title.new")}
+                  </DialogTitle>
                   {effectiveOrderId && (
-                    <Tag.Root variant="subtle" size="sm" colorPalette="blue">
-                      <Tag.Label>Orden #{String(effectiveOrderId).slice(-6)}</Tag.Label>
+                    <Tag.Root
+                      variant="subtle"
+                      size="sm"
+                      colorPalette="blue"
+                    >
+                      <Tag.Label>
+                        {t(
+                          "planningAssignmentModal.orderTag",
+                          {
+                            id: String(effectiveOrderId).slice(-6),
+                          },
+                        )}
+                      </Tag.Label>
                     </Tag.Root>
                   )}
                 </Flex>
@@ -531,45 +724,81 @@ export default function AssignmentModal({
               <DialogBody>
                 <Text mb={4}>
                   {isEdit
-                    ? "Modifica los datos de la asignación."
-                    : "Completa la información para crear una nueva asignación."}
+                    ? t("planningAssignmentModal.description.edit")
+                    : t("planningAssignmentModal.description.new")}
                 </Text>
                 {!isEdit && !orderId && (
                   <Text mb={3} fontSize="sm" color="red.600">
-                    Esta instalación debe estar ligada a una orden. Abre esta modal desde el detalle de la orden.
+                    {t("planningAssignmentModal.orderRequired")}
                   </Text>
                 )}
 
                 {Boolean(zonaId && fechaSel) && isZonaCerrada && (
-                  <Box p={3} mb={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg">
+                  <Box
+                    p={3}
+                    mb={4}
+                    border="1px solid var(--chakra-colors-yellow-200)"
+                    bg="yellow.50"
+                    borderRadius="lg"
+                  >
                     <Text fontWeight="semibold">
-                      La zona <b>{(zonaActual as any)?.nombre ?? zonaId}</b> está cerrada el {fechaSel}.
+                      {t(
+                        "planningAssignmentModal.zoneClosed.title",
+                        {
+                          zoneName:
+                            (zonaActual as any)?.nombre ??
+                            zonaId,
+                          date: fechaSel,
+                        },
+                      )}
                     </Text>
                     <Text fontSize="sm" color="gray.700">
-                      Cambia la fecha o selecciona otra zona para ver horas disponibles.
+                      {t(
+                        "planningAssignmentModal.zoneClosed.subtitle",
+                      )}
                     </Text>
                   </Box>
                 )}
 
                 {loadingAsignacion && isEdit ? (
-                  <Flex justify="center" py={4}><Spinner /></Flex>
+                  <Flex justify="center" py={4}>
+                    <Spinner />
+                  </Flex>
                 ) : (
                   <VStack gap={4} align="stretch">
-                    <Field required label="Zona" invalid={!!errors.zona_id} errorText={errors.zona_id?.message as any}>
+                    <Field
+                      required
+                      label={t(
+                        "planningAssignmentModal.fields.zone",
+                      )}
+                      invalid={!!errors.zona_id}
+                      errorText={errors.zona_id?.message as any}
+                    >
                       {loadingZonas ? (
-                        <Flex justify="center"><Spinner /></Flex>
+                        <Flex justify="center">
+                          <Spinner />
+                        </Flex>
                       ) : (
-                        <ComboBox name="zona_id" label="" options={zonaOptions} isRequired />
+                        <ComboBox
+                          name="zona_id"
+                          label=""
+                          options={zonaOptions}
+                          isRequired
+                        />
                       )}
                     </Field>
 
                     <Field
-                      label={`Tipo de servicio${orderId ? " (opcional si re-agendas)" : ""}`}
+                      label={serviceFieldLabel}
                       invalid={!!errors.tipo_servicio_id}
-                      errorText={errors.tipo_servicio_id?.message as any}
+                      errorText={
+                        errors.tipo_servicio_id?.message as any
+                      }
                     >
                       {loadingServicios ? (
-                        <Flex justify="center"><Spinner /></Flex>
+                        <Flex justify="center">
+                          <Spinner />
+                        </Flex>
                       ) : (
                         <>
                           <ComboBox
@@ -578,39 +807,89 @@ export default function AssignmentModal({
                             options={servicioOptions}
                             isRequired={!orderId}
                           />
-                          {servicioActual && servicioRepText(servicioActual) && (
-                            <Text fontSize="xs" color="fg.muted" mt={1}>
-                              {servicioRepText(servicioActual)}
-                            </Text>
-                          )}
+                          {servicioActual &&
+                            servicioRepText(servicioActual) && (
+                              <Text
+                                fontSize="xs"
+                                color="fg.muted"
+                                mt={1}
+                              >
+                                {servicioRepText(
+                                  servicioActual,
+                                )}
+                              </Text>
+                            )}
                         </>
                       )}
                     </Field>
 
                     {(opcionesServicio ?? []).length > 0 && (
-                      <Field label="Opción / tramo (si aplica)">
+                      <Field
+                        label={t(
+                          "planningAssignmentModal.fields.optionTramo",
+                        )}
+                      >
                         {loadingOpciones ? (
-                          <Flex justify="center"><Spinner /></Flex>
+                          <Flex justify="center">
+                            <Spinner />
+                          </Flex>
                         ) : (
                           <select
-                            {...register("opcion_servicio_id")}
-                            style={{ width: "100%", padding: 8, borderRadius: 6 }}
+                            {...register(
+                              "opcion_servicio_id",
+                            )}
+                            style={{
+                              width: "100%",
+                              padding: 8,
+                              borderRadius: 6,
+                            }}
                           >
-                            <option value="">— Seleccionar opción/tramo —</option>
+                            <option value="">
+                              {t(
+                                "planningAssignmentModal.fields.optionTramoPlaceholder",
+                              )}
+                            </option>
                             {opcionesServicio.map((o: any) => (
-                              <option key={o.id} value={o.id}>
-                                {o.descripcion ?? o.nombre ?? o.id}
-                                {o?.activo === false ? " · (inactiva)" : ""}
+                              <option
+                                key={o.id}
+                                value={o.id}
+                              >
+                                {o.descripcion ??
+                                  o.nombre ??
+                                  o.id}
+                                {o?.activo === false
+                                  ? t(
+                                      "planningAssignmentModal.optionInactiveSuffix",
+                                    )
+                                  : ""}
                               </option>
                             ))}
                           </select>
                         )}
                         {(() => {
-                          const o = (opcionesServicio ?? []).find((x: any) => String(x.id) === String(opcionServicioId))
-                          const rep = Number(o?.repetir_cada ?? 0) || 0
+                          const o = (
+                            opcionesServicio ?? []
+                          ).find(
+                            (x: any) =>
+                              String(x.id) ===
+                              String(
+                                opcionServicioId,
+                              ),
+                          )
+                          const rep =
+                            Number(
+                              o?.repetir_cada ?? 0,
+                            ) || 0
                           return rep > 0 ? (
-                            <Text fontSize="xs" color="fg.muted" mt={1}>
-                              Repite (opción): cada {rep} día(s)
+                            <Text
+                              fontSize="xs"
+                              color="fg.muted"
+                              mt={1}
+                            >
+                              {t(
+                                "planningAssignmentModal.optionRepeat",
+                                { days: rep },
+                              )}
                             </Text>
                           ) : null
                         })()}
@@ -618,16 +897,36 @@ export default function AssignmentModal({
                     )}
 
                     <Flex gap={3} wrap="wrap">
-                      <Field required label="Fecha" invalid={!!errors.fecha} errorText={errors.fecha?.message}>
+                      <Field
+                        required
+                        label={t(
+                          "planningAssignmentModal.fields.date",
+                        )}
+                        invalid={!!errors.fecha}
+                        errorText={errors.fecha?.message}
+                      >
                         <Input
                           type="date"
-                          {...register("fecha", { required: "La fecha es obligatoria" })}
+                          {...register("fecha", {
+                            required: t(
+                              "planningAssignmentModal.validation.dateRequired",
+                            ),
+                          })}
                         />
                       </Field>
 
-                      <Field required label="Hora" invalid={!!errors.hora_inicio} errorText={errors.hora_inicio?.message}>
+                      <Field
+                        required
+                        label={t(
+                          "planningAssignmentModal.fields.time",
+                        )}
+                        invalid={!!errors.hora_inicio}
+                        errorText={errors.hora_inicio?.message}
+                      >
                         {loadingHoras ? (
-                          <Flex justify="center"><Spinner /></Flex>
+                          <Flex justify="center">
+                            <Spinner />
+                          </Flex>
                         ) : (
                           <ComboBox
                             name="hora_inicio"
@@ -638,15 +937,31 @@ export default function AssignmentModal({
                         )}
                       </Field>
 
-                      <Field required label="Duración (min)" invalid={!!errors.duracion_total} errorText={errors.duracion_total?.message}>
+                      <Field
+                        required
+                        label={t(
+                          "planningAssignmentModal.fields.duration",
+                        )}
+                        invalid={!!errors.duracion_total}
+                        errorText={
+                          errors.duracion_total?.message
+                        }
+                      >
                         <Input
                           type="number"
                           min={15}
                           step={15}
                           {...register("duracion_total", {
-                            required: "La duración es obligatoria",
+                            required: t(
+                              "planningAssignmentModal.validation.durationRequired",
+                            ),
                             valueAsNumber: true,
-                            min: { value: 15, message: "Mínimo 15 minutos" },
+                            min: {
+                              value: 15,
+                              message: t(
+                                "planningAssignmentModal.validation.durationMin",
+                              ),
+                            },
                           })}
                         />
                       </Field>
@@ -661,14 +976,36 @@ export default function AssignmentModal({
                     )}
 
                     <Flex gap={3} wrap="wrap">
-                      <Field label="Estado de confirmación">
+                      <Field
+                        label={t(
+                          "planningAssignmentModal.fields.confirmationStatus",
+                        )}
+                      >
                         <select
-                          {...register("estado_confirmacion")}
-                          style={{ width: "100%", padding: 8, borderRadius: 6 }}
+                          {...register(
+                            "estado_confirmacion",
+                          )}
+                          style={{
+                            width: "100%",
+                            padding: 8,
+                            borderRadius: 6,
+                          }}
                         >
-                          <option value="pendiente">pendiente</option>
-                          <option value="confirmado">confirmado</option>
-                          <option value="realizado">realizado</option>
+                          <option value="pendiente">
+                            {t(
+                              "planningAssignmentModal.confirmationStatus.pending",
+                            )}
+                          </option>
+                          <option value="confirmado">
+                            {t(
+                              "planningAssignmentModal.confirmationStatus.confirmed",
+                            )}
+                          </option>
+                          <option value="realizado">
+                            {t(
+                              "planningAssignmentModal.confirmationStatus.completed",
+                            )}
+                          </option>
                         </select>
                       </Field>
                     </Flex>
@@ -681,9 +1018,13 @@ export default function AssignmentModal({
                           <Field>
                             <Checkbox
                               checked={!!field.value}
-                              onCheckedChange={({ checked }) => field.onChange(checked)}
+                              onCheckedChange={({ checked }) =>
+                                field.onChange(checked)
+                              }
                             >
-                              Forzar asignación (permitir advertencia/conflicto)
+                              {t(
+                                "planningAssignmentModal.forceAssignmentLabel",
+                              )}
                             </Checkbox>
                           </Field>
                         )}
@@ -701,15 +1042,23 @@ export default function AssignmentModal({
                   onClick={onClose}
                   disabled={isSubmitting || isMutating}
                 >
-                  Cancelar
+                  {t("planningAssignmentModal.buttons.cancel")}
                 </Button>
                 <Button
                   variant="solid"
                   type="submit"
-                  disabled={!isValid || creatingWithoutOrder || isMutating}
+                  disabled={
+                    !isValid || creatingWithoutOrder || isMutating
+                  }
                   loading={isSubmitting || isMutating}
                 >
-                  {isEdit ? "Guardar cambios" : "Crear"}
+                  {isEdit
+                    ? t(
+                        "planningAssignmentModal.buttons.saveChanges",
+                      )
+                    : t(
+                        "planningAssignmentModal.buttons.create",
+                      )}
                 </Button>
               </DialogFooter>
             </form>
@@ -719,25 +1068,42 @@ export default function AssignmentModal({
         </DialogContent>
       </DialogRoot>
 
+      {/* Modal de “procesando…” mientras se crean/actualizan asignaciones */}
       <DialogRoot
         open={isMutating}
-        onOpenChange={() => { /* bloqueamos el cierre manual mientras procesa */ }}
+        onOpenChange={() => {
+          /* bloqueamos el cierre manual mientras procesa */
+        }}
         size="xs"
         placement="center"
       >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {isEdit ? "Guardando cambios…" : "Creando asignación…"}
+              {isEdit
+                ? t(
+                    "planningAssignmentModal.savingDialog.titleEdit",
+                  )
+                : t(
+                    "planningAssignmentModal.savingDialog.titleNew",
+                  )}
             </DialogTitle>
           </DialogHeader>
           <DialogBody>
             <VStack align="center" gap={3} py={2}>
               <Spinner />
-              <Text fontSize="sm" color="fg.muted" textAlign="center">
+              <Text
+                fontSize="sm"
+                color="fg.muted"
+                textAlign="center"
+              >
                 {repetirCadaDias > 0
-                  ? "Procesando y generando repeticiones…"
-                  : "Procesando…"}
+                  ? t(
+                      "planningAssignmentModal.savingDialog.processingWithRecurrent",
+                    )
+                  : t(
+                      "planningAssignmentModal.savingDialog.processing",
+                    )}
               </Text>
             </VStack>
           </DialogBody>

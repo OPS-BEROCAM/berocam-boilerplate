@@ -26,6 +26,7 @@ import {
 import withDragAndDrop from "react-big-calendar/lib/addons/dragAndDrop"
 import moment from "moment"
 import "moment/locale/es"
+import "moment/locale/fr"
 import "react-big-calendar/lib/css/react-big-calendar.css"
 import "react-big-calendar/lib/addons/dragAndDrop/styles.css"
 
@@ -43,8 +44,7 @@ import { useTranslation } from "react-i18next"
 
 type UUID = string
 
-// === Locale en ES y lunes como primer día ===
-moment.locale("es")
+// === Config específica para español (lunes como primer día, etiquetas cortas) ===
 moment.updateLocale("es", {
   week: { dow: 1, doy: 4 },
   weekdaysShort: ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"],
@@ -119,7 +119,47 @@ function PlanningCalendar() {
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-  const { t } = useTranslation("$dominio")
+  const { t, i18n } = useTranslation("$dominio")
+
+  // --- Locale para moment según i18next (para cálculos y horas) ---
+  const momentLocale = useMemo(() => {
+    const lng = i18n.language || "es"
+    if (lng.startsWith("es")) return "es"
+    if (lng.startsWith("fr")) return "fr"
+    return "en"
+  }, [i18n.language])
+
+  useEffect(() => {
+    moment.locale(momentLocale)
+  }, [momentLocale])
+
+  // --- Formats del calendario (días/meses) usando Intl + i18n.language ---
+  const calendarFormats = useMemo(() => {
+    const weekdayFmt = new Intl.DateTimeFormat(i18n.language, {
+      weekday: "short",
+    })
+    const monthHeaderFmt = new Intl.DateTimeFormat(i18n.language, {
+      month: "long",
+      year: "numeric",
+    })
+    const dayRangeFmt = new Intl.DateTimeFormat(i18n.language, {
+      day: "numeric",
+      month: "short",
+    })
+
+    return {
+      weekdayFormat: (date: Date) => weekdayFmt.format(date),
+      monthHeaderFormat: (date: Date) => {
+        const raw = monthHeaderFmt.format(date)
+        return raw.charAt(0).toUpperCase() + raw.slice(1)
+      },
+      dayRangeHeaderFormat: ({ start, end }: { start: Date; end: Date }) => {
+        const from = dayRangeFmt.format(start)
+        const to = dayRangeFmt.format(end)
+        return `${from} – ${to}`
+      },
+    }
+  }, [i18n.language])
 
   if (currentUser?.role_name?.toLowerCase() !== "operador") {
     return (
@@ -184,7 +224,8 @@ function PlanningCalendar() {
   const zonaName = useMemo(() => {
     const map = new Map<string, string>()
     zonas?.forEach((z: any) => map.set(z.id, z.nombre))
-    return (id?: string) => (id ? map.get(String(id)) ?? String(id).slice(0, 8) : "")
+    return (id?: string) =>
+      id ? map.get(String(id)) ?? String(id).slice(0, 8) : ""
   }, [zonas])
 
   const servicioName = useMemo(() => {
@@ -441,9 +482,7 @@ function PlanningCalendar() {
   )
 
   const statusLabel = (estado?: string | null) =>
-    estado
-      ? t(`planningCalendar.status.${estado}`, estado)
-      : ""
+    estado ? t(`planningCalendar.status.${estado}`, estado) : ""
 
   const reasonLabel = (motivo?: HorarioMotivo) =>
     motivo ? t(`planningCalendar.reasons.${motivo}`) : ""
@@ -571,11 +610,7 @@ function PlanningCalendar() {
   const openOverlayFromRect = (rect: DOMRect, items: any[], date: Date) =>
     setOverlay({ rect, date, items })
   const closeOverlay = () => setOverlay(null)
-  const onShowMoreRBC = ((
-    events: any[],
-    date: Date,
-    cell?: HTMLElement,
-  ) => {
+  const onShowMoreRBC = ((events: any[], date: Date, cell?: HTMLElement) => {
     const rect = cell?.getBoundingClientRect?.()
     if (rect) openOverlayFromRect(rect, events, date)
   }) as unknown as (events: any[], date: Date) => void
@@ -630,9 +665,10 @@ function PlanningCalendar() {
     const items = (eventsByDay.get(key) ?? []) as any[]
     const first =
       items.length > 0
-        ? items.reduce((min, it) =>
-            moment(it.start).isBefore(min.start) ? it : min,
-          items[0])
+        ? items.reduce(
+            (min, it) => (moment(it.start).isBefore(min.start) ? it : min),
+            items[0],
+          )
         : null
     const isFirstOfDay = first && String(first.id) === String(event.id)
     const total = items.length
@@ -846,13 +882,10 @@ function PlanningCalendar() {
       </Box>
 
       <DnDCalendar
-        culture="es"
+        culture={momentLocale}
         messages={messages as any}
         localizer={localizer}
-        formats={{
-          weekdayFormat: (date, culture) =>
-            localizer.format(date, "ddd", culture),
-        }}
+        formats={calendarFormats}
         events={events}
         startAccessor="start"
         endAccessor="end"
@@ -946,8 +979,7 @@ function PlanningCalendar() {
               ? colorsFor(single)
               : {
                   bg: "white",
-                  border:
-                    "var(--chakra-colors-border, #e5e7eb)",
+                  border: "var(--chakra-colors-border, #e5e7eb)",
                 }
             const height = Math.min(56 + overlay.items.length * 64, 480)
             const { left, top } = clampToViewport(overlay.rect, 340, height)
@@ -981,9 +1013,11 @@ function PlanningCalendar() {
                   }
                   bg={single ? singleColors.bg : "white"}
                 >
-                  {moment(overlay.date)
-                    .format("dddd D MMMM")
-                    .replace(/^\w/, (c) => c.toUpperCase())}
+                  {new Intl.DateTimeFormat(i18n.language, {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                  }).format(overlay.date)}
                 </Box>
                 <Box
                   p={2}
