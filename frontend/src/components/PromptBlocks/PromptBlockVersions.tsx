@@ -1,12 +1,12 @@
-// components/prompts/PromptBlockVersions.tsx
-import { useState } from "react"
+// components/PromptBlocks/PromptBlockVersions.tsx
+import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Badge,
   Box,
   Button,
+  Flex,
   HStack,
-  Input,
   Table,
   Text,
   Textarea,
@@ -17,6 +17,7 @@ import {
   PromptBlocksService,
   type PromptBlockNewVersionRequest,
   type PromptBlockOut,
+  type PromptBlockUpdate,
 } from "@/client"
 import type { ApiError } from "@/client/core/ApiError"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -33,34 +34,30 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Checkbox } from "@/components/ui/checkbox"
+import EditPromptBlock from "@/components/PromptBlocks/EditPromptBlock"
 
 interface PromptBlockVersionsProps {
   block: PromptBlockOut
 }
 
-const toBool = (next: unknown): boolean => {
-  if (typeof next === "boolean") return next
-  if (typeof next === "string") return next === "true"
-  if (next && typeof next === "object" && "checked" in (next as any)) {
-    return !!(next as any).checked
-  }
-  if (next === "indeterminate") return false
-  return next === true
-}
-
 const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
   const [isOpen, setIsOpen] = useState(false)
-  const [nvName, setNvName] = useState("")
-  const [nvComment, setNvComment] = useState("")
-  const [nvContent, setNvContent] = useState(block.content ?? "")
-  const [nvActivate, setNvActivate] = useState(false)
-
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
 
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(
+    null,
+  )
+
+  // Estado para abrir EditPromptBlock desde aquí
+  const [editOpen, setEditOpen] = useState(false)
+  const [editTarget, setEditTarget] = useState<PromptBlockOut | null>(null)
+
   const canListVersions = !!block.empresa_id
 
+  // -----------------------
+  // Query de versiones
+  // -----------------------
   const {
     data: versions = [],
     isLoading,
@@ -73,263 +70,387 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
     ],
     enabled: isOpen && canListVersions,
     queryFn: async () => {
-      if (!block.empresa_id) {
-        return []
-      }
-      // CancelablePromise -> Promise “normal” vía async/await
-      const res =
-        await PromptBlocksService.promptBlocksListPromptBlockVersions(
-          block.empresa_id,
-          block.kind,
-          block.locale ?? ""
-        )
-      return res
+      if (!block.empresa_id) return []
+      // Firma: (empresaId, kind, locale)
+      return PromptBlocksService.promptBlocksListPromptBlockVersions(
+        block.empresa_id,
+        block.kind,
+        block.locale ?? "",
+      )
     },
   })
 
-  const createVersionMutation = useMutation({
-    mutationFn: (payload: PromptBlockNewVersionRequest) =>
-      PromptBlocksService.promptBlocksCreateNewVersionFromPrompt(
-        block.id,
-        payload
-      ),
-    onSuccess: () => {
-      showSuccessToast("Nueva versión creada correctamente.")
-      queryClient.invalidateQueries({
-        queryKey: [
-          "promptBlockVersions",
-          block.empresa_id ?? "null",
-          block.kind,
-          block.locale ?? "",
-        ],
-      })
-      queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
-      setNvName("")
-      setNvComment("")
-    },
-    onError: (err: ApiError) => handleError(err),
-  })
-
-  const activateMutation = useMutation({
-    mutationFn: (id: string) =>
-      PromptBlocksService.promptBlocksActivatePromptVersion(id),
-    onSuccess: () => {
-      showSuccessToast("Versión activada correctamente.")
-      queryClient.invalidateQueries({
-        queryKey: [
-          "promptBlockVersions",
-          block.empresa_id ?? "null",
-          block.kind,
-          block.locale ?? "",
-        ],
-      })
-      queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
-    },
-    onError: (err: ApiError) => handleError(err),
-  })
-
-  const handleCreateVersion = () => {
-    const content = (nvContent ?? "").toString()
-    if (!content.trim().length) return
-
-    const payload: PromptBlockNewVersionRequest = {
-      content,
-      version_name: nvName.trim() || null,
-      version_comment: nvComment.trim() || null,
-      activate: nvActivate,
+  // Versión seleccionada (si no hay selección, activa o primera)
+  const selectedVersion: PromptBlockOut | null = useMemo(() => {
+    if (!versions.length) return null
+    if (selectedVersionId) {
+      return versions.find((v) => v.id === selectedVersionId) ?? null
     }
-    createVersionMutation.mutate(payload)
+    const active = versions.find((v) => v.is_active)
+    return active ?? versions[0]
+  }, [versions, selectedVersionId])
+
+  const viewerContent = selectedVersion?.content ?? block.content ?? ""
+
+  // -----------------------
+  // Mutaciones
+  // -----------------------
+
+  // Aprobar / desaprobar versión seleccionada (solo is_approved)
+  const toggleApproveMutation = useMutation({
+    mutationFn: async (v: PromptBlockOut) => {
+      const payload: PromptBlockUpdate = {
+        is_approved: !v.is_approved,
+      }
+      return PromptBlocksService.promptBlocksUpdatePromptBlock(v.id, payload)
+    },
+    onSuccess: () => {
+      showSuccessToast("Estado de aprobación actualizado correctamente.")
+      queryClient.invalidateQueries({
+        queryKey: [
+          "promptBlockVersions",
+          block.empresa_id ?? "null",
+          block.kind,
+          block.locale ?? "",
+        ],
+      })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+    },
+    onError: (err: ApiError) => handleError(err),
+  })
+
+  // Crear nueva versión a partir de la seleccionada
+  const createFromSelectedMutation = useMutation({
+    mutationFn: async (base: PromptBlockOut) => {
+      const payload: PromptBlockNewVersionRequest = {
+        content: base.content ?? "",
+        version_name: null,
+        version_comment: null,
+        activate: false, // siempre inactiva; activación por fuera
+      }
+      const newBlock =
+        await PromptBlocksService.promptBlocksCreateNewVersionFromPrompt(
+          base.id,
+          payload,
+        )
+      return newBlock
+    },
+    onSuccess: (newBlock) => {
+      showSuccessToast("Nueva versión creada a partir de la seleccionada.")
+      queryClient.invalidateQueries({
+        queryKey: [
+          "promptBlockVersions",
+          block.empresa_id ?? "null",
+          block.kind,
+          block.locale ?? "",
+        ],
+      })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+
+      setSelectedVersionId(newBlock.id)
+      // Abrimos EditPromptBlock para la nueva versión
+      setEditTarget(newBlock)
+      setEditOpen(true)
+    },
+    onError: (err: ApiError) => handleError(err),
+  })
+
+  // (Solo para el editor interno de PromptBlockVersions: actualizar nombre/comentario/contenido
+  // lo hace EditPromptBlock, así que aquí ya no necesitamos updateVersionMutation)
+
+  // -----------------------
+  // Helpers
+  // -----------------------
+
+  const handleApproveSelected = () => {
+    if (!selectedVersion) return
+    toggleApproveMutation.mutate(selectedVersion)
   }
 
+  const handleCreateFromSelected = () => {
+    if (!selectedVersion) return
+    createFromSelectedMutation.mutate(selectedVersion)
+  }
+
+  const handleEditSelected = () => {
+    if (!selectedVersion) return
+    // Si quieres bloquear edición de activas, descomenta:
+    // if (selectedVersion.is_active) return
+    setEditTarget(selectedVersion)
+    setEditOpen(true)
+  }
+
+  const approveButtonLabel =
+    selectedVersion && selectedVersion.is_approved ? "Desaprobar" : "Aprobar"
+
+  // -----------------------
+  // Render
+  // -----------------------
+
+  const approveDisabled =
+    !selectedVersion || !!selectedVersion.is_active || toggleApproveMutation.isPending
+
   return (
-        <DialogRoot
-        size={{ base: "xs", md: "full" }}
+    <>
+      {/* Modal principal: visor + listado */}
+      <DialogRoot
+        size="full"
         placement="center"
         open={isOpen}
         onOpenChange={({ open }) => setIsOpen(open)}
+      >
+        <DialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsOpen(true)}
+          >
+            Versiones
+          </Button>
+        </DialogTrigger>
+
+        <DialogContent
+          maxW="6xl"
+          w="100%"
+          h="90vh"
+          display="flex"
+          flexDirection="column"
+          overflow="hidden"
         >
+          <DialogHeader>
+            <DialogTitle>
+              Versiones – {block.kind}
+              {block.agent ? ` · ${block.agent}` : ""}
+              {block.locale ? ` (${block.locale})` : ""}
+            </DialogTitle>
+          </DialogHeader>
 
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setIsOpen(true)}
-        >
-          Versiones
-        </Button>
-      </DialogTrigger>
-
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            Versiones - {block.kind} ({block.locale || "sin locale"})
-          </DialogTitle>
-        </DialogHeader>
-
-        <DialogBody>
-          {!canListVersions ? (
-            <Text color="gray.600">
-              Este bloque no tiene <code>empresa_id</code>, por lo que el
-              historial de versiones no está disponible en esta pantalla.
-            </Text>
-          ) : isLoading ? (
-            <PendingItems />
-          ) : (
-            <VStack gap={6} align="stretch">
-              {/* Nueva versión */}
-              <Box borderWidth="1px" borderRadius="md" p={3}>
-                <Text mb={2} fontWeight="medium">
-                  Crear nueva versión a partir de esta
-                </Text>
-                <Text mb={3} fontSize="sm" color="gray.600">
-                  El contenido se inicializa con la versión actual. Puedes
-                  ajustarlo, asignar un nombre y un comentario, y decidir si se
-                  activa inmediatamente.
-                </Text>
-
-                <VStack gap={3} align="stretch">
-                  <Field label="Nombre de versión">
-                    <Input
-                      size="sm"
-                      placeholder="Ej. 'Tono amable v3'"
-                      value={nvName}
-                      onChange={(e) => setNvName(e.target.value)}
-                    />
-                  </Field>
-
-                  <Field label="Comentario de versión">
-                    <Textarea
-                      rows={2}
-                      placeholder="Describe cambios relevantes respecto a la anterior."
-                      value={nvComment}
-                      onChange={(e) => setNvComment(e.target.value)}
-                    />
-                  </Field>
-
-                  <Field
-                    label={`Contenido (${(nvContent ?? "").length} caracteres)`}
-                  >
-                    <Textarea
-                      rows={8}
-                      value={nvContent}
-                      onChange={(e) => setNvContent(e.target.value)}
-                    />
-                  </Field>
-
-                  <HStack justify="space-between" mt={2}>
-                    <HStack>
-                      <Badge colorPalette="blue">
-                        v{block.version ?? "?"} base
-                      </Badge>
-                      {block.is_active && (
-                        <Badge colorPalette="green">Actual activa</Badge>
+          <DialogBody
+            flex="1"
+            overflow="hidden"
+            display="flex"
+            flexDirection="column"
+          >
+            {!canListVersions ? (
+              <Text color="gray.600">
+                Este bloque no tiene <code>empresa_id</code>, por lo que el
+                historial de versiones no está disponible.
+              </Text>
+            ) : isLoading ? (
+              <PendingItems />
+            ) : (
+              <Flex
+                flex="1"
+                minH={0}
+                gap={4}
+                direction={{ base: "column", md: "row" }}
+                align="stretch"
+              >
+                {/* Visor a la izquierda */}
+                <Box
+                  flex="1"
+                  minW={0}
+                  borderWidth="1px"
+                  borderRadius="md"
+                  p={3}
+                  display="flex"
+                  flexDirection="column"
+                  minH={0}
+                >
+                  <HStack justify="space-between" mb={2}>
+                    <VStack align="flex-start" gap={1}>
+                      <Text fontWeight="medium">Visor</Text>
+                      {selectedVersion ? (
+                        <HStack gap={2} wrap="wrap">
+                          <Badge colorPalette="blue">
+                            v{selectedVersion.version ?? "?"}
+                          </Badge>
+                          {selectedVersion.version_name && (
+                            <Badge>{selectedVersion.version_name}</Badge>
+                          )}
+                          {selectedVersion.is_approved && !selectedVersion.is_active && (
+                            <Badge colorPalette="blue">Aprobada</Badge>
+                          )}
+                          {selectedVersion.is_active && (
+                            <Badge colorPalette="green">Activa</Badge>
+                          )}
+                        </HStack>
+                      ) : (
+                        <HStack gap={2}>
+                          <Badge colorPalette="blue">
+                            v{block.version ?? "?"}
+                          </Badge>
+                          {block.is_approved && !block.is_active && (
+                            <Badge colorPalette="blue">Aprobada</Badge>
+                          )}
+                          {block.is_active && (
+                            <Badge colorPalette="green">
+                              Activa (bloque base)
+                            </Badge>
+                          )}
+                        </HStack>
                       )}
-                    </HStack>
+                    </VStack>
 
-                    <HStack>
-                      <Checkbox
-                        checked={nvActivate}
-                        onCheckedChange={(next) =>
-                          setNvActivate(toBool(next))
-                        }
-                      >
-                        Activar tras crear
-                      </Checkbox>
+                    {/* Acciones del visor */}
+                    <HStack gap={2}>
+                      {/* Editar: abre EditPromptBlock para la versión seleccionada */}
                       <Button
-                        size="sm"
-                        variant="solid"
-                        onClick={handleCreateVersion}
-                        disabled={!nvContent.trim().length}
-                        loading={createVersionMutation.isPending}
+                        size="xs"
+                        variant="outline"
+                        disabled={!selectedVersion}
+                        onClick={handleEditSelected}
                       >
-                        Crear nueva versión
+                        Editar
+                      </Button>
+
+                      {/* Nueva versión: clona la seleccionada y abre EditPromptBlock */}
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={!selectedVersion}
+                        loading={createFromSelectedMutation.isPending}
+                        onClick={handleCreateFromSelected}
+                      >
+                        Nueva versión
+                      </Button>
+
+                      {/* Aprobar / Desaprobar: solo is_approved, bloqueado si activa */}
+                      <Button
+                        size="xs"
+                        variant="solid"
+                        colorPalette="blue"
+                        disabled={approveDisabled}
+                        loading={toggleApproveMutation.isPending}
+                        onClick={handleApproveSelected}
+                      >
+                        {approveButtonLabel}
                       </Button>
                     </HStack>
                   </HStack>
-                </VStack>
-              </Box>
 
-              {/* Historial */}
-              <Box borderWidth="1px" borderRadius="md" p={3}>
-                <Text mb={3} fontWeight="medium">
-                  Historial de versiones ({versions.length})
-                </Text>
-                {versions.length === 0 ? (
-                  <Text color="gray.500">No hay versiones registradas.</Text>
-                ) : (
-                  <Box overflowX="auto">
-                    <Table.Root size="sm" tableLayout="auto">
-                      <Table.Header>
-                        <Table.Row>
-                          <Table.ColumnHeader>Versión</Table.ColumnHeader>
-                          <Table.ColumnHeader>Nombre</Table.ColumnHeader>
-                          <Table.ColumnHeader>Activo</Table.ColumnHeader>
-                          <Table.ColumnHeader>Comentario</Table.ColumnHeader>
-                          <Table.ColumnHeader>Actualizado</Table.ColumnHeader>
-                          <Table.ColumnHeader>Acciones</Table.ColumnHeader>
-                        </Table.Row>
-                      </Table.Header>
-                      <Table.Body>
-                        {versions.map((v) => (
-                          <Table.Row key={v.id}>
-                            <Table.Cell>v{v.version ?? "?"}</Table.Cell>
-                            <Table.Cell>{v.version_name || "—"}</Table.Cell>
-                            <Table.Cell>
-                              {v.is_active ? (
-                                <Badge colorPalette="green">Activo</Badge>
-                              ) : (
-                                <Badge colorPalette="gray">Inactivo</Badge>
-                              )}
-                            </Table.Cell>
-                            <Table.Cell
-                              maxW="320px"
-                              whiteSpace="normal"
-                            >
-                              {v.version_comment || "—"}
-                            </Table.Cell>
-                            <Table.Cell>
-                              {new Date(v.updated_at).toLocaleString()}
-                            </Table.Cell>
-                            <Table.Cell>
-                              <HStack gap={2}>
-                                <Button
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={v.is_active}
-                                  loading={
-                                    activateMutation.isPending &&
-                                    (activateMutation.variables as any) === v.id
-                                  }
-                                  onClick={() => activateMutation.mutate(v.id)}
-                                >
-                                  {v.is_active ? "Activo" : "Activar"}
-                                </Button>
-                              </HStack>
-                            </Table.Cell>
-                          </Table.Row>
-                        ))}
-                      </Table.Body>
-                    </Table.Root>
+                  <Box flex="1" minH={0}>
+                    <Field
+                      label={`Contenido (${viewerContent.length} caracteres)`}
+                    >
+                      <Textarea
+                        value={viewerContent}
+                        readOnly
+                        resize="none"
+                        rows={18}
+                        w="100%"
+                        h="100%"
+                        minH="0"
+                        fontFamily="monospace"
+                        fontSize="sm"
+                      />
+                    </Field>
                   </Box>
-                )}
-              </Box>
-            </VStack>
-          )}
-        </DialogBody>
+                </Box>
 
-        <DialogFooter gap={2}>
-          <Button
-            variant="subtle"
-            colorPalette="gray"
-            onClick={() => setIsOpen(false)}
-          >
-            Cerrar
-          </Button>
-        </DialogFooter>
+                {/* Listado de versiones a la derecha */}
+                <Box
+                  flex="1"
+                  minW={0}
+                  borderWidth="1px"
+                  borderRadius="md"
+                  p={3}
+                  display="flex"
+                  flexDirection="column"
+                  minH={0}
+                >
+                  <Text mb={2} fontWeight="medium">
+                    Historial de versiones ({versions.length})
+                  </Text>
+                  {versions.length === 0 ? (
+                    <Text color="gray.500">No hay versiones registradas.</Text>
+                  ) : (
+                    <Box flex="1" minH={0} overflowX="auto" overflowY="auto">
+                      <Table.Root size="sm" tableLayout="auto">
+                        <Table.Header>
+                          <Table.Row>
+                            <Table.ColumnHeader>Versión</Table.ColumnHeader>
+                            <Table.ColumnHeader>Nombre</Table.ColumnHeader>
+                            <Table.ColumnHeader>Estado</Table.ColumnHeader>
+                            <Table.ColumnHeader>Comentario</Table.ColumnHeader>
+                            <Table.ColumnHeader>Actualizado</Table.ColumnHeader>
+                          </Table.Row>
+                        </Table.Header>
+                        <Table.Body>
+                          {versions.map((v) => {
+                            const isSelected = selectedVersion?.id === v.id
+                            return (
+                              <Table.Row
+                                key={v.id}
+                                cursor="pointer"
+                                onClick={() => setSelectedVersionId(v.id)}
+                                bg={isSelected ? "blue.50" : "transparent"}
+                                _hover={{
+                                  bg: isSelected ? "blue.100" : "gray.50",
+                                }}
+                              >
+                                <Table.Cell>v{v.version ?? "?"}</Table.Cell>
+                                <Table.Cell>{v.version_name || "—"}</Table.Cell>
+                                <Table.Cell>
+                                  {v.is_active ? (
+                                    <Badge colorPalette="green">Activa</Badge>
+                                  ) : v.is_approved ? (
+                                    <Badge colorPalette="blue">Aprobada</Badge>
+                                  ) : (
+                                    <Badge colorPalette="gray">Borrador</Badge>
+                                  )}
+                                </Table.Cell>
+                                <Table.Cell
+                                  maxW="260px"
+                                  whiteSpace="normal"
+                                >
+                                  {v.version_comment || "—"}
+                                </Table.Cell>
+                                <Table.Cell>
+                                  {new Date(
+                                    v.updated_at,
+                                  ).toLocaleString()}
+                                </Table.Cell>
+                              </Table.Row>
+                            )
+                          })}
+                        </Table.Body>
+                      </Table.Root>
+                    </Box>
+                  )}
+                </Box>
+              </Flex>
+            )}
+          </DialogBody>
 
-        <DialogCloseTrigger />
-      </DialogContent>
-    </DialogRoot>
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              colorPalette="gray"
+              onClick={() => setIsOpen(false)}
+            >
+              Cerrar
+            </Button>
+          </DialogFooter>
+
+          <DialogCloseTrigger />
+        </DialogContent>
+      </DialogRoot>
+
+      {/* Editor reutilizando EditPromptBlock, sin botón trigger propio */}
+      {editTarget && (
+        <EditPromptBlock
+          block={editTarget}
+          externalOpen={editOpen}
+          onExternalClose={() => {
+            setEditOpen(false)
+            setEditTarget(null)
+          }}
+          hideTrigger
+        />
+      )}
+    </>
   )
 }
 

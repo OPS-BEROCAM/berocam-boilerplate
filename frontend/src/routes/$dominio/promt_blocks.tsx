@@ -7,43 +7,33 @@ import {
   Flex,
   Heading,
   HStack,
-  Input,
   Table,
   Text,
   VStack,
 } from "@chakra-ui/react"
 import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createRoute } from "@tanstack/react-router"
 
-import { PromptBlocksService, type PromptBlockOut } from "@/client"
+import {
+  PromptBlocksService,
+  type PromptBlockOut,
+} from "@/client"
+import type { ApiError } from "@/client/core/ApiError"
 import { DominioLayoutRoute } from "./_layout"
 import PendingItems from "@/components/Pending/PendingItems"
 import AddPromptBlock from "@/components/PromptBlocks/AddPromptBlock"
 import EditPromptBlock from "@/components/PromptBlocks/EditPromptBlock"
 import PromptBlockVersions from "@/components/PromptBlocks/PromptBlockVersions"
 import { Checkbox } from "@/components/ui/checkbox"
+import useCustomToast from "@/hooks/useCustomToast"
+import { handleError } from "@/utils"
 
-/* Ruta */
 export const DominioPromptBlocksRoute = createRoute({
   path: "/prompt_blocks",
   component: PromptBlocksPage,
   getParentRoute: () => DominioLayoutRoute,
 })
-
-const checkboxToBool = (value: unknown): boolean => {
-  // Caso Radix: boolean | "indeterminate"
-  if (typeof value === "boolean") return value
-  if (value === "indeterminate") return false
-
-  // Caso objeto tipo { checked: boolean }
-  if (value && typeof value === "object" && "checked" in (value as any)) {
-    return !!(value as any).checked
-  }
-
-  // Fallback genérico
-  return !!value
-}
 
 /* Kinds → etiquetas legibles */
 const KIND_LABELS: Record<string, string> = {
@@ -56,6 +46,15 @@ const KIND_LABELS: Record<string, string> = {
 }
 const tKind = (k?: string | null) => (k ? KIND_LABELS[k] ?? k : "N/A")
 
+/* Agentes → etiquetas legibles (alineado con AddPromptBlock) */
+const AGENT_LABELS: Record<string, string> = {
+  orchestrator: "Orquestador",
+  knowledge: "Conocimiento",
+  tools: "Tools / Acciones",
+  summary: "Resumen",
+}
+const tAgent = (a?: string | null) => (a ? AGENT_LABELS[a] ?? a : "—")
+
 const normStr = (v?: string) => {
   const s = (v ?? "").trim()
   return s.length ? s : undefined
@@ -63,22 +62,28 @@ const normStr = (v?: string) => {
 
 type PBFilters = {
   kind?: string
-  locale?: string
+  agent?: string
+  onlyApproved?: boolean
   onlyActive?: boolean
 }
 
-/* Página principal */
 function PromptBlocksPage() {
   const [filters, setFilters] = useState<PBFilters>({
     kind: "",
-    locale: "",
+    agent: "",
+    onlyApproved: false,
     onlyActive: true,
   })
 
-  const kind = normStr(filters.kind)
-  const locale = normStr(filters.locale)
-  const isActive = filters.onlyActive ? true : undefined
+  const kindFilter = normStr(filters.kind)
+  const agentFilter = normStr(filters.agent)
+  const isApprovedFilter = filters.onlyApproved ? true : undefined
+  const isActiveFilter = filters.onlyActive ? true : undefined
 
+  const queryClient = useQueryClient()
+  const { showSuccessToast } = useCustomToast()
+
+  // -------- Query principal de bloques --------
   const {
     data,
     isLoading,
@@ -87,28 +92,97 @@ function PromptBlocksPage() {
     queryKey: [
       "promptBlocks",
       {
-        kind: kind ?? "",
-        locale: locale ?? "",
-        isActive: !!filters.onlyActive,
+        kind: kindFilter ?? "",
+        agent: agentFilter ?? "",
+        onlyApproved: !!filters.onlyApproved,
+        onlyActive: !!filters.onlyActive,
       },
     ],
     queryFn: async () => {
-      const res = await PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined,
-        kind ?? null,
-        locale ?? null,
-        isActive ?? null,
+      return PromptBlocksService.promptBlocksListPromptBlocks(
+        undefined,              // empresaId -> backend lo deduce
+        kindFilter ?? null,     // kind
+        agentFilter ?? null,    // agent
+        null,                   // locale
+        isActiveFilter ?? null, // isActive
+        isApprovedFilter ?? null, // isApproved
         200,
         0
       )
-      return res
     },
   })
 
   const items = data ?? []
 
+  // -------- Query secundaria: aprobados pendientes de activar (empresa + agente opcional) --------
+  const {
+    data: pending = [],
+    isLoading: isLoadingPending,
+  } = useQuery<PromptBlockOut[]>({
+    queryKey: [
+      "promptBlocks",
+      "pendingApproved",
+      agentFilter ?? "",
+      kindFilter ?? "",
+    ],
+    enabled: true, // siempre comprobamos pendientes a nivel empresa (+ agente si hay)
+    queryFn: async () => {
+      return PromptBlocksService.promptBlocksListPromptBlocks(
+        undefined,                // empresaId
+        kindFilter ?? null,       // kind (si quieres ignorar kind, pon null)
+        agentFilter ?? null,      // agent (null = todos los agentes)
+        null,                     // locale
+        false,                    // isActive = false (inactivos)
+        true,                     // isApproved = true (aprobados)
+        200,
+        0
+      )
+    },
+  })
+
+  // Hay aprobados inactivos en la empresa (y opcionalmente para ese agente/kind)
+  const hasApprovedPendingActivation = (pending?.length ?? 0) > 0
+
+  // -------- Mutación: activar todo lo aprobado para la empresa (+ agente opcional) --------
+  const activateApprovedMutation = useMutation({
+    mutationFn: async () => {
+      // hack controlado: el primer parámetro es string, pero queremos
+      // que en runtime vaya undefined para que no envíe empresa_id
+      const empresaIdForApi = undefined as unknown as string
+
+      return PromptBlocksService.promptBlocksActivateApprovedPromptVersions(
+        empresaIdForApi,
+        agentFilter ?? null,
+        null
+      )
+    },
+    onSuccess: () => {
+      showSuccessToast("Versiones aprobadas activadas correctamente.")
+      queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({
+        queryKey: ["promptBlocks", "pendingApproved"],
+      })
+    },
+    onError: (err: ApiError) => handleError(err),
+  })
+
+  const handleActivateApproved = () => {
+    // si no quieres permitir “sin agente” (empresa completa), aquí podrías forzar agentFilter
+    activateApprovedMutation.mutate()
+  }
+
+  const buttonActivateDisabled =
+    isLoadingPending ||
+    !hasApprovedPendingActivation ||
+    activateApprovedMutation.isPending
+
   return (
-    <Container maxW="full" px={{ base: 3, md: 6 }} h="100dvh">
+    <Container
+      maxW="full"
+      px={{ base: 3, md: 6 }}
+      h="100dvh"
+      overflow="hidden" // solo scrollea el listado
+    >
       <Flex direction="column" gap={3} h="full" minH={0}>
         <Heading size="lg" pt={2}>
           Administración de prompts
@@ -120,77 +194,117 @@ function PromptBlocksPage() {
             gap={3}
             direction={{ base: "column", md: "row" }}
             align={{ base: "stretch", md: "flex-end" }}
+            wrap="wrap"
           >
-   {/* Filtro kind: select cerrado */}
-<Box minW={{ base: "100%", md: "240px" }}>
-  <Text mb={1} fontSize="sm" color="gray.600">
-    Kind
-  </Text>
-        <select
-            value={filters.kind ?? ""}
-            onChange={(e) =>
-            setFilters((prev) => ({
-                ...prev,
-                kind: e.target.value,
-            }))
-            }
-            style={{
-            width: "100%",
-            padding: "6px 8px",
-            borderRadius: "4px",
-            border: "1px solid var(--chakra-colors-gray-200)",
-            fontSize: "0.875rem",
-            }}
-        >
-            <option value="">Todos</option>
-            <option value="system_core">System Core</option>
-            <option value="style">Style</option>
-            <option value="tactical">Tactical</option>
-            <option value="service_catalog">Service Catalog</option>
-            <option value="tools_catalog">Tools Catalog</option>
-            <option value="system_extra">System Extra</option>
-        </select>
-        </Box>
-
-            {/* Filtro locale */}
+            {/* Filtro Kind */}
             <Box minW={{ base: "100%", md: "220px" }}>
               <Text mb={1} fontSize="sm" color="gray.600">
-                Locale
+                Kind
               </Text>
-              <Input
-                size="sm"
-                placeholder="es-DO, es, en-US..."
-                value={filters.locale ?? ""}
+              <select
+                value={filters.kind ?? ""}
                 onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, locale: e.target.value }))
+                  setFilters((prev) => ({ ...prev, kind: e.target.value }))
                 }
-              />
+                style={{
+                  width: "100%",
+                  padding: "6px 8px",
+                  borderRadius: "4px",
+                  border: "1px solid var(--chakra-colors-gray-200)",
+                  fontSize: "0.875rem",
+                }}
+              >
+                <option value="">Todos</option>
+                {Object.entries(KIND_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </Box>
 
+            {/* Filtro Agente */}
+            <Box minW={{ base: "100%", md: "220px" }}>
+              <Text mb={1} fontSize="sm" color="gray.600">
+                Agente
+              </Text>
+              <select
+                value={filters.agent ?? ""}
+                onChange={(e) =>
+                  setFilters((prev) => ({ ...prev, agent: e.target.value }))
+                }
+                style={{
+                  width: "100%",
+                  padding: "6px 8px",
+                  borderRadius: "4px",
+                  border: "1px solid var(--chakra-colors-gray-200)",
+                  fontSize: "0.875rem",
+                }}
+              >
+                <option value="">Todos</option>
+                {Object.entries(AGENT_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Box>
+
+            {/* Solo aprobados */}
+            <HStack>
+              <Checkbox
+                checked={!!filters.onlyApproved}
+                onCheckedChange={({ checked }) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    onlyApproved: checked === true,
+                  }))
+                }
+              >
+                Solo aprobados
+              </Checkbox>
+            </HStack>
+
             {/* Solo activos */}
-            <HStack gap={2} align="center">
-            <Checkbox
-            checked={!!filters.onlyActive}
-            onCheckedChange={(next) =>
-                setFilters((prev) => ({
-                ...prev,
-                onlyActive: checkboxToBool(next), // <-- siempre boolean
-                }))
-            }
-            >
-            Solo activos
-            </Checkbox>
-               
+            <HStack>
+              <Checkbox
+                checked={!!filters.onlyActive}
+                onCheckedChange={({ checked }) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    onlyActive: checked === true,
+                  }))
+                }
+              >
+                Solo activos
+              </Checkbox>
             </HStack>
 
             <Box flex="1" />
 
-            <HStack justify="flex-end">
+            {/* Botones a la derecha */}
+            <HStack gap={2}>
+              <Button
+                size="sm"
+                variant="solid"
+                colorPalette="blue"
+                disabled={buttonActivateDisabled}
+                loading={activateApprovedMutation.isPending}
+                onClick={handleActivateApproved}
+              >
+                Activar todo lo aprobado
+              </Button>
+
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={() =>
-                  setFilters({ kind: "", locale: "", onlyActive: true })
+                  setFilters({
+                    kind: "",
+                    agent: "",
+                    onlyApproved: false,
+                    onlyActive: true,
+                  })
                 }
               >
                 Limpiar
@@ -202,9 +316,9 @@ function PromptBlocksPage() {
         {/* Botón de alta */}
         <AddPromptBlock />
 
-        {/* Tabla */}
+        {/* Tabla: único sitio con scroll vertical */}
         <Box
-          flex="1 1 0"
+          flex="1"
           minH={0}
           overflowY="auto"
           overflowX={{ base: "auto", md: "auto", lg: "hidden" }}
@@ -220,25 +334,25 @@ function PromptBlocksPage() {
                 <VStack textAlign="center">
                   <EmptyState.Title>Sin bloques configurados</EmptyState.Title>
                   <EmptyState.Description>
-                    Crea un nuevo bloque para empezar a personalizar los
-                    prompts.
+                    Crea un nuevo bloque para empezar a personalizar los prompts.
                   </EmptyState.Description>
                 </VStack>
               </EmptyState.Content>
             </EmptyState.Root>
           ) : (
-            <Box minW={{ base: "900px", md: "960px", lg: "100%" }}>
+            <Box minW={{ base: "900px", md: "100%" }}>
               <Table.Root
                 size={{ base: "sm", md: "md" }}
-                w={{ base: "max-content", md: "max-content", lg: "100%" }}
+                w="100%"
                 tableLayout="auto"
               >
                 <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                   <Table.Row>
                     <Table.ColumnHeader>Kind</Table.ColumnHeader>
-                    <Table.ColumnHeader>Locale</Table.ColumnHeader>
+                    <Table.ColumnHeader>Agente</Table.ColumnHeader>
                     <Table.ColumnHeader>Versión</Table.ColumnHeader>
                     <Table.ColumnHeader>Nombre versión</Table.ColumnHeader>
+                    <Table.ColumnHeader>Aprobado</Table.ColumnHeader>
                     <Table.ColumnHeader>Activo</Table.ColumnHeader>
                     <Table.ColumnHeader>Actualizado</Table.ColumnHeader>
                     <Table.ColumnHeader>Acciones</Table.ColumnHeader>
@@ -246,22 +360,31 @@ function PromptBlocksPage() {
                 </Table.Header>
 
                 <Table.Body>
-                  {items.map((item: PromptBlockOut) => (
+                  {items.map((item) => (
                     <Table.Row
                       key={item.id}
                       opacity={isPlaceholderData ? 0.5 : 1}
                     >
                       <Table.Cell>{tKind(item.kind)}</Table.Cell>
-                      <Table.Cell>{item.locale || "—"}</Table.Cell>
+                      <Table.Cell>{tAgent(item.agent)}</Table.Cell>
                       <Table.Cell>{item.version ?? "—"}</Table.Cell>
-                      <Table.Cell>{item.version_name || "—"}</Table.Cell>
+                      <Table.Cell>{item.version_name ?? "—"}</Table.Cell>
+                      <Table.Cell>
+                        {item.is_approved ? (
+                          <Text color="blue.600" fontWeight="medium">
+                            Sí
+                          </Text>
+                        ) : (
+                          <Text color="gray.500">No</Text>
+                        )}
+                      </Table.Cell>
                       <Table.Cell>
                         {item.is_active ? (
                           <Text color="green.600" fontWeight="medium">
-                            Activo
+                            Sí
                           </Text>
                         ) : (
-                          <Text color="gray.500">Inactivo</Text>
+                          <Text color="gray.500">No</Text>
                         )}
                       </Table.Cell>
                       <Table.Cell>

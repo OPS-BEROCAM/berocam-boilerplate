@@ -11,7 +11,6 @@ from typing import Optional, Literal
 # -----------------------------
 
 
-
 # Tipos válidos de bloque (alineado con tu modelo/DDL)
 PBKind = Literal[
     "system_core",
@@ -27,7 +26,7 @@ MergeMode = Literal["override", "concat"]
 
 
 # -----------------------------
-# Esquemas base
+# Esquemas auxiliares
 # -----------------------------
 
 class PromptBlockNewVersionRequest(BaseModel):
@@ -40,25 +39,61 @@ class PromptBlockNewVersionRequest(BaseModel):
     activate: bool = False
 
 
+# -----------------------------
+# Esquemas base
+# -----------------------------
 
 class PromptBlockBase(BaseModel):
     """
     Esquema común para bloques de prompt.
-    - empresa_id: None => bloque base (genérico)
-    - kind: tipo de bloque (validado por Literal)
-    - locale: 'es-DO' | 'es' | None
+
+    - empresa_id: None => bloque base (genérico para todos los tenants)
+    - agent: tipo de agente (ej. 'orchestrator', 'knowledge', 'tools', ...)
+    - kind: tipo de bloque (validado por Literal PBKind)
+    - locale: 'es-DO' | 'es' | None  (puedes dejar de usarlo en UI si quieres)
     - version: versionado manual (para rollback/A/B)
-    - is_active: soft-enable en lookups
+    - is_approved: indica si la versión ha sido funcionalmente aprobada
+    - is_active: marca qué versión es la que está activa en runtime
+    - order_index: orden relativo dentro del prompt del agente
     - content: texto o JSON (según 'kind')
     """
-    empresa_id: Optional[UUID] = Field(None, description="NULL = bloque base genérico")
-    kind: PBKind
-    locale: Optional[str] = Field(
-        None, max_length=16, description="Ej. 'es-DO', 'es' o None"
+    empresa_id: Optional[UUID] = Field(
+        None,
+        description="NULL = bloque base genérico",
     )
-    version: int = Field(1, ge=1, description="Versionado manual (>=1)")
-    is_active: bool = Field(True, description="Soft enable/disable para lookup")
-    content: str = Field(..., description="Texto del bloque o JSON (tools_catalog)")
+    kind: PBKind = Field(..., description="Tipo de bloque de prompt")
+    agent: Optional[str] = Field(
+        None,
+        max_length=40,
+        description="Identificador lógico del agente (orchestrator, knowledge, tools, ...)",
+    )
+    locale: Optional[str] = Field(
+        None,
+        max_length=16,
+        description="Ej. 'es-DO', 'es' o None",
+    )
+    version: int = Field(
+        1,
+        ge=1,
+        description="Versionado manual (>=1)",
+    )
+    is_approved: bool = Field(
+        False,
+        description="Marca si la versión está aprobada y lista para ser activada",
+    )
+    is_active: bool = Field(
+        True,
+        description="Soft enable/disable para lookup",
+    )
+    order_index: int = Field(
+        0,
+        ge=0,
+        description="Orden relativo dentro del prompt del agente",
+    )
+    content: str = Field(
+        ...,
+        description="Texto del bloque o JSON (ej. tools_catalog)",
+    )
     version_comment: Optional[str] = None
     version_name: Optional[str] = None
 
@@ -69,7 +104,19 @@ class PromptBlockBase(BaseModel):
         Normaliza el locale:
         - "" -> None
         - trim espacios
-        - minúsculas recomendadas (no obligatorio)
+        """
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
+    @field_validator("agent")
+    @classmethod
+    def normalize_agent(cls, v: Optional[str]) -> Optional[str]:
+        """
+        Normaliza el agent:
+        - "" -> None
+        - trim espacios
         """
         if v is None:
             return None
@@ -90,8 +137,11 @@ class PromptBlockBase(BaseModel):
 class PromptBlockCreate(PromptBlockBase):
     """
     Payload para crear un bloque.
-    - Recomendación de negocio: si insertas un bloque 'activo' para (empresa,kind,locale),
-      desactiva los activos anteriores (hazlo en capa de servicio/trigger).
+
+    Recomendación de negocio:
+    - Si insertas un bloque 'activo' para (empresa, agent, kind, locale),
+      desactiva los activos anteriores en la capa de servicio (ya lo
+      estamos haciendo en el CRUD).
     """
     pass
 
@@ -99,14 +149,19 @@ class PromptBlockCreate(PromptBlockBase):
 class PromptBlockUpdate(BaseModel):
     """
     Payload para actualizar un bloque (parcial).
-    - No permitimos cambiar 'kind' por seguridad de dominio (si lo necesitas, crea otro bloque).
+
+    - No permitimos cambiar 'kind' (si lo necesitas, crea otro bloque).
     - locale: "" => None
+    - agent no se expone aquí para evitar cambiarlo una vez creado
+      (si necesitas mover un bloque de agente, mejor crear uno nuevo).
     """
     locale: Optional[str] = Field(None, max_length=16)
     is_active: Optional[bool] = None
+    is_approved: Optional[bool] = None
     content: Optional[str] = None
     version_comment: Optional[str] = None
-    version_name: Optional[str] = None   # ← NUEVO
+    version_name: Optional[str] = None
+    order_index: Optional[int] = Field(None, ge=0)
 
     @field_validator("locale")
     @classmethod
@@ -138,7 +193,7 @@ class PromptBlockOut(PromptBlockBase):
 
 
 # -----------------------------
-# Esquemas auxiliares (opcionales)
+# Esquemas de filtro / lookup
 # -----------------------------
 
 class PromptBlockQuery(BaseModel):
@@ -147,14 +202,28 @@ class PromptBlockQuery(BaseModel):
     """
     empresa_id: Optional[UUID] = None
     kind: Optional[PBKind] = None
+    agent: Optional[str] = Field(
+        None,
+        max_length=40,
+        description="Agente (orchestrator, knowledge, tools, ...)",
+    )
     locale: Optional[str] = None
     is_active: Optional[bool] = None
+    is_approved: Optional[bool] = None
     limit: int = Field(100, gt=0, le=500)
     offset: int = Field(0, ge=0)
 
     @field_validator("locale")
     @classmethod
     def normalize_locale(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
+    @field_validator("agent")
+    @classmethod
+    def normalize_agent(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
             return None
         v = v.strip()
@@ -168,7 +237,7 @@ class PromptLookupRequest(BaseModel):
     """
     empresa_id: Optional[UUID] = None   # None => usar base
     locale: Optional[str] = None        # Ej. 'es-DO'; si None, usa locale_default de empresa si lo tienes
-    merge_style: MergeMode = "concat"   # style: base + empresa
+    merge_style: MergeMode = "concat"    # style: base + empresa
     merge_tactical: MergeMode = "concat" # tactical: base + empresa
     # system_core suele ser override (empresa o base)
     include_service_catalog: bool = False  # knowledge opcional por turno

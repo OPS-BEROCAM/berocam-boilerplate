@@ -11,6 +11,7 @@ import {
   Textarea,
   VStack,
 } from "@chakra-ui/react"
+
 import {
   DialogBody,
   DialogCloseTrigger,
@@ -20,9 +21,10 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@/components/ui/dialog"
+
 import { Field } from "@/components/ui/field"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Controller, useForm, type SubmitHandler } from "react-hook-form"
+import { Controller, type SubmitHandler, useForm } from "react-hook-form"
 import { FaEdit } from "react-icons/fa"
 
 import type {
@@ -31,75 +33,102 @@ import type {
   PromptBlockNewVersionRequest,
 } from "@/client"
 import { PromptBlocksService } from "@/client"
+
 import type { ApiError } from "@/client/core/ApiError"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
-import PromptBlockVersions from "@/components/PromptBlocks/PromptBlockVersions"
 
-interface EditPromptBlockProps {
+// ------------------------------------------------------------
+// 🔥 Props ampliadas para permitir control externo 🔥
+// ------------------------------------------------------------
+export interface EditPromptBlockProps {
   block: PromptBlockOut
+
+  /** Si quieres abrir el modal desde fuera */
+  externalOpen?: boolean
+
+  /** Se llama cuando el modal se cierra desde fuera */
+  onExternalClose?: () => void
+
+  /** Oculta el botón Editar (cuando lo usas como editor interno) */
+  hideTrigger?: boolean
 }
 
-type FormValues = {
-  locale: string
-  version_name: string
-  version_comment: string
-  content: string
-  is_active: boolean
-}
+// ------------------------------------------------------------
 
 const KIND_LABELS: Record<string, string> = {
   system_core: "System Core",
-  style: "Style",
+  tools_catalog: "Catalog Tools",
+  knowledge: "Knowledge",
+  style: "Style / Tono",
   tactical: "Tactical",
-  service_catalog: "Service Catalog",
-  tools_catalog: "Tools Catalog",
-  system_extra: "System Extra",
 }
 
-const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
-  const [isOpen, setIsOpen] = useState(false)
+type FormValues = {
+  version_name: string
+  version_comment: string
+  content: string
+  is_approved: boolean
+}
+
+const EditPromptBlock = ({
+  block,
+  externalOpen,
+  onExternalClose,
+  hideTrigger = false,
+}: EditPromptBlockProps) => {
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
+
+  const isControlled = externalOpen !== undefined
+  const [openInternal, setOpenInternal] = useState(false)
+  const isOpen = isControlled ? externalOpen! : openInternal
+
+  const isActive = !!block.is_active
 
   const {
     register,
     control,
     handleSubmit,
-    reset,
     watch,
+    reset,
     getValues,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     mode: "onChange",
-    criteriaMode: "all",
     defaultValues: {
-      locale: block.locale ?? "",
       version_name: block.version_name ?? "",
       version_comment: block.version_comment ?? "",
       content: block.content ?? "",
-      is_active: !!block.is_active,
+      is_approved: !!block.is_approved,
     },
   })
 
   useEffect(() => {
     if (isOpen) {
       reset({
-        locale: block.locale ?? "",
         version_name: block.version_name ?? "",
         version_comment: block.version_comment ?? "",
         content: block.content ?? "",
-        is_active: !!block.is_active,
+        is_approved: !!block.is_approved,
       })
     }
   }, [isOpen, block, reset])
 
-  // PATCH (actualizar versión existente)
+  const onOpenChange = ({ open }: { open: boolean }) => {
+    if (isControlled) {
+      if (!open) onExternalClose?.()
+    } else {
+      setOpenInternal(open)
+    }
+  }
+
+  // ------ PATCH existing version ------
   const updateMutation = useMutation({
     mutationFn: (payload: PromptBlockUpdate) =>
       PromptBlocksService.promptBlocksUpdatePromptBlock(block.id, payload),
     onSuccess: () => {
-      showSuccessToast("Bloque de prompt actualizado correctamente.")
+      showSuccessToast("Versión actualizada correctamente.")
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -109,12 +138,14 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
           block.locale ?? "",
         ],
       })
-      setIsOpen(false)
+
+      if (isControlled) onExternalClose?.()
+      else setOpenInternal(false)
     },
     onError: (err: ApiError) => handleError(err),
   })
 
-  // POST /{id}/new-version (crear nueva versión desde este prompt)
+  // ------ POST new version from this one ------
   const newVersionMutation = useMutation({
     mutationFn: (payload: PromptBlockNewVersionRequest) =>
       PromptBlocksService.promptBlocksCreateNewVersionFromPrompt(
@@ -132,37 +163,36 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
           block.locale ?? "",
         ],
       })
-      // No cierro el modal: así puedes seguir viendo/ajustando
     },
     onError: (err: ApiError) => handleError(err),
   })
 
   const onSubmit: SubmitHandler<FormValues> = (data) => {
-    const body: PromptBlockUpdate = {
-      locale: data.locale.trim() || null,
+    const payload: PromptBlockUpdate = {
       version_name: data.version_name.trim() || null,
       version_comment: data.version_comment.trim() || null,
       content: data.content,
-      is_active: data.is_active,
+      is_approved: data.is_approved,
     }
-    updateMutation.mutate(body)
+
+    updateMutation.mutate(payload)
   }
 
   const handleSaveAsNewVersion = () => {
     const values = getValues()
+
     const payload: PromptBlockNewVersionRequest = {
       content: values.content,
       version_name: values.version_name.trim() || null,
       version_comment: values.version_comment.trim() || null,
-      // Si marcas "activo", esta nueva versión se activa
-      activate: values.is_active ?? false,
+      activate: false,
     }
+
     newVersionMutation.mutate(payload)
   }
 
   const contentValue = watch("content") ?? ""
-  const canSave = !isSubmitting && contentValue.trim().length > 0
-
+  const canSave = contentValue.trim().length > 0 && !isSubmitting
   const kindLabel = KIND_LABELS[block.kind] ?? block.kind
 
   return (
@@ -170,24 +200,33 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
       size="full"
       placement="center"
       open={isOpen}
-      onOpenChange={({ open }) => setIsOpen(open)}
+      onOpenChange={onOpenChange}
     >
-      {/* Botón que abre el modal */}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setIsOpen(true)}
-      >
-        <HStack gap={1}>
-          <FaEdit fontSize="14px" />
-          <Text>Editar</Text>
-          {block.is_active && (
-            <Badge colorPalette="green" variant="subtle">
-              activo
-            </Badge>
-          )}
-        </HStack>
-      </Button>
+      {/* Trigger solo cuando no es editor interno */}
+      {!hideTrigger && !isControlled && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setOpenInternal(true)}
+        >
+          <HStack gap={1}>
+            <FaEdit fontSize="14px" />
+            <Text>Editar</Text>
+
+            {block.is_active && (
+              <Badge colorPalette="green" variant="subtle">
+                activo
+              </Badge>
+            )}
+
+            {block.is_approved && !block.is_active && (
+              <Badge colorPalette="blue" variant="subtle">
+                aprobado
+              </Badge>
+            )}
+          </HStack>
+        </Button>
+      )}
 
       <DialogContent
         maxW="6xl"
@@ -195,7 +234,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
         h="90vh"
         display="flex"
         flexDirection="column"
-        overflow="hidden" // evitamos scroll externo
+        overflow="hidden"
       >
         <form
           onSubmit={handleSubmit(onSubmit)}
@@ -203,115 +242,79 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
           noValidate
         >
           <DialogHeader>
-            <HStack justify="space-between" align="flex-start">
-              <Box>
-                <DialogTitle>
-                  Editar bloque de prompt – {kindLabel}{" "}
-                  {block.locale ? `(${block.locale})` : ""}
-                </DialogTitle>
-                <Text fontSize="sm" color="gray.600">
-                  Versión actual: v{block.version ?? "?"}
-                </Text>
-              </Box>
-              {/* Historial / gestión de versiones (incluido crear nueva desde ahí) */}
-              <PromptBlockVersions block={block} />
-            </HStack>
+            <DialogTitle>
+              Editar bloque – {kindLabel}
+              {block.agent ? ` · ${block.agent}` : ""}
+              {block.locale ? ` (${block.locale})` : ""}
+            </DialogTitle>
+            <Text fontSize="sm" color="gray.600">
+              Versión actual: v{block.version}
+            </Text>
           </DialogHeader>
 
-          <DialogBody
-            flex="1"
-            overflow="hidden" // sin scroll aquí; solo en el contenido
-            display="flex"
-            flexDirection="column"
-          >
-            <VStack align="stretch" gap={4} flex="1" minH={0}>
-              {/* Fila 1: Kind (select cerrado, no editable) + Locale + Activo */}
-              <HStack gap={3} align="flex-end">
+          <DialogBody flex="1" overflow="hidden">
+            <VStack gap={4} align="stretch" flex="1" minH={0}>
+              <HStack gap={4}>
                 <Field label="Kind">
-                  <select
-                    value={block.kind}
-                    disabled
-                    style={{
-                      width: "100%",
-                      padding: "6px 8px",
-                      borderRadius: "4px",
-                      border: "1px solid var(--chakra-colors-gray-200)",
-                      fontSize: "0.875rem",
-                      backgroundColor: "var(--chakra-colors-gray-100)",
-                    }}
-                  >
-                    <option value="system_core">System Core</option>
-                    <option value="style">Style</option>
-                    <option value="tactical">Tactical</option>
-                    <option value="service_catalog">Service Catalog</option>
-                    <option value="tools_catalog">Tools Catalog</option>
-                    <option value="system_extra">System Extra</option>
-                  </select>
+                  <Input value={block.kind} disabled size="sm" />
                 </Field>
 
-                <Field label="Locale" invalid={!!errors.locale}>
-                  <Input
-                    placeholder="es-DO, es, en-US..."
-                    {...register("locale")}
-                  />
+                <Field label="Agente">
+                  <Input value={block.agent ?? ""} disabled size="sm" />
                 </Field>
 
-                <Controller
-                  name="is_active"
-                  control={control}
-                  render={({ field }) => (
-                    <Field>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={({ checked }) =>
-                          field.onChange(checked)
-                        }
-                      >
-                        ¿Está activo?
-                      </Checkbox>
-                    </Field>
-                  )}
-                />
+                <Field label="Estado">
+                  <VStack align="flex-start" gap={1}>
+                    <Checkbox checked={isActive} disabled>
+                      Activo
+                    </Checkbox>
+
+                    <Controller
+                      name="is_approved"
+                      control={control}
+                      render={({ field }) => (
+                        <Checkbox
+                          checked={field.value}
+                          onCheckedChange={({ checked }) =>
+                            field.onChange(checked === true)
+                          }
+                        >
+                          Aprobado
+                        </Checkbox>
+                      )}
+                    />
+                  </VStack>
+                </Field>
               </HStack>
 
-              {/* Fila 2: Nombre de versión (fila única) */}
-              <Field
-                label="Nombre de versión"
-                invalid={!!errors.version_name}
-              >
+              <Field label="Nombre de versión">
                 <Input
-                  placeholder="v1 inicial, versión test A, ..."
+                  size="sm"
+                  placeholder="v1 inicial, ajuste X..."
                   {...register("version_name")}
                 />
               </Field>
 
-              {/* Fila 3: Comentario de versión */}
-              <Field
-                label="Comentario de versión"
-                invalid={!!errors.version_comment}
-              >
+              <Field label="Comentario de versión">
                 <Textarea
                   rows={2}
-                  placeholder="Describe cambios relevantes respecto a versiones anteriores."
+                  placeholder="Describe los cambios..."
                   {...register("version_comment")}
                 />
               </Field>
 
-              {/* Fila 4: Contenido (prompt) ocupando todo el espacio restante, con un solo scroll */}
               <Box flex="1" minH={0}>
                 <Field
-                  required
+                  label={`Contenido del bloque (${contentValue.length} caracteres)`}
                   invalid={!!errors.content}
                   errorText={errors.content?.message}
-                  label={`Contenido del prompt (${contentValue.length} caracteres)`}
                 >
                   <Box
                     w="100%"
                     h="100%"
-                    maxH="100%"
                     borderWidth="1px"
                     borderRadius="md"
-                    overflowY="auto" // único scroll
+                    overflowY="auto"
                     bg="gray.50"
                     p={2}
                   >
@@ -323,7 +326,7 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
                           "El contenido no puede estar vacío",
                       })}
                       w="100%"
-                      minH="50vh"
+                      minH="45vh"
                       resize="none"
                       border="none"
                       bg="transparent"
@@ -337,20 +340,20 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
             </VStack>
           </DialogBody>
 
-          <DialogFooter gap={2}>
+          <DialogFooter gap={3}>
             <Button
               variant="subtle"
               colorPalette="gray"
-              onClick={() => setIsOpen(false)}
-              disabled={isSubmitting || updateMutation.isPending}
+              onClick={() =>
+                isControlled ? onExternalClose?.() : setOpenInternal(false)
+              }
             >
               Cancelar
             </Button>
 
-            {/* Botón guardar como nueva versión */}
             <Button
-              type="button"
               variant="outline"
+              size="sm"
               disabled={!canSave || newVersionMutation.isPending}
               loading={newVersionMutation.isPending}
               onClick={(e) => {
@@ -361,10 +364,10 @@ const EditPromptBlock = ({ block }: EditPromptBlockProps) => {
               Guardar como nueva versión
             </Button>
 
-            {/* Guardar cambios en esta versión */}
             <Button
-              type="submit"
               variant="solid"
+              size="sm"
+              type="submit"
               disabled={!canSave || updateMutation.isPending}
               loading={isSubmitting || updateMutation.isPending}
             >

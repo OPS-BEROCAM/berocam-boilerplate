@@ -36,7 +36,7 @@ PB_KINDS = (
 
 class PromptBlock(Base):
     """
-    Almacena un fragmento de prompt parametrizable por empresa y por locale.
+    Almacena un fragmento de prompt parametrizable por empresa, agente y locale.
 
     Ejemplos de kind:
       - system_core: reglas fijas del agente
@@ -49,6 +49,12 @@ class PromptBlock(Base):
     Lookup:
       Si empresa_id = NULL → bloque base (genérico para todos los tenants)
       Si empresa_id = X     → bloque específico de ese tenant
+
+    Dimensiones clave:
+      - empresa_id: tenant
+      - agent: tipo de agente (orchestrator, knowledge, tools, ...)
+      - kind: tipo de bloque dentro del agente
+      - locale: variante de idioma (si aplica)
     """
     __tablename__ = "prompt_block"
 
@@ -60,8 +66,11 @@ class PromptBlock(Base):
         nullable=True,
     )
 
-    # Tipo de bloque
+    # Tipo de bloque (system_core, style, tactical, ...)
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
+
+    # Agente lógico (orchestrator, knowledge, tools, ...) – puede ser NULL para legacy
+    agent: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
 
     # Locale específico del bloque (ej. "es-DO", "es", None)
     locale: Mapped[Optional[str]] = mapped_column(String(16))
@@ -78,8 +87,22 @@ class PromptBlock(Base):
         nullable=True,
     )
 
-    # Soft delete / vigencia sin perder histórico
+    # Estado de aprobación (flujo borrador -> aprobado -> activo)
+    is_approved: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
+    # Soft enable/disable para lookup (solo una activa por combinación)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    # Orden relativo dentro del prompt del agente
+    order_index: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
 
     # Contenido del bloque de prompt (texto o JSON según kind)
     content: Mapped[str] = mapped_column()
@@ -103,30 +126,33 @@ class PromptBlock(Base):
     )
 
     __table_args__ = (
-        # Índice optimizado para búsquedas por empresa/kind/locale/version
+        # Índice optimizado para búsquedas por empresa/agent/kind/locale/version
         Index(
             "IX_prompt_block_lookup",
             "empresa_id",
+            "agent",
             "kind",
             "is_active",
             "locale",
             "version",
             "updated_at",
         ),
-        # Una sola versión activa por combinación (empresa_id, kind, locale)
+        # Una sola versión activa por combinación (empresa_id, agent, kind, locale)
         # (índice único filtrado: solo rows con is_active = 1)
         Index(
             "UX_prompt_block_active",
             "empresa_id",
+            "agent",
             "kind",
             "locale",
             unique=True,
             mssql_where=text("is_active = 1"),
         ),
-        # Unicidad versión por combinación
+        # Unicidad versión por combinación (empresa_id, agent, kind, locale, version)
         Index(
             "UX_prompt_block_version",
             "empresa_id",
+            "agent",
             "kind",
             "locale",
             "version",

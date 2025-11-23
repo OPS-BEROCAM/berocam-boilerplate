@@ -1,30 +1,37 @@
-from typing import Optional, Literal
+from typing import Optional, Literal, List
 from datetime import date
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Path, Request, Query
-from typing import List, Optional
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    UploadFile,
+    File,
+    HTTPException,
+    Form,
+    Request,
+    Query,
+)
 from sqlalchemy.orm import Session
-from uuid import uuid4, UUID
+from uuid import UUID
+
 from app.models.usuario_canal import CanalAcceso
-from app.services.agent_executor import procesar_mensaje_chat 
+from app.services.agent_executor import procesar_mensaje_chat
 from app.api.deps import get_db, get_current_user, get_empresa_actual
-from app.services.usuarios_canal import get_or_create_usuario_canal 
+from app.services.usuarios_canal import get_or_create_usuario_canal
 from app.crud import (
-    get_or_create_session_for_today,
-    create_message,
     get_user_history,
     get_current_session_messages,
     get_session_messages,
 )
 from app.schemas import ChatMessageRead, ChatSessionRead, UnifiedSessionResponse
-from app.models import User, Item, Empresa, ChatSession
-from app.services.meta_service import send_meta_message
+from app.models import User, Empresa, ChatSession
+from app.services.meta_service import send_meta_message, send_whatsapp_read_and_typing
 from fastapi.responses import PlainTextResponse
 from app.services.whatsapp_dedupe import dedupe_service
 from app.services.chatsession import listar_sesiones_unificadas_srv
 from app.utils.logger import logger
 
 router = APIRouter(prefix="/chat", tags=["chat"])
-# Requiere get_empresa_actual con dominio como parámetro de ruta
 
 
 @router.post("/send", response_model=ChatMessageRead)
@@ -37,26 +44,23 @@ def send_question(
     message: str = Form(...),
     file: UploadFile = File(None),
     timezone: str = Form(None),
-    session_id: Optional[str] = Form(None)
+    session_id: Optional[str] = Form(None),
 ):
     canal = "web"
-    
-    #canal_id = current_user.email
+
     canal_id = current_user.email if current_user else session_id
     if current_user:
         logger.info(f"[CHAT API]USER: {current_user.email}")
 
     if not canal_id:
-        raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos") 
-    
-
+        raise HTTPException(status_code=400, detail="Se requiere session_id para usuarios anónimos")
 
     """
     Envía un mensaje desde el canal web.
     - Si el usuario está logueado, usa su email como canal_id.
     - Si es anónimo, requiere session_id (UUID generado en frontend).
     """
-     
+
     return procesar_mensaje_chat(
         db=db,
         empresa_id=empresa.id,
@@ -65,23 +69,18 @@ def send_question(
         mensaje=message,
         archivo=file,
         timezone=timezone,
-        current_user=current_user if current_user else None  # No hay user_id para anónimos
+        current_user=current_user if current_user else None,
     )
+
 
 # 📜 Historial completo de sesiones del usuario
 @router.get("/history", response_model=List[ChatSessionRead])
 def get_history(
     db: Session = Depends(get_db),
-    empresa = Depends(get_empresa_actual),
+    empresa=Depends(get_empresa_actual),
     current_user: User = Depends(get_current_user),
-    session_id: Optional[str] = None
+    session_id: Optional[str] = None,
 ):
-    """
-    if not current_user:
-        raise HTTPException(status_code=403, detail="Autenticación requerida para ver el historial")
-    sessions = get_user_history(db, user_id=current_user.id)
-    return [ChatSessionRead.model_validate(s) for s in sessions]
-    """
     if not current_user and not session_id:
         raise HTTPException(status_code=400, detail="Se requiere login o session_id")
 
@@ -93,36 +92,34 @@ def get_history(
             empresa_id=empresa.id,
             canal=CanalAcceso.web,
             canal_id=session_id,
-            user_id=current_user.id if current_user else None  # No hay user_id para anónimos
+            user_id=current_user.id if current_user else None,
         )
         user_id = uc.user_id
 
     sessions = get_user_history(db, user_id=user_id)
     return [ChatSessionRead.model_validate(s) for s in sessions]
 
+
 # Lista de sesiones por usuario (requiere privilegio de operador/admin)
 @router.get("/sesiones", response_model=List[ChatSessionRead])
 def listar_sesiones_por_usuario(
     user_id: UUID = Query(..., description="Usuario dueño de las sesiones"),
     db: Session = Depends(get_db),
-    empresa = Depends(get_empresa_actual),
+    empresa=Depends(get_empresa_actual),
     current_user: User = Depends(get_current_user),
 ):
-    # Aquí valida permisos según tu lógica (admin/operador). Ejemplo:
-    # if not is_admin(current_user) and (current_user.role.name or "").lower() != "operador":
-    #     raise HTTPException(status_code=403, detail="Sin privilegios")
     sesiones = get_user_history(db, user_id=user_id)
     return [ChatSessionRead.model_validate(s) for s in sesiones]
+
 
 # Mensajes por sesión concreta
 @router.get("/sesiones/{sesion_id}/mensajes", response_model=List[ChatMessageRead])
 def listar_mensajes_de_sesion(
     sesion_id: UUID,
     db: Session = Depends(get_db),
-    empresa = Depends(get_empresa_actual),
+    empresa=Depends(get_empresa_actual),
     current_user: User = Depends(get_current_user),
 ):
-    # (opcional pero recomendado) Valida que la sesión es de la empresa actual
     ses = db.get(ChatSession, sesion_id)
     if not ses or ses.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Sesión no encontrada")
@@ -136,27 +133,28 @@ def listar_mensajes_de_sesion(
 def get_current_session_history(
     *,
     db: Session = Depends(get_db),
-    empresa = Depends(get_empresa_actual),
+    empresa=Depends(get_empresa_actual),
     canal: str,
-    canal_id: str
+    canal_id: str,
 ):
     return get_current_session_messages(
         db=db,
         empresa_id=empresa.id,
         canal=canal,
-        canal_id=canal_id
+        canal_id=canal_id,
     )
 
 
 VERIFY_TOKEN = "CHBOTBEROCAMTOKEN202508"  # Debe coincidir con el configurado en Meta
+
 
 @router.get("/meta/webhook")
 async def verify_meta_webhook(request: Request):
     logger.info("[CHAT API]Verificando webhook de Meta...")
     mode = request.query_params.get("hub.mode")
     token = request.query_params.get("hub.verify_token")
-    challenge = request.query_params.get("hub.challenge")   
-    logger.info(f"[CHAT API] Verifying Meta webhook: mode={mode}, token={token}, challenge={challenge}") 
+    challenge = request.query_params.get("hub.challenge")
+    logger.info(f"[CHAT API] Verifying Meta webhook: mode={mode}, token={token}, challenge={challenge}")
     if mode == "subscribe" and token == VERIFY_TOKEN:
         return PlainTextResponse(content=challenge, status_code=200)
     else:
@@ -164,18 +162,19 @@ async def verify_meta_webhook(request: Request):
 
 
 @router.post("/meta/webhook")
-@router.post("/meta/webhook")
 async def meta_webhook(
     request: Request,
     db: Session = Depends(get_db),
-    empresa: Empresa = Depends(get_empresa_actual)
+    empresa: Empresa = Depends(get_empresa_actual),
 ):
     """
     Webhook universal para mensajes entrantes desde WhatsApp, Messenger o Instagram.
     - Detecta el canal según el campo 'messaging_product'.
     - Procesa el mensaje con 'procesar_mensaje_chat'.
     - Devuelve una respuesta automática con 'send_meta_message'.
-    - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp.
+    - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp
+      y, en el caso de WhatsApp, marca el mensaje entrante como leído
+      y muestra typing indicator.
     """
     try:
         logger.info("[CHAT API]Verificando webhook de Meta...")
@@ -187,14 +186,15 @@ async def meta_webhook(
         for entry in entries:
             changes = entry.get("changes", [])
             for change in changes:
-                value = change.get("value", {})
+                value = change.get("value", {}) or {}
 
                 # Canal principal (whatsapp, messenger, instagram)
                 canal = value.get("messaging_product")
 
-                # Si no hay canal pero sí hay statuses de WhatsApp, intentamos inferirlo
-                # (en Cloud API normalmente viene messaging_product == "whatsapp")
+                # Estados (statuses) de WhatsApp
                 statuses = value.get("statuses", [])
+
+                # Si no hay canal pero sí hay statuses de WhatsApp, inferirlo
                 if not canal and statuses:
                     canal = "whatsapp"
 
@@ -202,27 +202,55 @@ async def meta_webhook(
                     # Ignorar otros productos Meta
                     continue
 
+                # Metadata de WhatsApp (no la usamos aquí para el endpoint, va en Empresa)
+                metadata = value.get("metadata", {}) or {}
+
                 # ------------------------------------------------------------------
-                # 1) MENSAJES ENTRANTES (lo que ya tenías)
+                # 1) MENSAJES ENTRANTES
                 # ------------------------------------------------------------------
-                messages = value.get("messages", [])
+                messages = value.get("messages", []) or []
 
                 if messages:
                     for msg in messages:
-                        canal_id = msg.get("from")  # ID del remitente
+                        canal_id = msg.get("from")  # ID del remitente (nº de teléfono del usuario)
                         text = msg.get("text", {}).get("body")
+                        wamid = msg.get("id")  # ID del mensaje entrante en WhatsApp
 
                         if not canal_id or not text:
                             continue
 
-                        logger.info(f"[CHAT API]Nuevo mensaje en {canal} de {canal_id}: {text}")
+                        logger.info(
+                            "[CHAT API]Nuevo mensaje en %s de %s: %s",
+                            canal,
+                            canal_id,
+                            text,
+                        )
 
                         # Dedupe de mensajes WhatsApp
                         if canal == "whatsapp":
-                            wamid = msg.get("id")
-                            if not wamid or not dedupe_service.is_new_message(wamid):
-                                logger.info(f"[CHAT API]Mensaje duplicado WhatsApp ignorado: {wamid}")
+                            if not wamid:
+                                logger.info("[CHAT API]Mensaje WhatsApp sin wamid; se ignora")
                                 continue
+
+                            if not dedupe_service.is_new_message(wamid):
+                                logger.info(
+                                    "[CHAT API]Mensaje duplicado WhatsApp ignorado: %s",
+                                    wamid,
+                                )
+                                continue
+
+                            # 🔹 Marcar como leído + enviar typing indicator usando Empresa
+                            try:
+                                send_whatsapp_read_and_typing(
+                                    empresa=empresa,
+                                    message_id=wamid,
+                                    to=canal_id,
+                                )
+                            except Exception as e:
+                                logger.exception(
+                                    "[CHAT API][META] Error enviando read+typing: %s",
+                                    e,
+                                )
 
                         # Procesar el mensaje con el motor de chat
                         respuesta = procesar_mensaje_chat(
@@ -230,7 +258,7 @@ async def meta_webhook(
                             empresa_id=empresa.id,
                             canal=canal,
                             canal_id=canal_id,
-                            mensaje=text
+                            mensaje=text,
                         )
 
                         # Enviar respuesta al mismo canal de Meta
@@ -238,26 +266,22 @@ async def meta_webhook(
                             empresa=empresa,
                             canal=canal,
                             to=canal_id,
-                            message=respuesta.content
+                            message=respuesta.content,
                         )
 
                 # ------------------------------------------------------------------
-                # 2) ESTADOS DE MENSAJES (statuses) → AQUÍ VES POR QUÉ NO LLEGA
+                # 2) ESTADOS DE MENSAJES (statuses)
                 # ------------------------------------------------------------------
                 if statuses:
                     for st in statuses:
-                        # Ejemplo de campos típicos de Cloud API:
-                        # st["id"]          -> wamid del mensaje que tú enviaste
-                        # st["status"]      -> sent / delivered / read / failed
-                        # st["recipient_id"]-> número de destino
-                        # st.get("errors")  -> lista de errores si status == "failed"
                         msg_id = st.get("id")
                         status_str = st.get("status")
                         recipient = st.get("recipient_id")
                         errors = st.get("errors", [])
 
                         logger.info(
-                            "[CHAT API][META STATUS] canal=%s msg_id=%s recipient=%s status=%s errors=%s",
+                            "[CHAT API][META STATUS] canal=%s msg_id=%s "
+                            "recipient=%s status=%s errors=%s",
                             canal,
                             msg_id,
                             recipient,
@@ -265,17 +289,10 @@ async def meta_webhook(
                             errors,
                         )
 
-                        # NEW FEATURE:  guardar en BD el estado de envío de ese mensaje,
-                        # correlándolo por msg_id (wamid) con lo que devuelven tus send_meta_message / Graph API.
-                        #
-                        # if status_str == "failed" and errors:
-                        #     # persistir error en tabla de logs de notificaciones, por ejemplo
-                        #     ...
-
         return {"status": "ok"}
 
     except Exception as e:
-        logger.info(f"[CHAT API]Error en webhook Meta: {e}")
+        logger.exception("[CHAT API]Error en webhook Meta: %s", e)
         raise HTTPException(status_code=500, detail=f"Error en webhook Meta: {e}")
 
 
@@ -296,7 +313,6 @@ def listar_sesiones_unificadas(
     Endpoint de monitorización de sesiones unificadas.
     Gestiona parámetros de consulta y delega la operación de negocio en el servicio.
     """
-    # Validación de permisos específica del dominio de negocio pendiente de imponer aquí si aplica.
     return listar_sesiones_unificadas_srv(
         db=db,
         empresa=empresa,

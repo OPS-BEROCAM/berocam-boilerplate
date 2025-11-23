@@ -13,15 +13,14 @@ import { request as __request } from '../core/request';
 export class PromptBlocksService {
     /**
      * List Prompt Blocks
-     * Lista prompt_blocks con filtros opcionales.
-     *
-     * Esta ruta es de lectura; no aplica restricciones de edición.
-     * (Si quieres endurecerla, se puede usar ensure_can_edit_empresa aquí
-     * filtrando por empresa_id y current_user).
+     * Lista prompt_blocks con todos los filtros disponibles:
+     * (empresa, kind, agent, locale, is_active, is_approved)
      * @param empresaId
      * @param kind PBKind
+     * @param agent
      * @param locale
      * @param isActive
+     * @param isApproved
      * @param limit
      * @param offset
      * @returns PromptBlockOut Successful Response
@@ -30,8 +29,10 @@ export class PromptBlocksService {
     public static promptBlocksListPromptBlocks(
         empresaId?: (string | null),
         kind?: (string | null),
+        agent?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
+        isApproved?: (boolean | null),
         limit: number = 100,
         offset?: number,
     ): CancelablePromise<Array<PromptBlockOut>> {
@@ -41,8 +42,10 @@ export class PromptBlocksService {
             query: {
                 'empresa_id': empresaId,
                 'kind': kind,
+                'agent': agent,
                 'locale': locale,
                 'is_active': isActive,
+                'is_approved': isApproved,
                 'limit': limit,
                 'offset': offset,
             },
@@ -57,9 +60,10 @@ export class PromptBlocksService {
      * Crea un nuevo prompt_block.
      *
      * Si `deactivate_previous=True` y el nuevo bloque se marca como activo,
-     * desactiva las versiones previas de la misma combinación (empresa_id, kind, locale).
+     * desactiva las versiones previas de la misma combinación
+     * (empresa_id, agent, kind, locale).
      * @param requestBody
-     * @param deactivatePrevious Si el nuevo bloque está activo, desactiva anteriores del mismo (empresa_id, kind, locale)
+     * @param deactivatePrevious Si el nuevo bloque está activo, desactiva anteriores del mismo (empresa_id, agent, kind, locale)
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
      */
@@ -86,16 +90,20 @@ export class PromptBlocksService {
      * Devuelve el número total de prompt_blocks que cumplen el filtro.
      * @param empresaId
      * @param kind PBKind
+     * @param agent Agente lógico (orchestrator, knowledge, tools, ...)
      * @param locale
      * @param isActive
+     * @param isApproved
      * @returns number Successful Response
      * @throws ApiError
      */
     public static promptBlocksCountPromptBlocks(
         empresaId?: (string | null),
         kind?: (string | null),
+        agent?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
+        isApproved?: (boolean | null),
     ): CancelablePromise<number> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -103,8 +111,71 @@ export class PromptBlocksService {
             query: {
                 'empresa_id': empresaId,
                 'kind': kind,
+                'agent': agent,
                 'locale': locale,
                 'is_active': isActive,
+                'is_approved': isApproved,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Lista todas las versiones para empresa+kind+agent+locale
+     * @param empresaId
+     * @param kind
+     * @param agent
+     * @param locale
+     * @returns PromptBlockOut Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksListPromptBlockVersions(
+        empresaId: string,
+        kind: string,
+        agent?: (string | null),
+        locale?: (string | null),
+    ): CancelablePromise<Array<PromptBlockOut>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/prompt-blocks/versions',
+            query: {
+                'empresa_id': empresaId,
+                'kind': kind,
+                'agent': agent,
+                'locale': locale,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Activa en bloque las últimas versiones aprobadas por agente
+     * Activa en bloque las ÚLTIMAS versiones aprobadas (is_approved = True)
+     * para cada (kind, locale) de la combinación (empresa_id, agent, locale).
+     *
+     * Útil para tu botón “activar todo lo aprobado” por agente.
+     * @param empresaId
+     * @param agent Agente (orchestrator, knowledge, tools, ...). Si se omite, se asume agent NULL.
+     * @param locale Locale opcional. Si se omite, se asume locale NULL.
+     * @returns PromptBlockOut Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksActivateApprovedPromptVersions(
+        empresaId: string,
+        agent?: (string | null),
+        locale?: (string | null),
+    ): CancelablePromise<Array<PromptBlockOut>> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/prompt-blocks/activate-approved',
+            query: {
+                'empresa_id': empresaId,
+                'agent': agent,
+                'locale': locale,
             },
             errors: {
                 404: `Not found`,
@@ -186,42 +257,11 @@ export class PromptBlocksService {
         });
     }
     /**
-     * Lista todas las versiones para empresa+kind+locale
-     * Devuelve todas las versiones (activas y desactivadas) para la combinación
-     * (empresa_id, kind, locale), ordenadas de más reciente a más antigua.
-     *
-     * Esta ruta está pensada para la pantalla de historial de versiones.
-     * @param empresaId
-     * @param kind PBKind
-     * @param locale
-     * @returns PromptBlockOut Successful Response
-     * @throws ApiError
-     */
-    public static promptBlocksListPromptBlockVersions(
-        empresaId: string,
-        kind: string,
-        locale: string,
-    ): CancelablePromise<Array<PromptBlockOut>> {
-        return __request(OpenAPI, {
-            method: 'GET',
-            url: '/prompt-blocks/versions',
-            query: {
-                'empresa_id': empresaId,
-                'kind': kind,
-                'locale': locale,
-            },
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
      * Crea una nueva versión a partir de un prompt existente
-     * Crea una nueva versión para la misma combinación (empresa_id, kind, locale)
+     * Crea una nueva versión para la misma combinación (empresa_id, agent, kind, locale)
      * tomando como base el prompt con id = id.
      *
-     * - La nueva versión siempre empieza desactivada.
+     * - La nueva versión siempre empieza desactivada y sin aprobar.
      * - Si `payload.activate=True`, se activa y se desactivan las demás versiones
      * de esa combinación.
      * @param id
@@ -250,7 +290,7 @@ export class PromptBlocksService {
     /**
      * Activa una versión concreta y desactiva el resto de esa combinación
      * Activa la versión identificada por id y desactiva el resto de versiones
-     * (misma empresa_id, kind, locale).
+     * (misma empresa_id, agent, kind, locale).
      * @param id
      * @returns PromptBlockOut Successful Response
      * @throws ApiError

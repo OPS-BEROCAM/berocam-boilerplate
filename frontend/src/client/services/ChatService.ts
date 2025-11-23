@@ -32,10 +32,6 @@ export class ChatService {
     }
     /**
      * Get History
-     * if not current_user:
-     * raise HTTPException(status_code=403, detail="Autenticación requerida para ver el historial")
-     * sessions = get_user_history(db, user_id=current_user.id)
-     * return [ChatSessionRead.model_validate(s) for s in sessions]
      * @param sessionId
      * @returns ChatSessionRead Successful Response
      * @throws ApiError
@@ -141,7 +137,9 @@ export class ChatService {
      * - Detecta el canal según el campo 'messaging_product'.
      * - Procesa el mensaje con 'procesar_mensaje_chat'.
      * - Devuelve una respuesta automática con 'send_meta_message'.
-     * - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp.
+     * - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp
+     * y, en el caso de WhatsApp, marca el mensaje entrante como leído
+     * y muestra typing indicator.
      * @returns any Successful Response
      * @throws ApiError
      */

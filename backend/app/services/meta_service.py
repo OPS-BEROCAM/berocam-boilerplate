@@ -106,6 +106,59 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
     return response.json()
 
 
+def send_whatsapp_read_and_typing(
+    *,
+    empresa: Empresa,
+    message_id: str,
+    to: Optional[str] = None,
+) -> dict:
+    """
+    Marca un mensaje ENTRANTE de WhatsApp como 'read' y, si la API lo permite,
+    activa el typing indicator para ese chat.
+
+    - Usa SIEMPRE los datos de la Empresa:
+        - empresa.whatsapp_phone_number_id
+        - empresa.whatsapp_access_token
+    """
+    if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
+
+    endpoint = _wa_endpoint(empresa)
+    token = empresa.whatsapp_access_token
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": message_id,
+        # Campo según la documentación reciente / SDKs de Cloud API.
+        "typing_indicator": {
+            "type": "text",
+        },
+    }
+
+    curl = _format_curl_messages(endpoint, token, payload)
+    logger.info("[META SERVICE] cURL /messages (status+typing): %s", curl)
+
+    logger.info(
+        "[META SERVICE] Enviando read+typing para wamid=%s to=%s phone_number_id=%s",
+        message_id,
+        to,
+        empresa.whatsapp_phone_number_id,
+    )
+
+    r = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    logger.info(
+        "[META SERVICE] Respuesta /messages (status+typing) -> status=%s body=%s",
+        r.status_code,
+        r.text,
+    )
+    if r.status_code >= 300:
+        raise Exception(
+            f"Error enviando read+typing WhatsApp: {r.status_code} {r.text}"
+        )
+    return r.json()
+
+
 def send_whatsapp_template(
     *,
     empresa: Empresa,
@@ -269,9 +322,6 @@ def send_access_qr_whatsapp(
       2) Fallback si falla la plantilla o no hay plantilla:
          - Si hay image_link → enviar mensaje tipo 'image' con {"link": image_link, "caption": message}.
          - Si no hay image_link → enviar mensaje tipo 'text' con el 'message'.
-
-    NOTA: No se sube nada a la media API de WhatsApp. El QR debe estar publicado en tu endpoint:
-      {BACKEND_URL}/api/v1/{dominio}/media/file/{encodeURIComponent(blob_name)}
     """
     if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
         raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")

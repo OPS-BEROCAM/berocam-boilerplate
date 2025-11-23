@@ -30,16 +30,30 @@ import {
 import { Field } from "@/components/ui/field"
 import { Checkbox } from "@/components/ui/checkbox"
 
-
-/* Kinds permitidos */
+/**
+ * Kinds que corresponden a los bloques reales del prompt:
+ *   - system_core
+ *   - tools_catalog
+ *   - knowledge
+ *   - style
+ *   - tactical
+ *
+ * (llm_ctx_block NO se edita desde UI)
+ */
 const KIND_IDS = [
   "system_core",
+  "tools_catalog",
+  "knowledge",
   "style",
   "tactical",
-  "service_catalog",
-  "tools_catalog",
-  "system_extra",
 ] as const
+
+  const AGENT_OPTIONS = [
+    { id: "orchestrator", label: "Orquestador" },
+    { id: "knowledge", label: "Conocimiento" },
+    { id: "tools", label: "Agente de tools" },
+    { id: "summary", label: "Resumen" },
+  ] as const
 
 type KindId = (typeof KIND_IDS)[number]
 type KindEnum = PromptBlockCreate["kind"]
@@ -49,7 +63,7 @@ const isKindId = (v: unknown): v is KindId =>
 
 type FormValues = {
   kind: string
-  locale?: string | null
+  agent: string
   version_name?: string | null
   version_comment?: string | null
   content: string
@@ -57,10 +71,10 @@ type FormValues = {
 
 const AddPromptBlock = () => {
   const [isOpen, setIsOpen] = useState(false)
-  const [isActive, setIsActive] = useState(true)
+  const [isApproved, setIsApproved] = useState(false)
 
   const queryClient = useQueryClient()
-  const { showSuccessToast } = useCustomToast()
+  const { showSuccessToast, showErrorToast } = useCustomToast()
 
   const {
     register,
@@ -73,7 +87,7 @@ const AddPromptBlock = () => {
     criteriaMode: "all",
     defaultValues: {
       kind: "system_core",
-      locale: "",
+      agent: "",
       version_name: "",
       version_comment: "",
       content: "",
@@ -87,7 +101,7 @@ const AddPromptBlock = () => {
       showSuccessToast("Bloque creado correctamente.")
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       reset()
-      setIsActive(true)
+      setIsApproved(false)
       setIsOpen(false)
     },
     onError: (err: ApiError) => {
@@ -95,23 +109,61 @@ const AddPromptBlock = () => {
     },
   })
 
-  const onSubmit: SubmitHandler<FormValues> = (data) => {
+  const onSubmit: SubmitHandler<FormValues> = async (data) => {
     const rawKind = (data.kind ?? "").trim()
-    const locale = (data.locale ?? "").toString().trim()
+    const agent = (data.agent ?? "").trim()
     const version_name = (data.version_name ?? "").toString().trim()
     const version_comment = (data.version_comment ?? "").toString().trim()
 
+    if (!agent) {
+      showErrorToast("El agente es obligatorio.")
+      return
+    }
+
     const kind = (isKindId(rawKind) ? rawKind : "system_core") as KindEnum
 
+    // --- Comprobación de duplicado kind+agent en la empresa actual ---
+    try {
+      const existing = await PromptBlocksService.promptBlocksListPromptBlocks(
+        undefined,   // empresaId → backend lo resuelve
+        kind,        // kind
+        agent,       // agent
+        null,        // locale (no usamos)
+        null,        // isActive
+        null,        // isApproved
+        200,
+        0
+      )
+
+      const alreadyExists = (existing as any[]).some((pb) => {
+        const pbKind = (pb as any).kind
+        const pbAgent = (pb as any).agent ?? ""
+        return pbKind === kind && pbAgent === agent
+      })
+
+      if (alreadyExists) {
+        showErrorToast(
+          "Ya existe un bloque para esta combinación de bloque y agente (kind + agent)."
+        )
+        return
+      }
+    } catch (e) {
+      handleError(e as ApiError)
+      return
+    }
+
     const payload: PromptBlockCreate = {
-      empresa_id: null,
+      empresa_id: null,          // la empresa la resuelve el backend
       kind,
-      locale: locale || null,
+      agent,
+      locale: null as any,       // si el schema lo mantiene, lo dejamos a null
       version_name: version_name || null,
       version_comment: version_comment || null,
       content: data.content,
-      is_active: isActive,
-    }
+      is_approved: isApproved,
+      // La activación se hace fuera (activar aprobados / versiones)
+      is_active: false,
+    } as PromptBlockCreate
 
     mutation.mutate(payload)
   }
@@ -120,7 +172,7 @@ const AddPromptBlock = () => {
 
   return (
     <DialogRoot
-      size={{ base: "xs", md: "lg" }}
+      size="full"
       placement="center"
       open={isOpen}
       onOpenChange={({ open }) => setIsOpen(open)}
@@ -136,34 +188,52 @@ const AddPromptBlock = () => {
         </Button>
       </DialogActionTrigger>
 
-      <DialogContent>
-        <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <DialogContent
+        maxW="6xl"
+        w="100%"
+        h="90vh"
+        display="flex"
+        flexDirection="column"
+        overflow="hidden"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          noValidate
+          style={{ display: "flex", flexDirection: "column", height: "100%" }}
+        >
           <DialogHeader>
             <DialogTitle>Crear nuevo bloque de prompt</DialogTitle>
           </DialogHeader>
 
-          <DialogBody>
+          <DialogBody
+            flex="1"
+            overflow="hidden"
+            display="flex"
+            flexDirection="column"
+          >
             <Text mb={3} fontSize="sm" color="gray.600">
-              Define el tipo, locale y contenido del bloque. Si se marca como
-              activo, desactivará versiones previas de la misma combinación
-              (empresa, kind, locale).
+              Cada registro define una pieza del prompt (<b>kind</b>) para un
+              <b> agente</b> concreto. No se permiten duplicados en la
+              combinación <b>kind + agent</b>. El bloque se puede marcar como{" "}
+              <b>aprobado</b>; la activación se gestiona en la pantalla de
+              versiones/activación.
             </Text>
 
-            <VStack gap={4} align="stretch">
-              {/* KIND → select cerrado */}
+            <VStack gap={4} align="stretch" flex="1" minH={0}>
+              {/* KIND → select cerrado, legible */}
               <Field
                 required
                 invalid={!!errors.kind}
                 errorText={errors.kind?.toString()}
-                label="Kind"
+                label="Bloque (kind)"
               >
                 <Box
                   as="select"
                   {...register("kind", {
-                    required: "El kind es obligatorio",
+                    required: "El bloque es obligatorio",
                     validate: (v) =>
                       isKindId(v) ||
-                      "Debe ser uno de: system_core, style, tactical, service_catalog, tools_catalog, system_extra",
+                      "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical",
                   })}
                   style={{
                     width: "100%",
@@ -173,22 +243,57 @@ const AddPromptBlock = () => {
                     fontSize: "0.875rem",
                   }}
                 >
-                  <option value="system_core">System Core</option>
-                  <option value="style">Style</option>
-                  <option value="tactical">Tactical</option>
-                  <option value="service_catalog">Service Catalog</option>
-                  <option value="tools_catalog">Tools Catalog</option>
-                  <option value="system_extra">System Extra</option>
+                  <option value="system_core">
+                    system_core · Instrucciones base (system)
+                  </option>
+                  <option value="tools_catalog">
+                    tools_catalog · Catálogo de herramientas
+                  </option>
+                  <option value="knowledge">
+                    knowledge · Contexto / RAG
+                  </option>
+                  <option value="style">
+                    style · Tono y estilo
+                  </option>
+                  <option value="tactical">
+                    tactical · Tácticas de orquestación
+                  </option>
                 </Box>
               </Field>
 
-              <Field label="Locale" invalid={!!errors.locale}>
-                <Input
-                  size="sm"
-                  placeholder="es-DO, es, en-US... (opcional)"
-                  {...register("locale")}
-                />
+              {/* AGENTE */}
+              
+              <Field
+                required
+                invalid={!!errors.agent}
+                errorText={errors.agent?.toString()}
+                label="Agente"
+              >
+                <Box
+                  as="select"
+                  {...register("agent", {
+                    required: "El agente es obligatorio",
+                    validate: (v) =>
+                      (v?.trim()?.length ?? 0) > 0 ||
+                      "El agente no puede estar vacío",
+                  })}
+                  style={{
+                    width: "100%",
+                    padding: "6px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--chakra-colors-gray-200)",
+                    fontSize: "0.875rem",
+                  }}
+                >
+                  <option value="">Selecciona agente</option>
+                  {AGENT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Box>
               </Field>
+
 
               <Field
                 label="Nombre de versión"
@@ -197,7 +302,7 @@ const AddPromptBlock = () => {
               >
                 <Input
                   size="sm"
-                  placeholder="Ej. 'Baseline', 'Tono neutro v2'..."
+                  placeholder="Ej. 'Baseline', 'Ajuste enero 2026'..."
                   {...register("version_name")}
                 />
               </Field>
@@ -216,30 +321,47 @@ const AddPromptBlock = () => {
 
               <Field
                 required
-                label={`Contenido (${contentLen} caracteres)`}
+                label={`Contenido del bloque (${contentLen} caracteres)`}
                 invalid={!!errors.content}
                 errorText={errors.content?.message}
               >
-                <Textarea
-                  rows={10}
-                  placeholder="Texto del prompt o JSON (tools_catalog)..."
-                  {...register("content", {
-                    required: "El contenido es obligatorio",
-                    validate: (v) =>
-                      (v?.trim()?.length ?? 0) > 0 ||
-                      "El contenido no puede estar vacío",
-                  })}
-                />
+                <Box
+                  w="100%"
+                  h="100%"
+                  maxH="100%"
+                  borderWidth="1px"
+                  borderRadius="md"
+                  overflowY="auto"
+                  bg="gray.50"
+                  p={2}
+                >
+                  <Textarea
+                    {...register("content", {
+                      required: "El contenido es obligatorio",
+                      validate: (v) =>
+                        (v?.trim()?.length ?? 0) > 0 ||
+                        "El contenido no puede estar vacío",
+                    })}
+                    w="100%"
+                    minH="40vh"
+                    resize="none"
+                    border="none"
+                    bg="transparent"
+                    fontFamily="monospace"
+                    fontSize="sm"
+                    spellCheck={false}
+                  />
+                </Box>
               </Field>
 
-
-        
-          <Checkbox
-            checked={isActive}
-            onCheckedChange={(checked) => setIsActive(!!checked)}
-          >
-            Marcar como activo
-          </Checkbox>
+              <Checkbox
+                checked={isApproved}
+                onCheckedChange={({ checked }) =>
+                  setIsApproved(checked === true)
+                }
+              >
+                Marcar como aprobado
+              </Checkbox>
             </VStack>
           </DialogBody>
 
