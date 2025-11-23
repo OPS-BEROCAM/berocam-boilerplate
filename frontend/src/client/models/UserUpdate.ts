@@ -11,5 +11,6 @@ export type UserUpdate = {
     telefono_contacto?: (string | null);
     role_id?: (string | null);
     is_active?: (boolean | null);
+    language?: (string | null);
 };
 

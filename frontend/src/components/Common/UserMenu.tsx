@@ -2,14 +2,17 @@ import { Box, Button, Flex, Text } from "@chakra-ui/react"
 import { Link } from "@tanstack/react-router"
 import { FaUserAstronaut } from "react-icons/fa"
 import { FiLogOut, FiUser } from "react-icons/fi"
+import { useTranslation } from "react-i18next"
 
 import useAuth from "@/hooks/useAuth"
 import { useDominio } from "@/hooks/useDominio"
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "../ui/menu"
 
+
 const UserMenu = () => {
   const { user, logout } = useAuth()
   const dominio = useDominio()
+  const { t } = useTranslation("common")
   const handleLogout = async () => {
     logout()
   }
@@ -37,7 +40,7 @@ const UserMenu = () => {
                   style={{ cursor: "pointer" }}
                 >
                   <FiUser fontSize="18px" />
-                  <Box flex="1">Mi perfil</Box>
+                  <Box flex="1">{t("items.profile")}</Box>
                 </MenuItem>
               </Link>
             )}
@@ -50,7 +53,7 @@ const UserMenu = () => {
               style={{ cursor: "pointer" }}
             >
               <FiLogOut />
-              Log Out
+              {t("tooltips.logout")}
             </MenuItem>
           </MenuContent>
         </MenuRoot>

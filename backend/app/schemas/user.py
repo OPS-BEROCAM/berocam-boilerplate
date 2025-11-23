@@ -12,6 +12,8 @@ class UserBase(BaseModel):
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
     telefono_contacto: Optional[str] = None
+    # 🌐 Idioma preferido de la interfaz
+    language: str = Field(default="es", max_length=5)
 
 
 # Esquema para creación de usuarios
@@ -28,6 +30,8 @@ class UserRegister(BaseModel):
     apellido_2: Optional[str] = None
     role_id: Optional[uuid.UUID] = None
     telefono_contacto: Optional[str] = None
+    # 🌐 idioma opcional en el registro
+    language: Optional[str] = Field(default="es", max_length=5)
 
 
 
@@ -41,6 +45,8 @@ class UserUpdate(BaseModel):
     telefono_contacto: Optional[str] = None
     role_id: Optional[uuid.UUID] = None
     is_active: Optional[bool] = True
+    language: Optional[str] = Field(default=None, max_length=5)
+
 
 
 # Esquema específico para que un usuario edite sus datos
@@ -51,6 +57,11 @@ class UserUpdateMe(BaseModel):
     apellido_2: Optional[str] = None
     telefono_contacto: Optional[str] = None
     is_active: Optional[bool] = True
+    language: Optional[str] = Field(default=None, max_length=5)
+
+# Esquema para actualizar solo el idioma (lo usaremos en /users/me/language)
+class UserLanguageUpdate(BaseModel):
+    language: str = Field(..., min_length=2, max_length=5)
 
 # Esquema para actualizar contraseña
 class UpdatePassword(BaseModel):

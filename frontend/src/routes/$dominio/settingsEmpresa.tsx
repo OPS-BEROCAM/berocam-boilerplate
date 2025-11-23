@@ -1,18 +1,122 @@
-import { Container, Heading, Tabs } from "@chakra-ui/react"
+// src/routes/$dominio/empresa/settings.tsx
+import { useEffect, useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import {
+  Container,
+  Heading,
+  Tabs,
+  Box,
+  Text,
+  HStack,
+  NativeSelect,
+} from "@chakra-ui/react"
 import { createRoute } from "@tanstack/react-router"
+import { useTranslation } from "react-i18next"
 
-
-import {EmpresaGeneralBrandingForm} from "@/components/EmpresaSettings/GeneralEmpresa"
-import {EmpresaConfTecnicaForm} from "@/components/EmpresaSettings/EmpresaÇonfTecnica"
+import { EmpresaGeneralBrandingForm } from "@/components/EmpresaSettings/GeneralEmpresa"
+import { EmpresaConfTecnicaForm } from "@/components/EmpresaSettings/EmpresaÇonfTecnica"
 import PromptBlocksPage from "@/routes/$dominio/promt_blocks"
-import {useEmpresa} from "@/hooks/useEmpresa"
-import { DominioLayoutRoute } from "./_layout" // ✅ layout padre
+import { useEmpresa } from "@/hooks/useEmpresa"
+import { DominioLayoutRoute } from "./_layout"
+import { EmpresasService } from "@/client"
+import useCustomToast from "@/hooks/useCustomToast"
+import { SUPPORTED_LANGS } from "@/i18n"
 
-const tabsConfig = [
-  { value: "General", title: "General", component: EmpresaGeneralBrandingForm },
-  { value: "Tecnica", title: "Técnica", component: EmpresaConfTecnicaForm},
-  {value: "Prompts", title: "Prompts",component: PromptBlocksPage },
+type SupportedLang = (typeof SUPPORTED_LANGS)[number]
 
+const LANG_LABELS: Record<SupportedLang, string> = {
+  es: "Español",
+  en: "English",
+  fr: "Français",
+}
+
+// --- Pestaña de idioma por defecto de empresa ---
+function EmpresaLanguageTab({ empresa }: { empresa: any }) {
+  const queryClient = useQueryClient()
+  const toast = useCustomToast()
+  const { t } = useTranslation("$dominio")
+
+  const initialLang: SupportedLang =
+    (empresa?.default_language as SupportedLang) &&
+    SUPPORTED_LANGS.includes(empresa.default_language as SupportedLang)
+      ? (empresa.default_language as SupportedLang)
+      : "es"
+
+  const [selectedLang, setSelectedLang] = useState<SupportedLang>(initialLang)
+
+  useEffect(() => {
+    if (
+      empresa?.default_language &&
+      SUPPORTED_LANGS.includes(empresa.default_language as SupportedLang)
+    ) {
+      setSelectedLang(empresa.default_language as SupportedLang)
+    }
+  }, [empresa?.default_language])
+
+  const updateLanguageMutation = useMutation({
+    mutationFn: async (lang: SupportedLang) => {
+      return EmpresasService.empresasActualizarEmpresa(
+        empresa?.id as string,
+        {
+          default_language: lang,
+        } as any,
+      )
+    },
+    onSuccess: (updatedEmpresa) => {
+      queryClient.setQueryData(["empresa"], updatedEmpresa)
+      toast.showSuccessToast(
+        t("empresaSettings.language.success"),
+      )
+    },
+    onError: () => {
+      toast.showErrorToast(
+        t("empresaSettings.language.error"),
+      )
+    },
+  })
+
+  const handleChangeLanguage = (lang: SupportedLang) => {
+    setSelectedLang(lang)
+    updateLanguageMutation.mutate(lang)
+  }
+
+  return (
+    <Box maxW="sm" py={4}>
+      <Text mb={1} fontWeight="medium">
+        {t("empresaSettings.language.defaultLabel")}
+      </Text>
+      <HStack align="flex-start">
+        <Box flex="1">
+          <NativeSelect.Root>
+            <NativeSelect.Field
+              value={selectedLang}
+              onChange={(e) =>
+                handleChangeLanguage(e.target.value as SupportedLang)
+              }
+            >
+              {SUPPORTED_LANGS.map((lng) => (
+                <option key={lng} value={lng}>
+                  {LANG_LABELS[lng]}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+          <Text mt={1} fontSize="xs" color="gray.500">
+            {t("empresaSettings.language.helper")}
+          </Text>
+        </Box>
+      </HStack>
+    </Box>
+  )
+}
+
+// --- Config tabs (labels traducidos) ---
+const buildTabsConfig = (t: (key: string) => string) => [
+  { value: "General", title: t("empresaSettings.tabs.general"), component: EmpresaGeneralBrandingForm },
+  { value: "Tecnica", title: t("empresaSettings.tabs.technical"), component: EmpresaConfTecnicaForm },
+  { value: "Prompts", title: t("empresaSettings.tabs.prompts"), component: PromptBlocksPage },
+  { value: "Idioma", title: t("empresaSettings.tabs.language"), component: EmpresaLanguageTab },
 ]
 
 export const DominioSettingsEmpresaRoute = createRoute({
@@ -22,27 +126,31 @@ export const DominioSettingsEmpresaRoute = createRoute({
 })
 
 function EmpresaSettings() {
+  const { data: empresa } = useEmpresa()
+  const { t } = useTranslation("$dominio")
 
-  const {data:empresa } = useEmpresa()
   if (!empresa) return null
+
+  const tabsConfig = buildTabsConfig(t)
 
   return (
     <Container maxW="full">
       <Heading size="lg" textAlign={{ base: "center", md: "left" }} pb={4}>
-        Administración de empresa
+        {t("empresaSettings.title")}
       </Heading>
 
       <Tabs.Root defaultValue="General" variant="subtle">
         <Tabs.List>
-          {tabsConfig && tabsConfig.map((tab) => (
+          {tabsConfig.map((tab) => (
             <Tabs.Trigger key={tab.value} value={tab.value}>
               {tab.title}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
 
-        {tabsConfig && tabsConfig.map((tab) => (
+        {tabsConfig.map((tab) => (
           <Tabs.Content key={tab.value} value={tab.value}>
+            {/* todas las pestañas reciben empresa como prop, como ya hacías */}
             <tab.component empresa={empresa} />
           </Tabs.Content>
         ))}
@@ -50,3 +158,5 @@ function EmpresaSettings() {
     </Container>
   )
 }
+
+export default EmpresaSettings

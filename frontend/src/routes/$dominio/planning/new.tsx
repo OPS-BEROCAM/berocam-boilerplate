@@ -1,5 +1,11 @@
 import { createRoute, useNavigate } from "@tanstack/react-router"
-import { useDisclosure, Container, Heading, Text, Button } from "@chakra-ui/react"
+import {
+  useDisclosure,
+  Container,
+  Heading,
+  Text,
+  Button,
+} from "@chakra-ui/react"
 import { useEffect, useRef } from "react"
 import AssignmentModal from "./AssignmentModal"
 import { DominioLayoutRoute } from "../_layout"
@@ -7,6 +13,7 @@ import { isOperator } from "@/utils/authz"
 import { useQueryClient } from "@tanstack/react-query"
 import type { UserPublic } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
+import { useTranslation } from "react-i18next"
 
 export const DominioPlanningNewRoute = createRoute({
   path: "planning/new",
@@ -15,6 +22,7 @@ export const DominioPlanningNewRoute = createRoute({
 })
 
 function NewAssignmentEntry() {
+  const { t } = useTranslation("$dominio")
   const navigate = useNavigate()
   const { dominio } = DominioPlanningNewRoute.useParams()
   const search = DominioPlanningNewRoute.useSearch() as {
@@ -34,8 +42,12 @@ function NewAssignmentEntry() {
   if (!isOperator(currentUser)) {
     return (
       <Container maxW="full" py={10}>
-        <Heading size="md" mb={2}>Acceso restringido</Heading>
-        <Text mb={4}>Esta sección es solo para usuarios con rol operador.</Text>
+        <Heading size="md" mb={2}>
+          {t("planningNewAssignment.restrictedTitle")}
+        </Heading>
+        <Text mb={4}>
+          {t("planningNewAssignment.restrictedMessage")}
+        </Text>
         <Button
           onClick={() =>
             navigate({
@@ -45,7 +57,7 @@ function NewAssignmentEntry() {
             })
           }
         >
-          Volver al inicio
+          {t("planningNewAssignment.backToHome")}
         </Button>
       </Container>
     )
@@ -58,7 +70,9 @@ function NewAssignmentEntry() {
   useEffect(() => {
     // Si intento CREAR (sin asignacionId) y no hay orderId, bloqueo
     if (!search.asignacionId && !search.orderId) {
-      showErrorToast("Crea/selecciona una orden primero para poder asignar.")
+      showErrorToast(
+        t("planningNewAssignment.errors.mustSelectOrderFirst"),
+      )
       navigate({
         to: "/$dominio/planning/calendar",
         params: { dominio },
@@ -67,6 +81,7 @@ function NewAssignmentEntry() {
       return
     }
     modal.onOpen()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -93,12 +108,12 @@ function NewAssignmentEntry() {
       isOpen={modal.open}
       onClose={goBack}
       asignacionId={search.asignacionId} // modo edición si viene
-      initialDate={search.fecha}         // precarga en creación
-      initialTime={search.hora}          // precarga en creación
-      initialZonaId={search.zonaId}     // precarga en creación
+      initialDate={search.fecha} // precarga en creación
+      initialTime={search.hora} // precarga en creación
+      initialZonaId={search.zonaId} // precarga en creación
       initialTipoServicioId={search.tipoServicioId} // precarga en creación
-      onSuccess={goBack}                 // volver al calendario al terminar
-      orderId={search.orderId}           // si viene, es modo edición
+      onSuccess={goBack} // volver al calendario al terminar
+      orderId={search.orderId} // si viene, es modo edición
     />
   )
 }

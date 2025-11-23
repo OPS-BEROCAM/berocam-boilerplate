@@ -26,6 +26,7 @@ import { useEffect, useMemo, useState } from "react"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useDominio } from "@/hooks/useDominio"
 import { FiChevronDown, FiSearch } from "react-icons/fi"
+import { useTranslation } from "react-i18next"
 
 const CSelect = chakra("select")
 type UUID = string
@@ -68,21 +69,26 @@ const formatDMY = (ymd?: string | null) => {
   return y && m && d ? `${d}/${m}/${y}` : String(ymd)
 }
 
-/** Devuelve el texto "Repite: cada X día(s) · se expandirá hasta el DD/MM/YYYY" si aplica */
-const servicioRepText = (s: any) => {
+/** Devuelve el texto de repetición de servicio, usando i18n */
+const servicioRepText = (s: any, t: (key: string, opts?: any) => string) => {
   if (!s) return ""
   const rep =
     Number(s?.repite_cada ?? s?.repetir_cada ?? s?.cada_dias ?? 0) || 0
   if (rep <= 0) return ""
   const fin = s?.fecha_fin ?? s?.fecha_fin_servicio ?? null
-  const base = `Repite: cada ${rep} día(s)`
-  return fin ? `${base} · se expandirá hasta el ${formatDMY(fin)}` : base
+  if (fin) {
+    return t("planningOrdersNew.recurrence.serviceWithEnd", {
+      days: rep,
+      endDate: formatDMY(fin),
+    })
+  }
+  return t("planningOrdersNew.recurrence.serviceBase", { days: rep })
 }
 
-const opcionRepText = (o?: any) => {
+const opcionRepText = (o: any, t: (key: string, opts?: any) => string) => {
   if (!o) return ""
   const rep = Number(o?.repetir_cada ?? 0) || 0
-  return rep > 0 ? `Repite: cada ${rep} día(s)` : ""
+  return rep > 0 ? t("planningOrdersNew.recurrence.option", { days: rep }) : ""
 }
 
 /** Normaliza cualquier representación de duración a minutos.
@@ -165,7 +171,7 @@ const isActive = (v: any) => v === true || v === 1 || v === "1" || v === "true";
 // ============================
 function SearchableSelect({
   label,
-  placeholder = "— Seleccionar —",
+  placeholder,
   options,
   value,
   onChange,
@@ -182,7 +188,11 @@ function SearchableSelect({
   disabled?: boolean
   isLoading?: boolean
 }) {
+  const { t } = useTranslation("$dominio")
   const [query, setQuery] = useState("")
+
+  const effectivePlaceholder =
+    placeholder ?? t("planningOrdersNew.searchableSelect.placeholder")
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -229,7 +239,7 @@ function SearchableSelect({
                   maxWidth: "calc(100% - 18px)",
                 }}
               >
-                {selectedLabel || placeholder}
+                {selectedLabel || effectivePlaceholder}
               </Text>
               <Icon as={FiChevronDown} />
             </HStack>
@@ -243,7 +253,7 @@ function SearchableSelect({
                 <Icon as={FiSearch} />
                 <Input
                   size="sm"
-                  placeholder="Buscar..."
+                  placeholder={t("planningOrdersNew.searchableSelect.searchPlaceholder")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -252,7 +262,7 @@ function SearchableSelect({
               <Box maxH="240px" overflowY="auto" pr={1}>
                 {filtered.length === 0 ? (
                   <Text color="gray.500" fontSize="sm">
-                    Sin resultados
+                    {t("planningOrdersNew.searchableSelect.empty")}
                   </Text>
                 ) : (
                   filtered.map((opt) => (
@@ -290,11 +300,11 @@ function SearchableSelect({
                     setQuery("")
                   }}
                 >
-                  Limpiar
+                  {t("planningOrdersNew.searchableSelect.clear")}
                 </Button>
                 <Popover.CloseTrigger asChild>
                   <Button size="xs" variant="subtle">
-                    Hecho
+                    {t("planningOrdersNew.searchableSelect.done")}
                   </Button>
                 </Popover.CloseTrigger>
               </HStack>
@@ -321,6 +331,7 @@ export const DominioPlanningOrdersNewRoute = createRoute({
 })
 
 function OrderWizardPage() {
+  const { t } = useTranslation("$dominio")
   const dominio = useDominio()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -431,7 +442,7 @@ function OrderWizardPage() {
     mutationFn: async () => {
       const numero = parseInt((nuevoNumero || "").trim(), 10)
       if (Number.isNaN(numero)) {
-        throw new Error("El Nº de calle debe ser numérico")
+        throw new Error(t("planningOrdersNew.stepAddress.errors.numberNaN"))
       }
 
       return DireccionClienteService.direccionClienteCrearDireccion({
@@ -445,11 +456,11 @@ function OrderWizardPage() {
       })
     },
     onSuccess: () => {
-      showSuccessToast("Dirección creada")
+      showSuccessToast(t("planningOrdersNew.stepAddress.successCreated"))
       refetchDirs()
     },
     onError: (e: any) => {
-      const msg = e?.body?.detail?.[0]?.msg || "No se pudo crear la dirección"
+      const msg = e?.body?.detail?.[0]?.msg || t("planningOrdersNew.stepAddress.errors.createFailed")
       showErrorToast(msg)
       console.error(e)
     },
@@ -575,8 +586,11 @@ function OrderWizardPage() {
   }, [lineas, servicios])
 
   const zonaOptions = useMemo(
-    () => [{ id: "", descripcion: "Selecciona una zona" }, ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))],
-    [zonas]
+    () => [
+      { id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectZone") },
+      ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre })),
+    ],
+    [zonas, t]
   )
 
   // booleando el festivo para no depender del array completo en el efecto
@@ -590,8 +604,11 @@ function OrderWizardPage() {
       return { id: l.servicio_id, descripcion: s?.nombre ?? l.servicio_id }
     })
     const map = new Map(items.map(i => [i.id, i]))
-    return [{ id: "", descripcion: "Selecciona servicio base" }, ...Array.from(map.values())]
-  }, [lineas, servicios])
+    return [
+      { id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectBaseService") },
+      ...Array.from(map.values()),
+    ]
+  }, [lineas, servicios, t])
 
   const servicioBaseSeleccionado = useMemo(
     () => (servicios as any[]).find(x => String(x.id) === servicioBaseId) ?? null,
@@ -601,13 +618,13 @@ function OrderWizardPage() {
   // Horas disponibles (zona + servicio base + fecha)
   const [loadingHoras, setLoadingHoras] = useState(false)
   const [horaOptions, setHoraOptions] = useState<{ id: string; descripcion: string }[]>([
-    { id: "", descripcion: "Selecciona una hora" },
+    { id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectHour") },
   ])
 
   useEffect(() => {
     if (!zonaId || !servicioBaseId || !fecha) {
       setDiaCerradoMsg(null)
-      setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+      setHoraOptions([{ id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectHour") }])
       // 🔧 cambio mínimo: no limpiamos la hora si venía precargada
       if (!preloadHora && hora !== "") setHora("")
       return
@@ -620,16 +637,16 @@ function OrderWizardPage() {
         if (z) {
           const d = new Date(`${fecha}T00:00:00`)
           const dow = d.getDay()
-          if (dow === 6 && !z.sabado_habil) msg = "Sábado no habilitado en esta zona"
-          else if (dow === 0 && !z.domingo_habil) msg = "Domingo no habilitado en esta zona"
+          if (dow === 6 && !z.sabado_habil) msg = t("planningOrdersNew.agendaStep.closedDay.saturdayNotEnabled")
+          else if (dow === 0 && !z.domingo_habil) msg = t("planningOrdersNew.agendaStep.closedDay.sundayNotEnabled")
           else if (festivoSeleccionado && !z.festivo_habil)
-            msg = "Festivo no habilitado en esta zona"
+            msg = t("planningOrdersNew.agendaStep.closedDay.holidayNotEnabled")
         }
 
         if (msg) {
           if (!cancel) {
             setDiaCerradoMsg(msg)
-            setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+            setHoraOptions([{ id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectHour") }])
             if (!preloadHora && hora !== "") setHora("")
             setLoadingHoras(false)
           }
@@ -685,17 +702,22 @@ function OrderWizardPage() {
           descripcion: b.estado === "advertencia" ? `${b.hora_inicio} (advertencia)` : b.hora_inicio,
         }))
 
-        const finalOpts = [{ id: "", descripcion: "Selecciona una hora" }, ...options]
+        const finalOpts = [
+          { id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectHour") },
+          ...options,
+        ]
         if (!cancel) setHoraOptions(finalOpts)
       } catch (e) {
         console.error("Error consultando disponibilidad", e)
-        if (!cancel) setHoraOptions([{ id: "", descripcion: "Selecciona una hora" }])
+        if (!cancel) {
+          setHoraOptions([{ id: "", descripcion: t("planningOrdersNew.agendaStep.selects.selectHour") }])
+        }
       } finally {
         if (!cancel) setLoadingHoras(false)
       }
     })()
     return () => { cancel = true }
-  }, [zonaId, servicioBaseId, fecha, festivoSeleccionado, preloadHora, lineas, selectedZona, base, hora])
+  }, [zonaId, servicioBaseId, fecha, festivoSeleccionado, preloadHora, lineas, selectedZona, base, hora, t])
 
   // 🔧 si hay hora precargada y ya tenemos opciones, seleccionarla
   useEffect(() => {
@@ -764,7 +786,7 @@ function OrderWizardPage() {
       }
     },
     onSuccess: (o: any) => {
-      showSuccessToast("Orden creada")
+      showSuccessToast(t("planningOrdersNew.toasts.orderCreated"))
       navigate({
         to: "/$dominio/planning/orders/$id",
         params: { dominio: dominio!, id: String(o.id) },
@@ -775,10 +797,10 @@ function OrderWizardPage() {
         e?.body?.detail ??
         e?.body?.detail?.[0]?.msg ??
         e?.message ??
-        "No se pudo crear la orden"
+        t("planningOrdersNew.toasts.orderCreateError")
 
       if (e?.status === 409) {
-        showErrorToast("Conflicto de asignación. Cambia zona/fecha/hora.")
+        showErrorToast(t("planningOrdersNew.toasts.assignmentConflict"))
       } else {
         showErrorToast(serverDetail)
       }
@@ -798,22 +820,24 @@ function OrderWizardPage() {
     !!fecha &&
     !!hora
 
+  const hasBaseServiceRecurrence = !!servicioRepText(servicioBaseSeleccionado, t)
+
   return (
     <Container maxW="full" pb={6}>
-      <Heading size="lg" mb={2}>Nueva Orden</Heading>
-      <Text mb={4}>Usuario → Cuenta de facturación → Dirección → Servicios → Agenda.</Text>
+      <Heading size="lg" mb={2}>{t("planningOrdersNew.title")}</Heading>
+      <Text mb={4}>{t("planningOrdersNew.subtitle")}</Text>
 
       <Tabs.Root defaultValue="usuario" variant="subtle">
         <Tabs.List>
-          <Tabs.Trigger value="usuario">Usuario</Tabs.Trigger>
-          <Tabs.Trigger value="cliente" disabled={!userId}>Cuenta de facturación</Tabs.Trigger>
-          <Tabs.Trigger value="direccion" disabled={!clienteId}>Dirección</Tabs.Trigger>
-          <Tabs.Trigger value="servicios" disabled={!clienteId || !direccionId}>Servicios</Tabs.Trigger>
+          <Tabs.Trigger value="usuario">{t("planningOrdersNew.tabs.user")}</Tabs.Trigger>
+          <Tabs.Trigger value="cliente" disabled={!userId}>{t("planningOrdersNew.tabs.billing")}</Tabs.Trigger>
+          <Tabs.Trigger value="direccion" disabled={!clienteId}>{t("planningOrdersNew.tabs.address")}</Tabs.Trigger>
+          <Tabs.Trigger value="servicios" disabled={!clienteId || !direccionId}>{t("planningOrdersNew.tabs.services")}</Tabs.Trigger>
           <Tabs.Trigger
             value="agenda"
             disabled={!userId || !clienteId || !direccionId || lineas.length === 0}
           >
-            Agenda
+            {t("planningOrdersNew.tabs.agenda")}
           </Tabs.Trigger>
         </Tabs.List>
 
@@ -825,16 +849,16 @@ function OrderWizardPage() {
                 <Alert.Indicator />
                 <Alert.Description>
                   {(errorUsuarios as any)?.response?.status === 403
-                    ? "No tienes permisos para listar usuarios."
-                    : "Error cargando usuarios."}
+                    ? t("planningOrdersNew.stepUser.error403")
+                    : t("planningOrdersNew.stepUser.errorGeneric")}
                 </Alert.Description>
               </Alert.Root>
             ) : (
               <>
-                <Heading size="sm" mb={2}>Seleccionar usuario</Heading>
+                <Heading size="sm" mb={2}>{t("planningOrdersNew.stepUser.title")}</Heading>
                 <HStack gap={2} wrap="wrap">
                   <SearchableSelect
-                    placeholder="— Seleccionar —"
+                    placeholder={t("planningOrdersNew.searchableSelect.placeholder")}
                     options={usuarios.map((u: any) => ({
                       id: String(u.id),
                       descripcion: u.full_name ?? u.name ?? u.email ?? u.username ?? String(u.id),
@@ -849,12 +873,15 @@ function OrderWizardPage() {
                     disabled={!!errorUsuarios}
                     isLoading={loadingUsuarios}
                   />
-                  <Button variant="subtle" onClick={() => {
-                    setUserId("")
-                    setClienteId("")
-                    setDireccionId("")
-                  }}>
-                    Limpiar
+                  <Button
+                    variant="subtle"
+                    onClick={() => {
+                      setUserId("")
+                      setClienteId("")
+                      setDireccionId("")
+                    }}
+                  >
+                    {t("planningOrdersNew.stepUser.clear")}
                   </Button>
                 </HStack>
               </>
@@ -866,16 +893,16 @@ function OrderWizardPage() {
         <Tabs.Content value="cliente">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             {!userId ? (
-              <Text>Selecciona un usuario primero.</Text>
+              <Text>{t("planningOrdersNew.stepBilling.requiresUser")}</Text>
             ) : (
               <>
-                <Heading size="sm" mb={2}>Cuenta de facturación del usuario</Heading>
+                <Heading size="sm" mb={2}>{t("planningOrdersNew.stepBilling.title")}</Heading>
                 {fetchingClientes ? (
                   <Spinner />
                 ) : (cuentasFacturacionDeUsuario as any[]).length > 0 ? (
                   <HStack gap={2} wrap="wrap" mb={3}>
                     <SearchableSelect
-                      placeholder="— Seleccionar —"
+                      placeholder={t("planningOrdersNew.stepBilling.placeholder")}
                       options={(cuentasFacturacionDeUsuario as any[]).map((c: any) => {
                         const { node, search } = cuentaFacturacionLabel(c)
                         return {
@@ -892,16 +919,27 @@ function OrderWizardPage() {
                       minW="360px"
                       disabled={fetchingClientes}
                     />
-                    <Button variant="subtle" onClick={() => {
-                      setClienteId("")
-                      setDireccionId("")
-                    }}>Limpiar</Button>
-                    <Button onClick={() => setClienteModalOpen(true)}>Nueva cuenta de facturación…</Button>
+                    <Button
+                      variant="subtle"
+                      onClick={() => {
+                        setClienteId("")
+                        setDireccionId("")
+                      }}
+                    >
+                      {t("planningOrdersNew.stepBilling.clear")}
+                    </Button>
+                    <Button onClick={() => setClienteModalOpen(true)}>
+                      {t("planningOrdersNew.stepBilling.newBilling")}
+                    </Button>
                   </HStack>
                 ) : (
                   <HStack gap={3}>
-                    <Text color="fg.muted">Este usuario aún no tiene cuentas de facturación asociadas.</Text>
-                    <Button onClick={() => setClienteModalOpen(true)}>Nueva cuenta de facturación…</Button>
+                    <Text color="fg.muted">
+                      {t("planningOrdersNew.stepBilling.emptyText")}
+                    </Text>
+                    <Button onClick={() => setClienteModalOpen(true)}>
+                      {t("planningOrdersNew.stepBilling.newBilling")}
+                    </Button>
                   </HStack>
                 )}
 
@@ -923,16 +961,16 @@ function OrderWizardPage() {
         <Tabs.Content value="direccion">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             {!clienteId ? (
-              <Text>Selecciona un cliente primero.</Text>
+              <Text>{t("planningOrdersNew.stepAddress.requiresClient")}</Text>
             ) : (
               <>
-                <Heading size="sm" mb={2}>Seleccionar dirección</Heading>
+                <Heading size="sm" mb={2}>{t("planningOrdersNew.stepAddress.titleSelect")}</Heading>
                 {fetchingDirs ? (
                   <Spinner />
                 ) : (
                   <HStack gap={2} wrap="wrap" mb={3}>
                     <SearchableSelect
-                      placeholder="— Seleccionar —"
+                      placeholder={t("planningOrdersNew.stepAddress.placeholder")}
                       options={(direcciones as any[]).map((d: any) => ({
                         id: String(d.id),
                         descripcion: formatDireccion(d),
@@ -943,19 +981,53 @@ function OrderWizardPage() {
                       minW="360px"
                     />
 
-                    <Button variant="subtle" onClick={() => setDireccionId("")}>Limpiar</Button>
+                    <Button variant="subtle" onClick={() => setDireccionId("")}>
+                      {t("planningOrdersNew.stepAddress.clear")}
+                    </Button>
                   </HStack>
                 )}
 
-                <Heading size="sm" mb={2}>…o crear dirección</Heading>
+                <Heading size="sm" mb={2}>{t("planningOrdersNew.stepAddress.titleCreate")}</Heading>
                 <HStack gap={2} wrap="wrap">
-                  <Input placeholder="Etiqueta (Casa, Oficina…)" value={nuevaDireccionEtiqueta} onChange={(e) => setNuevaDireccionEtiqueta(e.target.value)} maxW="sm" />
-                  <Input placeholder="Calle" value={nuevaCalle} onChange={(e) => setNuevaCalle(e.target.value)} maxW="sm" />
-                  <Input placeholder="Nº *" value={nuevoNumero} onChange={(e) => setNuevoNumero(e.target.value)} maxW="100px" />
-                  <Input placeholder="CP" value={nuevaCP} onChange={(e) => setNuevaCP(e.target.value)} maxW="100px" />
-                  <Input placeholder="Ciudad" value={nuevaCiudad} onChange={(e) => setNuevaCiudad(e.target.value)} maxW="xs" />
-                  <Input placeholder="Provincia" value={nuevaProvincia} onChange={(e) => setNuevaProvincia(e.target.value)} maxW="xs" />
-                  <Button onClick={() => crearDireccion.mutate()} disabled={!clienteId || !nuevoNumero}>Crear</Button>
+                  <Input
+                    placeholder={t("planningOrdersNew.stepAddress.inputs.label")}
+                    value={nuevaDireccionEtiqueta}
+                    onChange={(e) => setNuevaDireccionEtiqueta(e.target.value)}
+                    maxW="sm"
+                  />
+                  <Input
+                    placeholder={t("planningOrdersNew.stepAddress.inputs.street")}
+                    value={nuevaCalle}
+                    onChange={(e) => setNuevaCalle(e.target.value)}
+                    maxW="sm"
+                  />
+                  <Input
+                    placeholder={t("planningOrdersNew.stepAddress.inputs.number")}
+                    value={nuevoNumero}
+                    onChange={(e) => setNuevoNumero(e.target.value)}
+                    maxW="100px"
+                  />
+                  <Input
+                    placeholder={t("planningOrdersNew.stepAddress.inputs.postalCode")}
+                    value={nuevaCP}
+                    onChange={(e) => setNuevaCP(e.target.value)}
+                    maxW="100px"
+                  />
+                  <Input
+                    placeholder={t("planningOrdersNew.stepAddress.inputs.city")}
+                    value={nuevaCiudad}
+                    onChange={(e) => setNuevaCiudad(e.target.value)}
+                    maxW="xs"
+                  />
+                  <Input
+                    placeholder={t("planningOrdersNew.stepAddress.inputs.province")}
+                    value={nuevaProvincia}
+                    onChange={(e) => setNuevaProvincia(e.target.value)}
+                    maxW="xs"
+                  />
+                  <Button onClick={() => crearDireccion.mutate()} disabled={!clienteId || !nuevoNumero}>
+                    {t("planningOrdersNew.stepAddress.createButton")}
+                  </Button>
                 </HStack>
               </>
             )}
@@ -965,23 +1037,27 @@ function OrderWizardPage() {
         {/* Paso 4: Servicios */}
         <Tabs.Content value="servicios">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
-            <Heading size="sm" mb={2}>Añadir servicios</Heading>
+            <Heading size="sm" mb={2}>{t("planningOrdersNew.servicesStep.title")}</Heading>
             {showPreloadedHint && (
               <Alert.Root status="info" mb={3}>
                 <Alert.Indicator />
                 <VStack align="start" gap={1}>
-                  <Alert.Title>Servicio {preloadedOpcionId ? "y opción" : ""} precargado{preloadedOpcionId ? "s" : ""}</Alert.Title>
+                  <Alert.Title>
+                    {preloadedOpcionId
+                      ? t("planningOrdersNew.servicesStep.preloaded.titleWithOption")
+                      : t("planningOrdersNew.servicesStep.preloaded.titleNoOption")}
+                  </Alert.Title>
                   <Alert.Description>
                     {preloadedOpcionId
-                      ? "Revisa Detalles, Cantidad y Unitario y pulsa Añadir."
-                      : "El servicio viene precargado. Si este servicio tiene opciones/tramos, selecciona uno antes de Añadir."}
+                      ? t("planningOrdersNew.servicesStep.preloaded.descriptionWithOption")
+                      : t("planningOrdersNew.servicesStep.preloaded.descriptionNoOption")}
                   </Alert.Description>
                   <Button
                     size="xs"
                     variant="subtle"
                     onClick={() => setShowPreloadedHint(false)}
                   >
-                    Entendido
+                    {t("planningOrdersNew.servicesStep.preloaded.understood")}
                   </Button>
                 </VStack>
               </Alert.Root>
@@ -996,12 +1072,24 @@ function OrderWizardPage() {
             <Table.Root mt={3}>
               <Table.Header>
                 <Table.Row>
-                  <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                  <Table.ColumnHeader>Detalles</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Cantidad</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Unitario</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
-                  <Table.ColumnHeader textAlign="right"></Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningOrdersNew.servicesStep.table.headers.service")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("planningOrdersNew.servicesStep.table.headers.details")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersNew.servicesStep.table.headers.quantity")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersNew.servicesStep.table.headers.unitPrice")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersNew.servicesStep.table.headers.total")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="right">
+                    {t("planningOrdersNew.servicesStep.table.headers.actions")}
+                  </Table.ColumnHeader>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -1024,23 +1112,29 @@ function OrderWizardPage() {
 
                           {l.opcion_servicio_id && (
                             <Text fontSize="xs" color="gray.600">
-                              Opción: {l.opcion_meta?.descripcion ?? String(l.opcion_servicio_id).slice(0, 6)}
+                              {t("planningOrdersNew.servicesStep.line.optionPrefix")}{" "}
+                              {l.opcion_meta?.descripcion ?? String(l.opcion_servicio_id).slice(0, 6)}
                             </Text>
                           )}
                           {(l.opcion_meta?.repetir_cada ?? 0) > 0 ? (
                             <Text fontSize="xs" color="fg.muted" mt={1}>
-                              Repite: cada {l.opcion_meta!.repetir_cada} día(s)
+                              {t("planningOrdersNew.recurrence.option", {
+                                days: l.opcion_meta!.repetir_cada,
+                              })}
                             </Text>
-                          ) : (servicioRepText(s) && (
-                            <Text fontSize="xs" color="fg.muted" mt={1}>
-                              {servicioRepText(s)}
-                            </Text>
-                          )
+                          ) : (
+                            servicioRepText(s, t) && (
+                              <Text fontSize="xs" color="fg.muted" mt={1}>
+                                {servicioRepText(s, t)}
+                              </Text>
+                            )
                           )}
                         </VStack>
                       </Table.Cell>
 
-                      <Table.Cell>{l.descripcion ?? "—"}</Table.Cell>
+                      <Table.Cell>
+                        {l.descripcion ?? t("planningOrdersNew.servicesStep.line.noDescription")}
+                      </Table.Cell>
                       <Table.Cell textAlign="right">{l.cantidad}</Table.Cell>
                       <Table.Cell textAlign="right">{money(l.precio_unitario)}</Table.Cell>
                       <Table.Cell textAlign="right">{money(l.total)}</Table.Cell>
@@ -1052,7 +1146,7 @@ function OrderWizardPage() {
                             variant="subtle"
                             onClick={() => openEdit(idx)}
                           >
-                            Editar
+                            {t("planningOrdersNew.servicesStep.table.edit")}
                           </Button>
                           <Button
                             size="xs"
@@ -1060,7 +1154,7 @@ function OrderWizardPage() {
                             colorPalette="red"
                             onClick={() => removeLinea(idx)}
                           >
-                            Eliminar
+                            {t("planningOrdersNew.servicesStep.table.delete")}
                           </Button>
                         </HStack>
                       </Table.Cell>
@@ -1075,13 +1169,13 @@ function OrderWizardPage() {
         {/* Paso 5: Agenda */}
         <Tabs.Content value="agenda">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
-            <Heading size="sm" mb={1}>Agenda</Heading>
+            <Heading size="sm" mb={1}>{t("planningOrdersNew.agendaStep.title")}</Heading>
             <Text color="fg.muted" mb={2}>
-              Selecciona zona, servicio base (para disponibilidad), fecha y hora.
+              {t("planningOrdersNew.agendaStep.description")}
             </Text>
 
             <VStack align="stretch" gap={4}>
-              <Field required label="Zona">
+              <Field required label={t("planningOrdersNew.agendaStep.fields.zone")}>
                 {loadingZonas ? (
                   <Spinner />
                 ) : (
@@ -1099,7 +1193,10 @@ function OrderWizardPage() {
                 )}
               </Field>
 
-              <Field required label="Servicio base (para disponibilidad)">
+              <Field
+                required
+                label={t("planningOrdersNew.agendaStep.fields.baseService")}
+              >
                 <CSelect
                   value={servicioBaseId}
                   onChange={(e) => setServicioBaseId(e.target.value)}
@@ -1113,30 +1210,39 @@ function OrderWizardPage() {
                   ))}
                 </CSelect>
 
-                {/* ⬇️ NUEVO: mostrar opción seleccionada (si la hay) + duración */}
+                {/* Info servicio base: opción seleccionada, duración, cantidad y recurrencia */}
                 {(() => {
                   const lineaBase = lineas.find(l => l.servicio_id === servicioBaseId)
                   return (
                     <>
                       {lineaBase?.opcion_servicio_id && (
                         <Text fontSize="xs" color="fg.muted" mt={1}>
-                          Opción seleccionada: {lineaBase.opcion_meta?.descripcion ?? String(lineaBase.opcion_servicio_id).slice(0, 6)}
-                          {typeof lineaBase.opcion_meta?.duracion_minutos === "number" && lineaBase.opcion_meta.duracion_minutos > 0
-                            ? ` · Duración: ${lineaBase.opcion_meta.duracion_minutos} min`
+                          {t("planningOrdersNew.agendaStep.baseServiceInfo.selectedOptionPrefix")}{" "}
+                          {lineaBase.opcion_meta?.descripcion ??
+                            String(lineaBase.opcion_servicio_id).slice(0, 6)}
+                          {typeof lineaBase.opcion_meta?.duracion_minutos === "number" &&
+                          lineaBase.opcion_meta.duracion_minutos > 0
+                            ? ` · ${t("planningOrdersNew.agendaStep.baseServiceInfo.durationPrefix")} ${
+                              lineaBase.opcion_meta.duracion_minutos
+                            } ${t("planningOrdersNew.agendaStep.baseServiceInfo.durationUnitMinutes")}`
                             : ""}
                           {typeof lineaBase.cantidad === "number" && lineaBase.cantidad > 1
-                            ? ` · Cant.: ${lineaBase.cantidad}`
+                            ? ` · ${t("planningOrdersNew.agendaStep.baseServiceInfo.quantityPrefixShort")} ${
+                              lineaBase.cantidad
+                            }`
                             : ""}
                         </Text>
                       )}
 
                       {(lineaBase?.opcion_meta?.repetir_cada ?? 0) > 0 ? (
                         <Text fontSize="xs" color="fg.muted" mt={1}>
-                          Repite (opción): cada {lineaBase!.opcion_meta!.repetir_cada} día(s)
+                          {t("planningOrdersNew.agendaStep.baseServiceInfo.optionRepeat", {
+                            days: lineaBase!.opcion_meta!.repetir_cada,
+                          })}
                         </Text>
-                      ) : (servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? (
+                      ) : (servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado, t) ? (
                         <Text fontSize="xs" color="fg.muted" mt={1}>
-                          {servicioRepText(servicioBaseSeleccionado)}
+                          {servicioRepText(servicioBaseSeleccionado, t)}
                         </Text>
                       ) : null)}
                     </>
@@ -1145,11 +1251,11 @@ function OrderWizardPage() {
               </Field>
 
               <HStack gap={3} wrap="wrap">
-                <Field required label="Fecha">
+                <Field required label={t("planningOrdersNew.agendaStep.fields.date")}>
                   <Input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
                 </Field>
 
-                <Field required label="Hora">
+                <Field required label={t("planningOrdersNew.agendaStep.fields.time")}>
                   {loadingHoras ? (
                     <Spinner />
                   ) : (
@@ -1172,9 +1278,13 @@ function OrderWizardPage() {
               {diaCerradoMsg && (
                 <Alert.Root status="warning" mt={2}>
                   <Alert.Indicator />
-                  <Alert.Title>Día no habilitado</Alert.Title>
+                  <Alert.Title>
+                    {t("planningOrdersNew.agendaStep.closedDay.title")}
+                  </Alert.Title>
                   <Alert.Description>
-                    {diaCerradoMsg}. Cambia la fecha o selecciona otra zona.
+                    {t("planningOrdersNew.agendaStep.closedDay.description", {
+                      reason: diaCerradoMsg,
+                    })}
                   </Alert.Description>
                 </Alert.Root>
               )}
@@ -1190,7 +1300,7 @@ function OrderWizardPage() {
           onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}
           disabled={isCreatingOrder}
         >
-          Cancelar
+          {t("planningOrdersNew.footer.cancel")}
         </Button>
 
         <Button
@@ -1198,7 +1308,7 @@ function OrderWizardPage() {
           disabled={!canCreate || isCreatingOrder}
           loading={isCreatingOrder}
         >
-          Crear orden
+          {t("planningOrdersNew.footer.createOrder")}
         </Button>
 
       </HStack>
@@ -1212,13 +1322,15 @@ function OrderWizardPage() {
         <Dialog.Positioner>
           <Dialog.Content>
             <Dialog.Header>
-              <Dialog.Title>Creando orden…</Dialog.Title>
+              <Dialog.Title>{t("planningOrdersNew.dialogs.creatingOrder.title")}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               <VStack align="center" gap={3} py={2}>
                 <Spinner />
                 <Text fontSize="sm" color="fg.muted" textAlign="center">
-                  Procesando la creación{servicioBaseSeleccionado && servicioRepText(servicioBaseSeleccionado) ? " y configurando repeticiones…" : "…"}
+                  {hasBaseServiceRecurrence
+                    ? t("planningOrdersNew.dialogs.creatingOrder.descriptionWithRecurrence")
+                    : t("planningOrdersNew.dialogs.creatingOrder.descriptionSimple")}
                 </Text>
               </VStack>
             </Dialog.Body>
@@ -1236,12 +1348,12 @@ function OrderWizardPage() {
           <Dialog.Positioner>
             <Dialog.Content>
               <Dialog.Header>
-                <Dialog.Title>Editar servicio</Dialog.Title>
+                <Dialog.Title>{t("planningOrdersNew.dialogs.editLine.title")}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
                 <VStack align="stretch" gap={3}>
                   <Input
-                    placeholder="Detalles"
+                    placeholder={t("planningOrdersNew.dialogs.editLine.detailsPlaceholder")}
                     value={editDraft.descripcion ?? ""}
                     onChange={(e) => setEditDraft(p => p ? { ...p, descripcion: e.target.value } : p)}
                   />
@@ -1253,7 +1365,7 @@ function OrderWizardPage() {
                       value={editDraft.cantidad}
                       onChange={(e) => setEditDraft(p => p ? { ...p, cantidad: Number(e.target.value) } : p)}
                       maxW="140px"
-                      aria-label="Cantidad"
+                      aria-label={t("planningOrdersNew.dialogs.editLine.quantityAria")}
                     />
                     <Input
                       type="number"
@@ -1262,19 +1374,24 @@ function OrderWizardPage() {
                       value={editDraft.precio_unitario}
                       onChange={(e) => setEditDraft(p => p ? { ...p, precio_unitario: parseFloat(e.target.value) } : p)}
                       maxW="180px"
-                      aria-label="Precio unitario"
-                      placeholder="Precio unitario"
+                      aria-label={t("planningOrdersNew.dialogs.editLine.unitPriceAria")}
+                      placeholder={t("planningOrdersNew.dialogs.editLine.unitPricePlaceholder")}
                     />
                     <Text ml="auto">
-                      <b>Total:</b> {money(calcTotal(Number(editDraft.cantidad || 0), Number(editDraft.precio_unitario || 0)))}
+                      <b>{t("planningOrdersNew.dialogs.editLine.totalLabel")}</b>{" "}
+                      {money(calcTotal(Number(editDraft.cantidad || 0), Number(editDraft.precio_unitario || 0)))}
                     </Text>
                   </HStack>
                 </VStack>
               </Dialog.Body>
               <Dialog.Footer>
                 <HStack justify="end" w="full" gap={2}>
-                  <Button variant="subtle" onClick={closeEdit}>Cancelar</Button>
-                  <Button onClick={saveEdit}>Guardar</Button>
+                  <Button variant="subtle" onClick={closeEdit}>
+                    {t("planningOrdersNew.dialogs.editLine.cancel")}
+                  </Button>
+                  <Button onClick={saveEdit}>
+                    {t("planningOrdersNew.dialogs.editLine.save")}
+                  </Button>
                 </HStack>
               </Dialog.Footer>
               <Dialog.CloseTrigger />
@@ -1297,6 +1414,7 @@ function LineaPicker({
   initialServicioId?: string
   initialOpcionId?: string
 }) {
+  const { t } = useTranslation("$dominio")
   const [servicioId, setServicioId] = useState<string>("")
   const [opcionId, setOpcionId] = useState<string>("")
   const [opciones, setOpciones] = useState<any[]>([])
@@ -1357,7 +1475,7 @@ function LineaPicker({
         <VStack align="stretch" gap={1} w="260px" flexShrink={0}>
           {/* Servicio (Searchable) */}
           <SearchableSelect
-            placeholder="— Seleccionar servicio —"
+            placeholder={t("planningOrdersNew.lineaPicker.placeholders.selectService")}
             options={(servicios ?? []).map((s: any) => ({
               id: String(s.id),
               descripcion: s.nombre ?? String(s.id),
@@ -1368,9 +1486,9 @@ function LineaPicker({
           />
 
           {/* Texto informativo del servicio (solo si no hay opción elegida) */}
-          {servicioSeleccionado && !opcionId && servicioRepText(servicioSeleccionado) && (
+          {servicioSeleccionado && !opcionId && servicioRepText(servicioSeleccionado, t) && (
             <Text fontSize="xs" color="fg.muted">
-              {servicioRepText(servicioSeleccionado)}
+              {servicioRepText(servicioSeleccionado, t)}
             </Text>
           )}
 
@@ -1378,7 +1496,7 @@ function LineaPicker({
           {opciones.length > 0 && (
             <>
               <SearchableSelect
-                placeholder="— Seleccionar opción/tramo —"
+                placeholder={t("planningOrdersNew.lineaPicker.placeholders.selectOption")}
                 options={(opciones ?? []).map((o: any) => ({
                   id: String(o.id),
                   descripcion: `${o.descripcion ?? o.nombre ?? o.id}${o?.activo === false ? " · (inactiva)" : ""}`,
@@ -1392,14 +1510,14 @@ function LineaPicker({
 
               {opciones.length > 0 && !opcionId && (
                 <Text fontSize="xs" color="fg.muted">
-                  Selecciona un tramo/opción para poder añadir el servicio.
+                  {t("planningOrdersNew.lineaPicker.hints.selectOptionRequired")}
                 </Text>
               )}
 
               {/* Texto informativo de recurrencia por opción */}
-              {opcionSeleccionada && opcionRepText(opcionSeleccionada) && (
+              {opcionSeleccionada && opcionRepText(opcionSeleccionada, t) && (
                 <Text fontSize="xs" color="fg.muted">
-                  {opcionRepText(opcionSeleccionada)}
+                  {opcionRepText(opcionSeleccionada, t)}
                 </Text>
               )}
             </>
@@ -1407,7 +1525,7 @@ function LineaPicker({
         </VStack>
 
         <Input
-          placeholder="Detalles (m², habitaciones, BTU, etc.)"
+          placeholder={t("planningOrdersNew.lineaPicker.placeholders.details")}
           value={descripcion}
           onChange={(e) => setDescripcion(e.target.value)}
           flex="1"
@@ -1424,7 +1542,7 @@ function LineaPicker({
           value={cantidad}
           onChange={(e) => setCantidad(Number(e.target.value))}
           w="110px"
-          aria-label="Cantidad"
+          aria-label={t("planningOrdersNew.lineaPicker.inputs.quantityAria")}
         />
         <Input
           type="number"
@@ -1433,14 +1551,15 @@ function LineaPicker({
           value={Number.isFinite(precioUnitario) ? precioUnitario : 0}
           onChange={(e) => setPrecioUnitario(parseFloat(e.target.value))}
           w="140px"
-          aria-label="Precio unitario"
-          placeholder="Unitario"
+          aria-label={t("planningOrdersNew.lineaPicker.inputs.unitPriceAria")}
+          placeholder={t("planningOrdersNew.lineaPicker.placeholders.unitPrice")}
         />
       </HStack>
 
       {/* Total + botón */}
       <Text ml="auto" whiteSpace="nowrap">
-        <b>Total:</b> {money(total)}
+        <b>{t("planningOrdersNew.lineaPicker.labels.total")}</b>{" "}
+        {money(total)}
       </Text>
       <Button
         onClick={() => {
@@ -1485,7 +1604,7 @@ function LineaPicker({
         disabled={!servicioId || (opciones.length > 0 && !opcionId)}
         flexShrink={0}
       >
-        Añadir
+        {t("planningOrdersNew.lineaPicker.labels.add")}
       </Button>
     </Flex>
   )

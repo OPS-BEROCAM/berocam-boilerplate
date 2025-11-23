@@ -64,3 +64,6 @@ class Cliente(Base):
         back_populates="cliente",
         cascade="all, delete-orphan"
     )
+    
+    # 🔁 Cuotas de comunidad
+    cuotas = relationship("CuotaComunidad", back_populates="cliente")

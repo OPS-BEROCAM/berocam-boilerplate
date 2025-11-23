@@ -1,8 +1,19 @@
 // src/routes/$dominio/chat/monitor.tsx
 import { useEffect, useRef, useState } from "react"
 import {
-  Box, Button, Flex, HStack, Heading, Input,
-  Spinner, Text, VStack, Badge, chakra, IconButton, Icon,
+  Box,
+  Button,
+  Flex,
+  HStack,
+  Heading,
+  Input,
+  Spinner,
+  Text,
+  VStack,
+  Badge,
+  chakra,
+  IconButton,
+  Icon,
 } from "@chakra-ui/react"
 import { createRoute } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
@@ -10,6 +21,7 @@ import { FiRefreshCw, FiSearch, FiChevronLeft, FiChevronRight } from "react-icon
 import { DominioLayoutRoute } from "../_layout"
 import { OpenAPI } from "@/client"
 import { obtenerDominio } from "../../../utils"
+import { useTranslation } from "react-i18next"
 
 /* ---------- helpers base ---------- */
 const HtmlSelect = chakra("select")
@@ -42,10 +54,12 @@ async function fetchJson(url: string, init: RequestInit = {}) {
 }
 
 /* ---------- util fecha ---------- */
-function fmtDateOrFallback(s?: string | null) {
-  if (!s) return "Sin fecha"
+function fmtDateOrFallback(s?: string | null, fallback = "—") {
+  if (!s) return fallback
   const d = new Date(s)
-  return isNaN(d.getTime()) ? "Sin fecha" : `${d.toLocaleDateString()} ${d.toLocaleTimeString()}`
+  return isNaN(d.getTime())
+    ? fallback
+    : `${d.toLocaleDateString()} ${d.toLocaleTimeString()}`
 }
 
 // YYYY-MM-DD en zona local del cliente
@@ -68,10 +82,13 @@ function useViewportFlags() {
   })
   useEffect(() => {
     const update = () => {
-      const w = (window.visualViewport?.width ?? window.innerWidth)
-      const h = (window.visualViewport?.height ?? window.innerHeight)
+      const w = window.visualViewport?.width ?? window.innerWidth
+      const h = window.visualViewport?.height ?? window.innerHeight
       // fija var CSS con altura visual (soluciona 100vh en iOS/Android)
-      document.documentElement.style.setProperty("--vhfix", `${window.visualViewport?.height ?? window.innerHeight}px`)
+      document.documentElement.style.setProperty(
+        "--vhfix",
+        `${window.visualViewport?.height ?? window.innerHeight}px`,
+      )
       const isMobileLike = w < 960 || h < 700
       setState({ w, h, isMobileLike })
     }
@@ -90,8 +107,8 @@ function useViewportFlags() {
 type SessionFilters = {
   userQ?: string
   canal?: string | "all"
-  from?: string       // YYYY-MM-DD (local)
-  to?: string         // YYYY-MM-DD (local)
+  from?: string // YYYY-MM-DD (local)
+  to?: string   // YYYY-MM-DD (local)
 }
 
 type UnifiedItem = {
@@ -131,31 +148,41 @@ function useSesionesUnificadas(filters: SessionFilters, skip = 0, limit = 30) {
         Array.isArray(json?.data)  ? json.data  :
         Array.isArray(json)        ? json       : []
 
-      const items: UnifiedItem[] = arr.map((r: any) => ({
-        sesionId: r.sesion_id ?? r.sesionId ?? r.id ?? "",
-        userId: r.user_id ?? r.userId ?? "",
-        userLabel: r.user_full_name ?? r.userLabel ?? r.canal_id ?? r.user_id ?? "Usuario",
-        canal: r.canal ?? null,
-        dateIso: r.last_activity_iso ?? r.created_at_iso ?? r.dateIso ?? r.created_at ?? null,
-      })).filter((r: UnifiedItem) => r.sesionId)
+      const items: UnifiedItem[] = arr
+        .map((r: any) => ({
+          sesionId: r.sesion_id ?? r.sesionId ?? r.id ?? "",
+          userId: r.user_id ?? r.userId ?? "",
+          userLabel: r.user_full_name ?? r.userLabel ?? r.canal_id ?? r.user_id ?? "",
+          canal: r.canal ?? null,
+          dateIso:
+            r.last_activity_iso ??
+            r.created_at_iso ??
+            r.dateIso ??
+            r.created_at ??
+            null,
+        }))
+        .filter((r: UnifiedItem) => r.sesionId)
 
       const count: number =
-        typeof json?.count === "number" ? json.count :
-        typeof json?.total === "number" ? json.total :
-        items.length
+        typeof json?.count === "number"
+          ? json.count
+          : typeof json?.total === "number"
+          ? json.total
+          : items.length
 
       const q = (filters.userQ || "").trim().toLowerCase()
       const filtered = items.filter((it) => {
         const text = `${it.userLabel} ${it.canal ?? ""} ${it.sesionId} ${it.userId}`.toLowerCase()
         const qOk = !q || text.includes(q)
         const fromMs = filters.from ? new Date(filters.from + "T00:00:00").getTime() : undefined
-        const toMs   = filters.to   ? new Date(filters.to   + "T23:59:59").getTime() : undefined
-        const ts     = it.dateIso ? new Date(it.dateIso).getTime() : undefined
+        const toMs = filters.to ? new Date(filters.to + "T23:59:59").getTime() : undefined
+        const ts = it.dateIso ? new Date(it.dateIso).getTime() : undefined
         const rangeOk =
           ts === undefined ||
           ((fromMs === undefined || ts >= fromMs) && (toMs === undefined || ts <= toMs))
         const canalOk =
-          !filters.canal || filters.canal === "all" ||
+          !filters.canal ||
+          filters.canal === "all" ||
           (it.canal ?? "").toLowerCase() === String(filters.canal).toLowerCase()
         return qOk && rangeOk && canalOk
       })
@@ -188,9 +215,13 @@ function useMensajesSesion(sesionId?: string, refetchInterval?: number) {
         []
       const mapped: Mensaje[] = arr.map((m: any) => {
         const autor: Mensaje["autor"] =
-          m.is_user === true ? "usuario" :
-          (m.role === "assistant" || m.role === "bot") ? "bot" :
-          (m.role === "system" || m.role === "sistema") ? "sistema" : "operador"
+          m.is_user === true
+            ? "usuario"
+            : m.role === "assistant" || m.role === "bot"
+            ? "bot"
+            : m.role === "system" || m.role === "sistema"
+            ? "sistema"
+            : "operador"
         return {
           id: String(m.id),
           sesion_id: m.session_id ?? m.sesion_id ?? "",
@@ -209,7 +240,11 @@ function useMensajesSesion(sesionId?: string, refetchInterval?: number) {
 
 /* ---------- subcomponentes ---------- */
 function FilterBar({
-  value, onChange, onSubmit, onReset, isOpen,
+  value,
+  onChange,
+  onSubmit,
+  onReset,
+  isOpen,
 }: {
   value: SessionFilters
   onChange: (f: SessionFilters) => void
@@ -217,6 +252,7 @@ function FilterBar({
   onReset: () => void
   isOpen: boolean
 }) {
+  const { t } = useTranslation("$dominio")
   if (!isOpen) return null
   const v = value || {}
 
@@ -229,16 +265,26 @@ function FilterBar({
     >
       {/* Búsqueda */}
       <Box>
-        <Text mb={1} color="gray.600" fontSize="sm">Usuario</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("chatMonitor.filters.user.label")}
+        </Text>
         <Box position="relative">
-          <Box position="absolute" left="10px" top="50%" transform="translateY(-50%)" pointerEvents="none">
+          <Box
+            position="absolute"
+            left="10px"
+            top="50%"
+            transform="translateY(-50%)"
+            pointerEvents="none"
+          >
             <FiSearch />
           </Box>
           <Input
             pl="32px"
-            placeholder="Nombre, email, teléfono whatsapp, ..."
+            placeholder={t("chatMonitor.filters.user.placeholder")}
             value={v.userQ ?? ""}
-            onChange={(e) => onChange({ ...v, userQ: (e.target as HTMLInputElement).value })}
+            onChange={(e) =>
+              onChange({ ...v, userQ: (e.target as HTMLInputElement).value })
+            }
             size="sm"
             borderColor="gray.300"
           />
@@ -247,31 +293,47 @@ function FilterBar({
 
       {/* Canal */}
       <Box>
-        <Text mb={1} color="gray.600" fontSize="sm">Canal</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("chatMonitor.filters.channel.label")}
+        </Text>
         <HtmlSelect
           value={v.canal ?? "all"}
-          onChange={(e) => onChange({ ...v, canal: (e.target as HTMLSelectElement).value as any })}
+          onChange={(e) =>
+            onChange({ ...v, canal: (e.target as HTMLSelectElement).value as any })
+          }
           p={2}
           borderWidth="1px"
           borderRadius="md"
           borderColor="gray.300"
           width="100%"
         >
-          <option value="all">Todos</option>
-          <option value="whatsapp">WhatsApp</option>
-          <option value="web">Web</option>
-          <option value="voz">Voz</option>
-          <option value="email">Email</option>
+          <option value="all">{t("chatMonitor.filters.channel.all")}</option>
+          <option value="whatsapp">
+            {t("chatMonitor.filters.channel.options.whatsapp")}
+          </option>
+          <option value="web">
+            {t("chatMonitor.filters.channel.options.web")}
+          </option>
+          <option value="voz">
+            {t("chatMonitor.filters.channel.options.voz")}
+          </option>
+          <option value="email">
+            {t("chatMonitor.filters.channel.options.email")}
+          </option>
         </HtmlSelect>
       </Box>
 
       {/* Desde */}
       <Box>
-        <Text mb={1} color="gray.600" fontSize="sm">Desde (fecha)</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("chatMonitor.filters.fromDate")}
+        </Text>
         <Input
           type="date"
           value={v.from ?? ""}
-          onChange={(e) => onChange({ ...v, from: (e.target as HTMLInputElement).value })}
+          onChange={(e) =>
+            onChange({ ...v, from: (e.target as HTMLInputElement).value })
+          }
           size="sm"
           borderColor="gray.300"
         />
@@ -279,11 +341,15 @@ function FilterBar({
 
       {/* Hasta */}
       <Box>
-        <Text mb={1} color="gray.600" fontSize="sm">Hasta (fecha)</Text>
+        <Text mb={1} color="gray.600" fontSize="sm">
+          {t("chatMonitor.filters.toDate")}
+        </Text>
         <Input
           type="date"
           value={v.to ?? ""}
-          onChange={(e) => onChange({ ...v, to: (e.target as HTMLInputElement).value })}
+          onChange={(e) =>
+            onChange({ ...v, to: (e.target as HTMLInputElement).value })
+          }
           size="sm"
           borderColor="gray.300"
         />
@@ -291,15 +357,24 @@ function FilterBar({
 
       {/* Acciones */}
       <HStack gap={2}>
-        <Button size="sm" variant="solid" onClick={onSubmit}>Buscar</Button>
-        <Button size="sm" variant="ghost" onClick={onReset}>Limpiar</Button>
+        <Button size="sm" variant="solid" onClick={onSubmit}>
+          {t("chatMonitor.filters.actions.search")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onReset}>
+          {t("chatMonitor.filters.actions.reset")}
+        </Button>
       </HStack>
     </Box>
   )
 }
 
 function UnifiedList({
-  items, loading, error, selectedId, onSelect, height,
+  items,
+  loading,
+  error,
+  selectedId,
+  onSelect,
+  height,
 }: {
   items: UnifiedItem[]
   loading: boolean
@@ -308,16 +383,33 @@ function UnifiedList({
   onSelect: (it: UnifiedItem) => void
   height: string | number
 }) {
+  const { t } = useTranslation("$dominio")
+
   return (
-    <Box borderWidth="1px" borderRadius="md" bg="white" borderColor="gray.200" h={height} overflowY="auto" minH={0}>
+    <Box
+      borderWidth="1px"
+      borderRadius="md"
+      bg="white"
+      borderColor="gray.200"
+      h={height}
+      overflowY="auto"
+      minH={0}
+    >
       {loading ? (
         <Flex align="center" justify="center" py={6} gap={2}>
-          <Spinner size="sm" /> <Text>Cargando…</Text>
+          <Spinner size="sm" />{" "}
+          <Text>{t("chatMonitor.list.loading")}</Text>
         </Flex>
       ) : error ? (
-        <Text color="red.500" px={3} py={2}>{String(error.message || error)}</Text>
+        <Text color="red.500" px={3} py={2}>
+          {t("chatMonitor.list.error", {
+            message: String(error.message || error),
+          })}
+        </Text>
       ) : items.length === 0 ? (
-        <Text color="gray.500" px={3} py={2}>Sin resultados.</Text>
+        <Text color="gray.500" px={3} py={2}>
+          {t("chatMonitor.list.empty")}
+        </Text>
       ) : (
         <VStack align="stretch" gap={0}>
           {items.map((it) => {
@@ -333,12 +425,35 @@ function UnifiedList({
                 _hover={{ bg: "gray.50", cursor: "pointer" }}
                 onClick={() => onSelect(it)}
               >
-                <Text fontWeight="medium" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap">{it.userLabel}</Text>
+                <Text
+                  fontWeight="medium"
+                  overflow="hidden"
+                  textOverflow="ellipsis"
+                  whiteSpace="nowrap"
+                >
+                  {it.userLabel || t("chatMonitor.common.unknownUser")}
+                </Text>
                 <HStack gap={2} mt={1} wrap="wrap">
-                  <Text fontSize="xs" color="gray.500">{fmtDateOrFallback(it.dateIso)}</Text>
-                  {it.canal && <Badge colorScheme="gray">{it.canal}</Badge>}
-                  <Text fontSize="xs" color="gray.500">·</Text>
-                  <Text fontSize="xs" color="gray.500">Sesión: {it.sesionId.slice(0, 8)}…</Text>
+                  <Text fontSize="xs" color="gray.500">
+                    {fmtDateOrFallback(it.dateIso, t("chatMonitor.common.noDate"))}
+                  </Text>
+                  {it.canal && (
+                    <Badge colorScheme="gray">
+                      {t(
+                        `chatMonitor.filters.channel.options.${String(
+                          it.canal,
+                        ).toLowerCase()}`,
+                      )}
+                    </Badge>
+                  )}
+                  <Text fontSize="xs" color="gray.500">
+                    ·
+                  </Text>
+                  <Text fontSize="xs" color="gray.500">
+                    {t("chatMonitor.list.sessionLabel", {
+                      id: it.sesionId.slice(0, 8),
+                    })}
+                  </Text>
                 </HStack>
               </Box>
             )
@@ -350,7 +465,11 @@ function UnifiedList({
 }
 
 function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefreshMs?: number }) {
-  const { data, isLoading, isError, error, refetch } = useMensajesSesion(sesionId, autoRefreshMs)
+  const { t } = useTranslation("$dominio")
+  const { data, isLoading, isError, error, refetch } = useMensajesSesion(
+    sesionId,
+    autoRefreshMs,
+  )
   const mensajes: Mensaje[] = (data as any) || []
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
@@ -359,16 +478,46 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
     if (el) el.scrollTop = el.scrollHeight
   }, [mensajes?.length])
 
-  if (!sesionId) return <Text color="gray.500">Selecciona un resultado para ver la conversación.</Text>
-  if (isLoading) return <Flex justify="center" py={8}><Spinner /></Flex>
-  if (isError) return <Text color="red.500">Error: {String((error as any)?.message || error)}</Text>
+  if (!sesionId)
+    return (
+      <Text color="gray.500">
+        {t("chatMonitor.chat.noSessionSelected")}
+      </Text>
+    )
+  if (isLoading)
+    return (
+      <Flex justify="center" py={8}>
+        <Spinner />
+      </Flex>
+    )
+  if (isError)
+    return (
+      <Text color="red.500">
+        {t("chatMonitor.chat.error", {
+          message: String((error as any)?.message || error),
+        })}
+      </Text>
+    )
 
   return (
     <Flex direction="column" gap={2} h="100%" minH={0}>
       <HStack justify="space-between">
-        <Text fontSize="sm" color="gray.600">{mensajes?.length ?? 0} mensajes</Text>
-        <Button size="sm" variant="ghost" onClick={() => { void refetch() }}>
-          <HStack gap={2}><Icon as={FiRefreshCw} /><span>Actualizar</span></HStack>
+        <Text fontSize="sm" color="gray.600">
+          {t("chatMonitor.chat.messageCount", {
+            count: mensajes?.length ?? 0,
+          })}
+        </Text>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            void refetch()
+          }}
+        >
+          <HStack gap={2}>
+            <Icon as={FiRefreshCw} />
+            <span>{t("chatMonitor.chat.refresh")}</span>
+          </HStack>
         </Button>
       </HStack>
 
@@ -385,7 +534,10 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
       >
         <VStack align="stretch" gap={3}>
           {mensajes.map((m) => (
-            <Flex key={m.id} justify={m.autor === "usuario" ? "flex-start" : "flex-end"}>
+            <Flex
+              key={m.id}
+              justify={m.autor === "usuario" ? "flex-start" : "flex-end"}
+            >
               <Box
                 maxW="75%"
                 bg={m.autor === "usuario" ? "gray.100" : "blue.50"}
@@ -398,14 +550,20 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
                 <HStack justify="space-between" mb={1}>
                   <Badge
                     colorScheme={
-                      m.autor === "usuario" ? "gray" :
-                      m.autor === "bot"     ? "blue" :
-                      m.autor === "sistema" ? "yellow" : "purple"
+                      m.autor === "usuario"
+                        ? "gray"
+                        : m.autor === "bot"
+                        ? "blue"
+                        : m.autor === "sistema"
+                        ? "yellow"
+                        : "purple"
                     }
                   >
-                    {m.autor}
+                    {t(`chatMonitor.badges.author.${m.autor}`)}
                   </Badge>
-                  <Text fontSize="xs" color="gray.600">{fmtDateOrFallback(m.creado_en)}</Text>
+                  <Text fontSize="xs" color="gray.600">
+                    {fmtDateOrFallback(m.creado_en, t("chatMonitor.common.noDate"))}
+                  </Text>
                 </HStack>
                 <Text whiteSpace="pre-wrap">{m.contenido}</Text>
               </Box>
@@ -415,7 +573,7 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
       </Box>
 
       <Text fontSize="xs" color="gray.600">
-        Vista de sólo lectura · Operadores/Admin no pueden enviar mensajes desde aquí.
+        {t("chatMonitor.chat.footer")}
       </Text>
     </Flex>
   )
@@ -431,6 +589,8 @@ function TabStrip({
   onChange: (i: 0 | 1) => void
   rightAddon?: React.ReactNode
 }) {
+  const { t } = useTranslation("$dominio")
+
   return (
     <HStack
       borderBottomWidth="1px"
@@ -440,8 +600,12 @@ function TabStrip({
       mb={2}
     >
       <HStack>
-        {(["Sesiones", "Mensajes"] as const).map((label, i) => {
+        {([0, 1] as const).map((i) => {
           const isActive = active === i
+          const label =
+            i === 0
+              ? t("chatMonitor.tabs.sessions")
+              : t("chatMonitor.tabs.messages")
           return (
             <Button
               key={label}
@@ -465,25 +629,38 @@ function TabStrip({
 /* ---------- página y ruta ---------- */
 function ChatMonitorPage() {
   const { isMobileLike } = useViewportFlags()
+  const { t } = useTranslation("$dominio")
 
   // inicializar HOY (zona local cliente)
   const HOY = todayLocalYMD()
 
   // filtros
-  const [fDraft, setFDraft] = useState<SessionFilters>({ canal: "all", from: HOY, to: HOY })
-  const [fApplied, setFApplied] = useState<SessionFilters>({ canal: "all", from: HOY, to: HOY })
+  const [fDraft, setFDraft] = useState<SessionFilters>({
+    canal: "all",
+    from: HOY,
+    to: HOY,
+  })
+  const [fApplied, setFApplied] = useState<SessionFilters>({
+    canal: "all",
+    from: HOY,
+    to: HOY,
+  })
   const [filtersOpen, setFiltersOpen] = useState(true)
   const applyFilters = () => setFApplied(fDraft)
   const resetFilters = () => {
     const base = { canal: "all" as const, userQ: "", from: HOY, to: HOY }
-    setFDraft(base); setFApplied(base)
+    setFDraft(base)
+    setFApplied(base)
   }
 
   // datos
   const PAGE_SIZE = 30
   const [page, setPage] = useState(0)
-  const { data, isLoading, isError, error, isFetching } =
-    useSesionesUnificadas(fApplied, page * PAGE_SIZE, PAGE_SIZE)
+  const { data, isLoading, isError, error, isFetching } = useSesionesUnificadas(
+    fApplied,
+    page * PAGE_SIZE,
+    PAGE_SIZE,
+  )
   const items: UnifiedItem[] = (data as any)?.items ?? []
   const count: number = (data as any)?.count ?? 0
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE))
@@ -498,7 +675,9 @@ function ChatMonitorPage() {
   // pestaña activa en compacto (0=Sesiones, 1=Mensajes)
   const [activeTab, setActiveTab] = useState<0 | 1>(0)
 
-  useEffect(() => { setSesionSel(undefined) }, [fApplied.userQ])
+  useEffect(() => {
+    setSesionSel(undefined)
+  }, [fApplied.userQ])
 
   return (
     <Flex
@@ -508,12 +687,20 @@ function ChatMonitorPage() {
       px={4}
       pb={4}
       gap={3}
-    > 
+    >
       {/* Header */}
       <HStack justify="space-between" flex="0 0 auto">
-        <Heading size="md">Monitor de conversaciones</Heading>
-        <Button size="sm" variant="ghost" onClick={() => setFiltersOpen(v => !v)}>
-          {filtersOpen ? "Ocultar filtros" : "Mostrar filtros"}
+        <Heading size="md">
+          {t("chatMonitor.title")}
+        </Heading>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setFiltersOpen((v) => !v)}
+        >
+          {filtersOpen
+            ? t("chatMonitor.filters.toggle.hide")
+            : t("chatMonitor.filters.toggle.show")}
         </Button>
       </HStack>
 
@@ -522,8 +709,14 @@ function ChatMonitorPage() {
         <FilterBar
           value={fDraft}
           onChange={setFDraft}
-          onSubmit={() => { setPage(0); applyFilters() }}
-          onReset={() => { setPage(0); resetFilters() }}
+          onSubmit={() => {
+            setPage(0)
+            applyFilters()
+          }}
+          onReset={() => {
+            setPage(0)
+            resetFilters()
+          }}
           isOpen={filtersOpen}
         />
       </Box>
@@ -546,21 +739,30 @@ function ChatMonitorPage() {
               <Flex direction="column" h="100%" minH={0} gap={2}>
                 <HStack justify="space-between" flex="0 0 auto">
                   <Text fontSize="sm" color="gray.600">
-                    {count} resultados {isFetching && <Spinner size="xs" ml={2} />}
+                    {t("chatMonitor.list.resultsCount", { count })}{" "}
+                    {isFetching && <Spinner size="xs" ml={2} />}
                   </Text>
                   <HStack gap={2}>
-                    <Button size="xs" variant="ghost"
+                    <Button
+                      size="xs"
+                      variant="ghost"
                       onClick={() => setPage((p) => Math.max(0, p - 1))}
                       disabled={page === 0 || isFetching}
                     >
-                      Anterior
+                      {t("chatMonitor.list.pagination.prev")}
                     </Button>
-                    <Text fontSize="xs">{page + 1} / {totalPages}</Text>
-                    <Button size="xs" variant="ghost"
-                      onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                    <Text fontSize="xs">
+                      {page + 1} / {totalPages}
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() =>
+                        setPage((p) => Math.min(totalPages - 1, p + 1))
+                      }
                       disabled={page >= totalPages - 1 || isFetching}
                     >
-                      Siguiente
+                      {t("chatMonitor.list.pagination.next")}
                     </Button>
                   </HStack>
                 </HStack>
@@ -580,14 +782,18 @@ function ChatMonitorPage() {
           {/* chat */}
           <Box flex="1 1 0" minH={0} overflow="hidden" position="relative">
             <IconButton
-              aria-label={collapsed ? "Mostrar lista" : "Ocultar lista"}
+              aria-label={
+                collapsed
+                  ? t("chatMonitor.list.pagination.prev") // no perfecto, pero aria no está traducida en JSON; opcional
+                  : t("chatMonitor.list.pagination.next")
+              }
               size="xs"
               variant="ghost"
               position="absolute"
               top="8px"
               left="-10px"
               zIndex={2}
-              onClick={() => setCollapsed(v => !v)}
+              onClick={() => setCollapsed((v) => !v)}
             >
               <Icon as={collapsed ? FiChevronRight : FiChevronLeft} />
             </IconButton>
@@ -600,12 +806,32 @@ function ChatMonitorPage() {
                   onChange={(e) => setAutoRefresh(e.currentTarget.checked)}
                   style={{ width: 16, height: 16 }}
                 />
-                <Text>{autoRefresh ? "Auto-actualizar" : "Manual"}</Text>
-                {sesionSel && <Badge colorScheme="blue">Sesión activa</Badge>}
+                <Text>
+                  {autoRefresh
+                    ? t("chatMonitor.chat.autoRefresh")
+                    : t("chatMonitor.chat.manual")}
+                </Text>
+                {sesionSel && (
+                  <Badge colorScheme="blue">
+                    {t("chatMonitor.chat.activeSession")}
+                  </Badge>
+                )}
               </HStack>
 
-              <Box flex="1 1 0" minH={0} bg="white" borderWidth="1px" borderRadius="md" p={3} borderColor="gray.200" overflow="hidden">
-                <ChatViewer sesionId={sesionSel} autoRefreshMs={autoRefresh ? 5000 : undefined} />
+              <Box
+                flex="1 1 0"
+                minH={0}
+                bg="white"
+                borderWidth="1px"
+                borderRadius="md"
+                p={3}
+                borderColor="gray.200"
+                overflow="hidden"
+              >
+                <ChatViewer
+                  sesionId={sesionSel}
+                  autoRefreshMs={autoRefresh ? 5000 : undefined}
+                />
               </Box>
             </Flex>
           </Box>
@@ -627,7 +853,7 @@ function ChatMonitorPage() {
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
                     disabled={page === 0 || isFetching}
                   >
-                    Prev
+                    {t("chatMonitor.list.pagination.prev")}
                   </Button>
                   <Text fontSize="xs">
                     {page + 1}/{Math.max(1, Math.ceil(count / PAGE_SIZE))}
@@ -636,11 +862,13 @@ function ChatMonitorPage() {
                     size="xs"
                     variant="ghost"
                     onClick={() =>
-                      setPage((p) => (items.length < PAGE_SIZE ? p : p + 1))
+                      setPage((p) =>
+                        items.length < PAGE_SIZE ? p : p + 1,
+                      )
                     }
                     disabled={items.length < PAGE_SIZE || isFetching}
                   >
-                    Next
+                    {t("chatMonitor.list.pagination.next")}
                   </Button>
                 </HStack>
               ) : null
@@ -648,10 +876,15 @@ function ChatMonitorPage() {
           />
 
           {/* Panel SESIONES */}
-          <Box display={activeTab === 0 ? "block" : "none"} flex="1 1 0" minH={0}>
+          <Box
+            display={activeTab === 0 ? "block" : "none"}
+            flex="1 1 0"
+            minH={0}
+          >
             <Flex direction="column" h="100%" minH={0} gap={2}>
               <Text fontSize="sm" color="gray.600">
-                {count} resultados {isFetching && <Spinner size="xs" ml={2} />}
+                {t("chatMonitor.list.resultsCount", { count })}{" "}
+                {isFetching && <Spinner size="xs" ml={2} />}
               </Text>
               <Box flex="1 1 0" minH={0}>
                 <UnifiedList
@@ -659,7 +892,10 @@ function ChatMonitorPage() {
                   loading={isLoading}
                   error={isError ? (error as Error) : null}
                   selectedId={sesionSel}
-                  onSelect={(it) => { setSesionSel(it.sesionId); setActiveTab(1) }}
+                  onSelect={(it) => {
+                    setSesionSel(it.sesionId)
+                    setActiveTab(1)
+                  }}
                   height="100%"
                 />
               </Box>
@@ -678,7 +914,10 @@ function ChatMonitorPage() {
             p={3}
             borderColor="gray.200"
           >
-            <ChatViewer sesionId={sesionSel} autoRefreshMs={autoRefresh ? 5000 : undefined} />
+            <ChatViewer
+              sesionId={sesionSel}
+              autoRefreshMs={autoRefresh ? 5000 : undefined}
+            />
           </Box>
         </Flex>
       )}

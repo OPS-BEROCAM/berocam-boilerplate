@@ -31,6 +31,13 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # 🌐 Idioma preferido de la interfaz (es, en, fr, ...)
+    language: Mapped[str] = mapped_column(
+        String(5),
+        nullable=False,
+        default="es",
+    )
+
     # 🔐 Rol del usuario
     role_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("role.id"), default=None)
     role: Mapped[Optional["Role"]] = relationship(back_populates="users")

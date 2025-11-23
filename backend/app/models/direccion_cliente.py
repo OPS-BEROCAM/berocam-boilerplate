@@ -47,3 +47,6 @@ class DireccionCliente(Base):
 
     # Relación con órdenes de servicio
     ordenes: Mapped[List["OrdenServicio"]] = relationship(back_populates="direccion")
+    
+    # Relación con cuotas de comunidad
+    cuotas = relationship("CuotaComunidad", back_populates="direccion")

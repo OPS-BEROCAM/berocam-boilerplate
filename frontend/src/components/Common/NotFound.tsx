@@ -1,7 +1,10 @@
 import { Button, Center, Flex, Text } from "@chakra-ui/react"
 import { Link } from "@tanstack/react-router"
+import { useTranslation } from "react-i18next"
+
 
 const NotFound = () => {
+  const { t } = useTranslation("common")
   return (
     <>
       <Flex
@@ -20,7 +23,7 @@ const NotFound = () => {
               lineHeight="1"
               mb={4}
             >
-              404 : Página no encontrada
+              404 : {t("error.notFound")}
             </Text>
             <Text fontSize="2xl" fontWeight="bold" mb={2}>
               Oops!
@@ -35,7 +38,7 @@ const NotFound = () => {
           textAlign="center"
           zIndex={1}
         >
-          Opción no disponible.
+          {t("error.notAvailable")}
         </Text>
         <Center zIndex={1}>
           <Link to="/">
@@ -45,7 +48,7 @@ const NotFound = () => {
               mt={4}
               alignSelf="center"
             >
-              Go Back
+              {t("error.goHome")}
             </Button>
           </Link>
         </Center>

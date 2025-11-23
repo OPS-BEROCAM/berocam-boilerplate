@@ -1,0 +1,1589 @@
+{
+  "app": {
+    "title": "Management panel",
+    "loading": "Loading...",
+    "error": "An unexpected error has occurred"
+  },
+  "login": {
+    "emailPlaceholder": "Email address",
+    "emailRequired": "Email is required",
+    "emailInvalid": "Please enter a valid email",
+    "passwordPlaceholder": "Password",
+    "forgotPassword": "Forgot your password?",
+    "loginButton": "Log in",
+    "noAccount": "Don't have an account?",
+    "signupHere": "Sign up here"
+  },
+  "menu": {
+    "dashboard": "Dashboard",
+    "orders": "Orders",
+    "newOrder": "New order",
+    "availability": "Availability",
+    "accesses": "Access control",
+    "fees": "Community fees",
+    "resources": "Resources",
+    "settings": "Zones & Services",
+    "users": "User management",
+    "profile": "My profile",
+    "companySettings": "Company settings"
+  },
+  "menuSection": {
+    "operation": "Operation",
+    "administration": "Administration",
+    "options": "Options"
+  },
+  "profile": {
+    "userSettingsTitle": "User settings",
+    "tabs": {
+      "myProfile": "My personal data",
+      "clientZone": "My accounts",
+      "password": "Change password"
+    },
+    "languageLabel": "Interface language",
+    "languageHelp": "This language will be used for the interface texts.",
+    "languageChanged": "Language updated successfully"
+  },
+  "planningDashboard": {
+    "title": "Planning dashboard",
+    "summaryFor": "Summary for {{date}}",
+    "filters": {
+      "date": "Date",
+      "zone": "Zone",
+      "serviceType": "Service type",
+      "allZones": "All zones",
+      "allServices": "All services"
+    },
+    "buttons": {
+      "createOrder": "Create order",
+      "viewOrders": "View orders",
+      "clearFilters": "Clear filters",
+      "viewOrder": "View order"
+    },
+    "kpi": {
+      "total": "Total",
+      "assignments": "Assignments",
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "done": "Completed",
+      "status": "Status"
+    },
+    "table": {
+      "dayAssignmentsTitle": "Assignments of the day",
+      "columns": {
+        "service": "Service",
+        "zone": "Zone",
+        "time": "Time",
+        "status": "Status",
+        "order": "Order",
+        "actions": "Actions"
+      },
+      "noAssignmentsClosedZoneTitle": "Zone {{zone}} is closed on {{date}}.",
+      "noAssignmentsClosedZoneDescription": "Change the date or select another zone to see assignments.",
+      "noAssignments": "There are no assignments for the selected filters."
+    },
+    "summaryByZone": {
+      "title": "Summary by zone · {{date}}",
+      "noData": "No assignments for the current filters.",
+      "columns": {
+        "zone": "Zone",
+        "total": "Total",
+        "pending": "Pending",
+        "confirmed": "Confirmed",
+        "done": "Completed"
+      }
+    },
+    "status": {
+      "pendiente": "Pending",
+      "confirmado": "Confirmed",
+      "realizado": "Completed"
+    },
+    "validation": {
+      "valido": "Valid",
+      "advertencia": "Warning",
+      "conflicto": "Conflict"
+    }
+  },
+  "helpRequests": {
+    "title": "Help requests",
+    "filters": {
+      "toggle": {
+        "hide": "Hide filters",
+        "show": "Show filters"
+      },
+      "user": {
+        "label": "User",
+        "placeholder": "Name, email, last name or numeric channel_id"
+      },
+      "status": {
+        "label": "Status",
+        "placeholder": "All"
+      },
+      "kind": {
+        "label": "Type",
+        "placeholder": "All"
+      },
+      "from": "From",
+      "to": "To",
+      "actions": {
+        "search": "Search",
+        "reset": "Clear"
+      },
+      "multiSelect": {
+        "placeholder": "Select...",
+        "searchPlaceholder": "Search...",
+        "noResults": "No results",
+        "clear": "Clear",
+        "done": "Done"
+      }
+    },
+    "table": {
+      "columns": {
+        "createdAt": "Creation date",
+        "kind": "Type",
+        "description": "Description",
+        "status": "Status",
+        "comments": "Comments",
+        "actions": "Actions"
+      },
+      "empty": {
+        "title": "No new requests have been registered",
+        "description": "Chatbot activity is under control"
+      }
+    },
+    "status": {
+      "pending": "Pending",
+      "in_progress": "In progress",
+      "closed": "Closed"
+    },
+    "kind": {
+      "user_request": "User request",
+      "bot_issue": "Bot issue",
+      "notification": "Notification"
+    },
+    "common": {
+      "na": "N/A"
+    }
+  },
+  "chatMonitor": {
+    "title": "Conversation monitor",
+    "filters": {
+      "toggle": {
+        "hide": "Hide filters",
+        "show": "Show filters"
+      },
+      "user": {
+        "label": "User",
+        "placeholder": "Name, email, WhatsApp phone, ..."
+      },
+      "channel": {
+        "label": "Channel",
+        "all": "All",
+        "options": {
+          "whatsapp": "WhatsApp",
+          "web": "Web",
+          "voz": "Voice",
+          "email": "Email"
+        }
+      },
+      "fromDate": "From (date)",
+      "toDate": "To (date)",
+      "actions": {
+        "search": "Search",
+        "reset": "Clear"
+      }
+    },
+    "list": {
+      "loading": "Loading…",
+      "error": "Error: {{message}}",
+      "empty": "No results.",
+      "resultsCount": "{{count}} results",
+      "sessionLabel": "Session: {{id}}…",
+      "pagination": {
+        "prev": "Previous",
+        "next": "Next"
+      }
+    },
+    "chat": {
+      "noSessionSelected": "Select a result to view the conversation.",
+      "messageCount": "{{count}} messages",
+      "refresh": "Refresh",
+      "autoRefresh": "Auto-refresh",
+      "manual": "Manual",
+      "activeSession": "Active session",
+      "error": "Error: {{message}}",
+      "footer": "Read-only view · Operators/Admins cannot send messages from here."
+    },
+    "tabs": {
+      "sessions": "Sessions",
+      "messages": "Messages"
+    },
+    "badges": {
+      "author": {
+        "usuario": "User",
+        "bot": "Bot",
+        "sistema": "System",
+        "operador": "Operator"
+      }
+    },
+    "common": {
+      "noDate": "No date",
+      "unknownUser": "Unknown user"
+    }
+  },
+  "planningCalendar": {
+    "title": "Assignments calendar",
+    "restricted": {
+      "title": "Restricted access",
+      "description": "This section is only for users with the operator role."
+    },
+    "filters": {
+      "zone": {
+        "all": "All zones"
+      },
+      "service": {
+        "all": "All services"
+      },
+      "status": {
+        "all": "All statuses",
+        "options": {
+          "pendiente": "Pending",
+          "confirmado": "Confirmed",
+          "realizado": "Completed"
+        }
+      },
+      "clear": "Clear filters",
+      "createOrder": "Create order"
+    },
+    "status": {
+      "pendiente": "Pending",
+      "confirmado": "Confirmed",
+      "realizado": "Completed"
+    },
+    "labels": {
+      "holidayTag": "Holiday",
+      "closedTag": "Closed"
+    },
+    "reasons": {
+      "festivo": "Holiday",
+      "sabado": "Saturday",
+      "domingo": "Sunday",
+      "noSchedule": "Schedule not configured"
+    },
+    "tooltip": {
+      "zone": "Zone",
+      "type": "Type",
+      "time": "Time",
+      "status": "Status"
+    },
+    "overlay": {
+      "zone": "Zone",
+      "status": "Status",
+      "order": "Order",
+      "viewOrder": "View order"
+    },
+    "toasts": {
+      "updateSuccess": "Assignment updated",
+      "updateError": "Error updating assignment",
+      "deleteSuccess": "Assignment deleted",
+      "deleteError": "Error deleting assignment",
+      "blockedNoOrder": "Create/select an order first. Assignments must be linked to an order.",
+      "errors": {
+        "dayClosed": "Day closed in {{zone}}{{reasonSuffix}}",
+        "outOfSchedule": "Outside working hours ({{start}}–{{end}}) for {{zone}}",
+        "loadErrorTitle": "Error loading assignments",
+        "loadErrorDescription": "Please try again later."
+      }
+    },
+    "rbc": {
+      "date": "Date",
+      "time": "Time",
+      "event": "Event",
+      "allDay": "All day",
+      "week": "Week",
+      "workWeek": "Work week",
+      "day": "Day",
+      "month": "Month",
+      "previous": "Previous",
+      "next": "Next",
+      "yesterday": "Yesterday",
+      "tomorrow": "Tomorrow",
+      "today": "Today",
+      "agenda": "Agenda",
+      "noEventsInRange": "No events in this range",
+      "showMore": "+ View more ({{total}})"
+    },
+    "aria": {
+      "edit": "Edit assignment",
+      "delete": "Delete assignment"
+    }
+  },
+  "planningOrdersIndex": {
+    "title": "Orders",
+    "description": "Search, filter and manage orders. From here you can open the detail and request scheduling.",
+    "filters": {
+      "toggle": {
+        "hide": "Hide filters",
+        "show": "Show filters"
+      },
+      "search": {
+        "label": "Search",
+        "placeholder": "Order, billing account or address…"
+      },
+      "fromDate": "From (date)",
+      "toDate": "To (date)",
+      "service": {
+        "label": "Service",
+        "all": "All services"
+      },
+      "status": {
+        "label": "Status",
+        "all": "All",
+        "options": {
+          "pendiente": "Pending",
+          "confirmada": "Confirmed",
+          "cancelada": "Cancelled",
+          "finalizada": "Completed"
+        }
+      },
+      "actions": {
+        "search": "Search",
+        "reset": "Clear"
+      }
+    },
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search…",
+      "noResults": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "actions": {
+      "newOrder": "New order",
+      "refresh": "Refresh"
+    },
+    "error": {
+      "loading": "Error loading orders."
+    },
+    "table": {
+      "columns": {
+        "order": "Order",
+        "billingAccount": "Billing account",
+        "address": "Address",
+        "creationDateTime": "Creation date/time",
+        "services": "Services",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "actions": {
+        "view": "View",
+        "execute": "Execute"
+      },
+      "empty": "No orders."
+    },
+    "status": {
+      "pendiente": "Pending",
+      "confirmada": "Confirmed",
+      "reagendada": "Rescheduled",
+      "cancelada": "Cancelled",
+      "finalizada": "Completed"
+    },
+    "billingAccount": {
+      "person": "Individual",
+      "company": "Company"
+    }
+  },
+  "planningOrdersId": {
+    "notFound": "Order not found",
+    "header": {
+      "billingAccountLabel": "Billing account:",
+      "addressLabel": "Address",
+      "responsibleLabel": "Person in charge"
+    },
+    "status": {
+      "label": "Status",
+      "pendiente": "Pending",
+      "confirmada": "Confirmed",
+      "reagendada": "Rescheduled",
+      "cancelada": "Cancelled",
+      "finalizada": "Completed"
+    },
+    "tabs": {
+      "assignment": "Assignment",
+      "services": "Order services"
+    },
+    "headerActions": {
+      "confirm": "Confirm",
+      "finish": "Finish",
+      "assignResponsible": "Assign responsible",
+      "sendOperatorQr": "Send QR to operator",
+      "cancelOrder": "Cancel"
+    },
+    "assignmentPanel": {
+      "title": "Assignment",
+      "empty": "There is no assignment.",
+      "requestAssignment": "Request assignment",
+      "tags": {
+        "date": "Date",
+        "time": "Time",
+        "duration": "Duration",
+        "durationUnitMinutes": "min",
+        "status": "Status",
+        "validation": "Validation"
+      },
+      "history": {
+        "date": "Date",
+        "time": "Time",
+        "zone": "Zone",
+        "status": "Status",
+        "actions": "Actions",
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "actions": {
+        "editCurrent": "Edit",
+        "deleteCurrent": "Delete",
+        "createAnother": "Create another assignment"
+      }
+    },
+    "servicesPanel": {
+      "title": "Order services",
+      "addService": "Add service",
+      "table": {
+        "service": "Service",
+        "details": "Details",
+        "quantity": "Quantity",
+        "unitPrice": "Unit price",
+        "total": "Total",
+        "actions": "Actions",
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "optionLabelPrefix": "Option",
+      "optionInactiveSuffix": "· (inactive)",
+      "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
+      "quantityAriaLabel": "Quantity",
+      "unitPriceAriaLabel": "Unit price",
+      "unitPricePlaceholder": "Unit price",
+      "totalPrefix": "Total:"
+    },
+    "dialogs": {
+      "addService": {
+        "title": "Add service",
+        "servicePlaceholder": "— Select —",
+        "noActiveServices": "There are no active services",
+        "optionPlaceholder": "— Select option/time slot —",
+        "optionInactiveSuffix": " · (inactive)",
+        "recurrenceText": "Repeats (option): every {{days}} day(s)",
+        "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
+        "quantityAriaLabel": "Quantity",
+        "unitPriceAriaLabel": "Unit price",
+        "unitPricePlaceholder": "Unit price",
+        "totalLabel": "Total:",
+        "cancel": "Cancel",
+        "add": "Add"
+      },
+      "editService": {
+        "title": "Edit service",
+        "optionPlaceholder": "— Select option/time slot —",
+        "recurrenceText": "Repeats (option): every {{days}} day(s)",
+        "detailsPlaceholder": "Details (m², rooms, BTU, etc.)",
+        "unitPricePlaceholder": "Unit price",
+        "totalLabel": "Total:",
+        "cancel": "Cancel",
+        "save": "Save"
+      },
+      "assignResponsible": {
+        "title": "Assign responsible",
+        "noResources": "There are no resources marked as a person. Create one in the Resources module.",
+        "intro": "Select the resource that will be responsible for this order. The order will be updated and the access QR will be sent by WhatsApp to the configured phone.",
+        "placeholder": "— Select responsible —",
+        "whatsAppPhoneLabel": "WhatsApp phone:",
+        "cancel": "Cancel",
+        "saveAndSend": "Save and send WhatsApp"
+      },
+      "sendOperatorQr": {
+        "title": "Send QR to operator",
+        "intro": "Enter the field operator's phone number. A WhatsApp message will be sent with a link so they can show the access QR code to the customer.",
+        "phonePlaceholder": "Operator phone number",
+        "cancel": "Cancel",
+        "send": "Send QR to operator"
+      },
+      "conflict": {
+        "confirmTitle": "Assignment conflict",
+        "finishTitle": "Finish with conflict",
+        "intro": "The selected assignment has conflicts and is not validated.",
+        "fallbackDescription": "Validation returned “conflict” (capacity, overlaps or schedule restrictions).",
+        "hint": "You can cancel to fix the assignment or continue anyway (it will be sent with ?force=true).",
+        "cancel": "Cancel",
+        "confirmAnyway": "Confirm anyway",
+        "finishAnyway": "Finish anyway"
+      }
+    },
+    "toasts": {
+      "serviceAdded": "Service added",
+      "serviceAddError": "Could not add service",
+      "serviceRemoved": "Service removed",
+      "serviceRemoveError": "Could not remove service",
+      "assignmentConfirmed": "Assignment confirmed",
+      "assignmentConfirmError": "Could not confirm assignment",
+      "assignmentResolved": "Assignment completed",
+      "assignmentResolveError": "Could not complete assignment",
+      "qrSent": "QR sent to operator",
+      "qrSendPartialError": "Link generated but WhatsApp sending failed",
+      "qrSendError": "Unexpected error when sending QR to operator",
+      "stateUpdated": "Status updated",
+      "stateUpdateError": "Could not change status",
+      "assignmentDeleted": "Assignment deleted",
+      "assignmentDeleteError": "Could not delete assignment",
+      "lineUpdated": "Line updated",
+      "lineUpdateError": "Could not update line",
+      "responsibleAssignPartialError": "Responsible was assigned but WhatsApp sending failed.",
+      "responsibleAssigned": "Responsible assigned and notified.",
+      "responsibleAssignError": "Unexpected error when assigning responsible"
+    }
+  },
+  "planningOrdersNew": {
+    "title": "New order",
+    "subtitle": "User → Billing account → Address → Services → Agenda.",
+    "tabs": {
+      "user": "User",
+      "billing": "Billing account",
+      "address": "Address",
+      "services": "Services",
+      "agenda": "Agenda"
+    },
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search...",
+      "empty": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "stepUser": {
+      "title": "Select user",
+      "clear": "Clear",
+      "error403": "You do not have permission to list users.",
+      "errorGeneric": "Error loading users."
+    },
+    "stepBilling": {
+      "requiresUser": "Select a user first.",
+      "title": "User billing account",
+      "placeholder": "— Select —",
+      "clear": "Clear",
+      "newBilling": "New billing account…",
+      "emptyText": "This user has no billing accounts associated yet."
+    },
+    "stepAddress": {
+      "requiresClient": "Select a customer first.",
+      "titleSelect": "Select address",
+      "placeholder": "— Select —",
+      "clear": "Clear",
+      "titleCreate": "…or create address",
+      "inputs": {
+        "label": "Label (Home, Office…)",
+        "street": "Street",
+        "number": "No. *",
+        "postalCode": "Postcode",
+        "city": "City",
+        "province": "Province"
+      },
+      "createButton": "Create",
+      "successCreated": "Address created",
+      "errors": {
+        "numberNaN": "Street number must be numeric",
+        "createFailed": "Could not create address"
+      }
+    },
+    "servicesStep": {
+      "title": "Add services",
+      "preloaded": {
+        "titleWithOption": "Service and option preloaded",
+        "titleNoOption": "Service preloaded",
+        "descriptionWithOption": "Review Details, Quantity and Unit price and click Add.",
+        "descriptionNoOption": "The service comes preloaded. If this service has options/tiers, select one before adding.",
+        "understood": "Got it"
+      },
+      "table": {
+        "headers": {
+          "service": "Service",
+          "details": "Details",
+          "quantity": "Quantity",
+          "unitPrice": "Unit price",
+          "total": "Total",
+          "actions": ""
+        },
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "line": {
+        "optionPrefix": "Option:",
+        "noDescription": "—"
+      }
+    },
+    "agendaStep": {
+      "title": "Agenda",
+      "description": "Select zone, base service (for availability), date and time.",
+      "fields": {
+        "zone": "Zone",
+        "baseService": "Base service (for availability)",
+        "date": "Date",
+        "time": "Time"
+      },
+      "selects": {
+        "selectZone": "Select a zone",
+        "selectBaseService": "Select base service",
+        "selectHour": "Select a time"
+      },
+      "baseServiceInfo": {
+        "selectedOptionPrefix": "Selected option:",
+        "durationPrefix": "Duration:",
+        "durationUnitMinutes": "min",
+        "quantityPrefixShort": "Qty:",
+        "optionRepeat": "Repeats (option): every {{days}} day(s)"
+      },
+      "closedDay": {
+        "title": "Non-working day",
+        "description": "{{reason}}. Change the date or select another zone.",
+        "saturdayNotEnabled": "Saturday not enabled in this zone",
+        "sundayNotEnabled": "Sunday not enabled in this zone",
+        "holidayNotEnabled": "Holiday not enabled in this zone"
+      }
+    },
+    "lineaPicker": {
+      "placeholders": {
+        "selectService": "— Select service —",
+        "selectOption": "— Select option/tier —",
+        "details": "Details (m², rooms, BTU, etc.)",
+        "unitPrice": "Unit price"
+      },
+      "hints": {
+        "selectOptionRequired": "Select a tier/option to be able to add the service."
+      },
+      "inputs": {
+        "quantityAria": "Quantity",
+        "unitPriceAria": "Unit price"
+      },
+      "labels": {
+        "total": "Total:",
+        "add": "Add"
+      }
+    },
+    "footer": {
+      "cancel": "Cancel",
+      "createOrder": "Create order"
+    },
+    "toasts": {
+      "orderCreated": "Order created",
+      "orderCreateError": "Could not create order",
+      "assignmentConflict": "Assignment conflict. Change zone/date/time."
+    },
+    "dialogs": {
+      "creatingOrder": {
+        "title": "Creating order…",
+        "descriptionSimple": "Processing creation…",
+        "descriptionWithRecurrence": "Processing creation and setting up recurrences…"
+      },
+      "editLine": {
+        "title": "Edit service",
+        "detailsPlaceholder": "Details",
+        "quantityAria": "Quantity",
+        "unitPricePlaceholder": "Unit price",
+        "unitPriceAria": "Unit price",
+        "totalLabel": "Total:",
+        "cancel": "Cancel",
+        "save": "Save"
+      }
+    },
+    "recurrence": {
+      "serviceBase": "Repeats: every {{days}} day(s)",
+      "serviceWithEnd": "Repeats: every {{days}} day(s) · will expand until {{endDate}}",
+      "option": "Repeats: every {{days}} day(s)"
+    }
+  },
+  "planningAvailability": {
+    "title": "Availability",
+    "subtitle": "Check available times by date and zone (add service type or order as needed).",
+    "calculationHint": {
+      "fromOrderOnly": "Using order duration (longest service + buffer)",
+      "fromOrderAndService": "Using order + service type; the order is prioritized when calculating",
+      "fromServiceOption": "Using the requirements of the service option",
+      "fromService": "Using the duration of the service type"
+    },
+    "order": {
+      "notFound": "Order not found",
+      "associatedTitle": "Associated order #{{id}}",
+      "clientAndAddress": "Customer: {{client}} · Address: {{address}}",
+      "viewOrder": "View order"
+    },
+    "filters": {
+      "zone": "Zone",
+      "serviceType": "Service type",
+      "serviceOption": "Option / tier (if applicable)",
+      "date": "Date",
+      "refresh": "Refresh",
+      "clear": "Clear filters"
+    },
+    "selects": {
+      "zone": "Select a zone",
+      "service": "Select a service",
+      "serviceOption": "— Select option/tier —"
+    },
+    "optionRecurrence": "Repeats (option): every {{days}} day(s)",
+    "zoneClosed": {
+      "title": "Zone {{name}} is closed on {{date}}.",
+      "description": "Change the date or select another zone to see available times."
+    },
+    "legend": {
+      "valid": "Valid",
+      "warning": "Warning"
+    },
+    "dayWarnings": {
+      "title": "Day warnings",
+      "saturdayNotEnabled": "Saturday not enabled",
+      "sundayNotEnabled": "Sunday not enabled",
+      "holidayNotEnabled": "Holiday not enabled"
+    },
+    "stats": {
+      "total": {
+        "label": "Total slots"
+      },
+      "valid": {
+        "label": "Valid",
+        "help": "Available without conflicts"
+      },
+      "warning": {
+        "label": "Warnings",
+        "help": "Review before assigning"
+      }
+    },
+    "emptyStates": {
+      "selectFilters": "Select zone and date, and add service type or order to see availability.",
+      "zoneClosed": "The zone is closed for the selected date.",
+      "noSlots": "There are no available times for the selected filters."
+    },
+    "error": {
+      "title": "Error getting availability",
+      "fallbackMessage": "Please try again later.",
+      "responseNonJson": "Non-JSON response (Content-Type: {{contentType}})",
+      "parseError": "Could not parse availability JSON response"
+    },
+    "slot": {
+      "range": "until {{end}} · {{status}}"
+    },
+    "loadMore": {
+      "label": "Show more ({{count}} more)"
+    },
+    "goToCalendar": "Go to calendar"
+  },
+  "accesos": {
+    "title": "Access management",
+    "description": "Search, filter and manage authorized accesses. From here you can create new requests and view existing accesses.",
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search…",
+      "empty": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "filters": {
+      "search": {
+        "label": "Search",
+        "placeholder": "Name, email, document, license plate, owner…"
+      },
+      "from": "From (date/time)",
+      "to": "To (date/time)",
+      "building": "Building",
+      "status": "Status",
+      "searchButton": "Search",
+      "clearButton": "Clear",
+      "allBuildings": "All buildings",
+      "allStates": "All statuses",
+      "show": "Show filters",
+      "hide": "Hide filters"
+    },
+    "actions": {
+      "newAccess": "New access request",
+      "refresh": "Refresh"
+    },
+    "error": {
+      "loading": "Error loading accesses."
+    },
+    "table": {
+      "headers": {
+        "name": "Name",
+        "building": "Building",
+        "owner": "Owner",
+        "entry": "Entry",
+        "exit": "Exit",
+        "companions": "Companions",
+        "plate": "License plate",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "noData": "No accesses.",
+      "actions": {
+        "view": "View",
+        "cancelAccess": "Cancel access"
+      }
+    },
+    "qr": {
+      "lastAccessTitle": "Last created access – QR",
+      "shareUrlLabel": "QR URL to share:"
+    },
+    "form": {
+      "title": "New access request",
+      "buildingLabel": "Building / facility *",
+      "selectBuildingPlaceholder": "Select building",
+      "addressLabel": "Address *",
+      "selectAddressPlaceholder": "Select address",
+      "ownerLabel": "Owner:",
+      "ownerContactLabel": "Owner email / phone:",
+      "ownerNotice": "The owner will be notified (by email and, if applicable, WhatsApp to the phone) when the access is created.",
+      "authorizedFullNameLabel": "Authorized full name *",
+      "sendToAuthorizedSwitch": "Send directly to the authorized person",
+      "authorizedEmailLabel": "Authorized email",
+      "authorizedContactRequiredSuffix": " * (at least one of the two)",
+      "authorizedPhoneLabel": "Authorized phone",
+      "documentNumberLabel": "Document number",
+      "entryDateTimeLabel": "Entry date/time *",
+      "exitDateTimeLabel": "Exit date/time *",
+      "entryMarginLabel": "Entry margin (min)",
+      "exitMarginLabel": "Exit margin (min)",
+      "companionsLabel": "Number of companions",
+      "vehiclePlateLabel": "Vehicle license plate",
+      "cancelButton": "Cancel",
+      "submitButton": "Create access"
+    },
+    "detail": {
+      "title": "Access details",
+      "fields": {
+        "name": "Name",
+        "document": "Document",
+        "email": "Email",
+        "phone": "Phone",
+        "building": "Building",
+        "address": "Address",
+        "owner": "Owner",
+        "ownerContact": "Owner email / phone",
+        "entry": "Entry",
+        "exit": "Exit",
+        "entryMargin": "Entry margin (min)",
+        "exitMargin": "Exit margin (min)",
+        "companions": "Companions",
+        "plate": "License plate",
+        "status": "Status",
+        "sendToAuthorized": "Send to authorized person",
+        "id": "ID",
+        "qr": "QR"
+      },
+      "noData": "No data.",
+      "closeButton": "Close"
+    },
+    "cancelDialog": {
+      "title": "Cancel access",
+      "questionPrefix": "Are you sure you want to cancel the access for",
+      "questionSuffix": "? This action cannot be undone.",
+      "fallbackName": "this user",
+      "keepButton": "Keep access",
+      "confirmButton": "Yes, cancel access"
+    },
+    "toasts": {
+      "createSuccess": "Access created successfully",
+      "createError": "Could not create access{{error}}",
+      "cancelSuccess": "Access cancelled successfully",
+      "cancelError": "Could not cancel access"
+    },
+    "validation": {
+      "missingRequired": "Required data is missing",
+      "missingAuthorizedContact": "To send directly to the authorized person, provide at least an email or a phone number.",
+      "invalidEmail": "The authorized email format is not valid."
+    }
+  },
+  "cuotas": {
+    "title": "Community fees",
+    "description": "Manage community fees by address and owner. You can see the payment status, the breakdown of items and create new fees.",
+    "searchableSelect": {
+      "placeholder": "— Select —",
+      "searchPlaceholder": "Search…",
+      "empty": "No results",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "filters": {
+      "search": {
+        "label": "Search",
+        "placeholder": "Owner, email, phone, address…"
+      },
+      "year": "Year",
+      "month": "Month",
+      "address": "Address",
+      "paymentStatus": "Payment status",
+      "searchButton": "Search",
+      "clearButton": "Clear",
+      "allAddresses": "All addresses",
+      "allStates": "All statuses",
+      "show": "Show filters",
+      "hide": "Hide filters"
+    },
+    "actions": {
+      "newQuota": "New fee",
+      "refresh": "Refresh"
+    },
+    "error": {
+      "loading": "Error loading fees."
+    },
+    "table": {
+      "headers": {
+        "address": "Address",
+        "owner": "Owner",
+        "period": "Period",
+        "totalAmount": "Total amount",
+        "status": "Status",
+        "paymentType": "Payment type",
+        "actions": "Actions"
+      },
+      "noData": "No fees.",
+      "actions": {
+        "view": "View",
+        "paid": "Paid",
+        "markPaid": "Mark as paid"
+      }
+    },
+    "form": {
+      "title": "New community fee",
+      "addressLabel": "Address *",
+      "selectAddressPlaceholder": "Select address",
+      "ownerLabel": "Owner:",
+      "ownerContactLabel": "Contact:",
+      "yearLabel": "Year *",
+      "monthLabel": "Month *",
+      "dueDateLabel": "Due date",
+      "paymentStatusLabel": "Payment status",
+      "selectStatusPlaceholder": "Select status",
+      "paymentTypeLabel": "Payment type",
+      "selectPaymentTypePlaceholder": "Select payment type",
+      "notesLabel": "Notes",
+      "linesTitle": "Fee items *",
+      "addLineButton": "Add line",
+      "noLines": "No lines. Add at least one.",
+      "line": {
+        "conceptLabel": "Concept *",
+        "descriptionLabel": "Description",
+        "amountLabel": "Amount *",
+        "removeButton": "Remove"
+      },
+      "totalEstimatedLabel": "Estimated total:",
+      "cancelButton": "Cancel",
+      "submitButton": "Create fee"
+    },
+    "detail": {
+      "title": "Fee details",
+      "fields": {
+        "address": "Address",
+        "owner": "Owner",
+        "period": "Period",
+        "dueDate": "Due date",
+        "paymentStatus": "Payment status",
+        "paymentType": "Payment type",
+        "paymentDate": "Payment date",
+        "totalAmount": "Total amount",
+        "notes": "Notes",
+        "createdAt": "Created at",
+        "updatedAt": "Last updated",
+        "lines": "Items"
+      },
+      "lines": {
+        "headers": {
+          "concept": "Concept",
+          "description": "Description",
+          "amount": "Amount"
+        },
+        "empty": "No items registered."
+      },
+      "noData": "No data.",
+      "closeButton": "Close"
+    },
+    "markPaidDialog": {
+      "title": "Mark fee as paid",
+      "questionPrefix": "Are you sure you want to mark the fee for",
+      "questionSuffix": " as paid?",
+      "cancelButton": "No, go back",
+      "confirmButton": "Yes, mark as paid"
+    },
+    "toasts": {
+      "createSuccess": "Fee created successfully",
+      "createErrorDefault": "Could not create fee",
+      "markPaidSuccess": "Fee marked as paid",
+      "markPaidError": "Could not mark as paid"
+    },
+    "validation": {
+      "missingAddress": "You must select an address",
+      "missingOwner": "The owner of the address could not be determined",
+      "missingPeriod": "Year and month are required",
+      "missingLines": "You must add at least one fee item"
+    }
+  },
+  "planningResources": {
+    "title": "Resources",
+    "common": {
+      "selectPlaceholder": "— Select —",
+      "days": {
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      },
+      "daysShort": {
+        "monday": "M",
+        "tuesday": "T",
+        "wednesday": "W",
+        "thursday": "T",
+        "friday": "F",
+        "saturday": "S",
+        "sunday": "S"
+      }
+    },
+    "filters": {
+      "searchPlaceholder": "Name or type…",
+      "allZones": "All zones",
+      "allTypes": "All types",
+      "clearButton": "Clear filters"
+    },
+    "actions": {
+      "newResource": "New resource",
+      "viewTable": "Table",
+      "viewCalendar": "Calendar"
+    },
+    "table": {
+      "headers": {
+        "name": "Name",
+        "type": "Type",
+        "personPhone": "Person / Phone",
+        "zone": "Zone",
+        "periodAvailability": "Period / Availability",
+        "company": "Company"
+      },
+      "badgePerson": "Person",
+      "noPhone": "No phone",
+      "noFiltered": "No resources for the applied filters.",
+      "aria": {
+        "edit": "Edit",
+        "delete": "Delete"
+      }
+    },
+    "modal": {
+      "titleNew": "New resource",
+      "titleEdit": "Edit resource",
+      "fields": {
+        "name": "Name",
+        "resourceType": "Resource type",
+        "resourceTypePlaceholder": "technician / vehicle / equipment...",
+        "zone": "Zone",
+        "isPersonLabel": "Is a person?",
+        "isPersonHelp": "Check if this resource is a person (technician / manager)",
+        "phoneLabel": "Phone (WhatsApp)",
+        "periodStart": "Period start",
+        "periodEnd": "Period end"
+      },
+      "weeklyAvailability": {
+        "title": "Weekly availability",
+        "startLabel": "Start",
+        "endLabel": "End"
+      },
+      "buttons": {
+        "cancel": "Cancel",
+        "save": "Save",
+        "create": "Create"
+      },
+      "validation": {
+        "requiredFields": "Fill in the required fields",
+        "periodRequired": "Specify the full period",
+        "invalidRange": "Start date cannot be after end date",
+        "phoneRequired": "Enter a phone number for the responsible person",
+        "phoneInvalid": "Invalid phone number",
+        "missingHours": "Fill in hours on {{day}}",
+        "invalidDayRange": "Invalid range on {{day}}"
+      }
+    },
+    "availability": {
+      "loading": "Loading availability…",
+      "noConfigured": "No availability configured"
+    },
+    "toasts": {
+      "createSuccess": "Resource created",
+      "createError": "Could not create resource",
+      "createAvailabilityError": "Resource created, but availability could not be saved",
+      "updateSuccess": "Resource updated",
+      "updateError": "Could not update resource",
+      "updateAvailabilityError": "Updated, but availability could not be saved",
+      "deleteSuccess": "Resource deleted",
+      "deleteError": "Could not delete resource"
+    },
+    "calendar": {
+      "nav": {
+        "prevAria": "Previous month",
+        "nextAria": "Next month"
+      },
+      "messages": {
+        "date": "Date",
+        "time": "Time",
+        "event": "Event",
+        "allDay": "All day",
+        "week": "Week",
+        "work_week": "Work week",
+        "day": "Day",
+        "month": "Month",
+        "previous": "Previous",
+        "next": "Next",
+        "yesterday": "Yesterday",
+        "tomorrow": "Tomorrow",
+        "today": "Today",
+        "agenda": "Agenda",
+        "noEventsInRange": "No events in this range",
+        "showMore": "+ Show more ({{count}})"
+      },
+      "tooltip": {
+        "type": "Type",
+        "zone": "Zone"
+      }
+    }
+  },
+  "planningSettings": {
+    "title": "Settings · Working hours by zone, Service types & Requirements",
+    "tabs": {
+      "zones": "Working hours by zone",
+      "services": "Service types and requirements"
+    },
+    "common": {
+      "states": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "optionActive": "Active",
+        "optionInactive": "Inactive"
+      },
+      "buttons": {
+        "cancel": "Cancel",
+        "save": "Save",
+        "create": "Create",
+        "delete": "Delete",
+        "close": "Close",
+        "new": "New",
+        "newZone": "New zone",
+        "newService": "New service",
+        "newOption": "New option",
+        "addRequirement": "Add req.",
+        "manageHolidays": "Manage"
+      },
+      "confirm": {
+        "genericTitle": "Confirm action",
+        "genericMessage": "Are you sure you want to continue?"
+      },
+      "labels": {
+        "order": "Order",
+        "dateStart": "Start date",
+        "dateEnd": "End date"
+      }
+    },
+    "zones": {
+      "panel": {
+        "title": "Geographic zones & working hours",
+        "buttonNew": "New zone",
+        "tableHeaders": {
+          "name": "Name",
+          "description": "Description",
+          "workingDay": "Working hours",
+          "holidays": "Holidays",
+          "actions": "Actions"
+        },
+        "workingDaySummary": {
+          "weekdayPrefix": "Mon–Fri",
+          "saturdayPrefix": "Sat",
+          "sundayPrefix": "Sun",
+          "holidayPrefix": "Holiday",
+          "closed": "closed"
+        },
+        "empty": "No zones yet. Create the first one to define its working hours."
+      },
+      "modal": {
+        "titleNew": "New zone",
+        "titleEdit": "Edit zone",
+        "fields": {
+          "name": "Name",
+          "description": "Description (optional)",
+          "descriptionPlaceholder": "Zone details, internal notes, etc.",
+          "workingStart": "Working day start",
+          "workingEnd": "Working day end",
+          "saturdayTitle": "Saturday",
+          "sundayTitle": "Sunday",
+          "holidayTitle": "Holiday",
+          "enabled": "Enabled",
+          "start": "Start",
+          "end": "End"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "validation": {
+          "startBeforeEnd": "Start time must be earlier than end time"
+        },
+        "toasts": {
+          "createSuccess": "Zone created",
+          "createError": "Could not create zone",
+          "updateSuccess": "Zone updated",
+          "updateError": "Could not update zone",
+          "deleteSuccess": "Zone deleted",
+          "deleteError": "Could not delete zone"
+        },
+        "confirmDelete": {
+          "title": "Delete zone",
+          "message": "Are you sure you want to delete the zone \"{{name}}\"? Its holidays will also be deleted.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      },
+      "holidays": {
+        "listModal": {
+          "titlePrefix": "Holidays · {{zoneName}}",
+          "buttonNew": "New holiday",
+          "tableHeaders": {
+            "rule": "Date / Rule",
+            "description": "Description",
+            "actions": "Actions"
+          },
+          "empty": "No holidays defined for this zone.",
+          "closeButton": "Close"
+        },
+        "modal": {
+          "titleNew": "New holiday",
+          "titleEdit": "Edit holiday",
+          "fields": {
+            "recurrentAnnual": "Annual recurring",
+            "date": "Date",
+            "day": "Day",
+            "month": "Month",
+            "description": "Description (optional)",
+            "descriptionPlaceholder": "E.g.: Region holiday"
+          },
+          "buttons": {
+            "cancel": "Cancel",
+            "save": "Save",
+            "create": "Create"
+          },
+          "toasts": {
+            "createSuccess": "Holiday created",
+            "updateSuccess": "Holiday updated",
+            "saveError": "Could not save holiday",
+            "deleteSuccess": "Holiday deleted",
+            "deleteError": "Could not delete holiday"
+          }
+        },
+        "summaryCell": {
+          "noneUpcoming": "—",
+          "manageButton": "Manage",
+          "annualSuffix": "· yearly"
+        }
+      }
+    },
+    "services": {
+      "panel": {
+        "title": "Service types",
+        "buttonNew": "New",
+        "empty": "No services yet. Create the first one.",
+        "badges": {
+          "active": "Active",
+          "inactive": "Inactive",
+          "orderPrefix": "#"
+        },
+        "fields": {
+          "datesLabel": "Dates",
+          "restrictionsLabel": "Restrictions",
+          "conditionsLabel": "Conditions"
+        }
+      },
+      "modal": {
+        "titleNew": "New service",
+        "titleEdit": "Edit service",
+        "fields": {
+          "name": "Name",
+          "description": "Description",
+          "coverageRestrictions": "Coverage restrictions",
+          "specialConditions": "Special conditions",
+          "order": "Order",
+          "dateStart": "Start date",
+          "dateEnd": "End date",
+          "active": "Active"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "toasts": {
+          "createSuccess": "Service created",
+          "createError": "Could not create service",
+          "updateSuccess": "Service updated",
+          "updateError": "Could not update service",
+          "deleteSuccess": "Service deleted",
+          "deleteError": "Could not delete service"
+        },
+        "confirmDelete": {
+          "title": "Delete service",
+          "message": "Are you sure you want to delete the service \"{{name}}\"? This action cannot be undone.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      }
+    },
+    "options": {
+      "panel": {
+        "title": "Options",
+        "titleWithService": "Options · {{serviceName}}",
+        "buttonNew": "New option",
+        "empty": "No options yet. Create the first one.",
+        "badges": {
+          "active": "Active",
+          "inactive": "Inactive",
+          "orderPrefix": "#"
+        },
+        "labels": {
+          "priceRule": "Price rule",
+          "noPriceRule": "—",
+          "repeatEvery": "Repeats every {{days}} day(s)"
+        },
+        "mobile": {
+          "tabTypes": "Types",
+          "tabOptions": "Options",
+          "tabRequirements": "Requirements",
+          "selectService": "Select a service.",
+          "selectOption": "Select an option."
+        }
+      },
+      "modal": {
+        "titleNew": "New option",
+        "titleEdit": "Edit option",
+        "fields": {
+          "description": "Description",
+          "descriptionPlaceholder": "Morning / Slot 1 / Express...",
+          "priceRule": "Price rule",
+          "priceRulePlaceholder": "E.g.: \"€10/m² if > 50 m²\"",
+          "repeatEvery": "Repeat every (days)",
+          "repeatEveryPlaceholder": "(empty = no repetition)",
+          "order": "Order",
+          "active": "Active"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "toasts": {
+          "createSuccess": "Option created",
+          "updateSuccess": "Option updated",
+          "saveError": "Could not save option",
+          "deleteSuccess": "Option deleted",
+          "deleteError": "Could not delete option"
+        },
+        "confirmDelete": {
+          "title": "Delete option",
+          "message": "Are you sure you want to delete the option \"{{description}}\"? This action cannot be undone.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      }
+    },
+    "requirements": {
+      "panel": {
+        "title": "Requirements",
+        "titleWithOption": "Requirements · {{optionDescription}}",
+        "buttonAdd": "Add req.",
+        "tableHeaders": {
+          "resourceType": "Resource type",
+          "quantity": "Quantity",
+          "duration": "Duration (min)",
+          "buffer": "Buffer (min)",
+          "actions": "Actions"
+        },
+        "summary": {
+          "totalEstimated": "Estimated total duration",
+          "minutesSuffix": "min."
+        }
+      },
+      "modal": {
+        "titleNew": "New requirement",
+        "titleEdit": "Edit requirement",
+        "fields": {
+          "resourceType": "Resource type",
+          "loadingTypes": "Loading types...",
+          "selectTypePlaceholder": "Select a type",
+          "noResourceTypes": "No resource types defined yet.",
+          "quantity": "Quantity",
+          "duration": "Duration (min)",
+          "buffer": "Buffer (min)"
+        },
+        "buttons": {
+          "cancel": "Cancel",
+          "save": "Save",
+          "create": "Create"
+        },
+        "toasts": {
+          "createSuccess": "Requirement created",
+          "updateSuccess": "Requirement updated",
+          "saveError": "Could not save requirement",
+          "deleteSuccess": "Requirement deleted",
+          "deleteError": "Could not delete requirement"
+        },
+        "confirmDelete": {
+          "title": "Delete requirement",
+          "message": "Are you sure you want to delete the requirement \"{{resourceType}}\"? This action cannot be undone.",
+          "confirmText": "Delete",
+          "cancelText": "Cancel"
+        }
+      }
+    }
+  },
+  "dashboard": {
+    "greeting": "Hi, {{name}} 👋🏼",
+    "welcomeBack": "Welcome back!",
+    "fallbackName": "user"
+  },
+  "empresaSettings": {
+    "title": "Company administration",
+    "tabs": {
+      "general": "General",
+      "technical": "Technical",
+      "prompts": "Prompts",
+      "language": "Language"
+    },
+    "language": {
+      "defaultLabel": "Company default language",
+      "helper": "This language will be used as the company default (for example, for new users or communications).",
+      "success": "Company language updated successfully.",
+      "error": "Could not update the company's default language."
+    }
+  },
+  "promptBlocks": {
+    "title": "Prompt management",
+    "filters": {
+      "kind": "Kind",
+      "all": "All",
+      "locale": "Locale",
+      "localePlaceholder": "es-DO, es, en-US...",
+      "onlyActive": "Only active",
+      "clear": "Clear"
+    },
+    "kind": {
+      "system_core": "System Core",
+      "style": "Style",
+      "tactical": "Tactical",
+      "service_catalog": "Service catalog",
+      "tools_catalog": "Tools catalog",
+      "system_extra": "System extra"
+    },
+    "empty": {
+      "title": "No blocks configured",
+      "description": "Create a new block to start customizing your prompts."
+    },
+    "table": {
+      "headers": {
+        "kind": "Kind",
+        "locale": "Locale",
+        "version": "Version",
+        "versionName": "Version name",
+        "active": "Active",
+        "updatedAt": "Updated",
+        "actions": "Actions"
+      },
+      "active": "Active",
+      "inactive": "Inactive",
+      "na": "N/A"
+    }
+  },
+  "planningNewAssignment": {
+    "restrictedTitle": "Restricted access",
+    "restrictedMessage": "This section is only available for users with the operator role.",
+    "backToHome": "Back to home",
+    "errors": {
+      "mustSelectOrderFirst": "Create or select an order first before assigning."
+    }
+  },
+  "planningAssignmentModal": {
+    "selectHour": "Select a time",
+    "closedZoneOption": "Zone closed on the selected date",
+    "selectService": "Select a service",
+    "selectZone": "Select a zone",
+    "unlistedOptionLabel": "Assigned option (not listed / inactive)",
+    "inactiveServiceSuffix": " (inactive)",
+    "optionInactiveSuffix": " · (inactive)",
+    "hourWithWarningLabel": "{{hour}} (warning)",
+    "hourCurrentLabel": "{{hour}} (current)",
+    "serviceRepeat": {
+      "base": "Repeats every {{days}} day(s)",
+      "withEnd": "Repeats every {{days}} day(s) · will be expanded until {{endDate}}"
+    },
+    "recurringHelp": {
+      "oneYear": "This service will automatically repeat every {{days}} days, at most until {{endDate}} (1-year horizon).",
+      "withCatalogEnd": "This service will automatically repeat every {{days}} days, at most until {{endDate}} (and never beyond the service end date: {{catalogEndDate}})."
+    },
+    "optionRepeat": "Repeats (option): every {{days}} day(s)",
+    "fields": {
+      "zone": "Zone",
+      "serviceType": "Service type",
+      "serviceTypeWithHint": "Service type (optional if rescheduling)",
+      "optionTramo": "Option / slot (if applicable)",
+      "optionTramoPlaceholder": "— Select option/slot —",
+      "date": "Date",
+      "time": "Time",
+      "duration": "Duration (min)",
+      "confirmationStatus": "Confirmation status"
+    },
+    "validation": {
+      "dateRequired": "Date is required",
+      "durationRequired": "Duration is required",
+      "durationMin": "Minimum 15 minutes",
+      "selectHour": "Select a time"
+    },
+    "confirmationStatus": {
+      "pending": "pending",
+      "confirmed": "confirmed",
+      "completed": "completed"
+    },
+    "forceAssignmentLabel": "Force assignment (allow warnings/conflicts)",
+    "title": {
+      "edit": "Edit assignment",
+      "new": "New assignment"
+    },
+    "orderTag": "Order #{{id}}",
+    "description": {
+      "edit": "Edit the assignment details.",
+      "new": "Fill in the information to create a new assignment."
+    },
+    "orderRequired": "This assignment must be linked to an order. Open this dialog from the order details.",
+    "zoneClosed": {
+      "title": "Zone {{zoneName}} is closed on {{date}}.",
+      "subtitle": "Change the date or select another zone to see available times."
+    },
+    "buttons": {
+      "cancel": "Cancel",
+      "saveChanges": "Save changes",
+      "create": "Create"
+    },
+    "savingDialog": {
+      "titleEdit": "Saving changes…",
+      "titleNew": "Creating assignment…",
+      "processingWithRecurrent": "Processing and generating recurrences…",
+      "processing": "Processing…"
+    },
+    "toasts": {
+      "createdWithRepetitions": "Assignment created. Recurrences generated automatically according to the service configuration.",
+      "created": "Assignment created.",
+      "createError": "Error creating assignment.",
+      "updated": "Assignment updated.",
+      "updateError": "Error updating assignment."
+    }
+  }
+}

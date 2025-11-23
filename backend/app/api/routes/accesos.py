@@ -27,10 +27,13 @@ from app import crud
 
 router = APIRouter(prefix="/accesos", tags=["accesos"])
 
-ANSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
-CTRL_RE = re.compile(r'[\x00-\x1F\x7F]')
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+CTRL_RE = re.compile(r"[\x00-\x1F\x7F]")
+
+
 def _clean_blob(s: str) -> str:
     return CTRL_RE.sub("", ANSI_RE.sub("", s or "")).strip()
+
 
 @router.get("/", response_model=List[AccesoRead])
 def buscar_accesos(
@@ -73,7 +76,7 @@ def crear_acceso(
     empresa: Empresa = Depends(get_empresa_actual),
     user: User = Depends(get_current_user),
 ):
-    # normalizar teléfono si viene
+    # normalizar teléfono si viene (autorizado)
     telefono = acceso_in.telefono
     if telefono:
         try:
@@ -81,8 +84,27 @@ def crear_acceso(
         except PhoneNumberError:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=[{"loc": ["body", "telefono"], "msg": "PHONE_INVALID", "type": "value_error.phone"}],
+                detail=[
+                    {
+                        "loc": ["body", "telefono"],
+                        "msg": "PHONE_INVALID",
+                        "type": "value_error.phone",
+                    }
+                ],
             )
+
+    # si se quiere enviar directamente al autorizado, obligar a email o teléfono
+    if acceso_in.enviar_autorizado and not acceso_in.email and not acceso_in.telefono:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=[
+                {
+                    "loc": ["body", "enviar_autorizado"],
+                    "msg": "Debe indicarse email y/o teléfono para enviar al autorizado.",
+                    "type": "value_error",
+                }
+            ],
+        )
 
     acceso = crud.crud_acceso.create(
         db,
@@ -131,10 +153,150 @@ def crear_acceso(
         f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n\n"
     )
 
+    # link público al QR para WhatsApp (autorizado y/o cliente); se genera lazy
+    qr_public_link: Optional[str] = None
+
+    def ensure_qr_public_link() -> Optional[str]:
+        nonlocal qr_public_link
+        if qr_public_link is not None:
+            return qr_public_link
+
+        try:
+            uploadable = StarletteUploadFile(
+                filename=f"qr-acceso-{acceso.id}.png",
+                file=BytesIO(qr_png),
+            )
+            blob_name = upload_file(
+                file=uploadable,
+                empresa_id=str(empresa.id),
+                is_logo=False,
+                blob_name=f"{acceso.id}.png",
+                is_public=True,
+                content_type="image/png",
+            )
+            safe_blob = _clean_blob(blob_name)
+            if safe_blob != blob_name:
+                logger.warning("[ACCESOS] blob_name saneado: in=%r out=%r", blob_name, safe_blob)
+
+            qr_public_link = (
+                f"{settings.AZURE_STORAGE_CONECTION}"
+                f"{settings.AZURE_STORAGE_PUBLIC_CONTAINER}/{safe_blob}"
+            )
+        except Exception as e:
+            logger.error("[ACCESOS] Error generando link público del QR: %s", e)
+            qr_public_link = None
+
+        return qr_public_link
+
+    # enviar email (y whatsapp) al cliente asociado a la dirección (si tiene email/teléfono)
+    try:
+        cliente_email: Optional[str] = None
+        cliente_nombre: str = ""
+        cliente_telefono: Optional[str] = None
+
+        # acceso.direccion -> DireccionCliente; direccion.cliente -> Cliente
+        if acceso.direccion and acceso.direccion.cliente:
+            cliente = acceso.direccion.cliente
+            cliente_email = getattr(cliente, "email", None)
+            cliente_telefono = getattr(cliente, "telefono", None)
+            cliente_nombre = (
+                getattr(cliente, "nombre", None)
+                or getattr(cliente, "razon_social", None)
+                or ""
+            )
+
+        # EMAIL AL CLIENTE
+        if cliente_email:
+            html_cliente = f"""
+            <p>Hola {cliente_nombre or ''},</p>
+
+            <p>Se ha creado una nueva gestión de acceso asociada a una de sus direcciones.</p>
+
+            <p><strong>Resumen del acceso:</strong></p>
+            <ul>
+              <li><strong>Edificio:</strong> {edificio_label}</li>
+              <li><strong>Visitante:</strong> {acceso.nombre_completo}</li>
+              <li><strong>Documento:</strong> {acceso.numero_documento or '-'}</li>
+              <li><strong>Teléfono visitante:</strong> {acceso.telefono or '-'}</li>
+              <li><strong>Email visitante:</strong> {acceso.email or '-'}</li>
+              <li><strong>Entrada prevista:</strong> {acceso.fecha_hora_entrada.isoformat()}</li>
+              <li><strong>Salida prevista:</strong> {acceso.fecha_hora_salida.isoformat()}</li>
+              <li><strong>Acompañantes:</strong> {acceso.num_acompanantes}</li>
+              <li><strong>Matrícula vehículo:</strong> {acceso.matricula_vehiculo or '-'}</li>
+            </ul>
+
+            <p><strong>QR de acceso:</strong></p>
+            <p>
+              <img src="cid:{qr_cid}" alt="QR de acceso" width="220" height="220" />
+            </p>
+
+            <p>Este correo es informativo para que tenga constancia del acceso gestionado.</p>
+            """
+
+            send_email(
+                email_to=cliente_email,
+                subject=f"Nueva gestión de acceso en {edificio_label}",
+                html_content=html_cliente,
+                inline_images=[
+                    {
+                        "cid": qr_cid,
+                        "filename": f"qr-acceso-{acceso.id}.png",
+                        "content_type": "image/png",
+                        "data": qr_png,
+                    }
+                ],
+            )
+
+        # WHATSAPP AL CLIENTE (si tiene teléfono)
+        if cliente_telefono:
+            try:
+                # si el teléfono del cliente no está normalizado, intentamos normalizarlo
+                try:
+                    cliente_telefono_envio = normalize_phone_for_storage(
+                        cliente_telefono, default_region="DO"
+                    )
+                except PhoneNumberError:
+                    logger.warning(
+                        "[ACCESOS] Teléfono de cliente inválido para WhatsApp: %r",
+                        cliente_telefono,
+                    )
+                    cliente_telefono_envio = None
+
+                if cliente_telefono_envio:
+                    qr_link = ensure_qr_public_link()
+                    if qr_link:
+                        send_access_qr_whatsapp(
+                            empresa=empresa,
+                            to=cliente_telefono_envio,
+                            message=resumen,
+                            image_link=qr_link,
+                            template_params={
+                                "edificio": edificio_label,
+                                "nombre": acceso.nombre_completo,
+                                "documento": acceso.numero_documento or "-",
+                                "telefono": acceso.telefono or "-",
+                                "email": acceso.email or "-",
+                                "entrada": acceso.fecha_hora_entrada.isoformat(),
+                                "salida": acceso.fecha_hora_salida.isoformat(),
+                                "acompanantes": str(acceso.num_acompanantes or 0),
+                                "matricula": acceso.matricula_vehiculo or "-",
+                            },
+                        )
+            except Exception as e:
+                # no rompemos el flujo si falla el whatsapp al cliente
+                logger.error("[ACCESOS] Error enviando WhatsApp al cliente: %s", e)
+
+    except Exception as e:
+        # No romper la creación del acceso si el email/whatsapp al cliente falla
+        logger.warning(
+            "[ACCESOS] Error en notificación al cliente de la dirección: %r",
+            e,
+        )
+
     # siempre se lo mostramos al operador (devuelto en la respuesta)
     # opcionalmente enviamos al autorizado
     if acceso.enviar_autorizado:
-        # email
+        # email al autorizado
         if acceso.email:
             html = f"""
             <p><strong>Acceso autorizado:</strong></p>
@@ -169,54 +331,30 @@ def crear_acceso(
                 ],
             )
 
-        # whatsapp
+        # whatsapp al autorizado
         if acceso.telefono:
             try:
-                # subir QR al storage del tenant y usar link público ---
-                # 1) Empaquetar bytes como UploadFile
-                uploadable = StarletteUploadFile(
-                    filename=f"qr-acceso-{acceso.id}.png",
-                    file=BytesIO(qr_png),
-                )
-                # 2) Subir (namespace por tenant); devuelve blob_name como 'tenants/<empresa_id>/.../qr.png'
-                blob_name = upload_file(
-                    file=uploadable,
-                    empresa_id=str(empresa.id),
-                    is_logo=False,
-                    blob_name=f"{acceso.id}.png",
-                    is_public=True,
-                    content_type= "image/png"
-                )
-                safe_blob = _clean_blob(blob_name)
-                if safe_blob != blob_name:
-                    logger.warning("[ACCESOS] blob_name saneado: in=%r out=%r", blob_name, safe_blob)
-
-                # 3) Construir link público al proxy /media/file
-                #    Usa el dominio del tenant en la ruta pública (importante que BACKEND_URL sea accesible desde internet)
-                #dominio = getattr(empresa, "dominio", None) or getattr(empresa, "slug", None) or "default"
-                qr_public_link =  f"{settings.AZURE_STORAGE_CONECTION}{settings.AZURE_STORAGE_PUBLIC_CONTAINER}/{safe_blob}"
-                #qr_public_link = f"{settings.BACKEND_URL}/api/v1/{dominio}/media/file/{quote(safe_blob, safe='')}"
-
-                # 4) Enviar por WhatsApp con plantilla (header imagen por link) o fallback imagen/link
-                send_access_qr_whatsapp(
-                    empresa=empresa,
-                    to=acceso.telefono,
-                    message=resumen,
-                    image_link=qr_public_link,   # <-- clave: link público, no bytes
-                    template_params={
-                        "edificio": edificio_label,
-                        "nombre": acceso.nombre_completo,
-                        "documento": acceso.numero_documento or "-",
-                        "telefono": acceso.telefono or "-",
-                        "email": acceso.email or "-",
-                        "entrada": acceso.fecha_hora_entrada.isoformat(),
-                        "salida": acceso.fecha_hora_salida.isoformat(),
-                        "acompanantes": str(acceso.num_acompanantes or 0),
-                        "matricula": acceso.matricula_vehiculo or "-",
-                    },
-                )
+                qr_link = ensure_qr_public_link()
+                if qr_link:
+                    send_access_qr_whatsapp(
+                        empresa=empresa,
+                        to=acceso.telefono,
+                        message=resumen,
+                        image_link=qr_link,  # <-- link público al QR
+                        template_params={
+                            "edificio": edificio_label,
+                            "nombre": acceso.nombre_completo,
+                            "documento": acceso.numero_documento or "-",
+                            "telefono": acceso.telefono or "-",
+                            "email": acceso.email or "-",
+                            "entrada": acceso.fecha_hora_entrada.isoformat(),
+                            "salida": acceso.fecha_hora_salida.isoformat(),
+                            "acompanantes": str(acceso.num_acompanantes or 0),
+                            "matricula": acceso.matricula_vehiculo or "-",
+                        },
+                    )
             except Exception as e:
-                logger.error("Error creación whatsapp%s",e)
+                logger.error("Error creación whatsapp%s", e)
                 # no rompemos la creación del acceso por un fallo externo
                 pass
 

@@ -10,6 +10,7 @@ export type UserCreate = {
     apellido_1?: (string | null);
     apellido_2?: (string | null);
     telefono_contacto?: (string | null);
+    language?: string;
     password: string;
 };
 

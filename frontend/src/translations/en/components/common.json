@@ -1,0 +1,45 @@
+{
+  "sections": {
+    "operation": "Operations",
+    "administration": "Administration",
+    "options": "Options"
+  },
+  "items": {
+    "agent": "AI Agent",
+    "dashboard": "Dashboard",
+    "helpRequests": "Help requests",
+    "chatMonitor": "Chat monitor",
+    "calendar": "Calendar",
+    "orders": "Orders",
+    "newOrder": "New order",
+    "availability": "Availability",
+    "accesses": "Accesses",
+    "fees": "Fees",
+    "resources": "Resources",
+    "zonesSettings": "Zones & services",
+    "users": "User management",
+    "profile": "My profile",
+    "companySettings": "Company settings"
+  },
+  "buttons": {
+    "menu": "Menu",
+    "logout": "Log out"
+  },
+  "labels": {
+    "session": "Session: {{email}}"
+  },
+  "aria": {
+    "sidebarNav": "Sidebar menu",
+    "openMenu": "Open menu"
+  },
+  "tooltips": {
+    "expandMenu": "Expand menu",
+    "collapseMenu": "Collapse menu",
+    "logout": "Log out"
+  },
+  "error":{
+    "notFound": "Page not found",
+    "notAvailable": "Option not available",
+    "goHome": "Go to home"
+  }
+}

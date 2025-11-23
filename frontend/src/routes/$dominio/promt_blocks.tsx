@@ -14,6 +14,7 @@ import {
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createRoute } from "@tanstack/react-router"
+import { useTranslation } from "react-i18next"
 
 import {
   PromptBlocksService,
@@ -68,6 +69,8 @@ type PBFilters = {
 }
 
 function PromptBlocksPage() {
+  const { t } = useTranslation("$dominio")
+
   const [filters, setFilters] = useState<PBFilters>({
     kind: "",
     agent: "",
@@ -185,7 +188,7 @@ function PromptBlocksPage() {
     >
       <Flex direction="column" gap={3} h="full" minH={0}>
         <Heading size="lg" pt={2}>
-          Administración de prompts
+          {t("promptBlocks.title")}
         </Heading>
 
         {/* Filtros */}
@@ -307,7 +310,7 @@ function PromptBlocksPage() {
                   })
                 }
               >
-                Limpiar
+                {t("promptBlocks.filters.clear")}
               </Button>
             </HStack>
           </Flex>
@@ -332,7 +335,9 @@ function PromptBlocksPage() {
             <EmptyState.Root>
               <EmptyState.Content>
                 <VStack textAlign="center">
-                  <EmptyState.Title>Sin bloques configurados</EmptyState.Title>
+                  <EmptyState.Title>
+                    {t("promptBlocks.empty.title")}
+                  </EmptyState.Title>
                   <EmptyState.Description>
                     Crea un nuevo bloque para empezar a personalizar los prompts.
                   </EmptyState.Description>

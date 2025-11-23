@@ -37,6 +37,7 @@ import { PromptBlocksService } from "@/client"
 import type { ApiError } from "@/client/core/ApiError"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
+import { useTranslation } from "react-i18next"
 
 // ------------------------------------------------------------
 // 🔥 Props ampliadas para permitir control externo 🔥
@@ -77,6 +78,7 @@ const EditPromptBlock = ({
   onExternalClose,
   hideTrigger = false,
 }: EditPromptBlockProps) => {
+  const { t } = useTranslation("promptBlocks")
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
 
@@ -150,10 +152,10 @@ const EditPromptBlock = ({
     mutationFn: (payload: PromptBlockNewVersionRequest) =>
       PromptBlocksService.promptBlocksCreateNewVersionFromPrompt(
         block.id,
-        payload
+        payload,
       ),
     onSuccess: () => {
-      showSuccessToast("Nueva versión creada correctamente.")
+      showSuccessToast(t("promptBlocks.edit.toast.newVersion"))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -320,10 +322,12 @@ const EditPromptBlock = ({
                   >
                     <Textarea
                       {...register("content", {
-                        required: "El contenido del prompt es obligatorio",
+                        required: t(
+                          "promptBlocks.edit.validations.contentRequired",
+                        ),
                         validate: (v) =>
                           (v?.trim()?.length ?? 0) > 0 ||
-                          "El contenido no puede estar vacío",
+                          t("promptBlocks.edit.validations.contentEmpty"),
                       })}
                       w="100%"
                       minH="45vh"
@@ -348,7 +352,7 @@ const EditPromptBlock = ({
                 isControlled ? onExternalClose?.() : setOpenInternal(false)
               }
             >
-              Cancelar
+              {t("promptBlocks.edit.buttons.cancel")}
             </Button>
 
             <Button
@@ -361,7 +365,7 @@ const EditPromptBlock = ({
                 handleSaveAsNewVersion()
               }}
             >
-              Guardar como nueva versión
+              {t("promptBlocks.edit.buttons.saveAsNewVersion")}
             </Button>
 
             <Button
@@ -371,7 +375,7 @@ const EditPromptBlock = ({
               disabled={!canSave || updateMutation.isPending}
               loading={isSubmitting || updateMutation.isPending}
             >
-              Guardar cambios
+              {t("promptBlocks.edit.buttons.saveChanges")}
             </Button>
           </DialogFooter>
 

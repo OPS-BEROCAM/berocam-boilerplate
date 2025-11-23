@@ -1,0 +1,255 @@
+# app/crud/crud_cuota.py
+from __future__ import annotations
+
+from typing import List, Optional
+from uuid import UUID
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+from sqlalchemy import or_
+
+from app.models.cuota import (
+    CuotaComunidad,
+    CuotaComunidadLinea,
+    EstadoCuota,
+    TipoPagoCuota,
+)
+from app.models.cliente import Cliente
+from app.models.direccion_cliente import DireccionCliente
+from app.schemas.cuota import CuotaCreate, CuotaUpdate
+
+
+class CRUDCuota:
+    """
+    CRUD para cuotas de comunidad.
+    Maneja también la creación/actualización de las líneas
+    y el cálculo del importe_total.
+    """
+
+    # ===== Helpers internos =====
+
+    def _recalcular_importe_total(self, cuota: CuotaComunidad) -> None:
+        total = Decimal("0.00")
+        for linea in cuota.lineas or []:
+            if linea.importe is not None:
+                total += Decimal(str(linea.importe))
+        cuota.importe_total = total
+
+    # ===== Métodos públicos =====
+
+    def get(
+        self,
+        db: Session,
+        cuota_id: UUID,
+        empresa_id: UUID,
+    ) -> Optional[CuotaComunidad]:
+        return (
+            db.query(CuotaComunidad)
+            .filter(
+                CuotaComunidad.id == cuota_id,
+                CuotaComunidad.empresa_id == empresa_id,
+            )
+            .first()
+        )
+
+    def create(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        obj_in: CuotaCreate,
+    ) -> CuotaComunidad:
+        """
+        Crea una cuota de comunidad con sus líneas.
+        - Calcula importe_total como suma de las líneas.
+        """
+        # Construimos objeto CuotaComunidad
+        cuota = CuotaComunidad(
+            empresa_id=empresa_id,
+            direccion_id=obj_in.direccion_id,
+            cliente_id=obj_in.cliente_id,
+            anio=obj_in.anio,
+            mes=obj_in.mes,
+            fecha_vencimiento=obj_in.fecha_vencimiento,
+            estado_pago=obj_in.estado_pago,
+            tipo_pago=obj_in.tipo_pago,
+            notas=obj_in.notas,
+        )
+
+        # Añadimos líneas
+        lineas_db: List[CuotaComunidadLinea] = []
+        for idx, linea_in in enumerate(obj_in.lineas or []):
+            linea = CuotaComunidadLinea(
+                concepto=linea_in.concepto,
+                descripcion=linea_in.descripcion,
+                importe=linea_in.importe,
+                orden=idx,
+            )
+            lineas_db.append(linea)
+
+        cuota.lineas = lineas_db
+
+        # Calculamos importe_total
+        self._recalcular_importe_total(cuota)
+
+        db.add(cuota)
+        db.commit()
+        db.refresh(cuota)
+        return cuota
+
+    def update(
+        self,
+        db: Session,
+        *,
+        cuota: CuotaComunidad,
+        obj_in: CuotaUpdate,
+    ) -> CuotaComunidad:
+        """
+        Actualiza una cuota:
+        - puede cambiar dirección, cliente, periodo, estado, tipo de pago, notas...
+        - si se envían nuevas líneas, sustituye las existentes.
+        - recalcula importe_total cuando cambian las líneas.
+        """
+        data = obj_in.model_dump(exclude_unset=True)
+
+        # Campos simples
+        for field in [
+            "direccion_id",
+            "cliente_id",
+            "anio",
+            "mes",
+            "fecha_vencimiento",
+            "estado_pago",
+            "tipo_pago",
+            "fecha_pago",
+            "notas",
+        ]:
+            if field in data:
+                setattr(cuota, field, data[field])
+
+        # Líneas: si 'lineas' viene en el update, reemplazamos
+        if "lineas" in data and data["lineas"] is not None:
+            nuevas_lineas = []
+            for idx, linea_in in enumerate(data["lineas"] or []):
+                l = CuotaComunidadLinea(
+                    concepto=linea_in.concepto,
+                    descripcion=linea_in.descripcion,
+                    importe=linea_in.importe,
+                    orden=idx,
+                )
+                nuevas_lineas.append(l)
+            # reemplazamos la colección
+            cuota.lineas.clear()
+            cuota.lineas.extend(nuevas_lineas)
+
+        # Recalcular total si hay líneas
+        self._recalcular_importe_total(cuota)
+
+        db.add(cuota)
+        db.commit()
+        db.refresh(cuota)
+        return cuota
+
+    def marcar_pagada(
+        self,
+        db: Session,
+        *,
+        cuota: CuotaComunidad,
+        fecha_pago,
+        tipo_pago: Optional[TipoPagoCuota] = None,
+    ) -> CuotaComunidad:
+        """
+        Helper para marcar una cuota como pagada.
+        """
+        cuota.estado_pago = EstadoCuota.pagada
+        cuota.fecha_pago = fecha_pago
+        if tipo_pago is not None:
+            cuota.tipo_pago = tipo_pago
+
+        db.add(cuota)
+        db.commit()
+        db.refresh(cuota)
+        return cuota
+
+    def search(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        direccion_id: Optional[UUID] = None,
+        cliente_id: Optional[UUID] = None,
+        anio: Optional[int] = None,
+        mes: Optional[int] = None,
+        estado_pago: Optional[EstadoCuota] = None,
+        q: Optional[str] = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> List[CuotaComunidad]:
+        """
+        Búsqueda de cuotas con varios filtros:
+        - empresa (obligatorio)
+        - dirección
+        - cliente
+        - año / mes
+        - estado de pago
+        - q: texto libre que busca en propietario y dirección
+        """
+        query = (
+            db.query(CuotaComunidad)
+            .filter(CuotaComunidad.empresa_id == empresa_id)
+        )
+
+        if direccion_id:
+            query = query.filter(CuotaComunidad.direccion_id == direccion_id)
+
+        if cliente_id:
+            query = query.filter(CuotaComunidad.cliente_id == cliente_id)
+
+        if anio:
+            query = query.filter(CuotaComunidad.anio == anio)
+
+        if mes:
+            query = query.filter(CuotaComunidad.mes == mes)
+
+        if estado_pago:
+            query = query.filter(CuotaComunidad.estado_pago == estado_pago)
+
+        if q:
+            q_clean = q.strip()
+            if q_clean:
+                pattern = f"%{q_clean}%"
+                # join con cliente y dirección para buscar por propietario/dirección
+                query = (
+                    query.join(Cliente, CuotaComunidad.cliente)
+                         .join(DireccionCliente, CuotaComunidad.direccion)
+                         .filter(
+                             or_(
+                                 Cliente.nombre.ilike(pattern),
+                                 Cliente.apellido_1.ilike(pattern),
+                                 Cliente.apellido_2.ilike(pattern),
+                                 Cliente.email.ilike(pattern),
+                                 Cliente.telefono.ilike(pattern),
+                                 DireccionCliente.calle.ilike(pattern),
+                                 DireccionCliente.etiqueta.ilike(pattern),
+                                 DireccionCliente.referencia.ilike(pattern),
+                                 DireccionCliente.poblacion.ilike(pattern),
+                                 DireccionCliente.provincia.ilike(pattern),
+                             )
+                         )
+                )
+
+        query = query.order_by(
+            CuotaComunidad.anio.desc(),
+            CuotaComunidad.mes.desc(),
+            CuotaComunidad.created_at.desc(),
+        )
+
+        if offset:
+            query = query.offset(offset)
+        if limit:
+            query = query.limit(limit)
+
+        return query.all()
+
+
+crud_cuota = CRUDCuota()

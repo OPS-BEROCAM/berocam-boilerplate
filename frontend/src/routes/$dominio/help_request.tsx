@@ -19,6 +19,7 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { createRoute, useNavigate } from "@tanstack/react-router"
 import { z } from "zod"
+import { useTranslation } from "react-i18next"
 
 import { HelpRequestsService } from "@/client"
 import { HelpRequestActionMenu } from "@/components/Common/HelpRequestActionMenu"
@@ -38,20 +39,6 @@ import { FiChevronDown, FiSearch } from "react-icons/fi"
 const itemsSearchSchema = z.object({
   page: z.number().catch(1),
 })
-
-/* Traducciones visuales */
-const KIND_LABELS: Record<string, string> = {
-  user_request: "Solicitud de usuario",
-  bot_issue: "Incidencia del bot",
-  notification: "Notificación",
-}
-const STATUS_LABELS: Record<string, string> = {
-  pending: "Pendiente",
-  in_progress: "En curso",
-  closed: "Cerrada",
-}
-const tKind = (k?: string | null) => (k ? (KIND_LABELS[k] ?? k) : "N/A")
-const tStatus = (s?: string | null) => (s ? (STATUS_LABELS[s] ?? s) : "N/A")
 
 /* Helpers */
 const PER_PAGE = 5
@@ -154,22 +141,18 @@ function getHRQueryOptions({
   }
 }
 
-/* Opciones */
-const STATUS_OPTIONS = [
-  { id: "pending", descripcion: "Pendiente" },
-  { id: "in_progress", descripcion: "En curso" },
-  { id: "closed", descripcion: "Cerrada" },
-]
-const KIND_OPTIONS = [
-  { id: "user_request", descripcion: "Solicitud de usuario" },
-  { id: "bot_issue", descripcion: "Incidencia del bot" },
-  { id: "notification", descripcion: "Notificación" },
-]
+/* IDs de opciones (descripciones vienen del i18n) */
+const STATUS_IDS = ["pending", "in_progress", "closed"] as const
+const KIND_IDS = ["user_request", "bot_issue", "notification"] as const
 
 /* Multi-select buscable y compacto */
 function MultiSelectFilter({
   label,
   placeholder,
+  searchPlaceholder,
+  noResultsLabel,
+  clearLabel,
+  doneLabel,
   options,
   value,
   onChange,
@@ -177,6 +160,10 @@ function MultiSelectFilter({
 }: {
   label: string
   placeholder?: string
+  searchPlaceholder?: string
+  noResultsLabel?: string
+  clearLabel?: string
+  doneLabel?: string
   options: { id: string; descripcion: string }[]
   value: string[]
   onChange: (vals: string[]) => void
@@ -264,7 +251,7 @@ function MultiSelectFilter({
                 <Icon as={FiSearch} />
                 <Input
                   size="sm"
-                  placeholder="Buscar..."
+                  placeholder={searchPlaceholder}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -273,7 +260,7 @@ function MultiSelectFilter({
               <Box maxH="240px" overflowY="auto" pr={1}>
                 {filtered.length === 0 ? (
                   <Text color="gray.500" fontSize="sm">
-                    Sin resultados
+                    {noResultsLabel}
                   </Text>
                 ) : (
                   filtered.map((opt) => (
@@ -291,11 +278,11 @@ function MultiSelectFilter({
 
               <HStack mt={3} justify="space-between">
                 <Button size="xs" variant="ghost" onClick={() => onChange([])}>
-                  Limpiar
+                  {clearLabel}
                 </Button>
                 <Popover.CloseTrigger asChild>
                   <Button size="xs" variant="subtle">
-                    Hecho
+                    {doneLabel}
                   </Button>
                 </Popover.CloseTrigger>
               </HStack>
@@ -322,6 +309,23 @@ function FilterBar({
   isOpen: boolean
 }) {
   const v = value || {}
+  const { t } = useTranslation("$dominio")
+
+  const statusOptions = STATUS_IDS.map((id) => ({
+    id,
+    descripcion: t(`helpRequests.status.${id}`),
+  }))
+  const kindOptions = KIND_IDS.map((id) => ({
+    id,
+    descripcion: t(`helpRequests.kind.${id}`),
+  }))
+
+  const multiSelectCommon = {
+    searchPlaceholder: t("helpRequests.filters.multiSelect.searchPlaceholder"),
+    noResultsLabel: t("helpRequests.filters.multiSelect.noResults"),
+    clearLabel: t("helpRequests.filters.multiSelect.clear"),
+    doneLabel: t("helpRequests.filters.multiSelect.done"),
+  }
 
   return (
     <Collapsible.Root open={isOpen}>
@@ -336,10 +340,10 @@ function FilterBar({
           <HStack align="end" gap={2} whiteSpace="nowrap" w="max-content">
             <Box minW="300px" whiteSpace="normal">
               <Text mb={1} color="gray.600" fontSize="sm">
-                Usuario
+                {t("helpRequests.filters.user.label")}
               </Text>
               <Input
-                placeholder="Nombre, email, apellidos o canal_id numérico"
+                placeholder={t("helpRequests.filters.user.placeholder")}
                 value={v.userQ ?? ""}
                 onChange={(e) =>
                   onChange({ ...v, userQ: (e.target as HTMLInputElement).value })
@@ -350,31 +354,35 @@ function FilterBar({
             </Box>
 
             <MultiSelectFilter
-              label="Estados"
-              placeholder="Todos"
-              options={STATUS_OPTIONS}
+              label={t("helpRequests.filters.status.label")}
+              placeholder={t("helpRequests.filters.status.placeholder")}
+              options={statusOptions}
               value={v.statuses ?? []}
               onChange={(vals) => onChange({ ...v, statuses: vals as any })}
               minW="180px"
+              {...multiSelectCommon}
             />
 
             <MultiSelectFilter
-              label="Tipo"
-              placeholder="Todos"
-              options={KIND_OPTIONS}
+              label={t("helpRequests.filters.kind.label")}
+              placeholder={t("helpRequests.filters.kind.placeholder")}
+              options={kindOptions}
               value={v.kinds ?? []}
               onChange={(vals) => onChange({ ...v, kinds: vals as any })}
               minW="180px"
+              {...multiSelectCommon}
             />
 
             <Box minW="140px" whiteSpace="normal">
               <Text mb={1} color="gray.600" fontSize="sm">
-                Desde
+                {t("helpRequests.filters.from")}
               </Text>
               <Input
                 type="date"
                 value={v.from ?? ""}
-                onChange={(e) => onChange({ ...v, from: (e.target as HTMLInputElement).value })}
+                onChange={(e) =>
+                  onChange({ ...v, from: (e.target as HTMLInputElement).value })
+                }
                 size="sm"
                 borderColor="gray.300"
               />
@@ -382,12 +390,14 @@ function FilterBar({
 
             <Box minW="140px" whiteSpace="normal">
               <Text mb={1} color="gray.600" fontSize="sm">
-                Hasta
+                {t("helpRequests.filters.to")}
               </Text>
               <Input
                 type="date"
                 value={v.to ?? ""}
-                onChange={(e) => onChange({ ...v, to: (e.target as HTMLInputElement).value })}
+                onChange={(e) =>
+                  onChange({ ...v, to: (e.target as HTMLInputElement).value })
+                }
                 size="sm"
                 borderColor="gray.300"
               />
@@ -395,10 +405,10 @@ function FilterBar({
 
             <HStack gap={2} align="center" justify="flex-end">
               <Button size="sm" variant="solid" onClick={onSubmit}>
-                Buscar
+                {t("helpRequests.filters.actions.search")}
               </Button>
               <Button size="sm" variant="ghost" onClick={onReset}>
-                Limpiar
+                {t("helpRequests.filters.actions.reset")}
               </Button>
             </HStack>
           </HStack>
@@ -414,10 +424,10 @@ function FilterBar({
           >
             <Box>
               <Text mb={1} color="gray.600" fontSize="sm">
-                Usuario
+                {t("helpRequests.filters.user.label")}
               </Text>
               <Input
-                placeholder="Nombre, email, apellidos o canal_id numérico"
+                placeholder={t("helpRequests.filters.user.placeholder")}
                 value={v.userQ ?? ""}
                 onChange={(e) =>
                   onChange({ ...v, userQ: (e.target as HTMLInputElement).value })
@@ -428,31 +438,35 @@ function FilterBar({
             </Box>
 
             <MultiSelectFilter
-              label="Estados"
-              placeholder="Todos"
-              options={STATUS_OPTIONS}
+              label={t("helpRequests.filters.status.label")}
+              placeholder={t("helpRequests.filters.status.placeholder")}
+              options={statusOptions}
               value={v.statuses ?? []}
               onChange={(vals) => onChange({ ...v, statuses: vals as any })}
               minW="unset"
+              {...multiSelectCommon}
             />
 
             <MultiSelectFilter
-              label="Tipo"
-              placeholder="Todos"
-              options={KIND_OPTIONS}
+              label={t("helpRequests.filters.kind.label")}
+              placeholder={t("helpRequests.filters.kind.placeholder")}
+              options={kindOptions}
               value={v.kinds ?? []}
               onChange={(vals) => onChange({ ...v, kinds: vals as any })}
               minW="unset"
+              {...multiSelectCommon}
             />
 
             <Box>
               <Text mb={1} color="gray.600" fontSize="sm">
-                Desde
+                {t("helpRequests.filters.from")}
               </Text>
               <Input
                 type="date"
                 value={v.from ?? ""}
-                onChange={(e) => onChange({ ...v, from: (e.target as HTMLInputElement).value })}
+                onChange={(e) =>
+                  onChange({ ...v, from: (e.target as HTMLInputElement).value })
+                }
                 size="sm"
                 borderColor="gray.300"
               />
@@ -460,12 +474,14 @@ function FilterBar({
 
             <Box>
               <Text mb={1} color="gray.600" fontSize="sm">
-                Hasta
+                {t("helpRequests.filters.to")}
               </Text>
               <Input
                 type="date"
                 value={v.to ?? ""}
-                onChange={(e) => onChange({ ...v, to: (e.target as HTMLInputElement).value })}
+                onChange={(e) =>
+                  onChange({ ...v, to: (e.target as HTMLInputElement).value })
+                }
                 size="sm"
                 borderColor="gray.300"
               />
@@ -473,10 +489,10 @@ function FilterBar({
 
             <HStack gap={3} align="center" justify="flex-start">
               <Button size="sm" variant="solid" onClick={onSubmit}>
-                Buscar
+                {t("helpRequests.filters.actions.search")}
               </Button>
               <Button size="sm" variant="ghost" onClick={onReset}>
-                Limpiar
+                {t("helpRequests.filters.actions.reset")}
               </Button>
             </HStack>
           </Box>
@@ -491,6 +507,7 @@ function FilterBar({
 /* Tabla + paginación */
 function ItemsTable() {
   const HOY = useMemo(() => todayLocalYMD(), [])
+  const { t } = useTranslation("$dominio")
 
   const [fDraft, setFDraft] = useState<SessionFilters>({
     userQ: "",
@@ -534,6 +551,11 @@ function ItemsTable() {
   const items = data?.data ?? []
   const count = data?.count ?? 0
 
+  const tKind = (k?: string | null) =>
+    k ? t(`helpRequests.kind.${k}`, k) : t("helpRequests.common.na")
+  const tStatus = (s?: string | null) =>
+    s ? t(`helpRequests.status.${s}`, s) : t("helpRequests.common.na")
+
   if (isLoading) return <PendingItems />
 
   return (
@@ -549,7 +571,9 @@ function ItemsTable() {
           textDecoration="underline"
           onClick={() => setFiltersOpen((s) => !s)}
         >
-          {filtersOpen ? "▼ Ocultar filtros" : "► Mostrar filtros"}
+          {filtersOpen
+            ? `▼ ${t("helpRequests.filters.toggle.hide")}`
+            : `► ${t("helpRequests.filters.toggle.show")}`}
         </Button>
       </HStack>
 
@@ -579,8 +603,12 @@ function ItemsTable() {
           <EmptyState.Root>
             <EmptyState.Content>
               <VStack textAlign="center">
-                <EmptyState.Title>No se han registrado nuevas solicitudes</EmptyState.Title>
-                <EmptyState.Description>La actividad del chatbot está controlada</EmptyState.Description>
+                <EmptyState.Title>
+                  {t("helpRequests.table.empty.title")}
+                </EmptyState.Title>
+                <EmptyState.Description>
+                  {t("helpRequests.table.empty.description")}
+                </EmptyState.Description>
               </VStack>
             </EmptyState.Content>
           </EmptyState.Root>
@@ -593,12 +621,24 @@ function ItemsTable() {
             >
               <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                 <Table.Row>
-                  <Table.ColumnHeader>Fecha de Creación</Table.ColumnHeader>
-                  <Table.ColumnHeader>Tipo</Table.ColumnHeader>
-                  <Table.ColumnHeader>Descripción</Table.ColumnHeader>
-                  <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                  <Table.ColumnHeader>Comentarios</Table.ColumnHeader>
-                  <Table.ColumnHeader>Acciones</Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("helpRequests.table.columns.createdAt")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("helpRequests.table.columns.kind")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("helpRequests.table.columns.description")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("helpRequests.table.columns.status")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("helpRequests.table.columns.comments")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("helpRequests.table.columns.actions")}
+                  </Table.ColumnHeader>
                 </Table.Row>
               </Table.Header>
 
@@ -616,7 +656,7 @@ function ItemsTable() {
                       whiteSpace="normal"
                       wordBreak="break-word"
                     >
-                      {item.summary || "N/A"}
+                      {item.summary || t("helpRequests.common.na")}
                     </Table.Cell>
                     <Table.Cell
                       color={!item.status ? "gray" : "inherit"}
@@ -630,7 +670,7 @@ function ItemsTable() {
                       whiteSpace="normal"
                       wordBreak="break-word"
                     >
-                      {item.comments || "N/A"}
+                      {item.comments || t("helpRequests.common.na")}
                     </Table.Cell>
                     <Table.Cell>
                       <HelpRequestActionMenu item={item} />
@@ -674,11 +714,12 @@ function ItemsTable() {
 
 /* Página */
 function HelpRequest() {
+  const { t } = useTranslation("$dominio")
   return (
     <Container maxW="full" px={{ base: 3, md: 6 }} h="100dvh">
       <Flex direction="column" gap={3} h="full" minH={0}>
         <Heading size="lg" pt={2}>
-          Solicitudes de ayuda
+          {t("helpRequests.title")}
         </Heading>
 
         <AddItem />
@@ -689,4 +730,3 @@ function HelpRequest() {
 }
 
 export default HelpRequest
-

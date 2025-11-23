@@ -1,22 +1,49 @@
-import { Container, Heading, Tabs } from "@chakra-ui/react"
+import { Box, Container, Heading, Tabs } from "@chakra-ui/react"
 import { createRoute } from "@tanstack/react-router"
- 
+import { useTranslation } from "react-i18next"
+
 import ChangePassword from "@/components/UserSettings/ChangePassword"
- 
 import UserInformation from "@/components/UserSettings/UserInformation"
-import { ClientesPage } from "@/components/UserSettings/ClientePage" 
+import { ClientesPage } from "@/components/UserSettings/ClientePage"
+import LanguageSelector from "@/components/UserSettings/LanguageSelector"
 import useAuth from "@/hooks/useAuth"
-import { DominioLayoutRoute} from "../$dominio/_layout"
+import { DominioLayoutRoute } from "../$dominio/_layout"
+
+// Tab solo para el selector de idioma
+const LanguageTab = () => {
+  return (
+    <Box maxW="lg" py={4}>
+      <LanguageSelector />
+    </Box>
+  )
+}
 
 const tabsConfig = [
-  { value: "my-profile", title: "Mis datos personales", component: UserInformation, roles:"all" ,},
-  { value: "client-zone", title: "Mis cuentas", component: ClientesPage, roles:["cliente"] ,},
-  { value: "password", title: "Cambio de Contraseña", component: ChangePassword, roles:"all" ,},
- 
-  
-]
-
- 
+  {
+    value: "my-profile",
+    titleKey: "profile.tabs.myProfile",
+    component: UserInformation,
+    roles: "all",
+  },
+  {
+    value: "client-zone",
+    titleKey: "profile.tabs.clientZone",
+    component: ClientesPage,
+    roles: ["cliente"],
+  },
+  {
+    value: "password",
+    titleKey: "profile.tabs.password",
+    component: ChangePassword,
+    roles: "all",
+  },
+  {
+    value: "language",
+    titleKey: "profile.languageLabel",
+    component: LanguageTab,
+    roles: "all",
+  },
+] as const
 
 export const DominioSettingsRoute = createRoute({
   path: "/settings",
@@ -26,7 +53,7 @@ export const DominioSettingsRoute = createRoute({
 
 function UserSettings() {
   const { user: currentUser } = useAuth()
-   
+  const { t } = useTranslation("$dominio")
 
   if (!currentUser) {
     return null
@@ -34,30 +61,36 @@ function UserSettings() {
 
   const roleName = currentUser.role_name ?? ""
 
-  const finalTabs =  tabsConfig.filter(t =>
-    !t.roles || t.roles === "all" || (Array.isArray(t.roles) && t.roles.includes(roleName  ))
-  );
+  const finalTabs = tabsConfig.filter(
+    (tab) =>
+      !tab.roles ||
+      tab.roles === "all" ||
+      (Array.isArray(tab.roles) && tab.roles.includes(roleName))
+  )
 
-  return (  
+  return (
     <Container maxW="full">
       <Heading size="lg" textAlign={{ base: "center", md: "left" }} pb={4}>
-        Configuración de usuario
+        {t("profile.userSettingsTitle")}
       </Heading>
 
       <Tabs.Root defaultValue="my-profile" variant="subtle">
         <Tabs.List>
           {finalTabs.map((tab) => (
             <Tabs.Trigger key={tab.value} value={tab.value}>
-              {tab.title}
+              {t(tab.titleKey)}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
+
         {finalTabs.map((tab) => (
           <Tabs.Content key={tab.value} value={tab.value}>
-            <tab.component/>
+            <tab.component />
           </Tabs.Content>
         ))}
       </Tabs.Root>
     </Container>
   )
 }
+
+export default UserSettings

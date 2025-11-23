@@ -26,6 +26,7 @@ import {
   OpenAPI
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
+import { useTranslation } from "react-i18next"
 
 const Select = chakra("select")
 
@@ -36,8 +37,8 @@ export const DominioPlanningDashboardRoute = createRoute({
 })
 
 const todayYYYYMMDD = () => new Date().toISOString().slice(0, 10)
-const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
 
+// Colores asociados a los estados de confirmación (códigos del backend)
 const confirmacionColors: Record<string, string> = {
   pendiente: "#fef3c7",
   confirmado: "#d1fae5",
@@ -69,6 +70,7 @@ type Festivo = {
 function PlanningDashboardPage() {
   const navigate = useNavigate()
   const dominio = useDominio()
+  const { t } = useTranslation("$dominio")
 
   const [fecha, setFecha] = useState<string>(todayYYYYMMDD())
   const [zonaFilter, setZonaFilter] = useState<string>("__all__")
@@ -118,7 +120,7 @@ function PlanningDashboardPage() {
 
   const servicioName = useMemo(() => {
     const m = new Map<string, string>()
-      ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
+    ;(servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
 
@@ -156,7 +158,7 @@ function PlanningDashboardPage() {
     if (esDiaFestivoSeleccionado && !festivoHabil) return true
 
     return false
-  }, [zonaActual, zonaFilter, fecha])
+  }, [zonaActual, zonaFilter, fecha, esDiaFestivoSeleccionado])
 
   // Filtros UI → lista del día
   const asignacionesFiltradas = useMemo(() => {
@@ -170,7 +172,15 @@ function PlanningDashboardPage() {
 
   // KPIs
   const kpi: KPI = useMemo(() => {
-    const k: KPI = { total: 0, pendiente: 0, confirmado: 0, realizado: 0, valido: 0, advertencia: 0, conflicto: 0 }
+    const k: KPI = {
+      total: 0,
+      pendiente: 0,
+      confirmado: 0,
+      realizado: 0,
+      valido: 0,
+      advertencia: 0,
+      conflicto: 0,
+    }
     asignacionesFiltradas.forEach((a) => {
       k.total += 1
       if (a.estado_confirmacion === "pendiente") k.pendiente += 1
@@ -188,7 +198,16 @@ function PlanningDashboardPage() {
     asignacionesFiltradas.forEach((a) => {
       const key = String(a.zona_id)
       if (!map.has(key)) {
-        map.set(key, { zonaLabel: zonaName(key), total: 0, pendiente: 0, confirmado: 0, realizado: 0, valido: 0, advertencia: 0, conflicto: 0 })
+        map.set(key, {
+          zonaLabel: zonaName(key),
+          total: 0,
+          pendiente: 0,
+          confirmado: 0,
+          realizado: 0,
+          valido: 0,
+          advertencia: 0,
+          conflicto: 0,
+        })
       }
       const z = map.get(key)!
       z.total += 1
@@ -199,61 +218,95 @@ function PlanningDashboardPage() {
       if ((a as any).estado_validacion === "advertencia") z.advertencia += 1
       if ((a as any).estado_validacion === "conflicto") z.conflicto += 1
     })
-    {
-      const arr = Array.from(map.values())
-      arr.sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
-      return arr
-    }
+    const arr = Array.from(map.values())
+    arr.sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
+    return arr
   }, [asignacionesFiltradas, zonaName])
 
   return (
-    <Container maxW="full"  pb ={6}> 
-      <Heading size="lg" mb={1}>Dashboard</Heading>
-      <Text mb={4} color="fg.muted">Resumen para <b>{fecha}</b></Text>
+    <Container maxW="full" pb={6}>
+      <Heading size="lg" mb={1}>
+        {t("planningDashboard.title")}
+      </Heading>
+      <Text mb={4} color="fg.muted">
+        {t("planningDashboard.summaryFor", { date: fecha })}
+      </Text>
 
       {/* Filtros + CTAs */}
       <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white">
         <Flex p={3} gap={3} wrap="wrap" align="end" justify="space-between">
           <HStack gap={3} wrap="wrap">
             <Box>
-              <Text fontSize="sm" mb={1}>Fecha</Text>
+              <Text fontSize="sm" mb={1}>
+                {t("planningDashboard.filters.date")}
+              </Text>
               <input
                 type="date"
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
-                style={{ padding: 8, borderRadius: 6, border: "1px solid var(--chakra-colors-border)" }}
+                style={{
+                  padding: 8,
+                  borderRadius: 6,
+                  border: "1px solid var(--chakra-colors-border)",
+                }}
               />
             </Box>
 
             <Box>
-              <Text fontSize="sm" mb={1}>Zona</Text>
+              <Text fontSize="sm" mb={1}>
+                {t("planningDashboard.filters.zone")}
+              </Text>
               <Select maxW="xs" value={zonaFilter} onChange={(e) => setZonaFilter(e.target.value)}>
-                <option value="__all__">Todas las zonas</option>
+                <option value="__all__">
+                  {t("planningDashboard.filters.allZones")}
+                </option>
                 {zonas?.map((z: any) => (
-                  <option key={z.id} value={z.id}>{z.nombre}</option>
+                  <option key={z.id} value={z.id}>
+                    {z.nombre}
+                  </option>
                 ))}
               </Select>
             </Box>
 
             <Box>
-              <Text fontSize="sm" mb={1}>Tipo de servicio</Text>
+              <Text fontSize="sm" mb={1}>
+                {t("planningDashboard.filters.serviceType")}
+              </Text>
               <Select maxW="xs" value={tipoFilter} onChange={(e) => setTipoFilter(e.target.value)}>
-                <option value="__all__">Todos</option>
+                <option value="__all__">
+                  {t("planningDashboard.filters.allServices")}
+                </option>
                 {servicios?.map((s: any) => (
-                  <option key={s.id} value={s.id}>{s.nombre}</option>
+                  <option key={s.id} value={s.id}>
+                    {s.nombre}
+                  </option>
                 ))}
               </Select>
             </Box>
           </HStack>
 
           <HStack gap={2}>
-            <Button onClick={() => navigate({ to: "/$dominio/planning/orders/new",
-               params: { dominio: dominio! }, 
-               search: {zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" } })}>
-              Crear orden
+            <Button
+              onClick={() =>
+                navigate({
+                  to: "/$dominio/planning/orders/new",
+                  params: { dominio: dominio! },
+                  search: { zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" },
+                })
+              }
+            >
+              {t("planningDashboard.buttons.createOrder")}
             </Button>
-            <Button variant="subtle" onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}>
-              Ver órdenes
+            <Button
+              variant="subtle"
+              onClick={() =>
+                navigate({
+                  to: "/$dominio/planning/orders",
+                  params: { dominio: dominio! },
+                })
+              }
+            >
+              {t("planningDashboard.buttons.viewOrders")}
             </Button>
             <Button
               variant="subtle"
@@ -263,14 +316,16 @@ function PlanningDashboardPage() {
                 setFecha(todayYYYYMMDD())
               }}
             >
-              Limpiar filtros
+              {t("planningDashboard.buttons.clearFilters")}
             </Button>
           </HStack>
         </Flex>
       </Box>
 
       {isLoading ? (
-        <Flex justify="center" py={10}><Spinner size="lg" /></Flex>
+        <Flex justify="center" py={10}>
+          <Spinner size="lg" />
+        </Flex>
       ) : (
         <>
           {/* KPIs */}
@@ -285,59 +340,101 @@ function PlanningDashboardPage() {
             gap={4}
             mb={4}
           >
-            <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg" bg="white">
-              <Stat.Label>Total</Stat.Label>
+            <Stat.Root
+              border="1px solid var(--chakra-colors-border)"
+              p={3}
+              borderRadius="lg"
+              bg="white"
+            >
+              <Stat.Label>{t("planningDashboard.kpi.total")}</Stat.Label>
               <Stat.ValueText>{kpi.total}</Stat.ValueText>
-              <Stat.HelpText>Asignaciones</Stat.HelpText>
+              <Stat.HelpText>{t("planningDashboard.kpi.assignments")}</Stat.HelpText>
             </Stat.Root>
 
-            <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg" bg={confirmacionColors.pendiente}>
-              <Stat.Label>Pendientes</Stat.Label>
+            <Stat.Root
+              border="1px solid var(--chakra-colors-border)"
+              p={3}
+              borderRadius="lg"
+              bg={confirmacionColors.pendiente}
+            >
+              <Stat.Label>{t("planningDashboard.kpi.pending")}</Stat.Label>
               <Stat.ValueText>
-                {kpi.pendiente} ({kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}%)
+                {kpi.pendiente} (
+                {kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}
+                %)
               </Stat.ValueText>
-              <Stat.HelpText>Estado</Stat.HelpText>
+              <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
 
-            <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg" bg={confirmacionColors.confirmado}>
-              <Stat.Label>Confirmadas</Stat.Label>
+            <Stat.Root
+              border="1px solid var(--chakra-colors-border)"
+              p={3}
+              borderRadius="lg"
+              bg={confirmacionColors.confirmado}
+            >
+              <Stat.Label>{t("planningDashboard.kpi.confirmed")}</Stat.Label>
               <Stat.ValueText>
-                {kpi.confirmado} ({kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}%)
+                {kpi.confirmado} (
+                {kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}
+                %)
               </Stat.ValueText>
-              <Stat.HelpText>Estado</Stat.HelpText>
+              <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
 
-            <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg" bg={confirmacionColors.realizado}>
-              <Stat.Label>Realizadas</Stat.Label>
+            <Stat.Root
+              border="1px solid var(--chakra-colors-border)"
+              p={3}
+              borderRadius="lg"
+              bg={confirmacionColors.realizado}
+            >
+              <Stat.Label>{t("planningDashboard.kpi.done")}</Stat.Label>
               <Stat.ValueText>
-                {kpi.realizado} ({kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}%)
+                {kpi.realizado} (
+                {kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}
+                %)
               </Stat.ValueText>
-              <Stat.HelpText>Estado</Stat.HelpText>
+              <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
           </Grid>
 
           {/* Asignaciones del día */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
             <Box px={4} py={3} borderBottomWidth="1px">
-              <Heading size="md">Asignaciones del día</Heading>
+              <Heading size="md">
+                {t("planningDashboard.table.dayAssignmentsTitle")}
+              </Heading>
             </Box>
             <Box p={4}>
               <Table.Root>
                 <Table.Header>
                   <Table.Row>
-                    <Table.ColumnHeader>Servicio</Table.ColumnHeader>
-                    <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                    <Table.ColumnHeader>Hora</Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("planningDashboard.table.columns.service")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("planningDashboard.table.columns.zone")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("planningDashboard.table.columns.time")}
+                    </Table.ColumnHeader>
                     {/* (No mostrar columna de Validación) */}
-                    <Table.ColumnHeader>Estado</Table.ColumnHeader>
-                    <Table.ColumnHeader>Orden</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="center">Acciones</Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("planningDashboard.table.columns.status")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("planningDashboard.table.columns.order")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="center">
+                      {t("planningDashboard.table.columns.actions")}
+                    </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
                   {(asignacionesFiltradas ?? []).map((a) => (
                     <Table.Row key={a.id}>
-                      <Table.Cell>{servicioName(String(a.tipo_servicio_id))}</Table.Cell>
+                      <Table.Cell>
+                        {servicioName(String(a.tipo_servicio_id))}
+                      </Table.Cell>
                       <Table.Cell>{zonaName(String(a.zona_id))}</Table.Cell>
                       <Table.Cell>{String(a.hora_inicio).slice(0, 5)}</Table.Cell>
                       <Table.Cell>
@@ -355,11 +452,15 @@ function PlanningDashboardPage() {
                           minW="84px"
                           textAlign="center"
                         >
-                          {capitalize(a.estado_confirmacion ?? "")}
+                          {a.estado_confirmacion
+                            ? t(`planningDashboard.status.${a.estado_confirmacion}`)
+                            : ""}
                         </Box>
                       </Table.Cell>
                       <Table.Cell>
-                        {!!(a as any).orden_codigo ? `${String((a as any).orden_codigo)}` : "-"}
+                        {!!(a as any).orden_codigo
+                          ? `${String((a as any).orden_codigo)}`
+                          : "-"}
                       </Table.Cell>
                       <Table.Cell>
                         <HStack gap={2} justify="center">
@@ -369,11 +470,14 @@ function PlanningDashboardPage() {
                               onClick={() =>
                                 navigate({
                                   to: "/$dominio/planning/orders/$id",
-                                  params: { dominio: dominio!, id: String((a as any).orden_id) },
+                                  params: {
+                                    dominio: dominio!,
+                                    id: String((a as any).orden_id),
+                                  },
                                 })
                               }
                             >
-                              Ver orden
+                              {t("planningDashboard.buttons.viewOrder")}
                             </Button>
                           )}
                         </HStack>
@@ -383,45 +487,75 @@ function PlanningDashboardPage() {
                 </Table.Body>
               </Table.Root>
 
-              {(asignacionesFiltradas ?? []).length === 0 && zonaFilter !== "__all__" && isZonaCerrada && (
-                <Box p={4} border="1px solid var(--chakra-colors-yellow-200)" bg="yellow.50" borderRadius="lg" mt={3}>
-                  <Text fontWeight="semibold">
-                    La zona <b>{zonaName(zonaFilter)}</b> está cerrada el {fecha}.
-                  </Text>
-                  <Text fontSize="sm" color="gray.700">
-                    Cambia la fecha o selecciona otra zona para ver asignaciones.
-                  </Text>
-                </Box>
-              )}
+              {(asignacionesFiltradas ?? []).length === 0 &&
+                zonaFilter !== "__all__" &&
+                isZonaCerrada && (
+                  <Box
+                    p={4}
+                    border="1px solid var(--chakra-colors-yellow-200)"
+                    bg="yellow.50"
+                    borderRadius="lg"
+                    mt={3}
+                  >
+                    <Text fontWeight="semibold">
+                      {t("planningDashboard.table.noAssignmentsClosedZoneTitle", {
+                        zone: zonaName(zonaFilter),
+                        date: fecha,
+                      })}
+                    </Text>
+                    <Text fontSize="sm" color="gray.700">
+                      {t(
+                        "planningDashboard.table.noAssignmentsClosedZoneDescription"
+                      )}
+                    </Text>
+                  </Box>
+                )}
 
-              {(asignacionesFiltradas ?? []).length === 0 && !(zonaFilter !== "__all__" && isZonaCerrada) && (
-                <Box p={4}>
-                  <Text color="gray.600">No hay asignaciones para los filtros seleccionados.</Text>
-                </Box>
-              )}
+              {(asignacionesFiltradas ?? []).length === 0 &&
+                !(zonaFilter !== "__all__" && isZonaCerrada) && (
+                  <Box p={4}>
+                    <Text color="gray.600">
+                      {t("planningDashboard.table.noAssignments")}
+                    </Text>
+                  </Box>
+                )}
             </Box>
           </Box>
 
           {/* Resumen por zona */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" mb={6}>
             <Box px={4} py={3} borderBottomWidth="1px">
-              <Heading size="md">Resumen por zona · {fecha}</Heading>
+              <Heading size="md">
+                {t("planningDashboard.summaryByZone.title", { date: fecha })}
+              </Heading>
             </Box>
             <Box p={4}>
               <Table.Root>
                 <Table.Header>
                   <Table.Row>
-                    <Table.ColumnHeader>Zona</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Total</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Pendientes</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Confirmadas</Table.ColumnHeader>
-                    <Table.ColumnHeader textAlign="right">Realizadas</Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("planningDashboard.summaryByZone.columns.zone")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">
+                      {t("planningDashboard.summaryByZone.columns.total")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">
+                      {t("planningDashboard.summaryByZone.columns.pending")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">
+                      {t("planningDashboard.summaryByZone.columns.confirmed")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="right">
+                      {t("planningDashboard.summaryByZone.columns.done")}
+                    </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
                   {resumenPorZona.map((z: any) => (
                     <Table.Row key={z.zonaLabel}>
-                      <Table.Cell><Text fontWeight="semibold">{z.zonaLabel}</Text></Table.Cell>
+                      <Table.Cell>
+                        <Text fontWeight="semibold">{z.zonaLabel}</Text>
+                      </Table.Cell>
                       <Table.Cell textAlign="right">{z.total}</Table.Cell>
                       <Table.Cell textAlign="right">{z.pendiente}</Table.Cell>
                       <Table.Cell textAlign="right">{z.confirmado}</Table.Cell>
@@ -432,7 +566,11 @@ function PlanningDashboardPage() {
               </Table.Root>
 
               {resumenPorZona.length === 0 && (
-                <Box p={4}><Text color="gray.600">Sin asignaciones para los filtros.</Text></Box>
+                <Box p={4}>
+                  <Text color="gray.600">
+                    {t("planningDashboard.summaryByZone.noData")}
+                  </Text>
+                </Box>
               )}
             </Box>
           </Box>

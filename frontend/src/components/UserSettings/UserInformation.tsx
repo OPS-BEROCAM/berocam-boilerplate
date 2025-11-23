@@ -22,6 +22,7 @@ import { Field } from "../ui/field"
 
 import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
 import { PhoneField } from "@/components/ui/PhoneField"
+import { useTranslation } from "react-i18next"
 
 interface UserUpdateForm extends UserUpdateMe {
   telefono_contacto?: string | null
@@ -32,6 +33,7 @@ const UserInformation = () => {
   const { showSuccessToast } = useCustomToast()
   const [editMode, setEditMode] = useState(false)
   const { user: currentUser } = useAuth()
+  const { t } = useTranslation("userSettings")
 
   const {
     register,
@@ -87,7 +89,7 @@ const UserInformation = () => {
         telefono_contacto: (data as any).telefono_contacto,
       }),
     onSuccess: () => {
-      showSuccessToast("Usuario actualizado correctamente.")
+      showSuccessToast(t("userInformation.toasts.updateSuccess"))
       setEditMode(false)
     },
     onError: (err: ApiError | any) => {
@@ -104,7 +106,7 @@ const UserInformation = () => {
       if (Array.isArray(rawDetail)) {
         for (const e of rawDetail) {
           const loc = e?.loc ?? e?.location
-          const msg = e?.msg ?? e?.message ?? "Valor no válido"
+          const msg = e?.msg ?? e?.message ?? t("userInformation.validation.invalidValue")
 
           if (Array.isArray(loc)) {
             const fieldName = loc[loc.length - 1] as keyof UserUpdateForm
@@ -112,7 +114,7 @@ const UserInformation = () => {
               mapped = true
               let friendly = msg
               if (msg === "PHONE_INVALID") {
-                friendly = "Número de teléfono no válido"
+                friendly = t("userInformation.validation.phoneInvalid")
               }
               setError("telefono_contacto", {
                 type: "server",
@@ -149,6 +151,8 @@ const UserInformation = () => {
   const telefonoToShow =
     telefonoWatch || (currentUser as any)?.telefono_contacto || ""
 
+  const naLabel = t("userInformation.display.notAvailable")
+
   return (
     <Container maxW="full">
       <Box w={{ sm: "full", md: "sm" }}>
@@ -160,31 +164,31 @@ const UserInformation = () => {
             mt={4}
           >
             <Box flex={1}>
-              <Field label="Nombre">
+              <Field label={t("userInformation.fields.firstName")}>
                 {editMode ? (
                   <Input {...register("nombre")} type="text" size="md" />
                 ) : (
-                  <Text py={2}>{currentUser?.nombre || "N/A"}</Text>
+                  <Text py={2}>{currentUser?.nombre || naLabel}</Text>
                 )}
               </Field>
             </Box>
 
             <Box flex={1}>
-              <Field label="Primer apellido">
+              <Field label={t("userInformation.fields.lastName1")}>
                 {editMode ? (
                   <Input {...register("apellido_1")} type="text" size="md" />
                 ) : (
-                  <Text py={2}>{currentUser?.apellido_1 || "N/A"}</Text>
+                  <Text py={2}>{currentUser?.apellido_1 || naLabel}</Text>
                 )}
               </Field>
             </Box>
 
             <Box flex={1}>
-              <Field label="Segundo apellido">
+              <Field label={t("userInformation.fields.lastName2")}>
                 {editMode ? (
                   <Input {...register("apellido_2")} type="text" size="md" />
                 ) : (
-                  <Text py={2}>{currentUser?.apellido_2 || "N/A"}</Text>
+                  <Text py={2}>{currentUser?.apellido_2 || naLabel}</Text>
                 )}
               </Field>
             </Box>
@@ -201,16 +205,16 @@ const UserInformation = () => {
                 <PhoneField
                   control={control}
                   name="telefono_contacto"
-                  label="Teléfono de contacto"
+                  label={t("userInformation.fields.contactPhone")}
                   defaultCountry="do"
                 />
               ) : telefonoToShow ? (
-                <Field label="Teléfono de contacto">
+                <Field label={t("userInformation.fields.contactPhone")}>
                   <PhoneDisplay value={telefonoToShow} />
                 </Field>
               ) : (
-                <Field label="Teléfono de contacto">
-                  <Text py={2}>N/A</Text>
+                <Field label={t("userInformation.fields.contactPhone")}>
+                  <Text py={2}>{naLabel}</Text>
                 </Field>
               )}
             </Box>
@@ -224,21 +228,21 @@ const UserInformation = () => {
           >
             <Box flex={1}>
               <Field
-                label="Email"
+                label={t("userInformation.fields.email")}
                 invalid={!!errors.email}
                 errorText={errors.email?.message}
               >
                 {editMode ? (
                   <Input
                     {...register("email", {
-                      required: "El correo es obligatorio",
+                      required: t("userInformation.validation.emailRequired"),
                       pattern: emailPattern,
                     })}
                     type="email"
                     size="md"
                   />
                 ) : (
-                  <Text py={2}>{currentUser?.email || "N/A"}</Text>
+                  <Text py={2}>{currentUser?.email || naLabel}</Text>
                 )}
               </Field>
             </Box>
@@ -252,7 +256,7 @@ const UserInformation = () => {
                 type="button"
                 onClick={() => setEditMode(true)}
               >
-                Editar
+                {t("userInformation.buttons.edit")}
               </Button>
             )}
 
@@ -264,7 +268,7 @@ const UserInformation = () => {
                   loading={mutation.isPending}
                   disabled={mutation.isPending}
                 >
-                  Guardar
+                  {t("userInformation.buttons.save")}
                 </Button>
                 <Button
                   variant="subtle"
@@ -273,7 +277,7 @@ const UserInformation = () => {
                   onClick={onCancel}
                   disabled={mutation.isPending}
                 >
-                  Cancelar
+                  {t("userInformation.buttons.cancel")}
                 </Button>
               </>
             )}

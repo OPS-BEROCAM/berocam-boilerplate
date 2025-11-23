@@ -16,11 +16,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useForm, type SubmitHandler } from "react-hook-form"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useTranslation } from "react-i18next"
 
-// UTILIDADES/CLIENTE (tuyas)
+// UTILIDADES/CLIENTE
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
-import { Field } from "../ui/field" // wrapper de label+error
+import { Field } from "../ui/field"
 import { EmpresasService, MediaService } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import type {
@@ -30,7 +31,7 @@ import type {
   Body_media_media_upload,
 } from "@/client"
 
-// ICONOS (recomendado en v3: react-icons / lucide-react)
+// ICONOS
 import { AiOutlineUpload, AiOutlineDelete } from "react-icons/ai"
 
 type Props = {
@@ -58,30 +59,19 @@ type FormValues = {
 }
 
 /**
- * Formulario de datos generales y branding de la empresa — **Chakra UI v3**.
- *
- * 
- * Flujo de logo:
- * - Al pulsar el `IconButton` de subir, se abre el selector de archivos.
- * - Se muestra preview local con `URL.createObjectURL` pero **no se sube** aún.
- * - Al guardar:
- *    1) Si hay logo pendiente → se sube (`MediaService.mediaMediaUpload`).
- *    2) Se hace PATCH de empresa con `logo_url` (nuevo o existente) + resto de campos.
- *
- * Edición / Habilitar Guardar:
- * - Cambiar logo o color marca el formulario como editado (`logo_changed` / `color_changed`).
- * - `Guardar` se habilita si hay `isDirty` **o** cualquiera de esos flags.
+ * Formulario de datos generales y branding de la empresa.
  */
 export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
   const dominioRuta = useDominio()
   const [editMode, setEditMode] = useState(false)
+
+  const { t } = useTranslation("empresaSettings")
 
   // Estado local de logo (antes de subir)
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null)
   const [pendingLogoPreviewUrl, setPendingLogoPreviewUrl] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
 
@@ -129,9 +119,10 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
     if (pendingLogoPreviewUrl) URL.revokeObjectURL(pendingLogoPreviewUrl)
     setPendingLogoFile(null)
     setPendingLogoPreviewUrl(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empresa, reset])
 
-  const toggleEdit = () => setEditMode(v => !v)
+  const toggleEdit = () => setEditMode((v) => !v)
 
   // Mutación: guardar cambios
   const mutation = useMutation({
@@ -144,7 +135,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
           is_logo: true,
           file: pendingLogoFile,
         }
-        
+
         const resp: UploadResponse = await MediaService.mediaMediaUpload(formData)
         newLogoBlobName = resp.blob_name
       }
@@ -158,7 +149,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       return EmpresasService.empresasActualizarEmpresa(empresa.id, payload)
     },
     onSuccess: (updated) => {
-      showSuccessToast("Empresa actualizada.")
+      showSuccessToast(t("empresaGeneralBranding.toastUpdated"))
       setEditMode(false)
 
       // Limpia recursos temporales
@@ -189,7 +180,8 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       email_contacto: data.email_contacto || null,
       telefono: data.telefono || null,
       color_primario: data.color_primario || null,
-      restricciones_generales_cobertura: data.restricciones_generales_cobertura || null,
+      restricciones_generales_cobertura:
+        data.restricciones_generales_cobertura || null,
       // logo_url se resuelve en la mutación tras posible subida
     } as EmpresaUpdate)
   }
@@ -203,29 +195,27 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
   }
 
   // Origen del logo (preview local o blob del backend)
- // añade un “cache bust” opcional para ver la imagen tras sobrescribir el logo
-const [cacheBust, setCacheBust] = useState<number>(0)
+  // añade un “cache bust” opcional para ver la imagen tras sobrescribir el logo
+  const [cacheBust, setCacheBust] = useState<number>(0)
 
-const apiBase = import.meta.env.VITE_API_URL;
-const logoSrc = useMemo(() => {
-  if (pendingLogoPreviewUrl) return pendingLogoPreviewUrl
-  console.log("Obteniendo logo de empresa:", empresa.logo_url, "id:", empresa.id)
-  if (empresa.logo_url) {
-    const base = `${apiBase}/api/v1/${dominioRuta}/media/file/${encodeURI(empresa.logo_url)}`
-    console.log("Logo URL base:", base, "cacheBust:", cacheBust)
-    return cacheBust ? `${base}?v=${cacheBust}` : base
-  }
-  return ""
-}, [pendingLogoPreviewUrl, empresa.logo_url, dominioRuta, cacheBust])
+  const apiBase = import.meta.env.VITE_API_URL
+  const logoSrc = useMemo(() => {
+    if (pendingLogoPreviewUrl) return pendingLogoPreviewUrl
+    console.log("Obteniendo logo de empresa:", empresa.logo_url, "id:", empresa.id)
+    if (empresa.logo_url) {
+      const base = `${apiBase}/api/v1/${dominioRuta}/media/file/${encodeURI(
+        empresa.logo_url,
+      )}`
+      console.log("Logo URL base:", base, "cacheBust:", cacheBust)
+      return cacheBust ? `${base}?v=${cacheBust}` : base
+    }
+    return ""
+  }, [pendingLogoPreviewUrl, empresa.logo_url, dominioRuta, cacheBust])
 
   // Handlers de logo
   const openFilePicker = () => fileInputRef.current?.click()
 
-  /** Al escoger un logo:
-   * - Genera preview local.
-   * - Marca "logo_changed" y el form como "dirty" para habilitar Guardar.
-   * - Limpia el value del input file para poder re-elegir el mismo archivo si se desea.
-   */
+  /** Al escoger un logo */
   const onLogoPicked: React.ChangeEventHandler<HTMLInputElement> = (e) => {
     const f = e.target.files?.[0]
     if (!f) return
@@ -237,11 +227,7 @@ const logoSrc = useMemo(() => {
     e.currentTarget.value = ""
   }
 
-  /** Al quitar el logo pendiente:
-   * - Revoca la URL temporal y limpia estado.
-   * - Dejamos "logo_changed" en true para mantener habilitado "Guardar"
-   *   (el usuario ha interactuado; si prefieres lo contrario, ponlo a false).
-   */
+  /** Al quitar el logo pendiente */
   const clearPendingLogo = () => {
     if (pendingLogoPreviewUrl) URL.revokeObjectURL(pendingLogoPreviewUrl)
     setPendingLogoFile(null)
@@ -258,59 +244,91 @@ const logoSrc = useMemo(() => {
         <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={4} mt={2}>
           {/* Dominio */}
           <GridItem>
-            <Field label="Dominio" invalid={!!errors.dominio} errorText={errors.dominio?.message}>
+            <Field
+              label={t("empresaGeneralBranding.labels.domain")}
+              invalid={!!errors.dominio}
+              errorText={errors.dominio?.message}
+            >
               {editMode ? (
-                <Input {...register("dominio", { required: "Dominio obligatorio" })} />
+                <Input
+                  {...register("dominio", {
+                    required: t("empresaGeneralBranding.errors.domainRequired"),
+                  })}
+                />
               ) : (
-                <Text py={2}>{empresa.dominio || "N/A"}</Text>
+                <Text py={2}>
+                  {empresa.dominio || t("empresaGeneralBranding.text.na")}
+                </Text>
               )}
             </Field>
           </GridItem>
 
           {/* Nombre */}
           <GridItem>
-            <Field label="Nombre" invalid={!!errors.nombre} errorText={errors.nombre?.message}>
+            <Field
+              label={t("empresaGeneralBranding.labels.name")}
+              invalid={!!errors.nombre}
+              errorText={errors.nombre?.message}
+            >
               {editMode ? (
-                <Input {...register("nombre", { required: "Nombre obligatorio" })} />
+                <Input
+                  {...register("nombre", {
+                    required: t("empresaGeneralBranding.errors.nameRequired"),
+                  })}
+                />
               ) : (
-                <Text py={2}>{empresa.nombre || "N/A"}</Text>
+                <Text py={2}>
+                  {empresa.nombre || t("empresaGeneralBranding.text.na")}
+                </Text>
               )}
             </Field>
           </GridItem>
 
           {/* Email */}
           <GridItem>
-            <Field label="Email de contacto">
+            <Field label={t("empresaGeneralBranding.labels.contactEmail")}>
               {editMode ? (
                 <Input {...register("email_contacto")} type="email" />
               ) : (
-                <Text py={2}>{empresa.email_contacto || "N/A"}</Text>
+                <Text py={2}>
+                  {empresa.email_contacto ||
+                    t("empresaGeneralBranding.text.na")}
+                </Text>
               )}
             </Field>
           </GridItem>
 
           {/* Teléfono */}
           <GridItem>
-            <Field label="Teléfono">
+            <Field label={t("empresaGeneralBranding.labels.phone")}>
               {editMode ? (
                 <Input {...register("telefono")} />
               ) : (
-                <Text py={2}>{empresa.telefono || "N/A"}</Text>
+                <Text py={2}>
+                  {empresa.telefono || t("empresaGeneralBranding.text.na")}
+                </Text>
               )}
             </Field>
           </GridItem>
 
-          {/* Logo (izquierda) + botones (derecha) en la misma fila) */}
+          {/* Logo */}
           <GridItem>
-            <Field label="Logo de la empresa">
+            <Field label={t("empresaGeneralBranding.labels.logo")}>
               <Flex align="center">
                 {/* Logo alineado a la izquierda */}
                 {(() => {
                   console.log("Logo src:", logoSrc)
                   return logoSrc ? (
-                    <Image src={logoSrc} alt="Logo" maxH="84px" objectFit="contain" />
+                    <Image
+                      src={logoSrc}
+                      alt="Logo"
+                      maxH="84px"
+                      objectFit="contain"
+                    />
                   ) : (
-                    <Text fontSize="sm" color="gray.500">Sin logo.</Text>
+                    <Text fontSize="sm" color="gray.500">
+                      {t("empresaGeneralBranding.text.noLogo")}
+                    </Text>
                   )
                 })()}
 
@@ -320,22 +338,26 @@ const logoSrc = useMemo(() => {
                 {/* Botonera a la derecha (solo en modo edición) */}
                 {editMode && (
                   <HStack gap={2}>
-                    {/* Cambiar logo: SOLO icono (v3: children, no prop `icon`) */}
                     <IconButton
-                      aria-label="Cambiar logo"
-                      title="Cambiar logo"
+                      aria-label={t(
+                        "empresaGeneralBranding.buttons.changeLogo",
+                      )}
+                      title={t("empresaGeneralBranding.buttons.changeLogo")}
                       variant="solid"
-                      colorPalette="blue"   // v3: colorPalette (no colorScheme)
+                      colorPalette="blue"
                       onClick={openFilePicker}
                     >
                       <AiOutlineUpload />
                     </IconButton>
 
-                    {/* Quitar logo pendiente: SOLO icono */}
                     {pendingLogoFile && (
                       <IconButton
-                        aria-label="Quitar logo pendiente"
-                        title="Quitar logo pendiente"
+                        aria-label={t(
+                          "empresaGeneralBranding.buttons.clearPendingLogo",
+                        )}
+                        title={t(
+                          "empresaGeneralBranding.buttons.clearPendingLogo",
+                        )}
                         variant="ghost"
                         colorPalette="red"
                         onClick={clearPendingLogo}
@@ -361,35 +383,47 @@ const logoSrc = useMemo(() => {
             </Field>
           </GridItem>
 
-          {/* Color primario: picker + texto sincronizados, marcando edición al cambiar */}
+          {/* Color primario */}
           <GridItem>
-            <Field label="Color primario">
+            <Field label={t("empresaGeneralBranding.labels.primaryColor")}>
               {editMode ? (
                 <Flex align="center" columnGap={3} rowGap={2} wrap="wrap">
-                  {/* Picker: al cambiar, sincroniza y marca "color_changed" */}
                   <Input
                     type="color"
                     w="3rem"
                     p={0}
                     value={colorValue}
                     onChange={(e) => {
-                      setValue("color_primario", e.target.value, { shouldDirty: true, shouldTouch: true })
+                      setValue("color_primario", e.target.value, {
+                        shouldDirty: true,
+                        shouldTouch: true,
+                      })
                       setValue("color_changed", true, { shouldDirty: true })
                     }}
                   />
-                  {/* Texto HEX: sincroniza y marca "color_changed" */}
                   <Input
                     value={colorValue}
                     onChange={(e) => {
-                      setValue("color_primario", e.target.value, { shouldDirty: true, shouldTouch: true })
+                      setValue("color_primario", e.target.value, {
+                        shouldDirty: true,
+                        shouldTouch: true,
+                      })
                       setValue("color_changed", true, { shouldDirty: true })
                     }}
                   />
                 </Flex>
               ) : (
                 <Flex align="center" columnGap={3} py={2}>
-                  <Box w="20px" h="20px" bg={empresa.color_primario ?? "#0081FF"} borderRadius="md" />
-                  <Text>{empresa.color_primario || "N/A"}</Text>
+                  <Box
+                    w="20px"
+                    h="20px"
+                    bg={empresa.color_primario ?? "#0081FF"}
+                    borderRadius="md"
+                  />
+                  <Text>
+                    {empresa.color_primario ||
+                      t("empresaGeneralBranding.text.na")}
+                  </Text>
                 </Flex>
               )}
               {/* Campo oculto para RHF: marca cambio de color */}
@@ -399,12 +433,20 @@ const logoSrc = useMemo(() => {
 
           {/* Restricciones de cobertura */}
           <GridItem colSpan={{ base: 1, md: 2 }}>
-            <Field label="Restricciones generales de cobertura">
+            <Field
+              label={t(
+                "empresaGeneralBranding.labels.coverageRestrictions",
+              )}
+            >
               {editMode ? (
-                <Textarea {...register("restricciones_generales_cobertura")} rows={4} />
+                <Textarea
+                  {...register("restricciones_generales_cobertura")}
+                  rows={4}
+                />
               ) : (
                 <Text py={2}>
-                  {empresa.restricciones_generales_cobertura?.trim() || "N/A"}
+                  {empresa.restricciones_generales_cobertura?.trim() ||
+                    t("empresaGeneralBranding.text.na")}
                 </Text>
               )}
             </Field>
@@ -413,25 +455,27 @@ const logoSrc = useMemo(() => {
 
         {/* Acciones */}
         <Flex mt={4} columnGap={3} rowGap={2} wrap="wrap">
-<Button
-  key={editMode ? "save" : "edit"}
-  colorPalette="blue"
-  variant="solid"
-  type={editMode ? "submit" : "button"}
-  onClick={
-    editMode
-      ? undefined
-      : (e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setEditMode(true)
-        }
-  }
-  loading={isSubmitting}
-  disabled={editMode && !canSave}
->
-  {editMode ? "Guardar" : "Editar"}
-</Button>
+          <Button
+            key={editMode ? "save" : "edit"}
+            colorPalette="blue"
+            variant="solid"
+            type={editMode ? "submit" : "button"}
+            onClick={
+              editMode
+                ? undefined
+                : (e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setEditMode(true)
+                  }
+            }
+            loading={isSubmitting}
+            disabled={editMode && !canSave}
+          >
+            {editMode
+              ? t("empresaGeneralBranding.buttons.save")
+              : t("empresaGeneralBranding.buttons.edit")}
+          </Button>
 
           {editMode && (
             <Button
@@ -439,7 +483,7 @@ const logoSrc = useMemo(() => {
               onClick={onCancel}
               disabled={isSubmitting}
             >
-              Cancelar
+              {t("empresaGeneralBranding.buttons.cancel")}
             </Button>
           )}
         </Flex>

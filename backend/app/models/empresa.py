@@ -84,3 +84,10 @@ class Empresa(Base):
 
     instagram_account_id: Mapped[str | None] = mapped_column(String, nullable=True)
     instagram_access_token: Mapped[str | None] = mapped_column(String, nullable=True)       
+    
+     # 🌐 Idioma por defecto de la empresa (es, en, fr...)
+    default_language: Mapped[str] = mapped_column(
+        String(5),
+        nullable=False,
+        server_default="es", 
+    )

@@ -29,17 +29,9 @@ import {
 } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Checkbox } from "@/components/ui/checkbox"
+import { useTranslation } from "react-i18next"
 
-/**
- * Kinds que corresponden a los bloques reales del prompt:
- *   - system_core
- *   - tools_catalog
- *   - knowledge
- *   - style
- *   - tactical
- *
- * (llm_ctx_block NO se edita desde UI)
- */
+/* Kinds permitidos */
 const KIND_IDS = [
   "system_core",
   "tools_catalog",
@@ -70,6 +62,8 @@ type FormValues = {
 }
 
 const AddPromptBlock = () => {
+  const { t } = useTranslation("promptBlocks")
+
   const [isOpen, setIsOpen] = useState(false)
   const [isApproved, setIsApproved] = useState(false)
 
@@ -98,7 +92,7 @@ const AddPromptBlock = () => {
     mutationFn: (payload: PromptBlockCreate) =>
       PromptBlocksService.promptBlocksCreatePromptBlock(payload, true),
     onSuccess: () => {
-      showSuccessToast("Bloque creado correctamente.")
+      showSuccessToast(t("promptBlocks.add.toastCreated"))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       reset()
       setIsApproved(false)
@@ -184,7 +178,7 @@ const AddPromptBlock = () => {
           variant="solid"
           onClick={() => setIsOpen(true)}
         >
-          Nuevo bloque
+          {t("promptBlocks.add.buttonNew")}
         </Button>
       </DialogActionTrigger>
 
@@ -202,7 +196,9 @@ const AddPromptBlock = () => {
           style={{ display: "flex", flexDirection: "column", height: "100%" }}
         >
           <DialogHeader>
-            <DialogTitle>Crear nuevo bloque de prompt</DialogTitle>
+            <DialogTitle>
+              {t("promptBlocks.add.modalTitle")}
+            </DialogTitle>
           </DialogHeader>
 
           <DialogBody
@@ -296,7 +292,7 @@ const AddPromptBlock = () => {
 
 
               <Field
-                label="Nombre de versión"
+                label={t("promptBlocks.add.fields.versionName")}
                 invalid={!!errors.version_name}
                 errorText={errors.version_name?.toString()}
               >
@@ -308,13 +304,15 @@ const AddPromptBlock = () => {
               </Field>
 
               <Field
-                label="Comentario de versión"
+                label={t("promptBlocks.add.fields.versionComment")}
                 invalid={!!errors.version_comment}
                 errorText={errors.version_comment?.toString()}
               >
                 <Textarea
                   rows={2}
-                  placeholder="Describe el cambio respecto a la versión anterior (opcional)"
+                  placeholder={t(
+                    "promptBlocks.add.fields.versionCommentPlaceholder",
+                  )}
                   {...register("version_comment")}
                 />
               </Field>
@@ -372,7 +370,7 @@ const AddPromptBlock = () => {
                 colorPalette="gray"
                 disabled={isSubmitting}
               >
-                Cancelar
+                {t("promptBlocks.add.buttons.cancel")}
               </Button>
             </DialogActionTrigger>
             <Button
@@ -381,7 +379,7 @@ const AddPromptBlock = () => {
               disabled={!isValid || isSubmitting}
               loading={isSubmitting || mutation.isPending}
             >
-              Guardar
+              {t("promptBlocks.add.buttons.save")}
             </Button>
           </DialogFooter>
         </form>
