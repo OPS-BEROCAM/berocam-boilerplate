@@ -153,37 +153,6 @@ export class PromptBlocksService {
         });
     }
     /**
-     * Activa en bloque las últimas versiones aprobadas por agente
-     * Activa en bloque las ÚLTIMAS versiones aprobadas (is_approved = True)
-     * para cada (kind, locale) de la combinación (empresa_id, agent, locale).
-     *
-     * Útil para tu botón “activar todo lo aprobado” por agente.
-     * @param empresaId
-     * @param agent Agente (orchestrator, knowledge, tools, ...). Si se omite, se asume agent NULL.
-     * @param locale Locale opcional. Si se omite, se asume locale NULL.
-     * @returns PromptBlockOut Successful Response
-     * @throws ApiError
-     */
-    public static promptBlocksActivateApprovedPromptVersions(
-        empresaId: string,
-        agent?: (string | null),
-        locale?: (string | null),
-    ): CancelablePromise<Array<PromptBlockOut>> {
-        return __request(OpenAPI, {
-            method: 'POST',
-            url: '/prompt-blocks/activate-approved',
-            query: {
-                'empresa_id': empresaId,
-                'agent': agent,
-                'locale': locale,
-            },
-            errors: {
-                404: `Not found`,
-                422: `Validation Error`,
-            },
-        });
-    }
-    /**
      * Get Prompt Block
      * Obtiene un prompt_block por id.
      * @param id
@@ -303,6 +272,37 @@ export class PromptBlocksService {
             url: '/prompt-blocks/{id}/activate',
             path: {
                 'id': id,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Activa en bloque las últimas versiones aprobadas por agente
+     * Activa en bloque las ÚLTIMAS versiones aprobadas (is_approved = True)
+     * para cada (kind, locale) de la combinación (empresa_id, agent, locale).
+     *
+     * Útil para tu botón “activar todo lo aprobado” por agente.
+     * @param empresaId Empresa a usar. Si se omite, se toma la del usuario autenticado.
+     * @param agent Agente (orchestrator, knowledge, tools, ...). Si se omite, se asume agent NULL.
+     * @param locale Locale opcional. Si se omite, se asume locale NULL.
+     * @returns PromptBlockOut Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksActivateApprovedPromptVersions(
+        empresaId?: (string | null),
+        agent?: (string | null),
+        locale?: (string | null),
+    ): CancelablePromise<Array<PromptBlockOut>> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/prompt-blocks/activate-approved',
+            query: {
+                'empresa_id': empresaId,
+                'agent': agent,
+                'locale': locale,
             },
             errors: {
                 404: `Not found`,

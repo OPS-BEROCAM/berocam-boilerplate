@@ -1,5 +1,15 @@
 {
     "promptBlocks": {
+        "filters": {
+            "kind": "Tipo (kind)",
+            "all": "Todos",
+            "locale": "Locale",
+            "localePlaceholder": "es-DO, es, en-US...",
+            "onlyActive": "Solo activos",
+            "agent": "Agente",
+            "onlyApproved": "Solo aprobados",
+            "clear": "Limpiar"
+        },
         "add": {
             "buttonNew": "Nuevo bloque",
             "modalTitle": "Crear nuevo bloque de prompt",
@@ -35,7 +45,8 @@
             "tactical": "Táctico",
             "service_catalog": "Catálogo de servicios",
             "tools_catalog": "Catálogo de herramientas",
-            "system_extra": "System Extra"
+            "system_extra": "System Extra",
+            "knowledge": "Knowledge"
         },
         "edit": {
             "trigger": {
@@ -52,6 +63,8 @@
             },
             "fields": {
                 "kind": "Kind",
+                "agent": "Agente",
+                "status": "Estado",
                 "locale": "Locale",
                 "localePlaceholder": "es-DO, es, en-US...",
                 "isActiveQuestion": "¿Está activo?",
@@ -85,9 +98,27 @@
             },
             "toast": {
                 "newVersionCreated": "Nueva versión creada correctamente.",
-                "versionActivated": "Versión activada correctamente."
+                "versionActivated": "Versión activada correctamente.",
+                "approveUpdated": "Estado de aprobación actualizado."
             },
             "noEmpresaId": "Este bloque no tiene empresa_id, por lo que el historial de versiones no está disponible en esta pantalla.",
+            "versionShort": "v{{v}}",
+            "viewer": {
+                "title": "Versión seleccionada",
+                "contentWithCount": "Contenido ({{count}} caracteres)"
+            },
+            "buttons": {
+                "edit": "Editar",
+                "newVersionFromSelected": "Crear nueva versión desde esta",
+                "approve": "Aprobar",
+                "unapprove": "Quitar aprobación"
+            },
+            "status": {
+                "approved": "Aprobado",
+                "active": "Activo",
+                "baseActive": "Bloque base activo",
+                "draft": "Borrador"
+            },
             "new": {
                 "title": "Crear nueva versión a partir de esta",
                 "description": "El contenido se inicializa con la versión actual. Puedes ajustarlo, asignar un nombre y un comentario, y decidir si se activa inmediatamente.",
@@ -109,7 +140,7 @@
                 "table": {
                     "version": "Versión",
                     "name": "Nombre",
-                    "active": "Activo",
+                    "status": "Estado",
                     "comment": "Comentario",
                     "updated": "Actualizado",
                     "actions": "Acciones"

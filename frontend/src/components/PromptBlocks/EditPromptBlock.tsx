@@ -55,16 +55,6 @@ export interface EditPromptBlockProps {
   hideTrigger?: boolean
 }
 
-// ------------------------------------------------------------
-
-const KIND_LABELS: Record<string, string> = {
-  system_core: "System Core",
-  tools_catalog: "Catalog Tools",
-  knowledge: "Knowledge",
-  style: "Style / Tono",
-  tactical: "Tactical",
-}
-
 type FormValues = {
   version_name: string
   version_comment: string
@@ -78,6 +68,7 @@ const EditPromptBlock = ({
   onExternalClose,
   hideTrigger = false,
 }: EditPromptBlockProps) => {
+  // Namespace promptBlocks
   const { t } = useTranslation("promptBlocks")
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
@@ -130,7 +121,7 @@ const EditPromptBlock = ({
     mutationFn: (payload: PromptBlockUpdate) =>
       PromptBlocksService.promptBlocksUpdatePromptBlock(block.id, payload),
     onSuccess: () => {
-      showSuccessToast("Versión actualizada correctamente.")
+      showSuccessToast(t("promptBlocks.edit.toast.updated"))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -195,7 +186,10 @@ const EditPromptBlock = ({
 
   const contentValue = watch("content") ?? ""
   const canSave = contentValue.trim().length > 0 && !isSubmitting
-  const kindLabel = KIND_LABELS[block.kind] ?? block.kind
+
+  // Etiqueta legible del kind (usa promptBlocks.kind.*, con fallback)
+  const kindLabel =
+    t(`kind.${block.kind}`, { defaultValue: block.kind }) ?? block.kind
 
   return (
     <DialogRoot
@@ -213,17 +207,17 @@ const EditPromptBlock = ({
         >
           <HStack gap={1}>
             <FaEdit fontSize="14px" />
-            <Text>Editar</Text>
+            <Text>{t("promptBlocks.edit.trigger.button")}</Text>
 
             {block.is_active && (
               <Badge colorPalette="green" variant="subtle">
-                activo
+                {t("promptBlocks.edit.trigger.badgeActive")}
               </Badge>
             )}
 
             {block.is_approved && !block.is_active && (
               <Badge colorPalette="blue" variant="subtle">
-                aprobado
+                {t("promptBlocks.versions.status.approved")}
               </Badge>
             )}
           </HStack>
@@ -245,30 +239,34 @@ const EditPromptBlock = ({
         >
           <DialogHeader>
             <DialogTitle>
-              Editar bloque – {kindLabel}
+              {t("promptBlocks.edit.header.title", {
+                kind: kindLabel,
+              })}
               {block.agent ? ` · ${block.agent}` : ""}
               {block.locale ? ` (${block.locale})` : ""}
             </DialogTitle>
             <Text fontSize="sm" color="gray.600">
-              Versión actual: v{block.version}
+              {t("promptBlocks.edit.header.currentVersion", {
+                version: block.version ?? "?",
+              })}
             </Text>
           </DialogHeader>
 
           <DialogBody flex="1" overflow="hidden">
             <VStack gap={4} align="stretch" flex="1" minH={0}>
               <HStack gap={4}>
-                <Field label="Kind">
+                <Field label={t("promptBlocks.edit.fields.kind")}>
                   <Input value={block.kind} disabled size="sm" />
                 </Field>
 
-                <Field label="Agente">
+                <Field label={t("promptBlocks.edit.fields.agent")}>
                   <Input value={block.agent ?? ""} disabled size="sm" />
                 </Field>
 
-                <Field label="Estado">
+                <Field label={t("promptBlocks.edit.fields.status")}>
                   <VStack align="flex-start" gap={1}>
                     <Checkbox checked={isActive} disabled>
-                      Activo
+                      {t("promptBlocks.common.active")}
                     </Checkbox>
 
                     <Controller
@@ -281,7 +279,7 @@ const EditPromptBlock = ({
                             field.onChange(checked === true)
                           }
                         >
-                          Aprobado
+                          {t("promptBlocks.versions.status.approved")}
                         </Checkbox>
                       )}
                     />
@@ -289,25 +287,27 @@ const EditPromptBlock = ({
                 </Field>
               </HStack>
 
-              <Field label="Nombre de versión">
+              <Field label={t("promptBlocks.edit.fields.versionName")}>
                 <Input
                   size="sm"
-                  placeholder="v1 inicial, ajuste X..."
+                  placeholder={t("promptBlocks.edit.fields.versionNamePlaceholder")}
                   {...register("version_name")}
                 />
               </Field>
 
-              <Field label="Comentario de versión">
+              <Field label={t("promptBlocks.edit.fields.versionComment")}>
                 <Textarea
                   rows={2}
-                  placeholder="Describe los cambios..."
+                  placeholder={t("promptBlocks.edit.fields.versionCommentPlaceholder")}
                   {...register("version_comment")}
                 />
               </Field>
 
               <Box flex="1" minH={0}>
                 <Field
-                  label={`Contenido del bloque (${contentValue.length} caracteres)`}
+                  label={t("promptBlocks.edit.fields.contentWithCount", {
+                    count: contentValue.length,
+                  })}
                   invalid={!!errors.content}
                   errorText={errors.content?.message}
                 >
@@ -322,9 +322,7 @@ const EditPromptBlock = ({
                   >
                     <Textarea
                       {...register("content", {
-                        required: t(
-                          "promptBlocks.edit.validations.contentRequired",
-                        ),
+                        required: t("promptBlocks.edit.validations.contentRequired"),
                         validate: (v) =>
                           (v?.trim()?.length ?? 0) > 0 ||
                           t("promptBlocks.edit.validations.contentEmpty"),

@@ -36,7 +36,7 @@ export const DominioPromptBlocksRoute = createRoute({
   getParentRoute: () => DominioLayoutRoute,
 })
 
-/* Kinds → etiquetas legibles */
+/* Kinds conocidos → usamos traducciones promptBlocks.kind.* */
 const KIND_LABELS: Record<string, string> = {
   system_core: "System Core",
   style: "Style",
@@ -45,7 +45,6 @@ const KIND_LABELS: Record<string, string> = {
   tools_catalog: "Tools Catalog",
   system_extra: "System Extra",
 }
-const tKind = (k?: string | null) => (k ? KIND_LABELS[k] ?? k : "N/A")
 
 /* Agentes → etiquetas legibles (alineado con AddPromptBlock) */
 const AGENT_LABELS: Record<string, string> = {
@@ -54,7 +53,6 @@ const AGENT_LABELS: Record<string, string> = {
   tools: "Tools / Acciones",
   summary: "Resumen",
 }
-const tAgent = (a?: string | null) => (a ? AGENT_LABELS[a] ?? a : "—")
 
 const normStr = (v?: string) => {
   const s = (v ?? "").trim()
@@ -86,6 +84,24 @@ function PromptBlocksPage() {
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
 
+  // Helpers de traducción para kind/agent
+  const tKind = (k?: string | null) => {
+    if (!k) return t("promptBlocks.table.na")
+    const key = `promptBlocks.kind.${k}`
+    const translated = t(key)
+    // si no existe la clave, usamos el label por defecto o el propio código
+    if (translated === key) return KIND_LABELS[k] ?? k
+    return translated
+  }
+
+  const tAgent = (a?: string | null) => {
+    if (!a) return "—"
+    const key = `promptBlocks.agents.${a}`
+    const translated = t(key)
+    if (translated === key) return AGENT_LABELS[a] ?? a
+    return translated
+  }
+
   // -------- Query principal de bloques --------
   const {
     data,
@@ -103,14 +119,14 @@ function PromptBlocksPage() {
     ],
     queryFn: async () => {
       return PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined,              // empresaId -> backend lo deduce
-        kindFilter ?? null,     // kind
-        agentFilter ?? null,    // agent
-        null,                   // locale
+        undefined, // empresaId -> backend lo deduce
+        kindFilter ?? null, // kind
+        agentFilter ?? null, // agent
+        null, // locale
         isActiveFilter ?? null, // isActive
         isApprovedFilter ?? null, // isApproved
         200,
-        0
+        0,
       )
     },
   })
@@ -131,14 +147,14 @@ function PromptBlocksPage() {
     enabled: true, // siempre comprobamos pendientes a nivel empresa (+ agente si hay)
     queryFn: async () => {
       return PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined,                // empresaId
-        kindFilter ?? null,       // kind (si quieres ignorar kind, pon null)
-        agentFilter ?? null,      // agent (null = todos los agentes)
-        null,                     // locale
-        false,                    // isActive = false (inactivos)
-        true,                     // isApproved = true (aprobados)
+        undefined, // empresaId
+        kindFilter ?? null, // kind
+        agentFilter ?? null, // agent
+        null, // locale
+        false, // isActive = false (inactivos)
+        true, // isApproved = true (aprobados)
         200,
-        0
+        0,
       )
     },
   })
@@ -156,11 +172,16 @@ function PromptBlocksPage() {
       return PromptBlocksService.promptBlocksActivateApprovedPromptVersions(
         empresaIdForApi,
         agentFilter ?? null,
-        null
+        null,
       )
     },
     onSuccess: () => {
-      showSuccessToast("Versiones aprobadas activadas correctamente.")
+      showSuccessToast(
+        t(
+          "promptBlocks.toasts.activateApproved",
+          "Versiones aprobadas activadas correctamente.",
+        ),
+      )
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: ["promptBlocks", "pendingApproved"],
@@ -170,7 +191,6 @@ function PromptBlocksPage() {
   })
 
   const handleActivateApproved = () => {
-    // si no quieres permitir “sin agente” (empresa completa), aquí podrías forzar agentFilter
     activateApprovedMutation.mutate()
   }
 
@@ -202,7 +222,7 @@ function PromptBlocksPage() {
             {/* Filtro Kind */}
             <Box minW={{ base: "100%", md: "220px" }}>
               <Text mb={1} fontSize="sm" color="gray.600">
-                Kind
+                {t("promptBlocks.filters.kind")}
               </Text>
               <select
                 value={filters.kind ?? ""}
@@ -217,10 +237,13 @@ function PromptBlocksPage() {
                   fontSize: "0.875rem",
                 }}
               >
-                <option value="">Todos</option>
-                {Object.entries(KIND_LABELS).map(([value, label]) => (
+                <option value="">{t("promptBlocks.filters.all")}</option>
+                {Object.keys(KIND_LABELS).map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {t(
+                      `promptBlocks.kind.${value}`,
+                      KIND_LABELS[value as keyof typeof KIND_LABELS],
+                    )}
                   </option>
                 ))}
               </select>
@@ -229,7 +252,7 @@ function PromptBlocksPage() {
             {/* Filtro Agente */}
             <Box minW={{ base: "100%", md: "220px" }}>
               <Text mb={1} fontSize="sm" color="gray.600">
-                Agente
+                {t("promptBlocks.filters.agent", "Agente")}
               </Text>
               <select
                 value={filters.agent ?? ""}
@@ -244,10 +267,10 @@ function PromptBlocksPage() {
                   fontSize: "0.875rem",
                 }}
               >
-                <option value="">Todos</option>
-                {Object.entries(AGENT_LABELS).map(([value, label]) => (
+                <option value="">{t("promptBlocks.filters.all")}</option>
+                {Object.keys(AGENT_LABELS).map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {tAgent(value)}
                   </option>
                 ))}
               </select>
@@ -264,7 +287,7 @@ function PromptBlocksPage() {
                   }))
                 }
               >
-                Solo aprobados
+                {t("promptBlocks.filters.onlyApproved", "Solo aprobados")}
               </Checkbox>
             </HStack>
 
@@ -279,7 +302,7 @@ function PromptBlocksPage() {
                   }))
                 }
               >
-                Solo activos
+                {t("promptBlocks.filters.onlyActive")}
               </Checkbox>
             </HStack>
 
@@ -295,7 +318,10 @@ function PromptBlocksPage() {
                 loading={activateApprovedMutation.isPending}
                 onClick={handleActivateApproved}
               >
-                Activar todo lo aprobado
+                {t(
+                  "promptBlocks.buttons.activateApproved",
+                  "Activar todo lo aprobado",
+                )}
               </Button>
 
               <Button
@@ -339,7 +365,7 @@ function PromptBlocksPage() {
                     {t("promptBlocks.empty.title")}
                   </EmptyState.Title>
                   <EmptyState.Description>
-                    Crea un nuevo bloque para empezar a personalizar los prompts.
+                    {t("promptBlocks.empty.description")}
                   </EmptyState.Description>
                 </VStack>
               </EmptyState.Content>
@@ -353,14 +379,36 @@ function PromptBlocksPage() {
               >
                 <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                   <Table.Row>
-                    <Table.ColumnHeader>Kind</Table.ColumnHeader>
-                    <Table.ColumnHeader>Agente</Table.ColumnHeader>
-                    <Table.ColumnHeader>Versión</Table.ColumnHeader>
-                    <Table.ColumnHeader>Nombre versión</Table.ColumnHeader>
-                    <Table.ColumnHeader>Aprobado</Table.ColumnHeader>
-                    <Table.ColumnHeader>Activo</Table.ColumnHeader>
-                    <Table.ColumnHeader>Actualizado</Table.ColumnHeader>
-                    <Table.ColumnHeader>Acciones</Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.kind")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t(
+                        "promptBlocks.table.headers.agent",
+                        "Agente",
+                      )}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.version")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.versionName")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t(
+                        "promptBlocks.table.headers.approved",
+                        "Aprobado",
+                      )}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.active")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.updatedAt")}
+                    </Table.ColumnHeader>
+                    <Table.ColumnHeader>
+                      {t("promptBlocks.table.headers.actions")}
+                    </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
 
@@ -372,24 +420,32 @@ function PromptBlocksPage() {
                     >
                       <Table.Cell>{tKind(item.kind)}</Table.Cell>
                       <Table.Cell>{tAgent(item.agent)}</Table.Cell>
-                      <Table.Cell>{item.version ?? "—"}</Table.Cell>
-                      <Table.Cell>{item.version_name ?? "—"}</Table.Cell>
+                      <Table.Cell>
+                        {item.version ?? t("promptBlocks.table.na")}
+                      </Table.Cell>
+                      <Table.Cell>
+                        {item.version_name ?? t("promptBlocks.table.na")}
+                      </Table.Cell>
                       <Table.Cell>
                         {item.is_approved ? (
                           <Text color="blue.600" fontWeight="medium">
-                            Sí
+                            {t("promptBlocks.yes", "Sí")}
                           </Text>
                         ) : (
-                          <Text color="gray.500">No</Text>
+                          <Text color="gray.500">
+                            {t("promptBlocks.no", "No")}
+                          </Text>
                         )}
                       </Table.Cell>
                       <Table.Cell>
                         {item.is_active ? (
                           <Text color="green.600" fontWeight="medium">
-                            Sí
+                            {t("promptBlocks.yes", "Sí")}
                           </Text>
                         ) : (
-                          <Text color="gray.500">No</Text>
+                          <Text color="gray.500">
+                            {t("promptBlocks.no", "No")}
+                          </Text>
                         )}
                       </Table.Cell>
                       <Table.Cell>

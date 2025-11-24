@@ -1,5 +1,15 @@
 {
     "promptBlocks": {
+        "filters": {
+            "kind": "Type (kind)",
+            "all": "Tous",
+            "locale": "Locale",
+            "localePlaceholder": "es-DO, es, en-US...",
+            "onlyActive": "Uniquement actifs",
+            "agent": "Agent",
+            "onlyApproved": "Uniquement approuvés",
+            "clear": "Effacer"
+        },
         "add": {
             "buttonNew": "Nouveau bloc",
             "modalTitle": "Créer un nouveau bloc de prompt",
@@ -24,18 +34,19 @@
             "toastCreated": "Bloc créé avec succès.",
             "validations": {
                 "kindRequired": "Le kind est obligatoire",
-                "kindInvalid": "Il doit être l’un de : system_core, style, tactical, service_catalog, tools_catalog, system_extra",
+                "kindInvalid": "Doit être un parmi : system_core, style, tactical, service_catalog, tools_catalog, system_extra",
                 "contentRequired": "Le contenu est obligatoire",
                 "contentEmpty": "Le contenu ne peut pas être vide"
             }
         },
         "kind": {
-            "system_core": "Noyau système",
+            "system_core": "System Core",
             "style": "Style",
             "tactical": "Tactique",
             "service_catalog": "Catalogue de services",
             "tools_catalog": "Catalogue d’outils",
-            "system_extra": "Système extra"
+            "system_extra": "System Extra",
+            "knowledge": "Connaissances"
         },
         "edit": {
             "trigger": {
@@ -51,14 +62,16 @@
                 "currentVersion": "Version actuelle : v{{version}}"
             },
             "fields": {
-                "kind": "Type",
+                "kind": "Kind",
+                "agent": "Agent",
+                "status": "Statut",
                 "locale": "Locale",
                 "localePlaceholder": "es-DO, es, en-US...",
                 "isActiveQuestion": "Est-il actif ?",
                 "versionName": "Nom de la version",
                 "versionNamePlaceholder": "v1 initiale, version test A, ...",
                 "versionComment": "Commentaire de version",
-                "versionCommentPlaceholder": "Décrivez les changements par rapport aux versions précédentes.",
+                "versionCommentPlaceholder": "Décrivez les changements importants par rapport aux versions précédentes.",
                 "contentWithCount": "Contenu du prompt ({{count}} caractères)"
             },
             "buttons": {
@@ -85,21 +98,39 @@
             },
             "toast": {
                 "newVersionCreated": "Nouvelle version créée avec succès.",
-                "versionActivated": "Version activée avec succès."
+                "versionActivated": "Version activée avec succès.",
+                "approveUpdated": "Statut d’approbation mis à jour."
             },
-            "noEmpresaId": "Ce bloc n’a pas d’entreprise (empresa_id), l’historique des versions n’est donc pas disponible sur cet écran.",
+            "noEmpresaId": "Ce bloc n’a pas d’empresa_id, l’historique des versions n’est donc pas disponible sur cet écran.",
+            "versionShort": "v{{v}}",
+            "viewer": {
+                "title": "Version sélectionnée",
+                "contentWithCount": "Contenu ({{count}} caractères)"
+            },
+            "buttons": {
+                "edit": "Modifier",
+                "newVersionFromSelected": "Créer une nouvelle version à partir de celle-ci",
+                "approve": "Approuver",
+                "unapprove": "Retirer l’approbation"
+            },
+            "status": {
+                "approved": "Approuvé",
+                "active": "Actif",
+                "baseActive": "Bloc de base actif",
+                "draft": "Brouillon"
+            },
             "new": {
                 "title": "Créer une nouvelle version à partir de celle-ci",
                 "description": "Le contenu est initialisé avec la version actuelle. Vous pouvez l’ajuster, définir un nom et un commentaire, et décider s’il doit être activé immédiatement.",
                 "fields": {
                     "versionName": "Nom de la version",
-                    "versionNamePlaceholder": "Ex. « Ton amical v3 »",
+                    "versionNamePlaceholder": "Ex. « Ton chaleureux v3 »",
                     "versionComment": "Commentaire de version",
-                    "versionCommentPlaceholder": "Décrivez les changements par rapport à la version précédente.",
+                    "versionCommentPlaceholder": "Décrivez les changements importants par rapport à la version précédente.",
                     "contentWithCount": "Contenu ({{count}} caractères)"
                 },
-                "baseBadge": "v{{version}} base",
-                "currentActiveBadge": "Actuellement active",
+                "baseBadge": "v{{version}} de base",
+                "currentActiveBadge": "Actuelle active",
                 "activateLabel": "Activer après la création",
                 "createButton": "Créer une nouvelle version"
             },
@@ -109,7 +140,7 @@
                 "table": {
                     "version": "Version",
                     "name": "Nom",
-                    "active": "Actif",
+                    "status": "Statut",
                     "comment": "Commentaire",
                     "updated": "Mis à jour",
                     "actions": "Actions"

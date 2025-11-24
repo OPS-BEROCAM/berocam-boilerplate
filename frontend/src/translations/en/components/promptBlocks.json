@@ -1,17 +1,27 @@
 {
     "promptBlocks": {
+        "filters": {
+            "kind": "Type (kind)",
+            "all": "All",
+            "locale": "Locale",
+            "localePlaceholder": "es-DO, es, en-US...",
+            "onlyActive": "Only active",
+            "agent": "Agent",
+            "onlyApproved": "Only approved",
+            "clear": "Clear"
+        },
         "add": {
             "buttonNew": "New block",
             "modalTitle": "Create new prompt block",
-            "description": "Choose the kind, locale and content of the block. If it is marked as active, it will deactivate previous versions with the same combination (company, kind, locale).",
+            "description": "Define the kind, locale and content of the block. If marked as active, it will deactivate previous versions of the same combination (company, kind, locale).",
             "fields": {
                 "kind": "Kind",
                 "locale": "Locale",
                 "localePlaceholder": "es-DO, es, en-US... (optional)",
                 "versionName": "Version name",
-                "versionNamePlaceholder": "e.g. \"Baseline\", \"Neutral tone v2\"...",
+                "versionNamePlaceholder": "E.g. \"Baseline\", \"Neutral tone v2\"...",
                 "versionComment": "Version comment",
-                "versionCommentPlaceholder": "Describe what changed compared to the previous version (optional)",
+                "versionCommentPlaceholder": "Describe the change compared to the previous version (optional)",
                 "content": "Content",
                 "contentWithCount": "Content ({{count}} characters)",
                 "contentPlaceholder": "Prompt text or JSON (tools_catalog)...",
@@ -35,7 +45,8 @@
             "tactical": "Tactical",
             "service_catalog": "Service catalog",
             "tools_catalog": "Tools catalog",
-            "system_extra": "System extra"
+            "system_extra": "System Extra",
+            "knowledge": "Knowledge"
         },
         "edit": {
             "trigger": {
@@ -52,13 +63,15 @@
             },
             "fields": {
                 "kind": "Kind",
+                "agent": "Agent",
+                "status": "Status",
                 "locale": "Locale",
                 "localePlaceholder": "es-DO, es, en-US...",
-                "isActiveQuestion": "Is active?",
+                "isActiveQuestion": "Is it active?",
                 "versionName": "Version name",
-                "versionNamePlaceholder": "v1 initial, test version A, ...",
+                "versionNamePlaceholder": "Initial v1, A/B test version, ...",
                 "versionComment": "Version comment",
-                "versionCommentPlaceholder": "Describe the relevant changes compared to previous versions.",
+                "versionCommentPlaceholder": "Describe relevant changes compared to previous versions.",
                 "contentWithCount": "Prompt content ({{count}} characters)"
             },
             "buttons": {
@@ -85,21 +98,39 @@
             },
             "toast": {
                 "newVersionCreated": "New version created successfully.",
-                "versionActivated": "Version activated successfully."
+                "versionActivated": "Version activated successfully.",
+                "approveUpdated": "Approval status updated."
             },
-            "noEmpresaId": "This block does not have an empresa_id, so the version history is not available on this screen.",
+            "noEmpresaId": "This block has no empresa_id, so the version history is not available on this screen.",
+            "versionShort": "v{{v}}",
+            "viewer": {
+                "title": "Selected version",
+                "contentWithCount": "Content ({{count}} characters)"
+            },
+            "buttons": {
+                "edit": "Edit",
+                "newVersionFromSelected": "Create new version from this one",
+                "approve": "Approve",
+                "unapprove": "Remove approval"
+            },
+            "status": {
+                "approved": "Approved",
+                "active": "Active",
+                "baseActive": "Base block active",
+                "draft": "Draft"
+            },
             "new": {
                 "title": "Create new version from this one",
-                "description": "The content is initialized with the current version. You can adjust it, set a name and a comment, and decide whether to activate it immediately.",
+                "description": "The content is initialized with the current version. You can adjust it, set a name and comment, and decide whether to activate it immediately.",
                 "fields": {
                     "versionName": "Version name",
                     "versionNamePlaceholder": "E.g. 'Friendly tone v3'",
                     "versionComment": "Version comment",
-                    "versionCommentPlaceholder": "Describe the relevant changes compared to the previous one.",
+                    "versionCommentPlaceholder": "Describe relevant changes compared to the previous version.",
                     "contentWithCount": "Content ({{count}} characters)"
                 },
-                "baseBadge": "v{{version}} base",
-                "currentActiveBadge": "Currently active",
+                "baseBadge": "Base v{{version}}",
+                "currentActiveBadge": "Current active",
                 "activateLabel": "Activate after creating",
                 "createButton": "Create new version"
             },
@@ -109,7 +140,7 @@
                 "table": {
                     "version": "Version",
                     "name": "Name",
-                    "active": "Active",
+                    "status": "Status",
                     "comment": "Comment",
                     "updated": "Updated",
                     "actions": "Actions"
