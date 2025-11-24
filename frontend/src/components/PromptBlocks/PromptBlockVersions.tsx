@@ -204,7 +204,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       >
         <DialogTrigger asChild>
           <Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
-            {t("Versiones")}
+            {t("promptBlocks.versions.trigger.button")}
           </Button>
         </DialogTrigger>
 
@@ -228,7 +228,12 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
             </DialogTitle>
           </DialogHeader>
 
-          <DialogBody flex="1" overflow="hidden" display="flex" flexDirection="column">
+          <DialogBody
+            flex="1"
+            overflow="hidden"
+            display="flex"
+            flexDirection="column"
+          >
             {/* Si no hay empresa_id → no hay historial */}
             {!canListVersions ? (
               <Text color="gray.600">
@@ -239,7 +244,12 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
             ) : isLoading ? (
               <PendingItems />
             ) : (
-              <Flex flex="1" minH={0} gap={4} direction={{ base: "column", md: "row" }}>
+              <Flex
+                flex="1"
+                minH={0}
+                gap={4}
+                direction={{ base: "column", md: "row" }}
+              >
                 {/* ------------------------------
                     VISOR IZQUIERDO
                    ------------------------------ */}
@@ -403,7 +413,9 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                                   v{v.version ?? "?"}
                                 </Table.Cell>
 
-                                <Table.Cell>{v.version_name || "—"}</Table.Cell>
+                                <Table.Cell>
+                                  {v.version_name || "—"}
+                                </Table.Cell>
 
                                 <Table.Cell>
                                   {v.is_active ? (
@@ -421,7 +433,10 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                                   )}
                                 </Table.Cell>
 
-                                <Table.Cell whiteSpace="normal" maxW="260px">
+                                <Table.Cell
+                                  whiteSpace="normal"
+                                  maxW="260px"
+                                >
                                   {v.version_comment || "—"}
                                 </Table.Cell>
 

@@ -1474,6 +1474,8 @@
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
       "onlyActive": "Solo activos",
+      "agent": "Agente",
+      "onlyApproved": "Solo aprobados",
       "clear": "Limpiar"
     },
     "kind": {
@@ -1484,6 +1486,15 @@
       "tools_catalog": "Catálogo de herramientas",
       "system_extra": "System Extra"
     },
+    "agents": {
+      "orchestrator": "Orquestador",
+      "knowledge": "Conocimiento",
+      "tools": "Tools / Acciones",
+      "summary": "Resumen"
+    },
+    "buttons": {
+      "activateApproved": "Activar todo lo aprobado"
+    },
     "empty": {
       "title": "Sin bloques configurados",
       "description": "Crea un nuevo bloque para empezar a personalizar los prompts."
@@ -1491,9 +1502,11 @@
     "table": {
       "headers": {
         "kind": "Kind",
+        "agent": "Agente",
         "locale": "Locale",
         "version": "Versión",
         "versionName": "Nombre versión",
+        "approved": "Aprobado",
         "active": "Activo",
         "updatedAt": "Actualizado",
         "actions": "Acciones"

@@ -101,7 +101,7 @@ function PromptBlocksPage() {
         isActiveFilter ?? null,
         isApprovedFilter ?? null,
         200,
-        0
+        0,
       )
     },
   })
@@ -128,7 +128,7 @@ function PromptBlocksPage() {
         false,
         true,
         200,
-        0
+        0,
       )
     },
   })
@@ -141,7 +141,7 @@ function PromptBlocksPage() {
       return PromptBlocksService.promptBlocksActivateApprovedPromptVersions(
         empresaIdForApi,
         agentFilter ?? null,
-        null
+        null,
       )
     },
     onSuccess: () => {

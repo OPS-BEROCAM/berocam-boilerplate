@@ -62,6 +62,7 @@ type FormValues = {
 }
 
 const AddPromptBlock = () => {
+  // usamos el namespace $dominio (promptBlocks va por debajo)
   const { t } = useTranslation("promptBlocks")
 
   const [isOpen, setIsOpen] = useState(false)
@@ -119,14 +120,14 @@ const AddPromptBlock = () => {
     // --- Comprobación de duplicado kind+agent en la empresa actual ---
     try {
       const existing = await PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined,   // empresaId → backend lo resuelve
-        kind,        // kind
-        agent,       // agent
-        null,        // locale (no usamos)
-        null,        // isActive
-        null,        // isApproved
+        undefined, // empresaId → backend lo resuelve
+        kind, // kind
+        agent, // agent
+        null, // locale (no usamos)
+        null, // isActive
+        null, // isApproved
         200,
-        0
+        0,
       )
 
       const alreadyExists = (existing as any[]).some((pb) => {
@@ -149,10 +150,10 @@ const AddPromptBlock = () => {
     }
 
     const payload: PromptBlockCreate = {
-      empresa_id: null,          // la empresa la resuelve el backend
+      empresa_id: null, // la empresa la resuelve el backend
       kind,
       agent,
-      locale: null as any,       // si el schema lo mantiene, lo dejamos a null
+      locale: null as any, // si el schema lo mantiene, lo dejamos a null
       version_name: version_name || null,
       version_comment: version_comment || null,
       content: data.content,
@@ -265,7 +266,6 @@ const AddPromptBlock = () => {
               </Field>
 
               {/* AGENTE */}
-              
               <Field
                 required
                 invalid={!!errors.agent}
@@ -296,7 +296,6 @@ const AddPromptBlock = () => {
                   ))}
                 </Box>
               </Field>
-
 
               <Field
                 label={t("Nombre de versión")}
@@ -349,7 +348,6 @@ const AddPromptBlock = () => {
                         (v?.trim()?.length ?? 0) > 0 ||
                         t("El contenido no puede estar vacío"),
                     })}
-                    placeholder={t("Texto del prompt o JSON (tools_catalog)...")}
                     w="100%"
                     minH="40vh"
                     resize="none"
@@ -358,6 +356,10 @@ const AddPromptBlock = () => {
                     fontFamily="monospace"
                     fontSize="sm"
                     spellCheck={false}
+                    placeholder={t(
+                      "promptBlocks.add.fields.contentPlaceholder",
+                      "Texto del prompt o JSON (tools_catalog)...",
+                    )}
                   />
                 </Box>
               </Field>

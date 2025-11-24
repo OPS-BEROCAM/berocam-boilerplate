@@ -1473,16 +1473,27 @@
       "all": "Tous",
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
-      "onlyActive": "Uniquement actifs",
-      "clear": "Réinitialiser"
+      "onlyActive": "Seulement actifs",
+      "agent": "Agent",
+      "onlyApproved": "Seulement approuvés",
+      "clear": "Effacer"
     },
     "kind": {
-      "system_core": "Noyau système",
+      "system_core": "System Core",
       "style": "Style",
       "tactical": "Tactique",
       "service_catalog": "Catalogue de services",
-      "tools_catalog": "Catalogue d’outils",
-      "system_extra": "Système extra"
+      "tools_catalog": "Catalogue d'outils",
+      "system_extra": "System Extra"
+    },
+    "agents": {
+      "orchestrator": "Orchestrateur",
+      "knowledge": "Connaissance",
+      "tools": "Outils / Actions",
+      "summary": "Résumé"
+    },
+    "buttons": {
+      "activateApproved": "Activer toutes les versions approuvées"
     },
     "empty": {
       "title": "Aucun bloc configuré",
@@ -1491,9 +1502,11 @@
     "table": {
       "headers": {
         "kind": "Kind",
+        "agent": "Agent",
         "locale": "Locale",
         "version": "Version",
-        "versionName": "Nom de la version",
+        "versionName": "Nom de version",
+        "approved": "Approuvé",
         "active": "Actif",
         "updatedAt": "Mis à jour",
         "actions": "Actions"
@@ -1501,7 +1514,12 @@
       "active": "Actif",
       "inactive": "Inactif",
       "na": "N/D"
-    }
+    },
+    "toasts": {
+      "activateApproved": "Versions approuvées activées avec succès."
+    },
+    "yes": "Oui",
+    "no": "Non"
   },
   "planningNewAssignment": {
     "restrictedTitle": "Accès restreint",

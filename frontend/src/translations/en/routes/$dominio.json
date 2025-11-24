@@ -1469,11 +1469,13 @@
   "promptBlocks": {
     "title": "Prompt management",
     "filters": {
-      "kind": "Kind",
+      "kind": "Type (kind)",
       "all": "All",
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
       "onlyActive": "Only active",
+      "agent": "Agent",
+      "onlyApproved": "Only approved",
       "clear": "Clear"
     },
     "kind": {
@@ -1482,18 +1484,29 @@
       "tactical": "Tactical",
       "service_catalog": "Service catalog",
       "tools_catalog": "Tools catalog",
-      "system_extra": "System extra"
+      "system_extra": "System Extra"
+    },
+    "agents": {
+      "orchestrator": "Orchestrator",
+      "knowledge": "Knowledge",
+      "tools": "Tools / Actions",
+      "summary": "Summary"
+    },
+    "buttons": {
+      "activateApproved": "Activate all approved"
     },
     "empty": {
       "title": "No blocks configured",
-      "description": "Create a new block to start customizing your prompts."
+      "description": "Create a new block to start customizing prompts."
     },
     "table": {
       "headers": {
         "kind": "Kind",
+        "agent": "Agent",
         "locale": "Locale",
         "version": "Version",
         "versionName": "Version name",
+        "approved": "Approved",
         "active": "Active",
         "updatedAt": "Updated",
         "actions": "Actions"
@@ -1501,7 +1514,12 @@
       "active": "Active",
       "inactive": "Inactive",
       "na": "N/A"
-    }
+    },
+    "toasts": {
+      "activateApproved": "Approved versions activated successfully."
+    },
+    "yes": "Yes",
+    "no": "No"
   },
   "planningNewAssignment": {
     "restrictedTitle": "Restricted access",

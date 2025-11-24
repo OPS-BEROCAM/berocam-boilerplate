@@ -135,6 +135,7 @@ export { ClientesService } from './services/ClientesService';
 export { ContactosService } from './services/ContactosService';
 export { CronService } from './services/CronService';
 export { CuotasService } from './services/CuotasService';
+export { DefaultService } from './services/DefaultService';
 export { DetalleOrdenServicioService } from './services/DetalleOrdenServicioService';
 export { DireccionClienteService } from './services/DireccionClienteService';
 export { DisponibilidadService } from './services/DisponibilidadService';

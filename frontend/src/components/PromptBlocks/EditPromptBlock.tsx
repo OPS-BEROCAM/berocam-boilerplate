@@ -55,16 +55,6 @@ export interface EditPromptBlockProps {
   hideTrigger?: boolean
 }
 
-// ------------------------------------------------------------
-
-const KIND_LABELS: Record<string, string> = {
-  system_core: "System Core",
-  tools_catalog: "Catalog Tools",
-  knowledge: "Knowledge",
-  style: "Style / Tono",
-  tactical: "Tactical",
-}
-
 type FormValues = {
   version_name: string
   version_comment: string
@@ -78,6 +68,7 @@ const EditPromptBlock = ({
   onExternalClose,
   hideTrigger = false,
 }: EditPromptBlockProps) => {
+  // Namespace promptBlocks
   const { t } = useTranslation("promptBlocks")
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
@@ -195,7 +186,10 @@ const EditPromptBlock = ({
 
   const contentValue = watch("content") ?? ""
   const canSave = contentValue.trim().length > 0 && !isSubmitting
-  const kindLabel = KIND_LABELS[block.kind] ?? block.kind
+
+  // Etiqueta legible del kind (usa promptBlocks.kind.*, con fallback)
+  const kindLabel =
+    t(`kind.${block.kind}`, { defaultValue: block.kind }) ?? block.kind
 
   return (
     <DialogRoot
