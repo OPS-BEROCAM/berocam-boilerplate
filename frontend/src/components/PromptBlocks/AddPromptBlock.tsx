@@ -40,12 +40,12 @@ const KIND_IDS = [
   "tactical",
 ] as const
 
-  const AGENT_OPTIONS = [
-    { id: "orchestrator", label: "Orquestador" },
-    { id: "knowledge", label: "Conocimiento" },
-    { id: "tools", label: "Agente de tools" },
-    { id: "summary", label: "Resumen" },
-  ] as const
+const AGENT_OPTIONS = [
+  { id: "orchestrator", label: "Orquestador" },
+  { id: "knowledge", label: "Conocimiento" },
+  { id: "tools", label: "Agente de tools" },
+  { id: "summary", label: "Resumen" },
+] as const
 
 type KindId = (typeof KIND_IDS)[number]
 type KindEnum = PromptBlockCreate["kind"]
@@ -92,7 +92,7 @@ const AddPromptBlock = () => {
     mutationFn: (payload: PromptBlockCreate) =>
       PromptBlocksService.promptBlocksCreatePromptBlock(payload, true),
     onSuccess: () => {
-      showSuccessToast(t("promptBlocks.add.toastCreated"))
+      showSuccessToast(t("Bloque creado correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       reset()
       setIsApproved(false)
@@ -110,7 +110,7 @@ const AddPromptBlock = () => {
     const version_comment = (data.version_comment ?? "").toString().trim()
 
     if (!agent) {
-      showErrorToast("El agente es obligatorio.")
+      showErrorToast(t("El agente es obligatorio."))
       return
     }
 
@@ -137,7 +137,9 @@ const AddPromptBlock = () => {
 
       if (alreadyExists) {
         showErrorToast(
-          "Ya existe un bloque para esta combinación de bloque y agente (kind + agent)."
+          t(
+            "Ya existe un bloque para esta combinación de bloque y agente (kind + agent)."
+          )
         )
         return
       }
@@ -178,7 +180,7 @@ const AddPromptBlock = () => {
           variant="solid"
           onClick={() => setIsOpen(true)}
         >
-          {t("promptBlocks.add.buttonNew")}
+          {t("Nuevo bloque")}
         </Button>
       </DialogActionTrigger>
 
@@ -197,7 +199,7 @@ const AddPromptBlock = () => {
         >
           <DialogHeader>
             <DialogTitle>
-              {t("promptBlocks.add.modalTitle")}
+              {t("Crear nuevo bloque de prompt")}
             </DialogTitle>
           </DialogHeader>
 
@@ -207,13 +209,16 @@ const AddPromptBlock = () => {
             display="flex"
             flexDirection="column"
           >
-            <Text mb={3} fontSize="sm" color="gray.600">
-              Cada registro define una pieza del prompt (<b>kind</b>) para un
-              <b> agente</b> concreto. No se permiten duplicados en la
-              combinación <b>kind + agent</b>. El bloque se puede marcar como{" "}
-              <b>aprobado</b>; la activación se gestiona en la pantalla de
-              versiones/activación.
-            </Text>
+            <Text
+              mb={3}
+              fontSize="sm"
+              color="gray.600"
+              dangerouslySetInnerHTML={{
+                __html: t(
+                  "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto. No se permiten duplicados en la combinación <b>kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación."
+                ),
+              }}
+            />
 
             <VStack gap={4} align="stretch" flex="1" minH={0}>
               {/* KIND → select cerrado, legible */}
@@ -221,15 +226,17 @@ const AddPromptBlock = () => {
                 required
                 invalid={!!errors.kind}
                 errorText={errors.kind?.toString()}
-                label="Bloque (kind)"
+                label={t("Bloque (kind)")}
               >
                 <Box
                   as="select"
                   {...register("kind", {
-                    required: "El bloque es obligatorio",
+                    required: t("El bloque es obligatorio"),
                     validate: (v) =>
                       isKindId(v) ||
-                      "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical",
+                      t(
+                        "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical"
+                      ),
                   })}
                   style={{
                     width: "100%",
@@ -240,19 +247,19 @@ const AddPromptBlock = () => {
                   }}
                 >
                   <option value="system_core">
-                    system_core · Instrucciones base (system)
+                    {t("system_core · Instrucciones base (system)")}
                   </option>
                   <option value="tools_catalog">
-                    tools_catalog · Catálogo de herramientas
+                    {t("tools_catalog · Catálogo de herramientas")}
                   </option>
                   <option value="knowledge">
-                    knowledge · Contexto / RAG
+                    {t("knowledge · Contexto / RAG")}
                   </option>
                   <option value="style">
-                    style · Tono y estilo
+                    {t("style · Tono y estilo")}
                   </option>
                   <option value="tactical">
-                    tactical · Tácticas de orquestación
+                    {t("tactical · Tácticas de orquestación")}
                   </option>
                 </Box>
               </Field>
@@ -263,15 +270,15 @@ const AddPromptBlock = () => {
                 required
                 invalid={!!errors.agent}
                 errorText={errors.agent?.toString()}
-                label="Agente"
+                label={t("Agente")}
               >
                 <Box
                   as="select"
                   {...register("agent", {
-                    required: "El agente es obligatorio",
+                    required: t("El agente es obligatorio."),
                     validate: (v) =>
                       (v?.trim()?.length ?? 0) > 0 ||
-                      "El agente no puede estar vacío",
+                      t("El agente no puede estar vacío"),
                   })}
                   style={{
                     width: "100%",
@@ -281,10 +288,10 @@ const AddPromptBlock = () => {
                     fontSize: "0.875rem",
                   }}
                 >
-                  <option value="">Selecciona agente</option>
+                  <option value="">{t("Selecciona agente")}</option>
                   {AGENT_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
-                      {opt.label}
+                      {t(opt.label)}
                     </option>
                   ))}
                 </Box>
@@ -292,26 +299,26 @@ const AddPromptBlock = () => {
 
 
               <Field
-                label={t("promptBlocks.add.fields.versionName")}
+                label={t("Nombre de versión")}
                 invalid={!!errors.version_name}
                 errorText={errors.version_name?.toString()}
               >
                 <Input
                   size="sm"
-                  placeholder="Ej. 'Baseline', 'Ajuste enero 2026'..."
+                  placeholder={t("Ej. 'Baseline', 'Ajuste enero 2026'...")}
                   {...register("version_name")}
                 />
               </Field>
 
               <Field
-                label={t("promptBlocks.add.fields.versionComment")}
+                label={t("Comentario de versión")}
                 invalid={!!errors.version_comment}
                 errorText={errors.version_comment?.toString()}
               >
                 <Textarea
                   rows={2}
                   placeholder={t(
-                    "promptBlocks.add.fields.versionCommentPlaceholder",
+                    "Describe el cambio respecto a la versión anterior (opcional)",
                   )}
                   {...register("version_comment")}
                 />
@@ -319,7 +326,9 @@ const AddPromptBlock = () => {
 
               <Field
                 required
-                label={`Contenido del bloque (${contentLen} caracteres)`}
+                label={t("Contenido del bloque ({{count}} caracteres)", {
+                  count: contentLen,
+                })}
                 invalid={!!errors.content}
                 errorText={errors.content?.message}
               >
@@ -335,11 +344,12 @@ const AddPromptBlock = () => {
                 >
                   <Textarea
                     {...register("content", {
-                      required: "El contenido es obligatorio",
+                      required: t("El contenido es obligatorio"),
                       validate: (v) =>
                         (v?.trim()?.length ?? 0) > 0 ||
-                        "El contenido no puede estar vacío",
+                        t("El contenido no puede estar vacío"),
                     })}
+                    placeholder={t("Texto del prompt o JSON (tools_catalog)...")}
                     w="100%"
                     minH="40vh"
                     resize="none"
@@ -358,7 +368,7 @@ const AddPromptBlock = () => {
                   setIsApproved(checked === true)
                 }
               >
-                Marcar como aprobado
+                {t("Marcar como aprobado")}
               </Checkbox>
             </VStack>
           </DialogBody>
@@ -370,7 +380,7 @@ const AddPromptBlock = () => {
                 colorPalette="gray"
                 disabled={isSubmitting}
               >
-                {t("promptBlocks.add.buttons.cancel")}
+                {t("Cancelar")}
               </Button>
             </DialogActionTrigger>
             <Button
@@ -379,7 +389,7 @@ const AddPromptBlock = () => {
               disabled={!isValid || isSubmitting}
               loading={isSubmitting || mutation.isPending}
             >
-              {t("promptBlocks.add.buttons.save")}
+              {t("Guardar")}
             </Button>
           </DialogFooter>
         </form>

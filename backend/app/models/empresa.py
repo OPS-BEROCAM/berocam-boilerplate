@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .prompt_blocks import PromptBlock
     from .edificio import Edificio
     from .acceso import Acceso
+    from .empresa_function import EmpresaFunction
     
 
 class Empresa(Base):
@@ -84,6 +85,12 @@ class Empresa(Base):
 
     instagram_account_id: Mapped[str | None] = mapped_column(String, nullable=True)
     instagram_access_token: Mapped[str | None] = mapped_column(String, nullable=True)       
+
+    # 👇 relación inversa hacia EmpresaFunction
+    empresa_functions: Mapped[List["EmpresaFunction"]] = relationship(
+        back_populates="empresa",
+        cascade="all, delete-orphan",
+    )
     
      # 🌐 Idioma por defecto de la empresa (es, en, fr...)
     default_language: Mapped[str] = mapped_column(

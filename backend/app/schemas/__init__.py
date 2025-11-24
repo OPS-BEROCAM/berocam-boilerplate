@@ -70,8 +70,22 @@ from .prompt_block import (
     PromptBlockOut,
     PromptBlockQuery,
     PromptLookupRequest,
-    PromptBlockNewVersionRequest
+    PromptBlockNewVersionRequest,
 )
+from .empresa_function  import (
+    EmpresaFunctionBase,
+    EmpresaFunctionCreate,
+    EmpresaFunctionOut
+)
+
+from .llm_function import (
+    LlmFunctionBase,
+    LlmFunctionCreate,
+    LlmFunctionOut,
+    LlmFunctionUpdate
+)
+
+
 from .edificio import EdificioCreate, EdificioRead, EdificioUpdate
 from .acceso import AccesoCreate, AccesoRead, AccesoUpdate, EstadoAcceso
 
@@ -151,5 +165,13 @@ __all__ = [
     "PromptBlockOut",
     "PromptBlockQuery",
     "PromptLookupRequest",
-    "PromptBlockNewVersionRequest"
+    "PromptBlockNewVersionRequest",
+    "EmpresaFunctionBase",
+    "EmpresaFunctionCreate",
+    "EmpresaFunctionOut",
+    "LlmFunctionBase",
+    "LlmFunctionCreate",
+    "LlmFunctionOut",
+    "LlmFunctionUpdate",
+
 ]

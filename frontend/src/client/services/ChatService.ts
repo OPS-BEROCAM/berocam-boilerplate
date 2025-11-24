@@ -140,6 +140,7 @@ export class ChatService {
      * - ADAPTADO: también procesa eventos de estado ('statuses') de WhatsApp
      * y, en el caso de WhatsApp, marca el mensaje entrante como leído
      * y muestra typing indicator.
+     * - ADAPTADO: soporta mensajes de audio/voz descargando el media y transcribiéndolo.
      * @returns any Successful Response
      * @throws ApiError
      */

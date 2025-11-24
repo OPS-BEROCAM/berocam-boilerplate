@@ -105,6 +105,8 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       ? [
           { icon: FiUsers, titleKey: "items.users", to: "/$dominio/admin" },
           { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
+          { icon: FiSettings, titleKey: "items.globalSettings", to: "/$dominio/global/settings" },
+         
           {
             icon: FiSettings,
             titleKey: "items.companySettings",
