@@ -424,6 +424,8 @@ export default function AssignmentModal({
         const params = new URLSearchParams()
         params.set("zona_id", zonaId)
         params.set("fecha", fechaSel)
+        params.set("limit", "10") // 10 horas máximo en el combo
+
         if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
 
         const optId = methods.getValues("opcion_servicio_id")

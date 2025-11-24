@@ -289,12 +289,12 @@ function PantallaDisponibilidad() {
       const params = new URLSearchParams()
       params.set("zona_id", zonaId)
       params.set("fecha", fecha)
+      params.set("limit", "10") // limitar a 10 slots para no saturar la UI
       if (tipoServicioId) params.set("tipo_servicio_id", tipoServicioId)
       if (opcionServicioId) params.set("opcion_servicio_id", opcionServicioId)
       if (search.orderId) params.set("orden_id", search.orderId)
       if (search.preferHora) params.set("prefer_hora", search.preferHora)
       if (search.ignoreAsignacionId) params.set("ignore_asignacion_id", search.ignoreAsignacionId)
-
       const res = await fetch(`${endpoint}?${params.toString()}`, {
         credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
         signal,

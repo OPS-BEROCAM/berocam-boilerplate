@@ -28,6 +28,7 @@ STEP_MINUTES = 15  # tamaño de slot
 # Helpers
 # ---------------------------
 
+
 def _ceil_to_step(dt: datetime, step_minutes: int) -> datetime:
     """Redondea dt hacia arriba al siguiente múltiplo de 'step_minutes'."""
     minute = (dt.minute // step_minutes) * step_minutes
@@ -111,7 +112,7 @@ def _generar_slots_para_jornada(
     step_min: int,
     prefer_hora: Optional[time],
     validar_cb,
-    limit: int = 0,  # <= NUEVO: 0 = sin límite
+    limit: int = 0,  # 0 = sin límite
 ) -> List[Slot]:
     """Genera slots válidos dentro de la jornada [j_ini, j_fin)."""
     slots: List[Slot] = []
@@ -134,7 +135,7 @@ def _generar_slots_para_jornada(
         if now < j_fin_dt:
             current_time = max(current_time, _ceil_to_step(now, step_min))
 
-    # <= NUEVO: si viene prefer_hora, arrancamos desde ahí (alineado al step)
+    # Si viene prefer_hora, arrancamos desde ahí (alineado al step)
     if prefer_hora:
         prefer_dt = _ceil_to_step(datetime.combine(fecha, prefer_hora), step_min)
         if prefer_dt < j_fin_dt:
@@ -154,7 +155,7 @@ def _generar_slots_para_jornada(
                     motivos=[] if estado == "valido" else [estado],
                 )
             )
-            # <= NUEVO: si hay límite y llegamos, cortamos
+            # si hay límite y llegamos, cortamos
             if limit and len(slots) >= limit:
                 break
 
@@ -164,18 +165,155 @@ def _generar_slots_para_jornada(
     return slots
 
 
+def _buscar_mejor_alternativa(
+    *,
+    fecha_base: date,
+    zona,
+    zona_id: UUID,
+    empresa_id: UUID,
+    tipo_servicio_id_repr: Optional[UUID],
+    bloque_duracion: int,
+    step_min: int,
+    prefer_hora: Optional[time],
+    db: Session,
+    orden_id: Optional[UUID],
+    opcion_servicio_id: Optional[UUID],
+    ignore_asignacion_id: Optional[UUID],
+    limit: int,
+) -> Optional[Tuple[date, Slot]]:
+    """
+    Busca un slot alternativo en días cercanos, usando precarga de asignaciones
+    para minimizar llamadas a validar_asignacion.
+
+    Devuelve (fecha_candidata, slot) o None.
+    """
+    if not tipo_servicio_id_repr:
+        return None
+
+    max_days = 7
+    step_min = step_min or STEP_MINUTES
+
+    for offset in range(1, max_days + 1):
+        for cand_date in (fecha_base + timedelta(days=offset), fecha_base - timedelta(days=offset)):
+            es_festivo_cand = _es_festivo(db, empresa_id, zona_id, cand_date)
+            jornada_cand = horario_para_fecha(zona, cand_date, es_festivo=es_festivo_cand)
+
+            if es_festivo_cand and not bool(getattr(zona, "festivo_habil", False)):
+                jornada_cand = None
+
+            if not jornada_cand:
+                continue
+
+            j_ini, j_fin = jornada_cand
+
+            # Precarga de asignaciones del día candidato
+            try:
+                dt_ini = datetime.combine(cand_date, time(0, 0, 0))
+                dt_fin = datetime.combine(cand_date, time(23, 59, 59))
+                asignaciones_cand = crud.crud_servicio_asignado.listar_en_rango(
+                    db=db,
+                    empresa_id=empresa_id,
+                    zona_id=zona_id,
+                    dt_inicio=dt_ini,
+                    dt_fin=dt_fin,
+                )
+            except Exception:
+                asignaciones_cand = None
+
+            def _validar_mem(h_ini: time, h_fin: time) -> str:
+                if not tipo_servicio_id_repr:
+                    return "valido"
+
+                # Fast-path: comprobar solapes solo en memoria
+                if asignaciones_cand is not None:
+                    slot_ini_dt, slot_fin_dt = _rango_dt(cand_date, h_ini, h_fin)
+                    for a in asignaciones_cand:
+                        try:
+                            a_ini_dt, a_fin_dt = _rango_de_asignacion(a)
+                        except Exception:
+                            continue
+                        if _solapan(a_ini_dt, a_fin_dt, slot_ini_dt, slot_fin_dt):
+                            return "ocupado"
+                    return "valido"
+
+                # Fallback: usar validar_asignacion completa
+                asignacion_simulada = AsignacionParaValidar(
+                    zona_id=zona_id,
+                    tipo_servicio_id=tipo_servicio_id_repr,
+                    fecha=cand_date,
+                    hora_inicio=h_ini,
+                    duracion_total=bloque_duracion,
+                    estado_validacion="valido",
+                    estado_confirmacion="pendiente",
+                    orden_id=orden_id,
+                    opcion_servicio_id=opcion_servicio_id,
+                )
+                return crud.crud_servicio_asignado.validar_asignacion(
+                    db=db,
+                    empresa_id=empresa_id,
+                    asignacion=asignacion_simulada,
+                    ignore_asignacion_id=ignore_asignacion_id,
+                )
+
+            slots_cand = _generar_slots_para_jornada(
+                j_ini=j_ini,
+                j_fin=j_fin,
+                fecha=cand_date,
+                duracion_total_min=bloque_duracion,
+                step_min=step_min,
+                prefer_hora=prefer_hora,
+                validar_cb=_validar_mem,
+                limit=limit,
+            )
+
+            mejor_cand = pick_best_slot(slots_cand, prefer_hora)
+            if mejor_cand is None:
+                continue
+
+            # Si hemos usado solo memoria, validamos ahora en serio el slot elegido
+            if asignaciones_cand is not None:
+                asignacion_simulada = AsignacionParaValidar(
+                    zona_id=zona_id,
+                    tipo_servicio_id=tipo_servicio_id_repr,
+                    fecha=cand_date,
+                    hora_inicio=mejor_cand.hora_inicio,
+                    duracion_total=bloque_duracion,
+                    estado_validacion="valido",
+                    estado_confirmacion="pendiente",
+                    orden_id=orden_id,
+                    opcion_servicio_id=opcion_servicio_id,
+                )
+                estado_real = crud.crud_servicio_asignado.validar_asignacion(
+                    db=db,
+                    empresa_id=empresa_id,
+                    asignacion=asignacion_simulada,
+                    ignore_asignacion_id=ignore_asignacion_id,
+                )
+                if estado_real not in ("valido", "advertencia"):
+                    continue
+                if estado_real == "advertencia" and "advertencia" not in mejor_cand.motivos:
+                    mejor_cand.motivos.append("advertencia")
+
+            return cand_date, mejor_cand
+
+    return None
+
+
 @router.get("/", response_model=DisponibilidadResponse)
 def consultar_disponibilidad(
     q: SolicitudDisponibilidad = Depends(),
     db: Session = Depends(get_db),
     empresa=Depends(get_empresa_actual),
-    # <= NUEVO: parámetros opcionales para acotar la respuesta sin romper compatibilidad
+    # parámetros opcionales para acotar la respuesta sin romper compatibilidad
     limit: int = 10,  # 0 = sin límite; p.ej. &limit=60 para 60 slots máx
+    buscar_alternativas: bool = False,
 ):
     """
     - Requiere: zona_id y fecha.
     - Y al menos uno de: tipo_servicio_id, duracion_minutos, orden_id.
     - Si viene orden_id, la duración es la del servicio más largo de la orden (duración + buffer).
+    - Si buscar_alternativas=True, intenta encontrar un slot en días cercanos
+      de forma optimizada (pocas llamadas a validar_asignacion).
     """
     # 0) Reglas mínimas
     if not q.zona_id:
@@ -379,74 +517,41 @@ def consultar_disponibilidad(
             fecha=q.fecha,
             duracion_total_min=bloque_duracion,
             step_min=step_min,
-            prefer_hora=q.prefer_hora,   # <= ahora acota el arranque del bucle
+            prefer_hora=q.prefer_hora,   # acota el arranque del bucle
             validar_cb=_validar,
-            limit=limit,                 # <= tope opcional de slots
+            limit=limit,                 # tope opcional de slots
         )
 
     # 6) Elegir “mejor alternativa” en el mismo día
     mejor = pick_best_slot(slots, q.prefer_hora)
 
-    # 7) Si no hay huecos, intentar hasta ±7 días (primero delante, luego detrás)
-    if mejor is None:
-        max_days = 7  # ← una semana
-        for offset in range(1, max_days + 1):
-            for cand_date in (q.fecha + timedelta(days=offset), q.fecha - timedelta(days=offset)):
-                es_festivo_cand = _es_festivo(db, empresa.id, zona_id, cand_date)
-                jornada_cand = horario_para_fecha(zona, cand_date, es_festivo=es_festivo_cand)
-
-                if es_festivo_cand and not bool(getattr(zona, "festivo_habil", False)):
-                    jornada_cand = None
-
-                if not jornada_cand:
-                    continue
-                j_ini, j_fin = jornada_cand
-
-                def _validar_cand(h_ini: time, h_fin: time) -> str:
-                    if not tipo_servicio_id_repr:
-                        return "valido"
-                    asignacion_simulada = AsignacionParaValidar(
-                        zona_id=zona_id,
-                        tipo_servicio_id=tipo_servicio_id_repr,
-                        fecha=cand_date,
-                        hora_inicio=h_ini,
-                        duracion_total=bloque_duracion,
-                        estado_validacion="valido",
-                        estado_confirmacion="pendiente",
-                        orden_id=q.orden_id,
-                    )
-                    return crud.crud_servicio_asignado.validar_asignacion(
-                        db=db,
-                        empresa_id=empresa.id,
-                        asignacion=asignacion_simulada,
-                        ignore_asignacion_id=q.ignore_asignacion_id,
-                    )
-
-                slots_cand = _generar_slots_para_jornada(
-                    j_ini=j_ini,
-                    j_fin=j_fin,
-                    fecha=cand_date,
-                    duracion_total_min=bloque_duracion,
-                    step_min=step_min,
-                    prefer_hora=q.prefer_hora,
-                    validar_cb=_validar_cand,
-                    limit=limit,  # respetamos también el límite aquí
-                )
-                mejor_cand = pick_best_slot(slots_cand, q.prefer_hora)
-                if mejor_cand is not None:
-                    return DisponibilidadResponse(
-                        fecha=q.fecha,
-                        zona_id=zona_id,
-                        slots=slots,
-                        mejor_alternativa=mejor_cand,
-                        avisos_dia=avisos_dia,
-                    )
+    # 7) Buscar alternativa en días cercanos SOLO si se pide explícitamente
+    mejor_alternativa: Optional[Slot] = mejor
+    if mejor is None and buscar_alternativas:
+        alt = _buscar_mejor_alternativa(
+            fecha_base=q.fecha,
+            zona=zona,
+            zona_id=zona_id,
+            empresa_id=empresa.id,
+            tipo_servicio_id_repr=tipo_servicio_id_repr,
+            bloque_duracion=bloque_duracion,
+            step_min=step_min,
+            prefer_hora=q.prefer_hora,
+            db=db,
+            orden_id=q.orden_id,
+            opcion_servicio_id=opcion_id,
+            ignore_asignacion_id=q.ignore_asignacion_id,
+            limit=limit,
+        )
+        if alt is not None:
+            _fecha_alt, mejor_slot_alt = alt
+            mejor_alternativa = mejor_slot_alt
 
     # 8) Respuesta normal (con o sin mejor_alternativa)
     return DisponibilidadResponse(
         fecha=q.fecha,
         zona_id=zona_id,
         slots=slots,
-        mejor_alternativa=mejor,
+        mejor_alternativa=mejor_alternativa,
         avisos_dia=avisos_dia,
     )
