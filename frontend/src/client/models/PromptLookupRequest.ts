@@ -12,7 +12,7 @@ export type PromptLookupRequest = {
     /**
      * Grafo/langraph a usar para la construcción del prompt
      */
-    pattern?: string | null;
+    pattern?: (string | null);
     merge_style?: PromptLookupRequest.merge_style;
     merge_tactical?: PromptLookupRequest.merge_tactical;
     include_service_catalog?: boolean;
@@ -27,3 +27,4 @@ export namespace PromptLookupRequest {
         CONCAT = 'concat',
     }
 }
+

@@ -142,7 +142,7 @@ export class PromptBlocksService {
         empresaId: string,
         kind: string,
         agent?: (string | null),
-        pattern: string = 'default',
+        pattern?: (string | null),
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {
@@ -304,7 +304,7 @@ export class PromptBlocksService {
     public static promptBlocksActivateApprovedPromptVersions(
         empresaId?: (string | null),
         agent?: (string | null),
-        pattern: string = 'default',
+        pattern?: (string | null),
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {

@@ -12,9 +12,12 @@ export class DisponibilidadService {
      * - Requiere: zona_id y fecha.
      * - Y al menos uno de: tipo_servicio_id, duracion_minutos, orden_id.
      * - Si viene orden_id, la duración es la del servicio más largo de la orden (duración + buffer).
+     * - Si buscar_alternativas=True, intenta encontrar un slot en días cercanos
+     * de forma optimizada (pocas llamadas a validar_asignacion).
      * @param zonaId
      * @param fecha
      * @param limit
+     * @param buscarAlternativas
      * @param tipoServicioId
      * @param opcionServicioId
      * @param duracionMinutos
@@ -28,6 +31,7 @@ export class DisponibilidadService {
         zonaId: string,
         fecha: string,
         limit: number = 10,
+        buscarAlternativas: boolean = false,
         tipoServicioId?: (string | null),
         opcionServicioId?: (string | null),
         duracionMinutos?: (number | null),
@@ -40,6 +44,7 @@ export class DisponibilidadService {
             url: '/disponibilidad/',
             query: {
                 'limit': limit,
+                'buscar_alternativas': buscarAlternativas,
                 'zona_id': zonaId,
                 'fecha': fecha,
                 'tipo_servicio_id': tipoServicioId,

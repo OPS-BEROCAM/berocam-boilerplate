@@ -24,7 +24,7 @@ export type PromptBlockCreate = {
      */
     agent?: (string | null);
     /**
-     * Grafo/langraph asociado (define la topología de agentes)
+     * Identificador del grafo/langraph asociado (patrón de agentes)
      */
     pattern?: string;
     /**
@@ -67,3 +67,4 @@ export namespace PromptBlockCreate {
         SYSTEM_EXTRA = 'system_extra',
     }
 }
+

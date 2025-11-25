@@ -19,9 +19,9 @@ export type PromptBlockOut = {
      */
     agent?: (string | null);
     /**
-     * Grafo/langraph asociado (define la topología de agentes)
+     * Identificador del grafo/langraph asociado (patrón de agentes)
      */
-    pattern: string;
+    pattern?: string;
     /**
      * Ej. 'es-DO', 'es' o None
      */
@@ -65,3 +65,4 @@ export namespace PromptBlockOut {
         SYSTEM_EXTRA = 'system_extra',
     }
 }
+
