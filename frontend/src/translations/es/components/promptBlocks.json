@@ -1,9 +1,8 @@
 {
   "Bloque creado correctamente.": "Bloque creado correctamente.",
   "Nuevo bloque": "Nuevo bloque",
-  "Crear nuevo bloque de prompt": "Crear nuevo bloque de prompt",
-  "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto. No se permiten duplicados en la combinación <b>kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación.": "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto. No se permiten duplicados en la combinación <b>kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación.",
-  "Bloque (kind)": "Bloque (kind)",
+  "Crear bloque": "Crear bloque",
+  "Bloque (kind)": "Bloque (tipo)",
   "El bloque es obligatorio": "El bloque es obligatorio",
   "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical": "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical",
   "system_core · Instrucciones base (system)": "system_core · Instrucciones base (system)",
@@ -26,7 +25,6 @@
   "Marcar como aprobado": "Marcar como aprobado",
   "Cancelar": "Cancelar",
   "Guardar": "Guardar",
-  "Ya existe un bloque para esta combinación de bloque y agente (kind + agent).": "Ya existe un bloque para esta combinación de bloque y agente (kind + agent).",
   "Estado de aprobación actualizado.": "Estado de aprobación actualizado.",
   "Nueva versión creada correctamente.": "Nueva versión creada correctamente.",
   "Versiones": "Versiones",
@@ -52,7 +50,7 @@
   "Versión actualizada correctamente.": "Versión actualizada correctamente.",
   "Editar bloque – {{kind}}": "Editar bloque – {{kind}}",
   "Versión actual: v{{version}}": "Versión actual: v{{version}}",
-  "Kind": "Kind",
+  "Kind": "Tipo",
   "activo": "activo",
   "v1 inicial, ajuste X...": "v1 inicial, ajuste X...",
   "Describe los cambios...": "Describe los cambios...",
@@ -64,5 +62,18 @@
   "Conocimiento": "Conocimiento",
   "Agente de tools": "Agente de tools",
   "Resumen": "Resumen",
-  "El contenido del prompt es obligatorio": "El contenido del prompt es obligatorio"
+  "El contenido del prompt es obligatorio": "El contenido del prompt es obligatorio",
+  "pattern": {
+    "label": "Patrón / LangGraph",
+    "placeholder": "default, multiagent_v1...",
+    "short": "Patrón",
+    "required": "El pattern es obligatorio",
+    "empty": "El pattern no puede estar vacío",
+    "duplicate": "Ya existe un bloque para esta combinación de pattern, bloque y agente (pattern + kind + agent)."
+  },
+  "versions": {
+    "trigger": {
+      "button": "Ver versiones"
+    }
+  }
 }

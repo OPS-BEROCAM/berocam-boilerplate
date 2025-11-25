@@ -18,5 +18,8 @@ export type PromptBlockUpdate = {
     version_comment?: (string | null);
     version_name?: (string | null);
     order_index?: (number | null);
+    /**
+     * Grafo/langraph asociado (define la topología de agentes)
+     */
+    pattern?: (string | null);
 };
-

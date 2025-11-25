@@ -75,6 +75,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       "promptBlockVersions",
       block.empresa_id ?? "null",
       block.kind,
+      block.pattern ?? "default",
       block.locale ?? "",
     ],
     enabled: isOpen && canListVersions,
@@ -83,6 +84,8 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       return PromptBlocksService.promptBlocksListPromptBlockVersions(
         block.empresa_id,
         block.kind,
+        block.agent ?? null,
+        block.pattern ?? "default",
         block.locale ?? "",
       )
     },
@@ -117,6 +120,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
           "promptBlockVersions",
           block.empresa_id ?? "null",
           block.kind,
+          block.pattern ?? "default",
           block.locale ?? "",
         ],
       })
@@ -149,6 +153,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
           "promptBlockVersions",
           block.empresa_id ?? "null",
           block.kind,
+          block.pattern ?? "default",
           block.locale ?? "",
         ],
       })
@@ -202,11 +207,11 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         open={isOpen}
         onOpenChange={({ open }) => setIsOpen(open)}
       >
-        <DialogTrigger asChild>
-          <Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
-            {t("promptBlocks.versions.trigger.button")}
-          </Button>
-        </DialogTrigger>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
+          {t("versions.trigger.button")}
+        </Button>
+      </DialogTrigger>
 
         {/* ***********************
             MODAL PRINCIPAL
@@ -221,10 +226,12 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         >
           <DialogHeader>
             <DialogTitle>
-              {t("Versiones - {{kind}} ({{locale}})", {
-                kind: block.kind,
-                locale: block.locale ?? t("sin locale"),
-              })}
+              {"Versions de : " +
+                (block.pattern ?? "default") +
+                " - " +
+                (block.agent ?? t("N/A")) +
+                " - " +
+                block.kind}
             </DialogTitle>
           </DialogHeader>
 
@@ -264,81 +271,28 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                   minH={0}
                 >
                   {/* Cabecera del visor */}
-                  <HStack justify="space-between" mb={2}>
-                    <VStack align="flex-start" gap={1}>
-                      <Text fontWeight="medium">{t("Visor de versión")}</Text>
-
-                      {/* Badges de la versión */}
-                      {selectedVersion ? (
-                        <HStack gap={2} wrap="wrap">
-                          <Badge colorPalette="blue">
-                            v{selectedVersion.version ?? "?"}
-                          </Badge>
-
-                          {selectedVersion.version_name && (
-                            <Badge>{selectedVersion.version_name}</Badge>
-                          )}
-
-                          {selectedVersion.is_approved &&
-                            !selectedVersion.is_active && (
-                              <Badge colorPalette="blue">{t("Aprobado")}</Badge>
-                            )}
-
-                          {selectedVersion.is_active && (
-                              <Badge colorPalette="green">{t("Activo")}</Badge>
-                          )}
-                        </HStack>
-                      ) : (
-                        <HStack gap={2}>
-                          <Badge colorPalette="blue">v{block.version ?? "?"}</Badge>
-
-                          {block.is_approved && !block.is_active && (
-                            <Badge colorPalette="blue">{t("Aprobado")}</Badge>
-                          )}
-                          {block.is_active && (
-                            <Badge colorPalette="green">
-                              {t("Activo (base)")}
-                            </Badge>
-                          )}
-                        </HStack>
+                  <VStack align="flex-start" gap={2} mb={2}>
+                    <Text fontWeight="medium">{t("Visor de versión")}</Text>
+                    <HStack gap={2} wrap="wrap">
+                      <Badge colorPalette="blue">
+                        v{(selectedVersion || block).version ?? "?"}
+                      </Badge>
+                      {(selectedVersion || block).is_active && (
+                        <Badge colorPalette="green">{t("Activo")}</Badge>
                       )}
-                    </VStack>
-
-                    {/* Botones del visor */}
-                    <HStack gap={2}>
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={!selectedVersion}
-                        onClick={handleEditSelected}
-                      >
-                        {t("Editar")}
-                      </Button>
-
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={!selectedVersion}
-                        loading={createFromSelectedMutation.isPending}
-                        onClick={handleCreateFromSelected}
-                      >
-                        {t("Nueva versión")}
-                      </Button>
-
-                      <Button
-                        size="xs"
-                        variant="solid"
-                        colorPalette="blue"
-                        disabled={approveDisabled}
-                        loading={toggleApproveMutation.isPending}
-                        onClick={handleApproveSelected}
-                      >
-                        {approveButtonLabel}
-                      </Button>
+                      {(selectedVersion || block).is_approved &&
+                        !(selectedVersion || block).is_active && (
+                          <Badge colorPalette="blue">{t("Aprobado")}</Badge>
+                        )}
                     </HStack>
-                  </HStack>
+                    <Text fontSize="sm">
+                      <Text as="span" fontWeight="semibold">
+                        {t("Nombre versión")}:
+                      </Text>{" "}
+                      {selectedVersion?.version_name || block.version_name || "—"}
+                    </Text>
+                  </VStack>
 
-                  {/* Textarea del visor */}
                   <Box flex="1" minH={0}>
                     <Field
                       label={t("Contenido ({{length}} caracteres)", {
@@ -349,7 +303,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                         value={viewerContent}
                         readOnly
                         resize="none"
-                        rows={18}
+                        rows={12}
                         w="100%"
                         h="100%"
                         minH="0"
@@ -358,6 +312,51 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                       />
                     </Field>
                   </Box>
+
+                  <Field label={t("Comentario")}>
+                    <Textarea
+                      value={selectedVersion?.version_comment || block.version_comment || ""}
+                      readOnly
+                      resize="none"
+                      rows={4}
+                      w="100%"
+                      h="100%"
+                      minH="0"
+                      fontSize="sm"
+                    />
+                  </Field>
+
+                  <HStack gap={2}>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!selectedVersion}
+                      onClick={handleEditSelected}
+                    >
+                      {t("Editar")}
+                    </Button>
+
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!selectedVersion}
+                      loading={createFromSelectedMutation.isPending}
+                      onClick={handleCreateFromSelected}
+                    >
+                      {t("Nueva versión")}
+                    </Button>
+
+                    <Button
+                      size="xs"
+                      variant="solid"
+                      colorPalette="blue"
+                      disabled={approveDisabled}
+                      loading={toggleApproveMutation.isPending}
+                      onClick={handleApproveSelected}
+                    >
+                      {approveButtonLabel}
+                    </Button>
+                  </HStack>
                 </Box>
 
                 {/* ------------------------------

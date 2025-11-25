@@ -1458,7 +1458,8 @@
       "general": "General",
       "technical": "Technical",
       "prompts": "Prompts",
-      "language": "Language"
+      "language": "Language",
+      "functions": "Functions" 
     },
     "language": {
       "defaultLabel": "Company default language",
@@ -1470,7 +1471,7 @@
   "promptBlocks": {
     "title": "Prompt management",
     "filters": {
-      "kind": "Type (kind)",
+      "kind": "Type",
       "all": "All",
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
@@ -1493,6 +1494,14 @@
       "tools": "Tools / Actions",
       "summary": "Summary"
     },
+    "pattern": {
+      "label": "Pattern",
+      "placeholder": "default, multiagent_v1...",
+      "short": "Pattern",
+      "required": "Pattern is required",
+      "empty": "Pattern cannot be empty",
+      "duplicate": "A block already exists for this pattern + kind + agent combination."
+    },
     "buttons": {
       "activateApproved": "Activate all approved"
     },
@@ -1502,7 +1511,7 @@
     },
     "table": {
       "headers": {
-        "kind": "Kind",
+        "kind": "Type",
         "agent": "Agent",
         "locale": "Locale",
         "version": "Version",

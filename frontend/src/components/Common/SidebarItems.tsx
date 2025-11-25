@@ -30,6 +30,8 @@ import {
   FiBarChart2,
   FiShield,
   FiCreditCard,
+  FiSliders,
+  FiMap
 } from "react-icons/fi"
 import type { IconType } from "react-icons"
 import { useTranslation } from "react-i18next"
@@ -95,7 +97,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
     role === "operador" || role === "admin"
       ? [
           { icon: FiTool, titleKey: "items.resources", to: "/$dominio/planning/resources" },
-          { icon: FiSettings, titleKey: "items.zonesSettings", to: "/$dominio/planning/settings" },
+          { icon: FiMap, titleKey: "items.zonesSettings", to: "/$dominio/planning/settings" },
         ]
       : []
 
@@ -105,7 +107,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       ? [
           { icon: FiUsers, titleKey: "items.users", to: "/$dominio/admin" },
           { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
-          { icon: FiSettings, titleKey: "items.globalSettings", to: "/$dominio/global/settings" },
+          { icon: FiSliders, titleKey: "items.globalSettings", to: "/$dominio/global/settings" },
          
           {
             icon: FiSettings,

@@ -1,4 +1,6 @@
 {
+    
+ 
   "empresaGeneralBranding": {
     "toastUpdated": "Empresa actualizada.",
     "labels": {
@@ -25,5 +27,31 @@
       "domainRequired": "Dominio obligatorio",
       "nameRequired": "Nombre obligatorio"
     }
+  },
+ "functionsTab": {
+    "title": "Funciones habilitadas",
+    "helper": "Selecciona qué funciones del catálogo global están disponibles para esta empresa.",
+    "empty": "No hay funciones en el catálogo global.",
+    "noCategoryLabel": "Sin categoría",
+    "categoryGroupLabel": "Categoría: {{category}}",
+    "filters": {
+      "search": "Buscar",
+      "searchPlaceholder": "Buscar por código, nombre o descripción…",
+      "category": "Categoría",
+      "allCategories": "Todas las categorías",
+      "onlyEnabled": "Solo habilitadas"
+    },
+    "table": {
+      "code": "Código",
+      "name": "Nombre",
+      "category": "Categoría",
+      "description": "Descripción",
+      "enabled": "Habilitada"
+    },
+    "messages": {
+      "updated": "Funciones de la empresa actualizadas correctamente."
+    },
+    "summary": "{{enabled}} de {{total}} funciones habilitadas.",
+    "footerHint": "Estas funciones controlan qué capacidades están activas en el asistente y en la interfaz para este tenant."
   }
 }

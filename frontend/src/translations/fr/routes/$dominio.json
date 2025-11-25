@@ -1458,7 +1458,8 @@
       "general": "Général",
       "technical": "Technique",
       "prompts": "Prompts",
-      "language": "Langue"
+      "language": "Langue",
+      "functions": "Fonctionnalités" 
     },
     "language": {
       "defaultLabel": "Langue par défaut de l'entreprise",
@@ -1470,7 +1471,7 @@
   "promptBlocks": {
     "title": "Administration des prompts",
     "filters": {
-      "kind": "Type (kind)",
+      "kind": "Type",
       "all": "Tous",
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
@@ -1493,6 +1494,14 @@
       "tools": "Outils / Actions",
       "summary": "Résumé"
     },
+    "pattern": {
+      "label": "Patron",
+      "placeholder": "default, multiagent_v1...",
+      "short": "Patron",
+      "required": "Le pattern est obligatoire",
+      "empty": "Le pattern ne peut pas être vide",
+      "duplicate": "Un bloc existe déjà pour cette combinaison pattern + kind + agent."
+    },
     "buttons": {
       "activateApproved": "Activer toutes les versions approuvées"
     },
@@ -1502,7 +1511,7 @@
     },
     "table": {
       "headers": {
-        "kind": "Kind",
+        "kind": "Type",
         "agent": "Agent",
         "locale": "Locale",
         "version": "Version",

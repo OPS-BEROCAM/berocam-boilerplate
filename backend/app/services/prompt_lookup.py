@@ -47,6 +47,7 @@ def _get_active_block(
     empresa_id: Optional[UUID],
     kind: str,
     locale: Optional[str],
+    pattern: str,
 ) -> Optional[PromptBlock]:
     """
     Devuelve el bloque ACTIVO que mejor encaja por (empresa_id, kind, locale),
@@ -60,6 +61,7 @@ def _get_active_block(
                     # Igualdad segura con NULL para empresa_id y locale
                     (PromptBlock.empresa_id.is_(empresa_id) if empresa_id is None else PromptBlock.empresa_id == empresa_id),
                     PromptBlock.kind == kind,
+                    PromptBlock.pattern == pattern,
                     (PromptBlock.locale.is_(cand_locale) if cand_locale is None else PromptBlock.locale == cand_locale),
                     PromptBlock.is_active == True,
                 )
@@ -213,6 +215,7 @@ def build_lookup(
     """
     empresa_id = req.empresa_id
     locale = req.locale
+    pattern = (req.pattern or "default").strip() or "default"
     merge_style = req.merge_style
     merge_tactical = req.merge_tactical
     include_service_catalog = bool(req.include_service_catalog)
@@ -225,8 +228,12 @@ def build_lookup(
     sources: Dict[str, Dict[str, Optional[Dict[str, Any]]]] = {}
 
     for kind in kinds:
-        base_blk = _get_active_block(db, empresa_id=None, kind=kind, locale=locale)
-        cmp_blk = _get_active_block(db, empresa_id=empresa_id, kind=kind, locale=locale)
+        base_blk = _get_active_block(
+            db, empresa_id=None, kind=kind, locale=locale, pattern=pattern
+        )
+        cmp_blk = _get_active_block(
+            db, empresa_id=empresa_id, kind=kind, locale=locale, pattern=pattern
+        )
 
         content = _resolve_kind(
             kind=kind,
@@ -245,6 +252,7 @@ def build_lookup(
                     "version": base_blk.version,
                     "locale": base_blk.locale,
                     "empresa_id": str(base_blk.empresa_id) if base_blk.empresa_id else None,
+                    "pattern": base_blk.pattern,
                 }
                 if base_blk
                 else None
@@ -255,6 +263,7 @@ def build_lookup(
                     "version": cmp_blk.version,
                     "locale": cmp_blk.locale,
                     "empresa_id": str(cmp_blk.empresa_id) if cmp_blk.empresa_id else None,
+                    "pattern": cmp_blk.pattern,
                 }
                 if cmp_blk
                 else None

@@ -1458,7 +1458,8 @@
       "general": "General",
       "technical": "Técnica",
       "prompts": "Prompts",
-      "language": "Idioma"
+      "language": "Idioma",
+      "functions": "Funciones" 
     },
     "language": {
       "defaultLabel": "Idioma por defecto de la empresa",
@@ -1470,7 +1471,7 @@
   "promptBlocks": {
     "title": "Administración de prompts",
     "filters": {
-      "kind": "Tipo (kind)",
+      "kind": "Tipo",
       "all": "Todos",
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
@@ -1493,6 +1494,14 @@
       "tools": "Tools / Acciones",
       "summary": "Resumen"
     },
+    "pattern": {
+      "label": "Patrón",
+      "placeholder": "default, multiagent_v1...",
+      "short": "Patrón",
+      "required": "El pattern es obligatorio",
+      "empty": "El pattern no puede estar vacío",
+      "duplicate": "Ya existe un bloque para esta combinación de pattern, bloque y agente (pattern + kind + agent)."
+    },
     "buttons": {
       "activateApproved": "Activar todo lo aprobado"
     },
@@ -1502,7 +1511,7 @@
     },
     "table": {
       "headers": {
-        "kind": "Kind",
+        "kind": "Tipo",
         "agent": "Agente",
         "locale": "Locale",
         "version": "Versión",

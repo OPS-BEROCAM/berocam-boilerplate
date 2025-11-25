@@ -27,7 +27,13 @@
     "logout": "Cerrar sesión"
   },
   "labels": {
-    "session": "Sesión: {{email}}"
+    "session": "Sesión: {{email}}",
+    "yes": "Sí",
+    "no": "No",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "save": "Guardar",
+    "cancel": "Cancelar"
   },
   "aria": {
     "sidebarNav": "Menú lateral",

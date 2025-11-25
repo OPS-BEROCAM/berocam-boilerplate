@@ -6,6 +6,7 @@ import {
   EmptyState,
   Flex,
   HStack,
+  Input,
   Table,
   Text,
   VStack,
@@ -40,6 +41,7 @@ const normStr = (v?: string) => {
 type PBFilters = {
   kind?: string
   agent?: string
+  pattern?: string
   onlyApproved?: boolean
   onlyActive?: boolean
 }
@@ -66,12 +68,14 @@ function PromptBlocksPage() {
   const [filters, setFilters] = useState<PBFilters>({
     kind: "",
     agent: "",
+    pattern: "default",
     onlyApproved: false,
     onlyActive: true,
   })
 
   const kindFilter = normStr(filters.kind)
   const agentFilter = normStr(filters.agent)
+  const patternFilter = normStr(filters.pattern) ?? "default"
   const isApprovedFilter = filters.onlyApproved ? true : undefined
   const isActiveFilter = filters.onlyActive ? true : undefined
 
@@ -88,6 +92,7 @@ function PromptBlocksPage() {
       {
         kind: kindFilter ?? "",
         agent: agentFilter ?? "",
+        pattern: patternFilter ?? "",
         onlyApproved: !!filters.onlyApproved,
         onlyActive: !!filters.onlyActive,
       },
@@ -97,6 +102,7 @@ function PromptBlocksPage() {
         undefined,
         kindFilter ?? null,
         agentFilter ?? null,
+        patternFilter ?? null,
         null,
         isActiveFilter ?? null,
         isApprovedFilter ?? null,
@@ -117,6 +123,7 @@ function PromptBlocksPage() {
       "pendingApproved",
       agentFilter ?? "",
       kindFilter ?? "",
+      patternFilter ?? "",
     ],
     enabled: true,
     queryFn: async () => {
@@ -124,6 +131,7 @@ function PromptBlocksPage() {
         undefined,
         kindFilter ?? null,
         agentFilter ?? null,
+        patternFilter ?? null,
         null,
         false,
         true,
@@ -141,6 +149,7 @@ function PromptBlocksPage() {
       return PromptBlocksService.promptBlocksActivateApprovedPromptVersions(
         empresaIdForApi,
         agentFilter ?? null,
+        patternFilter ?? "default",
         null,
       )
     },
@@ -189,33 +198,21 @@ function PromptBlocksPage() {
               wrap="wrap"
             >
               <Box minW={{ base: "100%", md: "220px" }}>
-                <Text mb={1} fontSize="sm" color="gray.600">
-                  {t("Tipo")}
+                <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
+                  {t("promptBlocks.pattern.label")}
                 </Text>
-                <select
-                  value={filters.kind ?? ""}
+                <Input
+                  value={filters.pattern ?? ""}
                   onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, kind: e.target.value }))
+                    setFilters((prev) => ({ ...prev, pattern: e.target.value }))
                   }
-                  style={{
-                    width: "100%",
-                    padding: "6px 8px",
-                    borderRadius: "4px",
-                    border: "1px solid var(--chakra-colors-gray-200)",
-                    fontSize: "0.875rem",
-                  }}
-                >
-                  <option value="">{t("Todos")}</option>
-                  {Object.entries(kindLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  placeholder={t("promptBlocks.pattern.placeholder", "default, multiagent_v1...")}
+                  size="sm"
+                />
               </Box>
 
               <Box minW={{ base: "100%", md: "220px" }}>
-                <Text mb={1} fontSize="sm" color="gray.600">
+                <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
                   {t("Agente")}
                 </Text>
                 <select
@@ -233,6 +230,32 @@ function PromptBlocksPage() {
                 >
                   <option value="">{t("Todos")}</option>
                   {Object.entries(agentLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Box>
+
+              <Box minW={{ base: "100%", md: "220px" }}>
+                <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
+                  {t("Tipo")}
+                </Text>
+                <select
+                  value={filters.kind ?? ""}
+                  onChange={(e) =>
+                    setFilters((prev) => ({ ...prev, kind: e.target.value }))
+                  }
+                  style={{
+                    width: "100%",
+                    padding: "6px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--chakra-colors-gray-200)",
+                    fontSize: "0.875rem",
+                  }}
+                >
+                  <option value="">{t("Todos")}</option>
+                  {Object.entries(kindLabels).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
                     </option>
@@ -289,6 +312,7 @@ function PromptBlocksPage() {
                     setFilters({
                       kind: "",
                       agent: "",
+                      pattern: "default",
                       onlyApproved: false,
                       onlyActive: true,
                     })
@@ -337,8 +361,11 @@ function PromptBlocksPage() {
                 >
                   <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                     <Table.Row>
-                      <Table.ColumnHeader>{t("Tipo")}</Table.ColumnHeader>
+                      <Table.ColumnHeader>
+                        {t("promptBlocks.pattern.short", "Patrón")}
+                      </Table.ColumnHeader>
                       <Table.ColumnHeader>{t("Agente")}</Table.ColumnHeader>
+                      <Table.ColumnHeader>{t("Tipo")}</Table.ColumnHeader>
                       <Table.ColumnHeader>{t("Versión")}</Table.ColumnHeader>
                       <Table.ColumnHeader>
                         {t("Nombre versión")}
@@ -358,8 +385,11 @@ function PromptBlocksPage() {
                         key={item.id}
                         opacity={isPlaceholderData ? 0.5 : 1}
                       >
-                        <Table.Cell>{tKind(item.kind)}</Table.Cell>
+                        <Table.Cell>
+                          <Text fontFamily="mono">{item.pattern}</Text>
+                        </Table.Cell>
                         <Table.Cell>{tAgent(item.agent)}</Table.Cell>
+                        <Table.Cell>{tKind(item.kind)}</Table.Cell>
                         <Table.Cell>{item.version ?? "—"}</Table.Cell>
                         <Table.Cell>{item.version_name ?? "—"}</Table.Cell>
                         <Table.Cell>

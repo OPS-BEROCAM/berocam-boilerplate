@@ -52,6 +52,7 @@ class PromptBlock(Base):
 
     Dimensiones clave:
       - empresa_id: tenant
+      - pattern: grafo/langraph asociado (define nº de agentes y slots)
       - agent: tipo de agente (orchestrator, knowledge, tools, ...)
       - kind: tipo de bloque dentro del agente
       - locale: variante de idioma (si aplica)
@@ -71,6 +72,13 @@ class PromptBlock(Base):
 
     # Agente lógico (orchestrator, knowledge, tools, ...) – puede ser NULL para legacy
     agent: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+
+    # Patrón/langraph asociado (define el grafo y nº de agentes)
+    pattern: Mapped[str] = mapped_column(
+        String(80),
+        nullable=False,
+        default="default",
+    )
 
     # Locale específico del bloque (ej. "es-DO", "es", None)
     locale: Mapped[Optional[str]] = mapped_column(String(16))
@@ -131,6 +139,7 @@ class PromptBlock(Base):
             "IX_prompt_block_lookup",
             "empresa_id",
             "agent",
+            "pattern",
             "kind",
             "is_active",
             "locale",
@@ -143,6 +152,7 @@ class PromptBlock(Base):
             "UX_prompt_block_active",
             "empresa_id",
             "agent",
+            "pattern",
             "kind",
             "locale",
             unique=True,
@@ -153,6 +163,7 @@ class PromptBlock(Base):
             "UX_prompt_block_version",
             "empresa_id",
             "agent",
+            "pattern",
             "kind",
             "locale",
             "version",

@@ -60,6 +60,7 @@ type FormValues = {
   version_comment: string
   content: string
   is_approved: boolean
+  pattern: string
 }
 
 const EditPromptBlock = ({
@@ -94,6 +95,7 @@ const EditPromptBlock = ({
       version_comment: block.version_comment ?? "",
       content: block.content ?? "",
       is_approved: !!block.is_approved,
+      pattern: block.pattern ?? "default",
     },
   })
 
@@ -104,6 +106,7 @@ const EditPromptBlock = ({
         version_comment: block.version_comment ?? "",
         content: block.content ?? "",
         is_approved: !!block.is_approved,
+        pattern: block.pattern ?? "default",
       })
     }
   }, [isOpen, block, reset])
@@ -128,6 +131,7 @@ const EditPromptBlock = ({
           "promptBlockVersions",
           block.empresa_id ?? "null",
           block.kind,
+          block.pattern ?? "default",
           block.locale ?? "",
         ],
       })
@@ -153,6 +157,7 @@ const EditPromptBlock = ({
           "promptBlockVersions",
           block.empresa_id ?? "null",
           block.kind,
+          block.pattern ?? "default",
           block.locale ?? "",
         ],
       })
@@ -166,6 +171,7 @@ const EditPromptBlock = ({
       version_comment: data.version_comment.trim() || null,
       content: data.content,
       is_approved: data.is_approved,
+      pattern: (data.pattern ?? "").trim() || undefined,
     }
 
     updateMutation.mutate(payload)
@@ -185,7 +191,11 @@ const EditPromptBlock = ({
   }
 
   const contentValue = watch("content") ?? ""
-  const canSave = contentValue.trim().length > 0 && !isSubmitting
+  const patternValue = watch("pattern") ?? ""
+  const canSave =
+    contentValue.trim().length > 0 &&
+    patternValue.trim().length > 0 &&
+    !isSubmitting
 
   // Etiqueta legible del kind (usa promptBlocks.kind.*, con fallback)
   const kindLabel =
@@ -239,22 +249,39 @@ const EditPromptBlock = ({
         >
           <DialogHeader>
             <DialogTitle>
-              {t("Editar bloque – {{kind}}", { kind: kindLabel })}
+              {t("Editar bloque", "Editar bloque")}
             </DialogTitle>
-            <Text fontSize="sm" color="gray.600">
-              {t("Versión actual: v{{version}}", { version: block.version })}
-            </Text>
           </DialogHeader>
 
           <DialogBody flex="1" overflow="hidden">
             <VStack gap={4} align="stretch" flex="1" minH={0}>
               <HStack gap={4}>
-                <Field label={t("Kind")}>
-                  <Input value={block.kind} disabled size="sm" />
+                <Field
+                  label={t("pattern.short", "Patrón")}
+                  invalid={!!errors.pattern}
+                  errorText={errors.pattern?.toString()}
+                >
+                  <Input
+                    size="sm"
+                    {...register("pattern", {
+                      required: t("pattern.required", "El pattern es obligatorio"),
+                      validate: (v) =>
+                        (v?.trim()?.length ?? 0) > 0 ||
+                        t("pattern.empty", "El pattern no puede estar vacío"),
+                    })}
+                  />
                 </Field>
 
                 <Field label={t("Agente")}>
                   <Input value={block.agent ?? ""} disabled size="sm" />
+                </Field>
+
+                <Field label={t("Tipo")}>
+                  <Input value={block.kind} disabled size="sm" />
+                </Field>
+
+                <Field label={t("Versión")}>
+                  <Input value={`v${block.version ?? ""}`} disabled size="sm" />
                 </Field>
 
                 <Field label={t("Estado")}>

@@ -1,9 +1,9 @@
 {
   "Bloque creado correctamente.": "Block created successfully.",
   "Nuevo bloque": "New block",
-  "Crear nuevo bloque de prompt": "Create new prompt block",
-  "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto. No se permiten duplicados en la combinación <b>kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación.": "Each record defines a piece of the prompt (<b>kind</b>) for a specific <b>agent</b>. Duplicates of the <b>kind + agent</b> combination are not allowed. The block can be marked as approved; activation is handled in the versions/activation screen.",
-  "Bloque (kind)": "Block (kind)",
+  "Crear bloque": "Create block",
+  "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto y un <b>pattern/langraph</b>. No se permiten duplicados en la combinación <b>pattern + kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación.": "Each record defines a piece of the prompt (<b>kind</b>) for a specific <b>agent</b> and <b>pattern/langraph</b>. Duplicates of the <b>pattern + kind + agent</b> combination are not allowed. The block can be marked as approved; activation is handled in the versions/activation screen.",
+  "Bloque (kind)": "Block (type)",
   "El bloque es obligatorio": "Block is required.",
   "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical": "Must be one of: system_core, tools_catalog, knowledge, style, tactical",
   "system_core · Instrucciones base (system)": "system_core · Base instructions (system)",
@@ -26,7 +26,6 @@
   "Marcar como aprobado": "Mark as approved",
   "Cancelar": "Cancel",
   "Guardar": "Save",
-  "Ya existe un bloque para esta combinación de bloque y agente (kind + agent).": "A block already exists for this kind + agent combination.",
   "Estado de aprobación actualizado.": "Approval status updated.",
   "Nueva versión creada correctamente.": "New version created successfully.",
   "Versiones": "Versions",
@@ -52,7 +51,7 @@
   "Versión actualizada correctamente.": "Current version updated successfully.",
   "Editar bloque – {{kind}}": "Edit block – {{kind}}",
   "Versión actual: v{{version}}": "Current version: v{{version}}",
-  "Kind": "Kind",
+  "Kind": "Type",
   "activo": "active",
   "v1 inicial, ajuste X...": "v1 initial, tweak X...",
   "Describe los cambios...": "Describe the changes...",
@@ -64,5 +63,18 @@
   "Conocimiento": "Knowledge",
   "Agente de tools": "Tools agent",
   "Resumen": "Summary",
-  "El contenido del prompt es obligatorio": "Prompt content is required"
+  "El contenido del prompt es obligatorio": "Prompt content is required",
+  "pattern": {
+    "label": "Pattern / LangGraph",
+    "placeholder": "default, multiagent_v1...",
+    "short": "Pattern",
+    "required": "Pattern is required",
+    "empty": "Pattern cannot be empty",
+    "duplicate": "A block already exists for this pattern + kind + agent combination."
+  },
+  "versions": {
+    "trigger": {
+      "button": "See versions"
+    }
+  }
 }

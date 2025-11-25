@@ -18,6 +18,7 @@ export class PromptBlocksService {
      * @param empresaId
      * @param kind PBKind
      * @param agent
+     * @param pattern LangGraph/pattern asociado
      * @param locale
      * @param isActive
      * @param isApproved
@@ -30,6 +31,7 @@ export class PromptBlocksService {
         empresaId?: (string | null),
         kind?: (string | null),
         agent?: (string | null),
+        pattern?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -43,6 +45,7 @@ export class PromptBlocksService {
                 'empresa_id': empresaId,
                 'kind': kind,
                 'agent': agent,
+                'pattern': pattern,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -91,6 +94,7 @@ export class PromptBlocksService {
      * @param empresaId
      * @param kind PBKind
      * @param agent Agente lógico (orchestrator, knowledge, tools, ...)
+     * @param pattern LangGraph/pattern asociado al bloque
      * @param locale
      * @param isActive
      * @param isApproved
@@ -101,6 +105,7 @@ export class PromptBlocksService {
         empresaId?: (string | null),
         kind?: (string | null),
         agent?: (string | null),
+        pattern?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -112,6 +117,7 @@ export class PromptBlocksService {
                 'empresa_id': empresaId,
                 'kind': kind,
                 'agent': agent,
+                'pattern': pattern,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -127,6 +133,7 @@ export class PromptBlocksService {
      * @param empresaId
      * @param kind
      * @param agent
+     * @param pattern
      * @param locale
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -135,6 +142,7 @@ export class PromptBlocksService {
         empresaId: string,
         kind: string,
         agent?: (string | null),
+        pattern: string = 'default',
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {
@@ -144,6 +152,7 @@ export class PromptBlocksService {
                 'empresa_id': empresaId,
                 'kind': kind,
                 'agent': agent,
+                'pattern': pattern,
                 'locale': locale,
             },
             errors: {
@@ -287,6 +296,7 @@ export class PromptBlocksService {
      * Útil para tu botón “activar todo lo aprobado” por agente.
      * @param empresaId Empresa a usar. Si se omite, se toma la del usuario autenticado.
      * @param agent Agente (orchestrator, knowledge, tools, ...). Si se omite, se asume agent NULL.
+     * @param pattern Pattern/langraph (define la topología de agentes).
      * @param locale Locale opcional. Si se omite, se asume locale NULL.
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -294,6 +304,7 @@ export class PromptBlocksService {
     public static promptBlocksActivateApprovedPromptVersions(
         empresaId?: (string | null),
         agent?: (string | null),
+        pattern: string = 'default',
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {
@@ -302,6 +313,7 @@ export class PromptBlocksService {
             query: {
                 'empresa_id': empresaId,
                 'agent': agent,
+                'pattern': pattern,
                 'locale': locale,
             },
             errors: {

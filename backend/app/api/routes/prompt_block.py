@@ -74,6 +74,7 @@ def _build_query(
     empresa_id: Optional[UUID],
     kind: Optional[str],
     agent: Optional[str],
+    pattern: Optional[str],
     locale: Optional[str],
     is_active: Optional[bool],
     is_approved: Optional[bool],
@@ -84,6 +85,7 @@ def _build_query(
         empresa_id=empresa_id,
         kind=kind,
         agent=agent,
+        pattern=pattern,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -101,6 +103,7 @@ def list_prompt_blocks(
     empresa_id: Optional[UUID] = Query(None),
     kind: Optional[str] = Query(None, description="PBKind"),
     agent: Optional[str] = Query(None),
+    pattern: Optional[str] = Query(None, description="LangGraph/pattern asociado"),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
@@ -116,6 +119,7 @@ def list_prompt_blocks(
         empresa_id=empresa_id,
         kind=kind,
         agent=agent,
+        pattern=pattern,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -135,6 +139,10 @@ def count_prompt_blocks(
         None,
         description="Agente lógico (orchestrator, knowledge, tools, ...)",
     ),
+    pattern: Optional[str] = Query(
+        None,
+        description="LangGraph/pattern asociado al bloque",
+    ),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
@@ -147,6 +155,7 @@ def count_prompt_blocks(
         empresa_id=empresa_id,
         kind=kind,
         agent=agent,
+        pattern=pattern,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -166,6 +175,7 @@ def list_prompt_block_versions(
     empresa_id: UUID = Query(...),
     kind: str = Query(...),
     agent: Optional[str] = Query(None),
+    pattern: Optional[str] = Query("default"),
     locale: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -177,6 +187,7 @@ def list_prompt_block_versions(
         empresa_id=empresa_id,
         kind=kind,
         agent=agent,
+        pattern=pattern or "default",
         locale=locale,
     )
     return blocks
@@ -369,6 +380,10 @@ def activate_approved_prompt_versions(
         description="Agente (orchestrator, knowledge, tools, ...). "
                     "Si se omite, se asume agent NULL.",
     ),
+    pattern: Optional[str] = Query(
+        "default",
+        description="Pattern/langraph (define la topología de agentes).",
+    ),
     locale: Optional[str] = Query(
         None,
         description="Locale opcional. Si se omite, se asume locale NULL.",
@@ -395,6 +410,7 @@ def activate_approved_prompt_versions(
         db,
         empresa_id=empresa_id_to_use,
         agent=agent,
+        pattern=pattern,
         locale=locale,
     )
     return blocks

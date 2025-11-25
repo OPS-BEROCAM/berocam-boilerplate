@@ -67,6 +67,11 @@ class PromptBlockBase(BaseModel):
         max_length=40,
         description="Identificador lógico del agente (orchestrator, knowledge, tools, ...)",
     )
+    pattern: str = Field(
+        "default",
+        max_length=80,
+        description="Identificador del grafo/langraph asociado (patrón de agentes)",
+    )
     locale: Optional[str] = Field(
         None,
         max_length=16,
@@ -123,6 +128,19 @@ class PromptBlockBase(BaseModel):
         v = v.strip()
         return v or None
 
+    @field_validator("pattern")
+    @classmethod
+    def normalize_pattern(cls, v: str) -> str:
+        """
+        Pattern es obligatorio y define el grafo LangGraph asociado.
+        """
+        if v is None:
+            raise ValueError("pattern es obligatorio")
+        v = v.strip()
+        if not v:
+            raise ValueError("pattern no puede estar vacío")
+        return v
+
     @field_validator("content")
     @classmethod
     def must_not_be_empty(cls, v: str) -> str:
@@ -162,6 +180,11 @@ class PromptBlockUpdate(BaseModel):
     version_comment: Optional[str] = None
     version_name: Optional[str] = None
     order_index: Optional[int] = Field(None, ge=0)
+    pattern: Optional[str] = Field(
+        None,
+        max_length=80,
+        description="Identificador de grafo/langraph asociado",
+    )
 
     @field_validator("locale")
     @classmethod
@@ -178,6 +201,16 @@ class PromptBlockUpdate(BaseModel):
             return None
         if not v.strip():
             raise ValueError("content no puede ser vacío si se incluye en el update")
+        return v
+
+    @field_validator("pattern")
+    @classmethod
+    def normalize_pattern(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            raise ValueError("pattern no puede estar vacío si se incluye en el update")
         return v
 
 
@@ -210,6 +243,10 @@ class PromptBlockQuery(BaseModel):
     locale: Optional[str] = None
     is_active: Optional[bool] = None
     is_approved: Optional[bool] = None
+    pattern: Optional[str] = Field(
+        None,
+        description="Filtrar por patrón/langraph asociado",
+    )
     limit: int = Field(100, gt=0, le=500)
     offset: int = Field(0, ge=0)
 
@@ -229,6 +266,14 @@ class PromptBlockQuery(BaseModel):
         v = v.strip()
         return v or None
 
+    @field_validator("pattern")
+    @classmethod
+    def normalize_pattern(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
 
 class PromptLookupRequest(BaseModel):
     """
@@ -237,6 +282,10 @@ class PromptLookupRequest(BaseModel):
     """
     empresa_id: Optional[UUID] = None   # None => usar base
     locale: Optional[str] = None        # Ej. 'es-DO'; si None, usa locale_default de empresa si lo tienes
+    pattern: Optional[str] = Field(
+        "default",
+        description="Grafo/langraph a usar para la construcción del prompt",
+    )
     merge_style: MergeMode = "concat"    # style: base + empresa
     merge_tactical: MergeMode = "concat" # tactical: base + empresa
     # system_core suele ser override (empresa o base)

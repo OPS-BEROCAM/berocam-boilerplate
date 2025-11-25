@@ -16,6 +16,8 @@ import { useTranslation } from "react-i18next"
 import { EmpresaGeneralBrandingForm } from "@/components/EmpresaSettings/GeneralEmpresa"
 import { EmpresaConfTecnicaForm } from "@/components/EmpresaSettings/EmpresaÇonfTecnica"
 import PromptBlocksPage from "@/routes/$dominio/promt_blocks"
+import EmpresaFunctionsTab from "@/components/EmpresaSettings/EmpresaFunctionTab"
+
 import { useEmpresa } from "@/hooks/useEmpresa"
 import { DominioLayoutRoute } from "./_layout"
 import { EmpresasService } from "@/client"
@@ -123,6 +125,13 @@ const buildTabsConfig = (t: (key: string) => string) => [
     title: t("empresaSettings.tabs.prompts"),
     component: PromptBlocksPage,
   },
+
+  {
+    value: "Funciones",
+    title: t("empresaSettings.tabs.functions"),
+    component: EmpresaFunctionsTab,
+  },
+
   {
     value: "Idioma",
     title: t("empresaSettings.tabs.language"),

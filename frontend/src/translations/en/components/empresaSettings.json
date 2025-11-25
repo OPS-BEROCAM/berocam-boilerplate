@@ -25,5 +25,31 @@
       "domainRequired": "Domain is required",
       "nameRequired": "Name is required"
     }
+  },
+  "functionsTab": {
+    "title": "Enabled functions",
+    "helper": "Select which functions from the global catalog are available for this company.",
+    "empty": "No functions in the global catalog.",
+    "noCategoryLabel": "No category",
+    "categoryGroupLabel": "Category: {{category}}",
+    "filters": {
+      "search": "Search",
+      "searchPlaceholder": "Search by code, name or description…",
+      "category": "Category",
+      "allCategories": "All categories",
+      "onlyEnabled": "Only enabled"
+    },
+    "table": {
+      "code": "Code",
+      "name": "Name",
+      "category": "Category",
+      "description": "Description",
+      "enabled": "Enabled"
+    },
+    "messages": {
+      "updated": "Company functions updated successfully."
+    },
+    "summary": "{{enabled}} of {{total}} functions enabled.",
+    "footerHint": "These functions control which capabilities are active in the assistant and UI for this tenant."
   }
 }

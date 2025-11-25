@@ -7,12 +7,15 @@ import {
   EmptyState,
   Flex,
   HStack,
+  IconButton,
   Input,
   Table,
   Text,
   Textarea,
   VStack,
 } from "@chakra-ui/react"
+import { FiEdit, FiTrash2, FiPlus } from "react-icons/fi"
+import { Tooltip } from "@/components/ui/tooltip"
 import { useTranslation } from "react-i18next"
 
 import {
@@ -27,7 +30,6 @@ import useCustomToast from "@/hooks/useCustomToast"
 import PendingItems from "@/components/Pending/PendingItems"
 import {
   DialogBody,
-  DialogCloseTrigger,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -190,7 +192,7 @@ const FunctionsCatalog = () => {
   }
 
   const dialogTitle = editingFn
-    ? `${tCommon("edit")} ${editingFn.code}`
+    ? `${tCommon("labels.edit")} ${editingFn.code}`
     : t("actions.add")
 
   const isBusy = createMutation.isPending || updateMutation.isPending
@@ -209,7 +211,7 @@ const FunctionsCatalog = () => {
         >
           {/* Search */}
           <Box minW={{ base: "100%", md: "260px" }}>
-            <Text mb={1} fontSize="sm" color="gray.600">
+            <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
               {t("filters.search")}
             </Text>
             <Input
@@ -222,7 +224,7 @@ const FunctionsCatalog = () => {
 
           {/* Category */}
           <Box minW={{ base: "100%", md: "220px" }}>
-            <Text mb={1} fontSize="sm" color="gray.600">
+            <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
               {t("filters.category")}
             </Text>
             <select
@@ -257,15 +259,17 @@ const FunctionsCatalog = () => {
                 setShowOnlyActive(toBool(checked))
               }
             >
-              {t("filters.onlyActive")}
+              <Text fontWeight="semibold">{t("filters.onlyActive")}</Text>
             </Checkbox>
           </HStack>
 
           <Box flex="1" />
 
           <Button
+            aria-label={t("actions.add")}
             size="sm"
             variant="solid"
+            leftIcon={<FiPlus size={14} />}
             onClick={openCreateDialog}
           >
             {t("actions.add")}
@@ -343,32 +347,38 @@ const FunctionsCatalog = () => {
                     <Table.Cell>
                       {fn.is_active ? (
                         <Text color="green.600" fontWeight="medium">
-                          {tCommon("yes")}
+                          {tCommon("labels.yes")}
                         </Text>
                       ) : (
                         <Text color="gray.500">
-                          {tCommon("no")}
+                          {tCommon("labels.no")}
                         </Text>
                       )}
                     </Table.Cell>
                     <Table.Cell>
-                      <HStack gap={2}>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => openEditDialog(fn)}
-                        >
-                          {tCommon("edit")}
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          colorPalette="red"
-                          loading={deleteMutation.isPending}
-                          onClick={() => handleDelete(fn)}
-                        >
-                          {tCommon("delete")}
-                        </Button>
+                      <HStack gap={2} justify="flex-start">
+                        <Tooltip content={tCommon("labels.edit")} portalled={false}>
+                          <IconButton
+                            aria-label={tCommon("labels.edit")}
+                            size="xs"
+                            variant="outline"
+                            onClick={() => openEditDialog(fn)}
+                          >
+                            <FiEdit size={14} />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip content={tCommon("labels.delete")} portalled={false}>
+                          <IconButton
+                            aria-label={tCommon("labels.delete")}
+                            size="xs"
+                            variant="ghost"
+                            colorPalette="red"
+                            loading={deleteMutation.isPending}
+                            onClick={() => handleDelete(fn)}
+                          >
+                            <FiTrash2 size={14} />
+                          </IconButton>
+                        </Tooltip>
                       </HStack>
                     </Table.Cell>
                   </Table.Row>
@@ -391,13 +401,22 @@ const FunctionsCatalog = () => {
           }
         }}
       >
-        <DialogContent maxW="lg" w="100%">
-          <form onSubmit={handleSubmit}>
+        <DialogContent
+          maxW={{ base: "full", md: "3xl" }}
+          w="100%"
+          maxH={{ base: "100vh", md: "80vh" }}
+          display="flex"
+          flexDirection="column"
+        >
+          <form
+            onSubmit={handleSubmit}
+            style={{ display: "flex", flexDirection: "column", height: "100%" }}
+          >
             <DialogHeader>
               <DialogTitle>{dialogTitle}</DialogTitle>
             </DialogHeader>
 
-            <DialogBody>
+            <DialogBody overflowY="auto" flex="1">
               <VStack gap={4} align="stretch">
                 {/* CODE: solo editable en create */}
                 <Field
@@ -456,23 +475,31 @@ const FunctionsCatalog = () => {
               </VStack>
             </DialogBody>
 
-            <DialogFooter gap={2}>
-              <DialogCloseTrigger asChild>
-                <Button
-                  variant="subtle"
-                  colorPalette="gray"
-                  disabled={isBusy}
-                >
-                  {tCommon("cancel")}
-                </Button>
-              </DialogCloseTrigger>
+            <DialogFooter
+              gap={2}
+              display="flex"
+              justifyContent="flex-end"
+              flexWrap="nowrap"
+            >
               <Button
+                size="sm"
+                variant="subtle"
+                colorPalette="gray"
+                disabled={isBusy}
+                onClick={() => setIsDialogOpen(false)}
+                h="32px"
+              >
+                {tCommon("labels.cancel")}
+              </Button>
+              <Button
+                size="sm"
                 type="submit"
                 variant="solid"
                 disabled={isBusy}
                 loading={isBusy}
+                h="32px"
               >
-                {tCommon("save")}
+                {tCommon("labels.save")}
               </Button>
             </DialogFooter>
           </form>

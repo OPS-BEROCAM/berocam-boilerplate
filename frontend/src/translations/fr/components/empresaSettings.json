@@ -25,5 +25,31 @@
       "domainRequired": "Le domaine est obligatoire",
       "nameRequired": "Le nom est obligatoire"
     }
+  },
+  "functionsTab": {
+    "title": "Fonctions activées",
+    "helper": "Sélectionnez quelles fonctions du catalogue global sont disponibles pour cette entreprise.",
+    "empty": "Aucune fonction dans le catalogue global.",
+    "noCategoryLabel": "Sans catégorie",
+    "categoryGroupLabel": "Catégorie : {{category}}",
+    "filters": {
+      "search": "Recherche",
+      "searchPlaceholder": "Rechercher par code, nom ou description…",
+      "category": "Catégorie",
+      "allCategories": "Toutes les catégories",
+      "onlyEnabled": "Seulement activées"
+    },
+    "table": {
+      "code": "Code",
+      "name": "Nom",
+      "category": "Catégorie",
+      "description": "Description",
+      "enabled": "Activée"
+    },
+    "messages": {
+      "updated": "Fonctions de l'entreprise mises à jour avec succès."
+    },
+    "summary": "{{enabled}} sur {{total}} fonctions activées.",
+    "footerHint": "Ces fonctions contrôlent les capacités actives dans l'assistant et l'interface pour ce tenant."
   }
 }

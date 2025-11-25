@@ -33,9 +33,9 @@ def _wrap(tag: str, content: Optional[str]) -> str:
     return f"[{tag}]\n{c}" if c else ""
 
 
-def _cache_key(empresa_id: Optional[str], locale: Optional[str]) -> str:
-    """Clave de caché estable por empresa y (opcional) locale."""
-    return f"prompt_blocks:{empresa_id or 'base'}:{locale or 'none'}"
+def _cache_key(empresa_id: Optional[str], locale: Optional[str], pattern: str) -> str:
+    """Clave de caché estable por empresa, locale y pattern/langraph."""
+    return f"prompt_blocks:{empresa_id or 'base'}:{locale or 'none'}:{pattern or 'default'}"
 
 
 def _get_db_blocks_cached(
@@ -43,15 +43,17 @@ def _get_db_blocks_cached(
     *,
     empresa_id: Optional[str],
     locale: Optional[str],
+    pattern: str,
     ttl_seconds: int,
     include_service_catalog: bool = False,
 ) -> Dict[str, str]:
-    key = _cache_key(empresa_id, locale)
+    key = _cache_key(empresa_id, locale, pattern)
 
     def _compute():
         req = PromptLookupRequest(
             empresa_id=empresa_id,
             locale=locale,
+            pattern=pattern,
             include_service_catalog=include_service_catalog,
         )
         pkg = build_lookup(db=db, req=req) or {}
@@ -77,6 +79,7 @@ def build_prompt_vars_phase_cached(
     add_service_catalog_from_db: bool = False,    # sumar service_catalog de BD al knowledge
     wrap_tags: bool = True,
     confirmacion: Optional[str] = None,           # legado / compat
+    pattern: str = "default",                     # langraph/patrón que define agentes
 ) -> Dict[str, str]:
     """
     Devuelve los slots de tu ChatPromptTemplate para 'normal' y 'post_tools'.
@@ -92,6 +95,7 @@ def build_prompt_vars_phase_cached(
         db,
         empresa_id=str(empresa_id) if empresa_id else None,
         locale=locale,
+        pattern=pattern,
         ttl_seconds=cache_ttl_seconds,
         include_service_catalog=add_service_catalog_from_db,
     )

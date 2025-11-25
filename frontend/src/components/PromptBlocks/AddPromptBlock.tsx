@@ -12,6 +12,7 @@ import {
   Textarea,
   VStack,
   Box,
+  Flex,
 } from "@chakra-ui/react"
 
 import { PromptBlocksService } from "@/client"
@@ -56,6 +57,7 @@ const isKindId = (v: unknown): v is KindId =>
 type FormValues = {
   kind: string
   agent: string
+  pattern: string
   version_name?: string | null
   version_comment?: string | null
   content: string
@@ -83,6 +85,7 @@ const AddPromptBlock = () => {
     defaultValues: {
       kind: "system_core",
       agent: "",
+      pattern: "default",
       version_name: "",
       version_comment: "",
       content: "",
@@ -107,11 +110,17 @@ const AddPromptBlock = () => {
   const onSubmit: SubmitHandler<FormValues> = async (data) => {
     const rawKind = (data.kind ?? "").trim()
     const agent = (data.agent ?? "").trim()
+    const pattern = (data.pattern ?? "").trim()
     const version_name = (data.version_name ?? "").toString().trim()
     const version_comment = (data.version_comment ?? "").toString().trim()
 
     if (!agent) {
       showErrorToast(t("El agente es obligatorio."))
+      return
+    }
+
+    if (!pattern) {
+      showErrorToast(t("pattern.required", "El pattern es obligatorio."))
       return
     }
 
@@ -123,6 +132,7 @@ const AddPromptBlock = () => {
         undefined, // empresaId → backend lo resuelve
         kind, // kind
         agent, // agent
+        pattern, // pattern
         null, // locale (no usamos)
         null, // isActive
         null, // isApproved
@@ -133,13 +143,15 @@ const AddPromptBlock = () => {
       const alreadyExists = (existing as any[]).some((pb) => {
         const pbKind = (pb as any).kind
         const pbAgent = (pb as any).agent ?? ""
-        return pbKind === kind && pbAgent === agent
+        const pbPattern = (pb as any).pattern ?? "default"
+        return pbKind === kind && pbAgent === agent && pbPattern === pattern
       })
 
       if (alreadyExists) {
         showErrorToast(
           t(
-            "Ya existe un bloque para esta combinación de bloque y agente (kind + agent)."
+            "pattern.duplicate",
+            "Ya existe un bloque para esta combinación de pattern, bloque y agente (pattern + kind + agent).",
           )
         )
         return
@@ -153,6 +165,7 @@ const AddPromptBlock = () => {
       empresa_id: null, // la empresa la resuelve el backend
       kind,
       agent,
+      pattern: pattern || "default",
       locale: null as any, // si el schema lo mantiene, lo dejamos a null
       version_name: version_name || null,
       version_comment: version_comment || null,
@@ -199,9 +212,7 @@ const AddPromptBlock = () => {
           style={{ display: "flex", flexDirection: "column", height: "100%" }}
         >
           <DialogHeader>
-            <DialogTitle>
-              {t("Crear nuevo bloque de prompt")}
-            </DialogTitle>
+            <DialogTitle>{t("Crear bloque")}</DialogTitle>
           </DialogHeader>
 
           <DialogBody
@@ -210,92 +221,106 @@ const AddPromptBlock = () => {
             display="flex"
             flexDirection="column"
           >
-            <Text
-              mb={3}
-              fontSize="sm"
-              color="gray.600"
-              dangerouslySetInnerHTML={{
-                __html: t(
-                  "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto. No se permiten duplicados en la combinación <b>kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación."
-                ),
-              }}
-            />
 
             <VStack gap={4} align="stretch" flex="1" minH={0}>
-              {/* KIND → select cerrado, legible */}
-              <Field
-                required
-                invalid={!!errors.kind}
-                errorText={errors.kind?.toString()}
-                label={t("Bloque (kind)")}
-              >
-                <Box
-                  as="select"
-                  {...register("kind", {
-                    required: t("El bloque es obligatorio"),
-                    validate: (v) =>
-                      isKindId(v) ||
-                      t(
-                        "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical"
-                      ),
-                  })}
-                  style={{
-                    width: "100%",
-                    padding: "6px 8px",
-                    borderRadius: "4px",
-                    border: "1px solid var(--chakra-colors-gray-200)",
-                    fontSize: "0.875rem",
-                  }}
+              <Flex gap={4} wrap="wrap">
+                {/* PATTERN */}
+                <Field
+                  required
+                  invalid={!!errors.pattern}
+                  errorText={errors.pattern?.toString()}
+                  label={t("pattern.label")}
+                  style={{ flex: "1 1 260px" }}
                 >
-                  <option value="system_core">
-                    {t("system_core · Instrucciones base (system)")}
-                  </option>
-                  <option value="tools_catalog">
-                    {t("tools_catalog · Catálogo de herramientas")}
-                  </option>
-                  <option value="knowledge">
-                    {t("knowledge · Contexto / RAG")}
-                  </option>
-                  <option value="style">
-                    {t("style · Tono y estilo")}
-                  </option>
-                  <option value="tactical">
-                    {t("tactical · Tácticas de orquestación")}
-                  </option>
-                </Box>
-              </Field>
+                  <Input
+                    size="sm"
+                    placeholder={t("pattern.placeholder", "Ej. default, multiagent_v1...")}
+                    {...register("pattern", {
+                      required: t("pattern.required", "El pattern es obligatorio"),
+                      validate: (v) =>
+                        (v?.trim()?.length ?? 0) > 0 ||
+                        t("pattern.empty", "El pattern no puede estar vacío"),
+                    })}
+                  />
+                </Field>
 
-              {/* AGENTE */}
-              <Field
-                required
-                invalid={!!errors.agent}
-                errorText={errors.agent?.toString()}
-                label={t("Agente")}
-              >
-                <Box
-                  as="select"
-                  {...register("agent", {
-                    required: t("El agente es obligatorio."),
-                    validate: (v) =>
-                      (v?.trim()?.length ?? 0) > 0 ||
-                      t("El agente no puede estar vacío"),
-                  })}
-                  style={{
-                    width: "100%",
-                    padding: "6px 8px",
-                    borderRadius: "4px",
-                    border: "1px solid var(--chakra-colors-gray-200)",
-                    fontSize: "0.875rem",
-                  }}
+                {/* AGENTE */}
+                <Field
+                  required
+                  invalid={!!errors.agent}
+                  errorText={errors.agent?.toString()}
+                  label={t("Agente")}
+                  style={{ flex: "1 1 260px" }}
                 >
-                  <option value="">{t("Selecciona agente")}</option>
-                  {AGENT_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {t(opt.label)}
+                  <Box
+                    as="select"
+                    {...register("agent", {
+                      required: t("El agente es obligatorio."),
+                      validate: (v) =>
+                        (v?.trim()?.length ?? 0) > 0 ||
+                        t("El agente no puede estar vacío"),
+                    })}
+                    style={{
+                      width: "100%",
+                      padding: "6px 8px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--chakra-colors-gray-200)",
+                      fontSize: "0.875rem",
+                    }}
+                  >
+                    <option value="">{t("Selecciona agente")}</option>
+                    {AGENT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {t(opt.label)}
+                      </option>
+                    ))}
+                  </Box>
+                </Field>
+
+                {/* KIND → select cerrado, legible */}
+                <Field
+                  required
+                  invalid={!!errors.kind}
+                  errorText={errors.kind?.toString()}
+                  label={t("Tipo")}
+                  style={{ flex: "1 1 260px" }}
+                >
+                  <Box
+                    as="select"
+                    {...register("kind", {
+                      required: t("El bloque es obligatorio"),
+                      validate: (v) =>
+                        isKindId(v) ||
+                        t(
+                          "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical"
+                        ),
+                    })}
+                    style={{
+                      width: "100%",
+                      padding: "6px 8px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--chakra-colors-gray-200)",
+                      fontSize: "0.875rem",
+                    }}
+                  >
+                    <option value="system_core">
+                      {t("system_core · Instrucciones base (system)")}
                     </option>
-                  ))}
-                </Box>
-              </Field>
+                    <option value="tools_catalog">
+                      {t("tools_catalog · Catálogo de herramientas")}
+                    </option>
+                    <option value="knowledge">
+                      {t("knowledge · Contexto / RAG")}
+                    </option>
+                    <option value="style">
+                      {t("style · Tono y estilo")}
+                    </option>
+                    <option value="tactical">
+                      {t("tactical · Tácticas de orquestación")}
+                    </option>
+                  </Box>
+                </Field>
+              </Flex>
 
               <Field
                 label={t("Nombre de versión")}
