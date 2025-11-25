@@ -192,6 +192,7 @@ const AddPromptBlock = () => {
           alignSelf="flex-start"
           size="sm"
           variant="solid"
+          h="32px"
           onClick={() => setIsOpen(true)}
         >
           {t("Nuevo bloque")}

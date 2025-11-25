@@ -296,17 +296,6 @@ function PromptBlocksPage() {
               <HStack gap={2}>
                 <Button
                   size="sm"
-                  variant="solid"
-                  colorPalette="blue"
-                  disabled={buttonActivateDisabled}
-                  loading={activateApprovedMutation.isPending}
-                  onClick={handleActivateApproved}
-                >
-                  {t("Activar todo lo aprobado")}
-                </Button>
-
-                <Button
-                  size="sm"
                   variant="ghost"
                   onClick={() =>
                     setFilters({
@@ -324,7 +313,22 @@ function PromptBlocksPage() {
             </Flex>
           </Box>
 
-          <AddPromptBlock />
+          <Flex justify="flex-end" gap={2}>
+            <Button
+              size="sm"
+              variant="solid"
+              colorPalette="blue"
+              h="32px"
+              disabled={buttonActivateDisabled}
+              loading={activateApprovedMutation.isPending}
+              onClick={handleActivateApproved}
+            >
+              {t("Activar todo lo aprobado")}
+            </Button>
+            <Box h="32px" display="flex" alignItems="stretch">
+              <AddPromptBlock />
+            </Box>
+          </Flex>
 
           <Box
             flex="1"

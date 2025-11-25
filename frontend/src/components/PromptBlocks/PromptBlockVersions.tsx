@@ -226,12 +226,11 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         >
           <DialogHeader>
             <DialogTitle>
-              {"Versions de : " +
-                (block.pattern ?? "default") +
-                " - " +
-                (block.agent ?? t("N/A")) +
-                " - " +
-                block.kind}
+              {t("versions.title", {
+                pattern: block.pattern ?? "default",
+                agent: block.agent ?? t("N/A"),
+                kind: block.kind,
+              })}
             </DialogTitle>
           </DialogHeader>
 
@@ -287,7 +286,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                     </HStack>
                     <Text fontSize="sm">
                       <Text as="span" fontWeight="semibold">
-                        {t("Nombre versión")}:
+                        {t("Nombre de versión")}:
                       </Text>{" "}
                       {selectedVersion?.version_name || block.version_name || "—"}
                     </Text>

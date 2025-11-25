@@ -64,17 +64,22 @@
   "Agente de tools": "Agent d’outils",
   "Resumen": "Résumé",
   "El contenido del prompt es obligatorio": "Le contenu du prompt est obligatoire",
+  "edit": {
+    "title": "Modifier le bloc"
+  },
   "pattern": {
-    "label": "Patron / LangGraph",
+    "label": "Patron",
     "placeholder": "default, multiagent_v1...",
     "short": "Patron",
     "required": "Le pattern est obligatoire",
     "empty": "Le pattern ne peut pas être vide",
     "duplicate": "Un bloc existe déjà pour cette combinaison pattern + kind + agent."
   },
+  "Tipo": "Type",
   "versions": {
     "trigger": {
       "button": "Voir les versions"
-    }
+    },
+    "title": "Versions de : {{pattern}} - {{agent}} - {{kind}}"
   }
 }

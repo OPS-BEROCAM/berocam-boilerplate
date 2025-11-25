@@ -64,17 +64,22 @@
   "Agente de tools": "Tools agent",
   "Resumen": "Summary",
   "El contenido del prompt es obligatorio": "Prompt content is required",
+  "edit": {
+    "title": "Edit block"
+  },
   "pattern": {
-    "label": "Pattern / LangGraph",
+    "label": "Pattern",
     "placeholder": "default, multiagent_v1...",
     "short": "Pattern",
     "required": "Pattern is required",
     "empty": "Pattern cannot be empty",
     "duplicate": "A block already exists for this pattern + kind + agent combination."
   },
+  "Tipo": "Type",
   "versions": {
     "trigger": {
       "button": "See versions"
-    }
+    },
+    "title": "Versions of: {{pattern}} - {{agent}} - {{kind}}"
   }
 }

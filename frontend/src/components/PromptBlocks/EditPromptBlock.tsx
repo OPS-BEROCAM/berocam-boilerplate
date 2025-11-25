@@ -248,9 +248,7 @@ const EditPromptBlock = ({
           noValidate
         >
           <DialogHeader>
-            <DialogTitle>
-              {t("Editar bloque", "Editar bloque")}
-            </DialogTitle>
+            <DialogTitle>{t("edit.title", "Editar bloque")}</DialogTitle>
           </DialogHeader>
 
           <DialogBody flex="1" overflow="hidden">
