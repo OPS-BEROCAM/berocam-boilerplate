@@ -27,6 +27,7 @@ import { DominioQrOperadorRoute } from './routes/$dominio/qr-operador'
 import { DominioAccesoAsignacionRoute } from './routes/$dominio/acceso/$asignacionId'
 import { DominioAccesosRoute } from './routes/$dominio/accesos'
 import { DominioCuotasRoute } from './routes/$dominio/cuotas'
+import { DominioGlobalSettingsRoute } from './routes/$dominio/global_settings'
 
 
 export const routeTree = rootRoute.addChildren([
@@ -55,7 +56,9 @@ export const routeTree = rootRoute.addChildren([
     DominioQrOperadorRoute,       // /$dominio/qr-operador
     DominioAccesoAsignacionRoute, // /$dominio/acceso/$asignacionId
     DominioAccesosRoute,          // /$dominio/accesos
-    DominioCuotasRoute            // /$dominio/cuotas
+    DominioCuotasRoute, // /$dominio/cuotas
+    DominioGlobalSettingsRoute            // /$dominio/global/settings
+
     ])
 ])
 

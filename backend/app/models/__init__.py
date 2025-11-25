@@ -24,10 +24,12 @@ from .direccion_cliente import DireccionCliente
 from .prompt_block import PromptBlock
 from .edificio import Edificio
 from .acceso import Acceso
+from .llm_function import LlmFunction
+from .empresa_function import EmpresaFunction
 
 
 
 __all__ = ["Base", "Item","User","Role","ChatSession","ChatMessage","Empresa","UsuarioCanal",
            "OrdenServicio","Cliente","DireccionCliente","DetalleOrdenServicio","Servicio","OpcionServicio","Contacto",
            "CacheStore","ZonaGeografica","TipoServicioRecurso","Recurso","ServicioAsignado","SessionState","ToolExecution",
-           "HelpRequest","OrdenServicio","PromptBlock", "Edificio", "Acceso"]
+           "HelpRequest","OrdenServicio","PromptBlock", "Edificio", "Acceso","EmpresaFunction", "LlmFunction"]

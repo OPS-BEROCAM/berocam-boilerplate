@@ -1,156 +1,68 @@
 {
-    "promptBlocks": {
-        "filters": {
-            "kind": "Type (kind)",
-            "all": "Tous",
-            "locale": "Locale",
-            "localePlaceholder": "es-DO, es, en-US...",
-            "onlyActive": "Uniquement actifs",
-            "agent": "Agent",
-            "onlyApproved": "Uniquement approuvés",
-            "clear": "Effacer"
-        },
-        "add": {
-            "buttonNew": "Nouveau bloc",
-            "modalTitle": "Créer un nouveau bloc de prompt",
-            "description": "Définissez le type (kind), la locale et le contenu du bloc. S’il est marqué comme actif, il désactivera les versions précédentes de la même combinaison (entreprise, kind, locale).",
-            "fields": {
-                "kind": "Kind",
-                "locale": "Locale",
-                "localePlaceholder": "es-DO, es, en-US... (optionnel)",
-                "versionName": "Nom de la version",
-                "versionNamePlaceholder": "Ex. « Baseline », « Ton neutre v2 »...",
-                "versionComment": "Commentaire de version",
-                "versionCommentPlaceholder": "Décrivez le changement par rapport à la version précédente (optionnel)",
-                "content": "Contenu",
-                "contentWithCount": "Contenu ({{count}} caractères)",
-                "contentPlaceholder": "Texte du prompt ou JSON (tools_catalog)...",
-                "active": "Marquer comme actif"
-            },
-            "buttons": {
-                "cancel": "Annuler",
-                "save": "Enregistrer"
-            },
-            "toastCreated": "Bloc créé avec succès.",
-            "validations": {
-                "kindRequired": "Le kind est obligatoire",
-                "kindInvalid": "Doit être un parmi : system_core, style, tactical, service_catalog, tools_catalog, system_extra",
-                "contentRequired": "Le contenu est obligatoire",
-                "contentEmpty": "Le contenu ne peut pas être vide"
-            }
-        },
-        "kind": {
-            "system_core": "System Core",
-            "style": "Style",
-            "tactical": "Tactique",
-            "service_catalog": "Catalogue de services",
-            "tools_catalog": "Catalogue d’outils",
-            "system_extra": "System Extra",
-            "knowledge": "Connaissances"
-        },
-        "edit": {
-            "trigger": {
-                "button": "Modifier",
-                "badgeActive": "actif"
-            },
-            "toast": {
-                "updated": "Bloc de prompt mis à jour avec succès.",
-                "newVersion": "Nouvelle version créée avec succès."
-            },
-            "header": {
-                "title": "Modifier le bloc de prompt – {{kind}}",
-                "currentVersion": "Version actuelle : v{{version}}"
-            },
-            "fields": {
-                "kind": "Kind",
-                "agent": "Agent",
-                "status": "Statut",
-                "locale": "Locale",
-                "localePlaceholder": "es-DO, es, en-US...",
-                "isActiveQuestion": "Est-il actif ?",
-                "versionName": "Nom de la version",
-                "versionNamePlaceholder": "v1 initiale, version test A, ...",
-                "versionComment": "Commentaire de version",
-                "versionCommentPlaceholder": "Décrivez les changements importants par rapport aux versions précédentes.",
-                "contentWithCount": "Contenu du prompt ({{count}} caractères)"
-            },
-            "buttons": {
-                "cancel": "Annuler",
-                "saveAsNewVersion": "Enregistrer comme nouvelle version",
-                "saveChanges": "Enregistrer les modifications"
-            },
-            "validations": {
-                "contentRequired": "Le contenu du prompt est obligatoire",
-                "contentEmpty": "Le contenu du prompt ne peut pas être vide"
-            }
-        },
-        "common": {
-            "active": "Actif",
-            "inactive": "Inactif"
-        },
-        "versions": {
-            "trigger": {
-                "button": "Versions"
-            },
-            "header": {
-                "title": "Versions - {{kind}} ({{locale}})",
-                "noLocale": "sans locale"
-            },
-            "toast": {
-                "newVersionCreated": "Nouvelle version créée avec succès.",
-                "versionActivated": "Version activée avec succès.",
-                "approveUpdated": "Statut d’approbation mis à jour."
-            },
-            "noEmpresaId": "Ce bloc n’a pas d’empresa_id, l’historique des versions n’est donc pas disponible sur cet écran.",
-            "versionShort": "v{{v}}",
-            "viewer": {
-                "title": "Version sélectionnée",
-                "contentWithCount": "Contenu ({{count}} caractères)"
-            },
-            "buttons": {
-                "edit": "Modifier",
-                "newVersionFromSelected": "Créer une nouvelle version à partir de celle-ci",
-                "approve": "Approuver",
-                "unapprove": "Retirer l’approbation"
-            },
-            "status": {
-                "approved": "Approuvé",
-                "active": "Actif",
-                "baseActive": "Bloc de base actif",
-                "draft": "Brouillon"
-            },
-            "new": {
-                "title": "Créer une nouvelle version à partir de celle-ci",
-                "description": "Le contenu est initialisé avec la version actuelle. Vous pouvez l’ajuster, définir un nom et un commentaire, et décider s’il doit être activé immédiatement.",
-                "fields": {
-                    "versionName": "Nom de la version",
-                    "versionNamePlaceholder": "Ex. « Ton chaleureux v3 »",
-                    "versionComment": "Commentaire de version",
-                    "versionCommentPlaceholder": "Décrivez les changements importants par rapport à la version précédente.",
-                    "contentWithCount": "Contenu ({{count}} caractères)"
-                },
-                "baseBadge": "v{{version}} de base",
-                "currentActiveBadge": "Actuelle active",
-                "activateLabel": "Activer après la création",
-                "createButton": "Créer une nouvelle version"
-            },
-            "history": {
-                "title": "Historique des versions ({{count}})",
-                "empty": "Aucune version enregistrée.",
-                "table": {
-                    "version": "Version",
-                    "name": "Nom",
-                    "status": "Statut",
-                    "comment": "Commentaire",
-                    "updated": "Mis à jour",
-                    "actions": "Actions"
-                },
-                "activateButton": {
-                    "active": "Actif",
-                    "inactive": "Activer"
-                }
-            },
-            "close": "Fermer"
-        }
-    }
+  "Bloque creado correctamente.": "Bloc créé avec succès.",
+  "Nuevo bloque": "Nouveau bloc",
+  "Crear nuevo bloque de prompt": "Créer un nouveau bloc de prompt",
+  "Cada registro define una pieza del prompt (<b>kind</b>) para un <b> agente</b> concreto. No se permiten duplicados en la combinación <b>kind + agent</b>. El bloque se puede marcar como aprobado; la activación se gestiona en la pantalla de versiones/activación.": "Chaque enregistrement définit une partie du prompt (<b>kind</b>) pour un agent donné. Les doublons de la combinaison <b>kind + agent</b> ne sont pas autorisés. Le bloc peut être marqué comme approuvé ; l’activation se gère dans l’écran des versions/activation.",
+  "Bloque (kind)": "Bloc (kind)",
+  "El bloque es obligatorio": "Le bloc est obligatoire.",
+  "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical": "Doit être l’un de : system_core, tools_catalog, knowledge, style, tactical",
+  "system_core · Instrucciones base (system)": "system_core · Instructions de base (system)",
+  "tools_catalog · Catálogo de herramientas": "tools_catalog · Catalogue d’outils",
+  "knowledge · Contexto / RAG": "knowledge · Contexte / RAG",
+  "style · Tono y estilo": "style · Ton et style",
+  "tactical · Tácticas de orquestación": "tactical · Tactiques d’orchestration",
+  "Agente": "Agent",
+  "El agente es obligatorio.": "L’agent est obligatoire.",
+  "El agente no puede estar vacío": "L’agent ne peut pas être vide.",
+  "Selecciona agente": "Sélectionnez un agent",
+  "Nombre de versión": "Nom de la version",
+  "Ej. 'Baseline', 'Ajuste enero 2026'...": "Ex. « Baseline », « Ajustement janv. 2026 »...",
+  "Comentario de versión": "Commentaire de version",
+  "Describe el cambio respecto a la versión anterior (opcional)": "Décrivez le changement par rapport à la version précédente (optionnel)",
+  "Contenido del bloque ({{count}} caracteres)": "Contenu du bloc ({{count}} caractères)",
+  "Texto del prompt o JSON (tools_catalog)...": "Texte du prompt ou JSON (tools_catalog)...",
+  "El contenido es obligatorio": "Le contenu est obligatoire.",
+  "El contenido no puede estar vacío": "Le contenu ne peut pas être vide.",
+  "Marcar como aprobado": "Marquer comme approuvé",
+  "Cancelar": "Annuler",
+  "Guardar": "Enregistrer",
+  "Ya existe un bloque para esta combinación de bloque y agente (kind + agent).": "Un bloc existe déjà pour cette combinaison kind + agent.",
+  "Estado de aprobación actualizado.": "Statut d’approbation mis à jour.",
+  "Nueva versión creada correctamente.": "Nouvelle version créée avec succès.",
+  "Versiones": "Versions",
+  "Versiones - {{kind}} ({{locale}})": "Versions - {{kind}} ({{locale}})",
+  "sin locale": "sans locale",
+  "Este bloque no tiene empresa_id, por lo que el historial de versiones no está disponible en esta pantalla.": "Ce bloc n’a pas d’entreprise (empresa_id), l’historique des versions n’est donc pas disponible sur cet écran.",
+  "Visor de versión": "Visionneuse de version",
+  "Aprobado": "Approuvé",
+  "Activo": "Actif",
+  "Activo (base)": "Actif (base)",
+  "Editar": "Modifier",
+  "Nueva versión": "Nouvelle version",
+  "Contenido ({{length}} caracteres)": "Contenu ({{length}} caractères)",
+  "Historial de versiones ({{count}})": "Historique des versions ({{count}})",
+  "No hay versiones registradas.": "Aucune version enregistrée.",
+  "Versión": "Version",
+  "Nombre": "Nom",
+  "Estado": "Statut",
+  "Comentario": "Commentaire",
+  "Actualizado": "Mis à jour",
+  "Borrador": "Brouillon",
+  "Cerrar": "Fermer",
+  "Versión actualizada correctamente.": "Version actuelle mise à jour avec succès.",
+  "Editar bloque – {{kind}}": "Modifier le bloc – {{kind}}",
+  "Versión actual: v{{version}}": "Version actuelle : v{{version}}",
+  "Kind": "Kind",
+  "activo": "actif",
+  "v1 inicial, ajuste X...": "v1 initiale, ajustement X...",
+  "Describe los cambios...": "Décrivez les changements...",
+  "Guardar como nueva versión": "Enregistrer comme nouvelle version",
+  "Guardar cambios": "Enregistrer les modifications",
+  "Aprobar": "Approuver",
+  "Quitar aprobación": "Retirer l’approbation",
+  "Orquestador": "Orchestrateur",
+  "Conocimiento": "Connaissance",
+  "Agente de tools": "Agent d’outils",
+  "Resumen": "Résumé",
+  "El contenido del prompt es obligatorio": "Le contenu du prompt est obligatoire"
 }

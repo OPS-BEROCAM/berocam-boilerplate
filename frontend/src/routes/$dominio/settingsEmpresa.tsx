@@ -30,7 +30,6 @@ const LANG_LABELS: Record<SupportedLang, string> = {
   fr: "Français",
 }
 
-// --- Pestaña de idioma por defecto de empresa ---
 function EmpresaLanguageTab({ empresa }: { empresa: any }) {
   const queryClient = useQueryClient()
   const toast = useCustomToast()
@@ -42,7 +41,8 @@ function EmpresaLanguageTab({ empresa }: { empresa: any }) {
       ? (empresa.default_language as SupportedLang)
       : "es"
 
-  const [selectedLang, setSelectedLang] = useState<SupportedLang>(initialLang)
+  const [selectedLang, setSelectedLang] =
+    useState<SupportedLang>(initialLang)
 
   useEffect(() => {
     if (
@@ -64,14 +64,10 @@ function EmpresaLanguageTab({ empresa }: { empresa: any }) {
     },
     onSuccess: (updatedEmpresa) => {
       queryClient.setQueryData(["empresa"], updatedEmpresa)
-      toast.showSuccessToast(
-        t("empresaSettings.language.success"),
-      )
+      toast.showSuccessToast(t("empresaSettings.language.success"))
     },
     onError: () => {
-      toast.showErrorToast(
-        t("empresaSettings.language.error"),
-      )
+      toast.showErrorToast(t("empresaSettings.language.error"))
     },
   })
 
@@ -81,7 +77,7 @@ function EmpresaLanguageTab({ empresa }: { empresa: any }) {
   }
 
   return (
-    <Box maxW="sm" py={4}>
+    <Box maxW="sm" py={2}>
       <Text mb={1} fontWeight="medium">
         {t("empresaSettings.language.defaultLabel")}
       </Text>
@@ -111,12 +107,27 @@ function EmpresaLanguageTab({ empresa }: { empresa: any }) {
   )
 }
 
-// --- Config tabs (labels traducidos) ---
 const buildTabsConfig = (t: (key: string) => string) => [
-  { value: "General", title: t("empresaSettings.tabs.general"), component: EmpresaGeneralBrandingForm },
-  { value: "Tecnica", title: t("empresaSettings.tabs.technical"), component: EmpresaConfTecnicaForm },
-  { value: "Prompts", title: t("empresaSettings.tabs.prompts"), component: PromptBlocksPage },
-  { value: "Idioma", title: t("empresaSettings.tabs.language"), component: EmpresaLanguageTab },
+  {
+    value: "General",
+    title: t("empresaSettings.tabs.general"),
+    component: EmpresaGeneralBrandingForm,
+  },
+  {
+    value: "Tecnica",
+    title: t("empresaSettings.tabs.technical"),
+    component: EmpresaConfTecnicaForm,
+  },
+  {
+    value: "Prompts",
+    title: t("empresaSettings.tabs.prompts"),
+    component: PromptBlocksPage,
+  },
+  {
+    value: "Idioma",
+    title: t("empresaSettings.tabs.language"),
+    component: EmpresaLanguageTab,
+  },
 ]
 
 export const DominioSettingsEmpresaRoute = createRoute({
@@ -134,13 +145,32 @@ function EmpresaSettings() {
   const tabsConfig = buildTabsConfig(t)
 
   return (
-    <Container maxW="full">
-      <Heading size="lg" textAlign={{ base: "center", md: "left" }} pb={4}>
+    <Container
+      maxW="full"
+      flex="1"
+      minH={0}
+      display="flex"
+      flexDirection="column"
+      py={2}
+    >
+      <Heading
+        size="lg"
+        textAlign={{ base: "center", md: "left" }}
+        pb={4}
+        flexShrink={0}
+      >
         {t("empresaSettings.title")}
       </Heading>
 
-      <Tabs.Root defaultValue="General" variant="subtle">
-        <Tabs.List>
+      <Tabs.Root
+        defaultValue="General"
+        variant="subtle"
+        display="flex"
+        flexDirection="column"
+        flex="1"
+        minH={0}
+      >
+        <Tabs.List flexShrink={0}>
           {tabsConfig.map((tab) => (
             <Tabs.Trigger key={tab.value} value={tab.value}>
               {tab.title}
@@ -148,12 +178,21 @@ function EmpresaSettings() {
           ))}
         </Tabs.List>
 
-        {tabsConfig.map((tab) => (
-          <Tabs.Content key={tab.value} value={tab.value}>
-            {/* todas las pestañas reciben empresa como prop, como ya hacías */}
-            <tab.component empresa={empresa} />
-          </Tabs.Content>
-        ))}
+        {/* Zona de contenido: ocupa todo el hueco y no hace scroll */}
+        <Box flex="1" minH={0} overflow="hidden" mt={3}>
+          {tabsConfig.map((tab) => (
+            <Tabs.Content
+              key={tab.value}
+              value={tab.value}
+              h="100%"
+              display="flex"
+              flexDirection="column"
+              overflow="hidden"
+            >
+              <tab.component empresa={empresa} />
+            </Tabs.Content>
+          ))}
+        </Box>
       </Tabs.Root>
     </Container>
   )

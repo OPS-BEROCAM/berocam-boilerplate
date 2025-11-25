@@ -1,0 +1,50 @@
+{
+  "title": "Function catalog",
+
+  "filters": {
+    "search": "Search",
+    "searchPlaceholder": "Search by code, name or description…",
+    "category": "Category",
+    "categoryPlaceholder": "Category",
+    "allCategories": "All categories",
+    "onlyActive": "Only active"
+  },
+
+  "actions": {
+    "add": "New function"
+  },
+
+  "table": {
+    "code": "Code",
+    "name": "Name",
+    "category": "Category",
+    "description": "Description",
+    "active": "Active",
+    "actions": "Actions"
+  },
+
+  "form": {
+    "code": "Code",
+    "codePlaceholder": "e.g. calendar, bookings, orders",
+    "name": "Name",
+    "namePlaceholder": "Visible function name",
+    "category": "Category",
+    "categoryPlaceholder": "e.g. Calendar, Business…",
+    "description": "Description",
+    "descriptionPlaceholder": "Short description",
+    "activeLabel": "Function active"
+  },
+
+  "empty": {
+    "title": "No functions defined",
+    "description": "Create a new function to start configuring the platform."
+  },
+
+  "messages": {
+    "created": "Function created successfully.",
+    "updated": "Function updated successfully.",
+    "deleted": "Function deleted successfully."
+  },
+
+  "confirmDelete": "Are you sure you want to delete function '{{code}}' ({{name}})?"
+}

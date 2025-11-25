@@ -22,6 +22,7 @@ import { Route as DominioPromtblocksImport } from './routes/$dominio/promt_block
 import { Route as DominioLoginImport } from './routes/$dominio/login'
 import { Route as DominioItemsImport } from './routes/$dominio/items'
 import { Route as DominioHelprequestImport } from './routes/$dominio/help_request'
+import { Route as DominioGlobalsettingsImport } from './routes/$dominio/global_settings'
 import { Route as DominioCuotasImport } from './routes/$dominio/cuotas'
 import { Route as DominioAdminImport } from './routes/$dominio/admin'
 import { Route as DominioAccesosImport } from './routes/$dominio/accesos'
@@ -94,6 +95,11 @@ const DominioItemsRoute = DominioItemsImport.update({
 
 const DominioHelprequestRoute = DominioHelprequestImport.update({
   path: '/$dominio/help_request',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioGlobalsettingsRoute = DominioGlobalsettingsImport.update({
+  path: '/$dominio/global_settings',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -206,6 +212,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DominioCuotasImport
       parentRoute: typeof rootRoute
     }
+    '/$dominio/global_settings': {
+      preLoaderRoute: typeof DominioGlobalsettingsImport
+      parentRoute: typeof rootRoute
+    }
     '/$dominio/help_request': {
       preLoaderRoute: typeof DominioHelprequestImport
       parentRoute: typeof rootRoute
@@ -312,6 +322,7 @@ export const routeTree = rootRoute.addChildren([
   DominioAccesosRoute,
   DominioAdminRoute,
   DominioCuotasRoute,
+  DominioGlobalsettingsRoute,
   DominioHelprequestRoute,
   DominioItemsRoute,
   DominioLoginRoute,

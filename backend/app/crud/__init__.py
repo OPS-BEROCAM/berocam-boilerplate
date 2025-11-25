@@ -44,6 +44,8 @@ from .help_request import crud_help_request
 from .prompt_block import crud_prompt_block
 from .edificio import crud_edificio
 from .acceso import crud_acceso
+from .empresa_function import crud_empresa_function
+from .llm_function import crud_llm_function
 
 
 __all__ = [
@@ -80,5 +82,7 @@ __all__ = [
     "CRUDPromptBlock",
     "crud_edificio",
     "crud_acceso",
+    "empresa_function",
+    "llm_function",
 ]
 

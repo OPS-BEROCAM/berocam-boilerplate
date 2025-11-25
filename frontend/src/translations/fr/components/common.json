@@ -19,7 +19,8 @@
     "zonesSettings": "Zones et services",
     "users": "Gestion des utilisateurs",
     "profile": "Mon profil",
-    "companySettings": "Paramètres de l'entreprise"
+    "companySettings": "Paramètres de l'entreprise",
+     "globalSettings": "Configuration globale"
   },
   "buttons": {
     "menu": "Menu",

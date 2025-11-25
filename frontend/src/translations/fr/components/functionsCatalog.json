@@ -1,0 +1,50 @@
+{
+  "title": "Catalogue de fonctions",
+
+  "filters": {
+    "search": "Rechercher",
+    "searchPlaceholder": "Rechercher par code, nom ou description…",
+    "category": "Catégorie",
+    "categoryPlaceholder": "Catégorie",
+    "allCategories": "Toutes les catégories",
+    "onlyActive": "Uniquement actives"
+  },
+
+  "actions": {
+    "add": "Nouvelle fonction"
+  },
+
+  "table": {
+    "code": "Code",
+    "name": "Nom",
+    "category": "Catégorie",
+    "description": "Description",
+    "active": "Active",
+    "actions": "Actions"
+  },
+
+  "form": {
+    "code": "Code",
+    "codePlaceholder": "ex : calendar, reservations, commandes",
+    "name": "Nom",
+    "namePlaceholder": "Nom visible de la fonction",
+    "category": "Catégorie",
+    "categoryPlaceholder": "ex : Calendrier, Business…",
+    "description": "Description",
+    "descriptionPlaceholder": "Brève description de la fonction",
+    "activeLabel": "Fonction active"
+  },
+
+  "empty": {
+    "title": "Aucune fonction définie",
+    "description": "Créez une nouvelle fonction pour commencer à configurer la plateforme."
+  },
+
+  "messages": {
+    "created": "Fonction créée avec succès.",
+    "updated": "Fonction mise à jour avec succès.",
+    "deleted": "Fonction supprimée avec succès."
+  },
+
+  "confirmDelete": "Voulez-vous vraiment supprimer la fonction '{{code}}' ({{name}}) ?"
+}

@@ -121,7 +121,7 @@ const EditPromptBlock = ({
     mutationFn: (payload: PromptBlockUpdate) =>
       PromptBlocksService.promptBlocksUpdatePromptBlock(block.id, payload),
     onSuccess: () => {
-      showSuccessToast(t("promptBlocks.edit.toast.updated"))
+      showSuccessToast(t("Versión actualizada correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -146,7 +146,7 @@ const EditPromptBlock = ({
         payload,
       ),
     onSuccess: () => {
-      showSuccessToast(t("promptBlocks.edit.toast.newVersion"))
+      showSuccessToast(t("Nueva versión creada correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({
         queryKey: [
@@ -207,17 +207,17 @@ const EditPromptBlock = ({
         >
           <HStack gap={1}>
             <FaEdit fontSize="14px" />
-            <Text>{t("promptBlocks.edit.trigger.button")}</Text>
+            <Text>{t("Editar")}</Text>
 
             {block.is_active && (
               <Badge colorPalette="green" variant="subtle">
-                {t("promptBlocks.edit.trigger.badgeActive")}
+                {t("activo")}
               </Badge>
             )}
 
             {block.is_approved && !block.is_active && (
               <Badge colorPalette="blue" variant="subtle">
-                {t("promptBlocks.versions.status.approved")}
+                {t("Aprobado")}
               </Badge>
             )}
           </HStack>
@@ -239,34 +239,28 @@ const EditPromptBlock = ({
         >
           <DialogHeader>
             <DialogTitle>
-              {t("promptBlocks.edit.header.title", {
-                kind: kindLabel,
-              })}
-              {block.agent ? ` · ${block.agent}` : ""}
-              {block.locale ? ` (${block.locale})` : ""}
+              {t("Editar bloque – {{kind}}", { kind: kindLabel })}
             </DialogTitle>
             <Text fontSize="sm" color="gray.600">
-              {t("promptBlocks.edit.header.currentVersion", {
-                version: block.version ?? "?",
-              })}
+              {t("Versión actual: v{{version}}", { version: block.version })}
             </Text>
           </DialogHeader>
 
           <DialogBody flex="1" overflow="hidden">
             <VStack gap={4} align="stretch" flex="1" minH={0}>
               <HStack gap={4}>
-                <Field label={t("promptBlocks.edit.fields.kind")}>
+                <Field label={t("Kind")}>
                   <Input value={block.kind} disabled size="sm" />
                 </Field>
 
-                <Field label={t("promptBlocks.edit.fields.agent")}>
+                <Field label={t("Agente")}>
                   <Input value={block.agent ?? ""} disabled size="sm" />
                 </Field>
 
-                <Field label={t("promptBlocks.edit.fields.status")}>
+                <Field label={t("Estado")}>
                   <VStack align="flex-start" gap={1}>
                     <Checkbox checked={isActive} disabled>
-                      {t("promptBlocks.common.active")}
+                      {t("Activo")}
                     </Checkbox>
 
                     <Controller
@@ -279,7 +273,7 @@ const EditPromptBlock = ({
                             field.onChange(checked === true)
                           }
                         >
-                          {t("promptBlocks.versions.status.approved")}
+                          {t("Aprobado")}
                         </Checkbox>
                       )}
                     />
@@ -287,25 +281,25 @@ const EditPromptBlock = ({
                 </Field>
               </HStack>
 
-              <Field label={t("promptBlocks.edit.fields.versionName")}>
+              <Field label={t("Nombre de versión")}>
                 <Input
                   size="sm"
-                  placeholder={t("promptBlocks.edit.fields.versionNamePlaceholder")}
+                  placeholder={t("v1 inicial, ajuste X...")}
                   {...register("version_name")}
                 />
               </Field>
 
-              <Field label={t("promptBlocks.edit.fields.versionComment")}>
+              <Field label={t("Comentario de versión")}>
                 <Textarea
                   rows={2}
-                  placeholder={t("promptBlocks.edit.fields.versionCommentPlaceholder")}
+                  placeholder={t("Describe los cambios...")}
                   {...register("version_comment")}
                 />
               </Field>
 
               <Box flex="1" minH={0}>
                 <Field
-                  label={t("promptBlocks.edit.fields.contentWithCount", {
+                  label={t("Contenido del bloque ({{count}} caracteres)", {
                     count: contentValue.length,
                   })}
                   invalid={!!errors.content}
@@ -322,10 +316,10 @@ const EditPromptBlock = ({
                   >
                     <Textarea
                       {...register("content", {
-                        required: t("promptBlocks.edit.validations.contentRequired"),
+                        required: t("El contenido del prompt es obligatorio"),
                         validate: (v) =>
                           (v?.trim()?.length ?? 0) > 0 ||
-                          t("promptBlocks.edit.validations.contentEmpty"),
+                          t("El contenido no puede estar vacío"),
                       })}
                       w="100%"
                       minH="45vh"
@@ -350,7 +344,7 @@ const EditPromptBlock = ({
                 isControlled ? onExternalClose?.() : setOpenInternal(false)
               }
             >
-              {t("promptBlocks.edit.buttons.cancel")}
+              {t("Cancelar")}
             </Button>
 
             <Button
@@ -363,7 +357,7 @@ const EditPromptBlock = ({
                 handleSaveAsNewVersion()
               }}
             >
-              {t("promptBlocks.edit.buttons.saveAsNewVersion")}
+              {t("Guardar como nueva versión")}
             </Button>
 
             <Button
@@ -373,7 +367,7 @@ const EditPromptBlock = ({
               disabled={!canSave || updateMutation.isPending}
               loading={isSubmitting || updateMutation.isPending}
             >
-              {t("promptBlocks.edit.buttons.saveChanges")}
+              {t("Guardar cambios")}
             </Button>
           </DialogFooter>
 

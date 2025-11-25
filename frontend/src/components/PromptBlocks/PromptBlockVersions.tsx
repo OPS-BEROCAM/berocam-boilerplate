@@ -111,7 +111,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       return PromptBlocksService.promptBlocksUpdatePromptBlock(v.id, payload)
     },
     onSuccess: () => {
-      showSuccessToast(t("promptBlocks.versions.toast.approveUpdated"))
+      showSuccessToast(t("Estado de aprobación actualizado."))
       queryClient.invalidateQueries({
         queryKey: [
           "promptBlockVersions",
@@ -142,7 +142,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       )
     },
     onSuccess: (newBlock) => {
-      showSuccessToast(t("promptBlocks.versions.toast.newVersionCreated"))
+      showSuccessToast(t("Nueva versión creada correctamente."))
 
       queryClient.invalidateQueries({
         queryKey: [
@@ -182,8 +182,8 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
   }
 
   const approveButtonLabel = selectedVersion?.is_approved
-    ? t("promptBlocks.versions.buttons.unapprove")
-    : t("promptBlocks.versions.buttons.approve")
+    ? t("Quitar aprobación")
+    : t("Aprobar")
 
   const approveDisabled =
     !selectedVersion ||
@@ -221,13 +221,10 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         >
           <DialogHeader>
             <DialogTitle>
-              {t("promptBlocks.versions.header.title", {
+              {t("Versiones - {{kind}} ({{locale}})", {
                 kind: block.kind,
-                locale:
-                  block.locale ||
-                  t("promptBlocks.versions.header.noLocale"),
+                locale: block.locale ?? t("sin locale"),
               })}
-              {block.agent ? ` · ${block.agent}` : ""}
             </DialogTitle>
           </DialogHeader>
 
@@ -240,7 +237,9 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
             {/* Si no hay empresa_id → no hay historial */}
             {!canListVersions ? (
               <Text color="gray.600">
-                {t("promptBlocks.versions.noEmpresaId")}
+                {t(
+                  "Este bloque no tiene empresa_id, por lo que el historial de versiones no está disponible en esta pantalla."
+                )}
               </Text>
             ) : isLoading ? (
               <PendingItems />
@@ -267,17 +266,13 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                   {/* Cabecera del visor */}
                   <HStack justify="space-between" mb={2}>
                     <VStack align="flex-start" gap={1}>
-                      <Text fontWeight="medium">
-                        {t("promptBlocks.versions.viewer.title")}
-                      </Text>
+                      <Text fontWeight="medium">{t("Visor de versión")}</Text>
 
                       {/* Badges de la versión */}
                       {selectedVersion ? (
                         <HStack gap={2} wrap="wrap">
                           <Badge colorPalette="blue">
-                            {t("promptBlocks.versions.versionShort", {
-                              v: selectedVersion.version ?? "?",
-                            })}
+                            v{selectedVersion.version ?? "?"}
                           </Badge>
 
                           {selectedVersion.version_name && (
@@ -286,39 +281,23 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
 
                           {selectedVersion.is_approved &&
                             !selectedVersion.is_active && (
-                              <Badge colorPalette="blue">
-                                {t(
-                                  "promptBlocks.versions.status.approved",
-                                )}
-                              </Badge>
+                              <Badge colorPalette="blue">{t("Aprobado")}</Badge>
                             )}
 
                           {selectedVersion.is_active && (
-                            <Badge colorPalette="green">
-                              {t("promptBlocks.versions.status.active")}
-                            </Badge>
+                              <Badge colorPalette="green">{t("Activo")}</Badge>
                           )}
                         </HStack>
                       ) : (
                         <HStack gap={2}>
-                          <Badge colorPalette="blue">
-                            {t("promptBlocks.versions.versionShort", {
-                              v: block.version ?? "?",
-                            })}
-                          </Badge>
+                          <Badge colorPalette="blue">v{block.version ?? "?"}</Badge>
 
                           {block.is_approved && !block.is_active && (
-                            <Badge colorPalette="blue">
-                              {t(
-                                "promptBlocks.versions.status.approved",
-                              )}
-                            </Badge>
+                            <Badge colorPalette="blue">{t("Aprobado")}</Badge>
                           )}
                           {block.is_active && (
                             <Badge colorPalette="green">
-                              {t(
-                                "promptBlocks.versions.status.baseActive",
-                              )}
+                              {t("Activo (base)")}
                             </Badge>
                           )}
                         </HStack>
@@ -333,7 +312,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                         disabled={!selectedVersion}
                         onClick={handleEditSelected}
                       >
-                        {t("promptBlocks.versions.buttons.edit")}
+                        {t("Editar")}
                       </Button>
 
                       <Button
@@ -343,9 +322,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                         loading={createFromSelectedMutation.isPending}
                         onClick={handleCreateFromSelected}
                       >
-                        {t(
-                          "promptBlocks.versions.buttons.newVersionFromSelected",
-                        )}
+                        {t("Nueva versión")}
                       </Button>
 
                       <Button
@@ -364,12 +341,9 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                   {/* Textarea del visor */}
                   <Box flex="1" minH={0}>
                     <Field
-                      label={t(
-                        "promptBlocks.versions.viewer.contentWithCount",
-                        {
-                          count: viewerContent.length,
-                        },
-                      )}
+                      label={t("Contenido ({{length}} caracteres)", {
+                        length: viewerContent.length,
+                      })}
                     >
                       <Textarea
                         value={viewerContent}
@@ -400,45 +374,25 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                   minH={0}
                 >
                   <Text mb={2} fontWeight="medium">
-                    {t("promptBlocks.versions.history.title", {
+                    {t("Historial de versiones ({{count}})", {
                       count: versions.length,
                     })}
                   </Text>
 
                   {versions.length === 0 ? (
                     <Text color="gray.500">
-                      {t("promptBlocks.versions.history.empty")}
+                      {t("No hay versiones registradas.")}
                     </Text>
                   ) : (
                     <Box flex="1" minH={0} overflow="auto">
                       <Table.Root size="sm" tableLayout="auto">
                         <Table.Header>
                           <Table.Row>
-                            <Table.ColumnHeader>
-                              {t(
-                                "promptBlocks.versions.history.table.version",
-                              )}
-                            </Table.ColumnHeader>
-                            <Table.ColumnHeader>
-                              {t(
-                                "promptBlocks.versions.history.table.name",
-                              )}
-                            </Table.ColumnHeader>
-                            <Table.ColumnHeader>
-                              {t(
-                                "promptBlocks.versions.history.table.status",
-                              )}
-                            </Table.ColumnHeader>
-                            <Table.ColumnHeader>
-                              {t(
-                                "promptBlocks.versions.history.table.comment",
-                              )}
-                            </Table.ColumnHeader>
-                            <Table.ColumnHeader>
-                              {t(
-                                "promptBlocks.versions.history.table.updated",
-                              )}
-                            </Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("Versión")}</Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("Nombre")}</Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("Estado")}</Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("Comentario")}</Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("Actualizado")}</Table.ColumnHeader>
                           </Table.Row>
                         </Table.Header>
 
@@ -456,9 +410,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                                 }}
                               >
                                 <Table.Cell>
-                                  {t("promptBlocks.versions.versionShort", {
-                                    v: v.version ?? "?",
-                                  })}
+                                  v{v.version ?? "?"}
                                 </Table.Cell>
 
                                 <Table.Cell>
@@ -468,21 +420,15 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                                 <Table.Cell>
                                   {v.is_active ? (
                                     <Badge colorPalette="green">
-                                      {t(
-                                        "promptBlocks.versions.status.active",
-                                      )}
+                                      {t("Activo")}
                                     </Badge>
                                   ) : v.is_approved ? (
                                     <Badge colorPalette="blue">
-                                      {t(
-                                        "promptBlocks.versions.status.approved",
-                                      )}
+                                      {t("Aprobado")}
                                     </Badge>
                                   ) : (
                                     <Badge colorPalette="gray">
-                                      {t(
-                                        "promptBlocks.versions.status.draft",
-                                      )}
+                                      {t("Borrador")}
                                     </Badge>
                                   )}
                                 </Table.Cell>
@@ -517,7 +463,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
               colorPalette="gray"
               onClick={() => setIsOpen(false)}
             >
-              {t("promptBlocks.versions.close")}
+              {t("Cerrar")}
             </Button>
           </DialogFooter>
 
