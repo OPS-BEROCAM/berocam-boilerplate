@@ -723,6 +723,7 @@
       "refresh": "Refrescar",
       "clear": "Limpiar filtros"
     },
+    "loadingSlow":"Calculando disponibilidad… puede tardar varios segundos.",
     "selects": {
       "zone": "Selecciona una zona",
       "service": "Selecciona un servicio",
@@ -757,7 +758,7 @@
       }
     },
     "emptyStates": {
-      "selectFilters": "Selecciona zona y fecha, y añade tipo de servicio u orden para ver la disponibilidad.",
+      "selectFilters": "Selecciona zona y fecha, añade tipo de servicio y tramo para ver la disponibilidad.",
       "zoneClosed": "La zona está cerrada para la fecha seleccionada.",
       "noSlots": "No hay horas disponibles para los filtros seleccionados."
     },

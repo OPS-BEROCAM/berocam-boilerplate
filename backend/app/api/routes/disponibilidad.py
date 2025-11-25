@@ -10,14 +10,13 @@ from pydantic import BaseModel
 
 from app.api.deps import get_db, get_empresa_actual
 from app import crud
-
 from app.schemas.disponibilidad import (
     SolicitudDisponibilidad,
     DisponibilidadResponse,
     Slot,
 )
-
 from app.services.horario_zona import horario_para_fecha
+from app.models.opcion_servicio import OpcionServicio  
 
 router = APIRouter(prefix="/disponibilidad", tags=["disponibilidad"])
 
@@ -49,15 +48,15 @@ def pick_best_slot(slots: List[Slot], prefer: Optional[time]) -> Optional[Slot]:
 
 
 class AsignacionParaValidar(BaseModel):
-    zona_id: UUID
-    tipo_servicio_id: UUID
-    fecha: date
-    hora_inicio: time
-    duracion_total: int
-    estado_validacion: str
-    estado_confirmacion: str
-    orden_id: Optional[UUID] = None
-    opcion_servicio_id: Optional[UUID] = None
+  zona_id: UUID
+  tipo_servicio_id: UUID
+  fecha: date
+  hora_inicio: time
+  duracion_total: int
+  estado_validacion: str
+  estado_confirmacion: str
+  orden_id: Optional[UUID] = None
+  opcion_servicio_id: Optional[UUID] = None
 
 
 def _es_festivo(db: Session, empresa_id: UUID, zona_id: UUID, d: date) -> bool:
@@ -299,6 +298,47 @@ def _buscar_mejor_alternativa(
     return None
 
 
+def _requerir_opcion_si_servicio_tiene_opciones(
+    db: Session,
+    tipo_servicio_id: Optional[UUID],
+    opcion_servicio_id: Optional[UUID],
+    orden_id: Optional[UUID],
+) -> None:
+    """
+    Si el tipo de servicio tiene opciones definidas y la petición NO incluye
+    opcion_servicio_id (y tampoco viene ligada a una orden_id), se obliga
+    a elegir una.
+
+    Objetivo: evitar el camino caro por 'servicio' cuando ya hay modelo
+    de opciones más específico (y de paso aligerar tiempos de respuesta).
+    """
+    # Sin tipo de servicio, no podemos decidir nada
+    if not tipo_servicio_id:
+        return
+
+    # Si ya viene opción, todo OK
+    if opcion_servicio_id is not None:
+        return
+
+    # Si se consulta por orden_id, dejamos que la lógica de orden derive lo que toque
+    if orden_id:
+        return
+
+    # ¿Este servicio tiene alguna opción?
+    hay_opcion = (
+        db.query(OpcionServicio)
+        .filter(OpcionServicio.servicio_id == tipo_servicio_id)
+        .first()
+    )
+
+    if hay_opcion:
+        # 422 para distinguir de errores de validación básica
+        raise HTTPException(
+            status_code=422,
+            detail="Debe seleccionar una opción de servicio para este tipo de servicio.",
+        )
+
+
 @router.get("/", response_model=DisponibilidadResponse)
 def consultar_disponibilidad(
     q: SolicitudDisponibilidad = Depends(),
@@ -331,6 +371,15 @@ def consultar_disponibilidad(
     zona = crud.crud_zona_geografica.get(db, zona_id)
     if zona is None or zona.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Zona no válida")
+
+    # --- recoger opcion_servicio_id y obligar a elegir opción si procede ---
+    opcion_id: Optional[UUID] = getattr(q, "opcion_servicio_id", None)
+    _requerir_opcion_si_servicio_tiene_opciones(
+        db=db,
+        tipo_servicio_id=q.tipo_servicio_id,
+        opcion_servicio_id=opcion_id,
+        orden_id=q.orden_id,
+    )
 
     # --- Duración y tipo-servicio "representativo" ---
     tipo_servicio_id_repr: Optional[UUID] = q.tipo_servicio_id  # para validar reglas
@@ -365,7 +414,6 @@ def consultar_disponibilidad(
                 tipo_servicio_id_repr, duracion_total = max(duraciones, key=lambda t: t[1])
 
     # --- soporte de opcion_servicio_id como representativo ---
-    opcion_id: Optional[UUID] = getattr(q, "opcion_servicio_id", None)
     if opcion_id:
         opcion = crud.crud_opcion_servicio.get(db, opcion_id)
         if not opcion:
@@ -438,8 +486,8 @@ def consultar_disponibilidad(
     # --- preparar avisos para el front ---
     avisos_dia: list[str] = []
     dow = q.fecha.weekday()  # 0=Lunes ... 5=Sábado, 6=Domingo
-    sabado = (dow == 5)
-    domingo = (dow == 6)
+    sabado = dow == 5
+    domingo = dow == 6
 
     if es_festivo and not bool(getattr(zona, "festivo_habil", False)):
         avisos_dia.append("festivo_no_habil")
@@ -457,18 +505,33 @@ def consultar_disponibilidad(
 
     # === Precarga de asignaciones del día (optimización N+1) ===
     asignaciones_del_dia: Optional[List[Any]] = None
-    try:
-        dt_ini = datetime.combine(q.fecha, time(0, 0, 0))
-        dt_fin = datetime.combine(q.fecha, time(23, 59, 59))
-        asignaciones_del_dia = crud.crud_servicio_asignado.listar_en_rango(
-            db=db,
-            empresa_id=empresa.id,
-            zona_id=zona_id,
-            dt_inicio=dt_ini,
-            dt_fin=dt_fin,
-        )
-    except Exception:
+    if jornada:
+        j_ini_jornada, j_fin_jornada = jornada
+        try:
+            dt_ini = datetime.combine(q.fecha, j_ini_jornada)
+            dt_fin = datetime.combine(q.fecha, j_fin_jornada)
+            asignaciones_del_dia = crud.crud_servicio_asignado.listar_en_rango(
+                db=db,
+                empresa_id=empresa.id,
+                zona_id=zona_id,
+                dt_inicio=dt_ini,
+                dt_fin=dt_fin,
+            )
+        except Exception:
+            asignaciones_del_dia = None
+    else:
+        # Si no hay jornada no habrá slots, y tampoco necesitamos cargar asignaciones
         asignaciones_del_dia = None
+
+    # _validar: ordenar una vez por hora_inicio para poder cortar antes
+    if asignaciones_del_dia:
+        try:
+            asignaciones_del_dia.sort(
+                key=lambda a: getattr(a, "hora_inicio", time(0, 0))
+            )
+        except Exception:
+            # si algo falla al ordenar, seguimos sin romper el cálculo
+            pass
 
     # Callback de validación de solapes/capacidad (con fast-path sin DB)
     def _validar(h_ini: time, h_fin: time) -> str:
@@ -476,20 +539,31 @@ def consultar_disponibilidad(
             return "valido"
 
         # Fast-path en memoria si tenemos precarga
-        if asignaciones_del_dia is not None:
+        if asignaciones_del_dia:
             slot_ini_dt, slot_fin_dt = _rango_dt(q.fecha, h_ini, h_fin)
-            hay_solape = False
+            hay_posible_solape = False
+
             for a in asignaciones_del_dia:
                 try:
                     a_ini_dt, a_fin_dt = _rango_de_asignacion(a)
                 except Exception:
                     continue
-                if _solapan(a_ini_dt, a_fin_dt, slot_ini_dt, slot_fin_dt):
-                    hay_solape = True
+
+                # La lista está ordenada por hora_inicio: si esta asignación ya
+                # empieza después del fin del slot, las siguientes también,
+                # así que podemos cortar aquí.
+                if a_ini_dt >= slot_fin_dt:
                     break
-            if not hay_solape:
+
+                if _solapan(a_ini_dt, a_fin_dt, slot_ini_dt, slot_fin_dt):
+                    hay_posible_solape = True
+                    break
+
+            # Si no hemos detectado ningún posible solape, damos el slot por válido
+            if not hay_posible_solape:
                 return "valido"
 
+        # Fallback a la validación "real" (incluye reglas de capacidad, recursos, etc.)
         asignacion_simulada = AsignacionParaValidar(
             zona_id=zona_id,
             tipo_servicio_id=tipo_servicio_id_repr,
@@ -517,9 +591,9 @@ def consultar_disponibilidad(
             fecha=q.fecha,
             duracion_total_min=bloque_duracion,
             step_min=step_min,
-            prefer_hora=q.prefer_hora,   # acota el arranque del bucle
+            prefer_hora=q.prefer_hora,  # acota el arranque del bucle
             validar_cb=_validar,
-            limit=limit,                 # tope opcional de slots
+            limit=limit,  # tope opcional de slots
         )
 
     # 6) Elegir “mejor alternativa” en el mismo día

@@ -659,7 +659,7 @@ function OrderWizardPage() {
         params.set("zona_id", zonaId)
         params.set("fecha", fecha)
         params.set("tipo_servicio_id", servicioBaseId)
-        params.set("limit", "10") // limitar resultados para no saturar
+        params.set("limit", "10") 
 
         // (opcional) si la línea base tiene opción, enviarla para más precisión
         const lineaBase = lineas.find(l => l.servicio_id === servicioBaseId)

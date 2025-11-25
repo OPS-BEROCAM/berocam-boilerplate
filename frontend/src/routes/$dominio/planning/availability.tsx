@@ -100,7 +100,7 @@ function PantallaDisponibilidad() {
     if (search.servicioId) setValue("tipo_servicio_id", search.servicioId)
     if (search.opcionId) setValue("opcion_servicio_id", search.opcionId)
     if (search.fecha) setValue("fecha", search.fecha)
-  }, [search.zonaId, search.servicioId, search.fecha, setValue])
+  }, [search.zonaId, search.servicioId, search.opcionId, search.fecha, setValue])
 
   const opcionServicioId = watch("opcion_servicio_id")
   const [opcionesServicio, setOpcionesServicio] = useState<any[]>([])
@@ -118,7 +118,7 @@ function PantallaDisponibilidad() {
       setLoadingOpciones(true)
       try {
         const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(
-          tipoServicioId
+          tipoServicioId,
         )
         if (!cancel) {
           const arr = Array.isArray(data) ? data : []
@@ -153,7 +153,7 @@ function PantallaDisponibilidad() {
 
   const zonaActual = useMemo(
     () => (zonas ?? []).find((z: any) => String(z.id) === String(zonaId)),
-    [zonas, zonaId]
+    [zonas, zonaId],
   )
 
   // Festivos de la zona (para calcular si la zona está cerrada ese día)
@@ -201,7 +201,7 @@ function PantallaDisponibilidad() {
       { id: "", descripcion: t("planningAvailability.selects.zone") },
       ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre })),
     ],
-    [zonas, t]
+    [zonas, t],
   )
   const servicioOptions = useMemo(
     () => [
@@ -210,13 +210,14 @@ function PantallaDisponibilidad() {
         .filter((s: any) => (s as any)?.activo !== false) // solo activos
         .map((s: any) => ({ id: String(s.id), descripcion: s.nombre })),
     ],
-    [servicios, t]
+    [servicios, t],
   )
 
   const { data: orden, isLoading: loadingOrden } = useQuery({
     queryKey: ["orden", search.orderId],
     enabled: Boolean(search.orderId),
-    queryFn: () => OrdenServicioService.ordenServicioObtenerOrdenServicio(String(search.orderId)),
+    queryFn: () =>
+      OrdenServicioService.ordenServicioObtenerOrdenServicio(String(search.orderId)),
     staleTime: 60_000,
   })
 
@@ -262,10 +263,19 @@ function PantallaDisponibilidad() {
     return []
   }
 
-  // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
-  const enabled = Boolean(
-    zonaId && fecha && (tipoServicioId || opcionServicioId || search.orderId) && !isZonaCerrada
+  // 👇 si el servicio tiene opciones y no hay orderId, exigimos opción para buscar
+  const requiresOption =
+    !search.orderId && !!tipoServicioId && (opcionesServicio ?? []).length > 0
+
+  const hasMinFilters = Boolean(
+    zonaId &&
+      fecha &&
+      (search.orderId ||
+        (tipoServicioId && (!requiresOption || opcionServicioId))),
   )
+
+  // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
+  const enabled = hasMinFilters && !isZonaCerrada
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: [
@@ -294,7 +304,8 @@ function PantallaDisponibilidad() {
       if (opcionServicioId) params.set("opcion_servicio_id", opcionServicioId)
       if (search.orderId) params.set("orden_id", search.orderId)
       if (search.preferHora) params.set("prefer_hora", search.preferHora)
-      if (search.ignoreAsignacionId) params.set("ignore_asignacion_id", search.ignoreAsignacionId)
+      if (search.ignoreAsignacionId)
+        params.set("ignore_asignacion_id", search.ignoreAsignacionId)
       const res = await fetch(`${endpoint}?${params.toString()}`, {
         credentials: (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin",
         signal,
@@ -308,7 +319,7 @@ function PantallaDisponibilidad() {
       } catch {
         if (!ct.includes("application/json")) {
           throw new Error(
-            t("planningAvailability.error.responseNonJson", { contentType: ct })
+            t("planningAvailability.error.responseNonJson", { contentType: ct }),
           )
         }
         throw new Error(t("planningAvailability.error.parseError"))
@@ -317,8 +328,14 @@ function PantallaDisponibilidad() {
   })
 
   // 🔒 Si la zona está cerrada, forzamos slots vacíos aunque quede "data" previa en cache
-  const slots: Array<{ hora_inicio: string; hora_fin: string; estado: "valido" | "advertencia" | string }> =
-    useMemo(() => (isZonaCerrada ? [] : normalizeResponse(data)), [data, isZonaCerrada])
+  const slots: Array<{
+    hora_inicio: string
+    hora_fin: string
+    estado: "valido" | "advertencia" | string
+  }> = useMemo(
+    () => (isZonaCerrada ? [] : normalizeResponse(data)),
+    [data, isZonaCerrada],
+  )
 
   // Contadores
   const [visibleCount, setVisibleCount] = useState(10)
@@ -367,6 +384,7 @@ function PantallaDisponibilidad() {
   const clearFilters = () => {
     methods.setValue("zona_id", "")
     methods.setValue("tipo_servicio_id", "")
+    methods.setValue("opcion_servicio_id", "")
     methods.setValue("fecha", new Date().toISOString().slice(0, 10))
   }
 
@@ -526,7 +544,7 @@ function PantallaDisponibilidad() {
                 {/* Texto de ayuda de recurrencia por opción */}
                 {(() => {
                   const o = (opcionesServicio ?? []).find(
-                    (x: any) => String(x.id) === String(opcionServicioId)
+                    (x: any) => String(x.id) === String(opcionServicioId),
                   )
                   const rep = Number(o?.repetir_cada ?? 0) || 0
                   return rep > 0 ? (
@@ -621,27 +639,23 @@ function PantallaDisponibilidad() {
 
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
           <Stat.Label>{t("planningAvailability.stats.total.label")}</Stat.Label>
-          {/* ⛔ Cuando la zona está cerrada, mostramos "-" y no el valor previo */}
+          {/* ⛔ Cuando la zona está cerrada o faltan filtros mínimos, mostramos "-" */}
           <Stat.ValueText>{enabled ? total : "-"}</Stat.ValueText>
           <Stat.HelpText>{fecha || "-"}</Stat.HelpText>
         </Stat.Root>
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
           <Stat.Label>{t("planningAvailability.stats.valid.label")}</Stat.Label>
           <Stat.ValueText>{enabled ? totalValido : "-"}</Stat.ValueText>
-          <Stat.HelpText>
-            {t("planningAvailability.stats.valid.help")}
-          </Stat.HelpText>
+          <Stat.HelpText>{t("planningAvailability.stats.valid.help")}</Stat.HelpText>
         </Stat.Root>
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
           <Stat.Label>{t("planningAvailability.stats.warning.label")}</Stat.Label>
           <Stat.ValueText>{enabled ? totalAdvertencia : "-"}</Stat.ValueText>
-          <Stat.HelpText>
-            {t("planningAvailability.stats.warning.help")}
-          </Stat.HelpText>
+          <Stat.HelpText>{t("planningAvailability.stats.warning.help")}</Stat.HelpText>
         </Stat.Root>
       </Grid>
 
-      {!Boolean(zonaId && fecha && (tipoServicioId || search.orderId || opcionServicioId)) ? (
+      {!hasMinFilters ? (
         <Box border="1px dashed var(--chakra-colors-border)" p={6} borderRadius="lg">
           {t("planningAvailability.emptyStates.selectFilters")}
         </Box>
@@ -649,9 +663,12 @@ function PantallaDisponibilidad() {
         <Box border="1px solid var(--chakra-colors-border)" p={6} borderRadius="lg">
           {t("planningAvailability.emptyStates.zoneClosed")}
         </Box>
-      ) : isLoading ? (
-        <Flex justify="center" py={10}>
+      ) : (isLoading || isFetching) ? (
+        <Flex direction="column" align="center" justify="center" py={10} gap={3}>
           <Spinner size="lg" />
+          <Text fontSize="sm" color="fg.muted" textAlign="center">
+            {t("planningAvailability.loadingSlow")}
+          </Text>
         </Flex>
       ) : error && !isAbortError ? (
         <Box

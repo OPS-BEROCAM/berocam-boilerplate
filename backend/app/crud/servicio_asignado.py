@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import select, and_, func, delete
+from sqlalchemy import select, and_, or_, func, delete
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
 
@@ -312,11 +312,75 @@ class CRUDServicioAsignado:
             q = q.where(ServicioAsignado.id != ignore_asignacion_id)
 
         return db.execute(q).scalar_one() > 0
-    
-    def set_qr_info(self, db: Session, asignacion: ServicioAsignado,
-                    *, qr_last_value: str,
-                    qr_verified_at: datetime | None,
-                    ) -> ServicioAsignado:
+
+    def listar_en_rango(
+        self,
+        db: Session,
+        *,
+        empresa_id: UUID,
+        zona_id: UUID,
+        dt_inicio: datetime,
+        dt_fin: datetime,
+    ) -> list[ServicioAsignado]:
+        """
+        Devuelve asignaciones de una empresa/zona cuyo (fecha, hora_inicio)
+        caen entre [dt_inicio, dt_fin).
+
+        Está pensada para explotar el índice:
+        (empresa_id, zona_id, fecha, hora_inicio).
+        """
+        if dt_fin <= dt_inicio:
+            return []
+
+        d_ini = dt_inicio.date()
+        d_fin = dt_fin.date()
+        t_ini = dt_inicio.time()
+        t_fin = dt_fin.time()
+
+        stmt = select(ServicioAsignado).where(
+            ServicioAsignado.empresa_id == empresa_id,
+            ServicioAsignado.zona_id == zona_id,
+        )
+
+        # Caso habitual: rango dentro del mismo día -> se aprovecha al máximo el índice
+        if d_ini == d_fin:
+            stmt = stmt.where(
+                ServicioAsignado.fecha == d_ini,
+                ServicioAsignado.hora_inicio >= t_ini,
+                ServicioAsignado.hora_inicio < t_fin,
+            )
+        else:
+            # Caso genérico multi-día (menos habitual, pero soportado)
+            stmt = stmt.where(
+                or_(
+                    # Primer día: desde t_ini hasta final del día
+                    and_(
+                        ServicioAsignado.fecha == d_ini,
+                        ServicioAsignado.hora_inicio >= t_ini,
+                    ),
+                    # Último día: desde comienzo del día hasta t_fin
+                    and_(
+                        ServicioAsignado.fecha == d_fin,
+                        ServicioAsignado.hora_inicio < t_fin,
+                    ),
+                    # Días completos intermedios
+                    and_(
+                        ServicioAsignado.fecha > d_ini,
+                        ServicioAsignado.fecha < d_fin,
+                    ),
+                )
+            )
+
+        return db.execute(stmt).scalars().all()
+
+    def set_qr_info(
+        self,
+        db: Session,
+        asignacion: ServicioAsignado,
+        *,
+        qr_last_value: str,
+        qr_verified_at: datetime | None,
+    ) -> ServicioAsignado:
         """Actualiza los campos de info de QR en la asignación."""
         asignacion.qr_last_value = qr_last_value
         asignacion.qr_verified_at = qr_verified_at

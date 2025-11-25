@@ -723,6 +723,7 @@
       "refresh": "Refresh",
       "clear": "Clear filters"
     },
+    "loadingSlow":"Calculating availability… may take several seconds.",
     "selects": {
       "zone": "Select a zone",
       "service": "Select a service",
@@ -757,7 +758,7 @@
       }
     },
     "emptyStates": {
-      "selectFilters": "Select zone and date, and add service type or order to see availability.",
+      "selectFilters": "Select area and date, add service type and segment to see availability.",
       "zoneClosed": "The zone is closed for the selected date.",
       "noSlots": "There are no available times for the selected filters."
     },
