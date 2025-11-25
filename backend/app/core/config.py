@@ -142,10 +142,11 @@ class Settings(BaseSettings):
     AZURE_OPENAI_API_VERSION: str = ""
     
     # -----------------------------
-    # Transcripción de audio (Azure OpenAI Whisper)
+    # Azure Speech STT (SDK)
     # -----------------------------
-    TRANSCRIPTION_API_URL: Optional[str] = None
-    TRANSCRIPTION_API_KEY: Optional[str] = None
+    AZURE_SPEECH_KEY: Optional[str] = None
+    AZURE_SPEECH_REGION: Optional[str] = None
+
 
     # -----------------------------
     # SMTP / Email

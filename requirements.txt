@@ -6,6 +6,7 @@ annotated-types==0.7.0
 anyio==4.9.0
 asttokens==3.0.0
 attrs==25.3.0
+azure-cognitiveservices-speech==1.47.0
 azure-core==1.35.0
 azure-storage-blob==12.26.0
 bcrypt==4.0.0
@@ -95,6 +96,7 @@ pycparser==2.22
 pydantic==2.11.4
 pydantic-settings==2.9.1
 pydantic_core==2.33.2
+pydub==0.25.1
 Pygments==2.19.2
 PyJWT==2.10.1
 pyodbc==5.2.0
