@@ -1,6 +1,7 @@
 {
   "title": "Paramètres globaux",
   "tabs": {
-    "functions": "Fonctions"
+    "functions": "Fonctions",
+    "promptBlocks": "Blocs de prompt (Nestor)"
   }
 }

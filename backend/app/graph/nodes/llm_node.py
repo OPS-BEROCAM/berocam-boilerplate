@@ -8,7 +8,14 @@ from app.services.llm import llm
 from app.services.llm_usage_collector import UsageTokenCollector
 from typing import List
 
-
+from app.core.enums.prompt_patterns import (
+    PatronEnum,
+    AgenteEnum,
+    BloqueEnum,
+    PATRON_AGENTES,
+    AGENTE_BLOQUES,
+    AGENTE_SLOTS
+)
 import json,logging
 
 from app.graph.utils.llm_ctx import build_llm_ctx
@@ -16,7 +23,7 @@ from app.graph.utils.llm_policy import SYSTEM_CORE_BASE,SYSTEM_CORE_PT, STYLE_BA
 from pydantic import BaseModel
 from app.graph.utils.confirm_flow import   is_write_tool
 from app.utils.logger import logger 
-from app.graph.utils.prompt_vars   import  build_prompt_vars_phase_cached
+from app.graph.utils.prompt_vars   import  build_prompt_vars
 from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 from app.services.cache_service import CacheCentral  
 from pprint import pprint
@@ -327,10 +334,9 @@ PROMPT_WITH_TOOLS = ChatPromptTemplate.from_messages([
 
 PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system",    "{system_core}"),
-    ("assistant", "{knowledge_block}"),
     ("assistant", "{llm_ctx_block}"),
     ("assistant", "{style_block}"),
-    ("assistant", "{tactical_block_post}"),  # táctica post-tools (si la tienes)
+    ("assistant", "{tactical_block}"),  # táctica post-tools (si la tienes)
     MessagesPlaceholder("messages"),           
 ])
 
@@ -521,9 +527,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             prompt_tmpl = PROMPT_POST
            
         
-        vars = build_prompt_vars_phase_cached(
-            phase=("normal" if allow_tools else "post_tools"),
+        vars = build_prompt_vars(
+            #phase=("normal" if allow_tools else "post_tools"),
             db=db,
+            patron = PatronEnum.BASIC_DUAL_AGENT,
+            agente = AgenteEnum.ORQUESTADOR_INTERLOCUTOR if allow_tools else AgenteEnum.AUX_EJECUCION,
             empresa_id=empresa_id,
             locale="",
             tools_catalog_text="", #(sys_catalog if allow_tools else ""),
@@ -539,7 +547,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # vars base (reutiliza tu build_prompt_vars_phase_cached)
            
-        logger.info("%s PROMPT COMPLETO %s",log_prefix,prompt_msgs,extra={"pretty":True,"topic":"full_prompt1"})
+        logger.info("%s PROMPT COMPLETO %s",log_prefix,prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
 
         # ATENCIÓN: no mandamos la clave 'tools' ni 'tool_choice'
         ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})

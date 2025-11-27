@@ -61,6 +61,7 @@ const FunctionsCatalog = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingFn, setEditingFn] = useState<LlmFunctionOut | null>(null)
   const [dialogActive, setDialogActive] = useState(true)
+  const [deleteTarget, setDeleteTarget] = useState<LlmFunctionOut | null>(null)
 
   useEffect(() => {
     if (isDialogOpen) {
@@ -133,6 +134,7 @@ const FunctionsCatalog = () => {
     onSuccess: () => {
       showSuccessToast(t("messages.deleted"))
       queryClient.invalidateQueries({ queryKey: ["llmFunctions"] })
+      setDeleteTarget(null)
     },
     onError: (err: ApiError) => handleError(err),
   })
@@ -149,15 +151,15 @@ const FunctionsCatalog = () => {
   }
 
   const handleDelete = (fn: LlmFunctionOut) => {
-    const ok = window.confirm(
-      t("confirmDelete", {
-        code: fn.code,
-        name: fn.name,
-      }),
-    )
-    if (!ok) return
-    deleteMutation.mutate(fn.id)
+    setDeleteTarget(fn)
   }
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return
+    deleteMutation.mutate(deleteTarget.id)
+  }
+
+  const closeDeleteDialog = () => setDeleteTarget(null)
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -198,7 +200,8 @@ const FunctionsCatalog = () => {
   const isBusy = createMutation.isPending || updateMutation.isPending
 
   return (
-    <Flex direction="column" h="100%" minH="0" gap={3}>
+    <>
+      <Flex direction="column" h="100%" minH="0" gap={3}>
 
 
       {/* Filtros */}
@@ -269,10 +272,12 @@ const FunctionsCatalog = () => {
             aria-label={t("actions.add")}
             size="sm"
             variant="solid"
-            leftIcon={<FiPlus size={14} />}
             onClick={openCreateDialog}
           >
-            {t("actions.add")}
+            <HStack gap={2}>
+              <FiPlus size={14} />
+              <span>{t("actions.add")}</span>
+            </HStack>
           </Button>
         </Flex>
       </Box>
@@ -505,7 +510,50 @@ const FunctionsCatalog = () => {
           </form>
         </DialogContent>
       </DialogRoot>
-    </Flex>
+      </Flex>
+
+      {/* Confirm delete dialog */}
+      <DialogRoot
+        open={!!deleteTarget}
+        onOpenChange={({ open }) => {
+          if (!open) closeDeleteDialog()
+        }}
+      >
+        <DialogContent maxW="sm">
+          <DialogHeader>
+            <DialogTitle>{t("actions.delete")}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <Text>
+              {t("confirmDelete", {
+                code: deleteTarget?.code ?? "",
+                name: deleteTarget?.name ?? "",
+              })}
+            </Text>
+          </DialogBody>
+          <DialogFooter gap={2} justifyContent="flex-end">
+            <Button
+              variant="subtle"
+              colorPalette="gray"
+              onClick={closeDeleteDialog}
+              disabled={deleteMutation.isPending}
+              size="sm"
+            >
+              {tCommon("labels.cancel")}
+            </Button>
+            <Button
+              variant="solid"
+              colorPalette="red"
+              onClick={confirmDelete}
+              loading={deleteMutation.isPending}
+              size="sm"
+            >
+              {tCommon("labels.delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </DialogRoot>
+    </>
   )
 }
 

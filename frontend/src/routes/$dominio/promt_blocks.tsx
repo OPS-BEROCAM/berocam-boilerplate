@@ -6,7 +6,6 @@ import {
   EmptyState,
   Flex,
   HStack,
-  Input,
   Table,
   Text,
   VStack,
@@ -23,9 +22,12 @@ import PendingItems from "@/components/Pending/PendingItems"
 import AddPromptBlock from "@/components/PromptBlocks/AddPromptBlock"
 import EditPromptBlock from "@/components/PromptBlocks/EditPromptBlock"
 import PromptBlockVersions from "@/components/PromptBlocks/PromptBlockVersions"
+import DeletePromptBlock from "@/components/PromptBlocks/DeletePromptBlock"
 import { Checkbox } from "@/components/ui/checkbox"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
+import { usePromptPatternConfig } from "@/hooks/usePromptPatternConfig"
+import useAuth from "@/hooks/useAuth"
 
 export const DominioPromptBlocksRoute = createRoute({
   path: "/prompt_blocks",
@@ -46,38 +48,101 @@ type PBFilters = {
   onlyActive?: boolean
 }
 
-function PromptBlocksPage() {
+interface PromptBlocksPageProps {
+  scope?: "default" | "nestor"
+  empresaId?: string | null
+}
+
+function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProps) {
   const { t } = useTranslation("$dominio")
-  const kindLabels: Record<string, string> = {
-    system_core: t("System Core"),
-    style: t("Style"),
-    tactical: t("Tactical"),
-    service_catalog: t("Service Catalog"),
-    tools_catalog: t("Tools Catalog"),
-    system_extra: t("System Extra"),
-  }
-  const agentLabels: Record<string, string> = {
-    orchestrator: t("Orquestador"),
-    knowledge: t("Conocimiento"),
-    tools: t("Tools / Acciones"),
-    summary: t("Resumen"),
-  }
-  const tKind = (k?: string | null) => (k ? kindLabels[k] ?? k : t("N/A"))
-  const tAgent = (a?: string | null) => (a ? agentLabels[a] ?? a : "—")
+  const { hasRole, user } = useAuth()
+  const isPlatformAdmin =
+    hasRole("platform_admin") || user?.role_name === "platform_admin"
+  const canUseNestor = scope !== "nestor" || isPlatformAdmin
+
+  const tKind = (k?: string | null) =>
+    k ? t(`promptBlocks.kind.${k}`, { defaultValue: k }) ?? k : t("N/A")
+  const tAgent = (a?: string | null) =>
+    a ? t(`promptBlocks.agents.${a}`, { defaultValue: a }) ?? a : "—"
+  const tPattern = (p?: string | null) =>
+    p ? t(`promptBlocks.pattern.values.${p}`, { defaultValue: p }) ?? p : "—"
 
   const [filters, setFilters] = useState<PBFilters>({
     kind: "",
     agent: "",
-    pattern: "default",
+    pattern: "",
     onlyApproved: false,
     onlyActive: true,
   })
 
   const kindFilter = normStr(filters.kind)
   const agentFilter = normStr(filters.agent)
-  const patternFilter = normStr(filters.pattern) ?? "default"
+  const patternFilter = normStr(filters.pattern)
+  // Usa null para no forzar el default "default" del backend
+  const kindParam = kindFilter || null
+  const agentParam = agentFilter || null
+  const patternParam = patternFilter || null
+  // Para empresa settings podemos forzar empresaId; en nestor ignoramos
+  const empresaIdForScope = scope === "nestor" ? null : empresaId ?? undefined
   const isApprovedFilter = filters.onlyApproved ? true : undefined
   const isActiveFilter = filters.onlyActive ? true : undefined
+
+  // Config enum patrón-agente-bloque
+  const {
+    data: patternConfig,
+    isLoading: isConfigLoading,
+    isError: isConfigError,
+  } = usePromptPatternConfig()
+
+  const selectedPattern = filters.pattern ?? ""
+  const selectedAgent = filters.agent ?? ""
+
+  const patrones = patternConfig?.patrones ?? []
+
+  const allAgentsKnown = patternConfig?.agentes ?? []
+  const allKindsKnown = patternConfig?.bloques ?? []
+
+  // Opciones de agente según patrón (cascada, con fallback si no hay config)
+  const agentesForPattern: string[] = (() => {
+    if (!patternConfig || isConfigError) return allAgentsKnown
+    if (!selectedPattern) return allAgentsKnown // "Todos" → todos los agentes
+
+    const rel = patternConfig.relaciones.patron_agentes[selectedPattern]
+    if (rel && rel.length > 0) return rel
+
+    return allAgentsKnown
+  })()
+
+  // Opciones de kind según agente (cascada, con fallback)
+  const kindsForAgent: string[] = (() => {
+    if (!patternConfig || isConfigError) return allKindsKnown
+
+    // Si hay agente seleccionado → kinds de ese agente
+    if (selectedAgent) {
+      const rel = patternConfig.relaciones.agente_bloques[selectedAgent]
+      if (rel && rel.length > 0) return rel
+      return allKindsKnown
+    }
+
+    // Agent = "Todos": usar todos los agentes permitidos por el patrón (si hay patrón)
+    if (selectedPattern) {
+      const agentesPermitidos =
+        patternConfig.relaciones.patron_agentes[selectedPattern] ?? allAgentsKnown
+      const kindsSet = new Set<string>()
+      agentesPermitidos.forEach((ag) => {
+        const rel = patternConfig.relaciones.agente_bloques[ag]
+        if (rel && rel.length > 0) rel.forEach((k) => kindsSet.add(k))
+      })
+      return kindsSet.size > 0 ? Array.from(kindsSet) : allKindsKnown
+    }
+
+    return allKindsKnown
+  })()
+
+  // 👇 Solo bloqueamos mientras carga; si hay error, dejamos usar todo
+  const isPatternDisabled = isConfigLoading
+  const isAgentDisabled = isConfigLoading
+  const isKindDisabled = isConfigLoading
 
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
@@ -88,21 +153,36 @@ function PromptBlocksPage() {
     isPlaceholderData,
   } = useQuery<PromptBlockOut[]>({
     queryKey: [
-      "promptBlocks",
+      scope === "nestor" ? "promptBlocksNestor" : "promptBlocks",
       {
         kind: kindFilter ?? "",
         agent: agentFilter ?? "",
         pattern: patternFilter ?? "",
         onlyApproved: !!filters.onlyApproved,
         onlyActive: !!filters.onlyActive,
+        empresaId: empresaIdForScope ?? "auto",
       },
     ],
+    enabled: canUseNestor,
     queryFn: async () => {
+      if (scope === "nestor") {
+        return PromptBlocksService.promptBlocksListNestorPromptBlocks(
+          kindParam,
+          agentParam,
+          patternParam,
+          undefined,
+          isActiveFilter ?? null,
+          isApprovedFilter ?? null,
+          200,
+          0,
+        )
+      }
+
       return PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined,
-        kindFilter ?? null,
-        agentFilter ?? null,
-        patternFilter ?? null,
+        empresaIdForScope ?? undefined,
+        kindParam,
+        agentParam,
+        patternParam, // null = no filtro por pattern
         null,
         isActiveFilter ?? null,
         isApprovedFilter ?? null,
@@ -119,19 +199,33 @@ function PromptBlocksPage() {
     isLoading: isLoadingPending,
   } = useQuery<PromptBlockOut[]>({
     queryKey: [
-      "promptBlocks",
+      scope === "nestor" ? "promptBlocksNestor" : "promptBlocks",
       "pendingApproved",
       agentFilter ?? "",
       kindFilter ?? "",
       patternFilter ?? "",
+      empresaIdForScope ?? "auto",
     ],
-    enabled: true,
+    enabled: canUseNestor,
     queryFn: async () => {
+      if (scope === "nestor") {
+        return PromptBlocksService.promptBlocksListNestorPromptBlocks(
+          kindParam,
+          agentParam,
+          patternParam,
+          undefined,
+          false,
+          true,
+          200,
+          0,
+        )
+      }
+
       return PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined,
-        kindFilter ?? null,
-        agentFilter ?? null,
-        patternFilter ?? null,
+        empresaIdForScope ?? undefined,
+        kindParam,
+        agentParam,
+        patternParam,
         null,
         false,
         true,
@@ -141,27 +235,39 @@ function PromptBlocksPage() {
     },
   })
 
-  const hasApprovedPendingActivation = (pending?.length ?? 0) > 0
-
   const activateApprovedMutation = useMutation({
     mutationFn: async () => {
-      const empresaIdForApi = undefined as unknown as string
+      if (!canUseNestor) return []
+      if (scope === "nestor") {
+        return PromptBlocksService.promptBlocksActivateApprovedPromptVersionsNestor(
+          agentParam,
+          patternParam, // null → activa sin forzar pattern "default"
+          null,
+        )
+      }
+
       return PromptBlocksService.promptBlocksActivateApprovedPromptVersions(
-        empresaIdForApi,
-        agentFilter ?? null,
-        patternFilter ?? "default",
+        empresaIdForScope ?? undefined,
+        agentParam,
+        patternParam, // null → back decide default
         null,
       )
     },
     onSuccess: () => {
       showSuccessToast(t("Versiones aprobadas activadas correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
       queryClient.invalidateQueries({
         queryKey: ["promptBlocks", "pendingApproved"],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["promptBlocksNestor", "pendingApproved"],
       })
     },
     onError: (err: ApiError) => handleError(err),
   })
+
+  const hasApprovedPendingActivation = (pending?.length ?? 0) > 0
 
   const handleActivateApproved = () => {
     activateApprovedMutation.mutate()
@@ -171,6 +277,19 @@ function PromptBlocksPage() {
     isLoadingPending ||
     !hasApprovedPendingActivation ||
     activateApprovedMutation.isPending
+
+  if (!canUseNestor) {
+    return (
+      <Box p={6}>
+        <Text fontWeight="semibold">
+          {t(
+            "promptBlocks.accessDenied",
+            "No tienes permisos para ver los prompts base.",
+          )}
+        </Text>
+      </Box>
+    )
+  }
 
   return (
     <Box
@@ -189,7 +308,7 @@ function PromptBlocksPage() {
         flexDirection="column"
       >
         <Flex direction="column" gap={3} flex="1" minH={0}>
-  
+          {/* Filtros */}
           <Box borderWidth="1px" borderRadius="md" p={3} bg="white">
             <Flex
               gap={3}
@@ -197,28 +316,26 @@ function PromptBlocksPage() {
               align={{ base: "stretch", md: "flex-end" }}
               wrap="wrap"
             >
+              {/* PATTERN (select) */}
               <Box minW={{ base: "100%", md: "220px" }}>
-                <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
-                  {t("promptBlocks.pattern.label")}
-                </Text>
-                <Input
-                  value={filters.pattern ?? ""}
-                  onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, pattern: e.target.value }))
-                  }
-                  placeholder={t("promptBlocks.pattern.placeholder", "default, multiagent_v1...")}
-                  size="sm"
-                />
-              </Box>
-
-              <Box minW={{ base: "100%", md: "220px" }}>
-                <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
-                  {t("Agente")}
+                <Text
+                  mb={1}
+                  fontSize="sm"
+                  fontWeight="semibold"
+                  color="gray.700"
+                >
+                  {t("promptBlocks.pattern.label", "Patrón")}
                 </Text>
                 <select
-                  value={filters.agent ?? ""}
+                  value={filters.pattern ?? ""}
+                  disabled={isPatternDisabled}
                   onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, agent: e.target.value }))
+                    setFilters((prev) => ({
+                      ...prev,
+                      pattern: e.target.value,
+                      agent: "",
+                      kind: "",
+                    }))
                   }
                   style={{
                     width: "100%",
@@ -229,20 +346,64 @@ function PromptBlocksPage() {
                   }}
                 >
                   <option value="">{t("Todos")}</option>
-                  {Object.entries(agentLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
+                  {patrones.map((p) => (
+                    <option key={p} value={p}>
+                      {tPattern(p)}
                     </option>
                   ))}
                 </select>
               </Box>
 
+              {/* AGENTE (cascada sobre pattern, con fallback) */}
               <Box minW={{ base: "100%", md: "220px" }}>
-                <Text mb={1} fontSize="sm" fontWeight="semibold" color="gray.700">
+                <Text
+                  mb={1}
+                  fontSize="sm"
+                  fontWeight="semibold"
+                  color="gray.700"
+                >
+                  {t("Agente")}
+                </Text>
+                <select
+                  value={filters.agent ?? ""}
+                  disabled={isAgentDisabled}
+                  onChange={(e) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      agent: e.target.value,
+                      kind: "",
+                    }))
+                  }
+                  style={{
+                    width: "100%",
+                    padding: "6px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--chakra-colors-gray-200)",
+                    fontSize: "0.875rem",
+                  }}
+                >
+                  <option value="">{t("Todos")}</option>
+                  {agentesForPattern.map((a) => (
+                    <option key={a} value={a}>
+                      {tAgent(a)}
+                    </option>
+                  ))}
+                </select>
+              </Box>
+
+              {/* KIND / TIPO (cascada sobre agente, con fallback) */}
+              <Box minW={{ base: "100%", md: "220px" }}>
+                <Text
+                  mb={1}
+                  fontSize="sm"
+                  fontWeight="semibold"
+                  color="gray.700"
+                >
                   {t("Tipo")}
                 </Text>
                 <select
                   value={filters.kind ?? ""}
+                  disabled={isKindDisabled}
                   onChange={(e) =>
                     setFilters((prev) => ({ ...prev, kind: e.target.value }))
                   }
@@ -255,9 +416,9 @@ function PromptBlocksPage() {
                   }}
                 >
                   <option value="">{t("Todos")}</option>
-                  {Object.entries(kindLabels).map(([value, label]) => (
+                  {kindsForAgent.map((value) => (
                     <option key={value} value={value}>
-                      {label}
+                      {tKind(value)}
                     </option>
                   ))}
                 </select>
@@ -301,7 +462,7 @@ function PromptBlocksPage() {
                     setFilters({
                       kind: "",
                       agent: "",
-                      pattern: "default",
+                      pattern: "",
                       onlyApproved: false,
                       onlyActive: true,
                     })
@@ -313,6 +474,7 @@ function PromptBlocksPage() {
             </Flex>
           </Box>
 
+          {/* Botones superiores */}
           <Flex justify="flex-end" gap={2}>
             <Button
               size="sm"
@@ -326,10 +488,11 @@ function PromptBlocksPage() {
               {t("Activar todo lo aprobado")}
             </Button>
             <Box h="32px" display="flex" alignItems="stretch">
-              <AddPromptBlock />
+              <AddPromptBlock scope={scope} empresaId={empresaIdForScope ?? undefined} />
             </Box>
           </Flex>
 
+          {/* Tabla */}
           <Box
             flex="1"
             minH={0}
@@ -350,7 +513,7 @@ function PromptBlocksPage() {
                     </EmptyState.Title>
                     <EmptyState.Description>
                       {t(
-                        "Crea un nuevo bloque para empezar a personalizar los prompts."
+                        "Crea un nuevo bloque para empezar a personalizar los prompts.",
                       )}
                     </EmptyState.Description>
                   </VStack>
@@ -390,7 +553,7 @@ function PromptBlocksPage() {
                         opacity={isPlaceholderData ? 0.5 : 1}
                       >
                         <Table.Cell>
-                          <Text fontFamily="mono">{item.pattern}</Text>
+                          <Text>{tPattern(item.pattern)}</Text>
                         </Table.Cell>
                         <Table.Cell>{tAgent(item.agent)}</Table.Cell>
                         <Table.Cell>{tKind(item.kind)}</Table.Cell>
@@ -421,6 +584,7 @@ function PromptBlocksPage() {
                           <HStack gap={2}>
                             <EditPromptBlock block={item} />
                             <PromptBlockVersions block={item} />
+                            <DeletePromptBlock block={item} />
                           </HStack>
                         </Table.Cell>
                       </Table.Row>

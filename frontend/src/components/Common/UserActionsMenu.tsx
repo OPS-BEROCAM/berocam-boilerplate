@@ -9,9 +9,14 @@ import EditUser from "../Admin/EditUser"
 interface UserActionsMenuProps {
   user: UserPublic
   disabled?: boolean
+  canAssignAdmin?: boolean
 }
 
-export const UserActionsMenu = ({ user, disabled }: UserActionsMenuProps) => {
+export const UserActionsMenu = ({
+  user,
+  disabled,
+  canAssignAdmin = false,
+}: UserActionsMenuProps) => {
   console.log("📥 Props recibidas en UserActionsMenu:", { user, disabled })
   return (
     <MenuRoot>
@@ -21,7 +26,7 @@ export const UserActionsMenu = ({ user, disabled }: UserActionsMenuProps) => {
         </IconButton>
       </MenuTrigger>
       <MenuContent>
-        <EditUser user={user} />
+        <EditUser user={user} canAssignAdmin={canAssignAdmin} />
         <DeleteUser id={user.id} />
       </MenuContent>
     </MenuRoot>

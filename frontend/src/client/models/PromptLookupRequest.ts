@@ -13,6 +13,14 @@ export type PromptLookupRequest = {
      * Grafo/langraph a usar para la construcción del prompt
      */
     pattern?: (string | null);
+    /**
+     * Agente lógico (orchestrator, knowledge...)
+     */
+    agent?: (string | null);
+    /**
+     * Tipo de bloque (system_core, style, tactical, ...)
+     */
+    kind?: (string | null);
     merge_style?: PromptLookupRequest.merge_style;
     merge_tactical?: PromptLookupRequest.merge_tactical;
     include_service_catalog?: boolean;

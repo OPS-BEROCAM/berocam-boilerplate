@@ -45,6 +45,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import EditPromptBlock from "@/components/PromptBlocks/EditPromptBlock"
+import { FaHistory } from "react-icons/fa"
+
 
 interface PromptBlockVersionsProps {
   block: PromptBlockOut
@@ -125,6 +127,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         ],
       })
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
     },
     onError: (err: ApiError) => handleError(err),
   })
@@ -159,6 +162,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       })
 
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
 
       setSelectedVersionId(newBlock.id)
       setEditTarget(newBlock)
@@ -207,11 +211,17 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         open={isOpen}
         onOpenChange={({ open }) => setIsOpen(open)}
       >
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
-          {t("versions.trigger.button")}
-        </Button>
-      </DialogTrigger>
+        <DialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            _hover={{ color: "blue.600", bg: "blue.50" }}
+            aria-label={t("Ver historial de versiones")}
+            title={t("Ver historial de versiones")}  // ← Tooltip al hover
+          >
+            <FaHistory fontSize="15px" />
+          </Button>
+        </DialogTrigger>
 
         {/* ***********************
             MODAL PRINCIPAL

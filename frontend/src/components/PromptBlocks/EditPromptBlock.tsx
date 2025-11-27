@@ -2,14 +2,13 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
-  Badge,
   Box,
   Button,
   HStack,
   Input,
-  Text,
   Textarea,
   VStack,
+  Checkbox,
 } from "@chakra-ui/react"
 
 import {
@@ -23,7 +22,6 @@ import {
 } from "@/components/ui/dialog"
 
 import { Field } from "@/components/ui/field"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Controller, type SubmitHandler, useForm } from "react-hook-form"
 import { FaEdit } from "react-icons/fa"
 
@@ -39,19 +37,10 @@ import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 import { useTranslation } from "react-i18next"
 
-// ------------------------------------------------------------
-// 🔥 Props ampliadas para permitir control externo 🔥
-// ------------------------------------------------------------
 export interface EditPromptBlockProps {
   block: PromptBlockOut
-
-  /** Si quieres abrir el modal desde fuera */
   externalOpen?: boolean
-
-  /** Se llama cuando el modal se cierra desde fuera */
   onExternalClose?: () => void
-
-  /** Oculta el botón Editar (cuando lo usas como editor interno) */
   hideTrigger?: boolean
 }
 
@@ -60,7 +49,6 @@ type FormValues = {
   version_comment: string
   content: string
   is_approved: boolean
-  pattern: string
 }
 
 const EditPromptBlock = ({
@@ -69,7 +57,6 @@ const EditPromptBlock = ({
   onExternalClose,
   hideTrigger = false,
 }: EditPromptBlockProps) => {
-  // Namespace promptBlocks
   const { t } = useTranslation("promptBlocks")
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
@@ -77,8 +64,6 @@ const EditPromptBlock = ({
   const isControlled = externalOpen !== undefined
   const [openInternal, setOpenInternal] = useState(false)
   const isOpen = isControlled ? externalOpen! : openInternal
-
-  const isActive = !!block.is_active
 
   const {
     register,
@@ -95,9 +80,19 @@ const EditPromptBlock = ({
       version_comment: block.version_comment ?? "",
       content: block.content ?? "",
       is_approved: !!block.is_approved,
-      pattern: block.pattern ?? "default",
     },
   })
+
+  const isActive = !!block.is_active
+  const approvedValue = watch("is_approved")
+  const isApprovedCurrent =
+    approvedValue === undefined ? !!block.is_approved : !!approvedValue
+
+  // Si quieres que otros campos se congelen al aprobar:
+  const canEditFields = !isActive && !isApprovedCurrent
+
+  // Aprobado solo NO es editable cuando la versión está activa
+  const canEditApproved = !isActive
 
   useEffect(() => {
     if (isOpen) {
@@ -106,7 +101,6 @@ const EditPromptBlock = ({
         version_comment: block.version_comment ?? "",
         content: block.content ?? "",
         is_approved: !!block.is_approved,
-        pattern: block.pattern ?? "default",
       })
     }
   }, [isOpen, block, reset])
@@ -126,6 +120,7 @@ const EditPromptBlock = ({
     onSuccess: () => {
       showSuccessToast(t("Versión actualizada correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
       queryClient.invalidateQueries({
         queryKey: [
           "promptBlockVersions",
@@ -152,6 +147,7 @@ const EditPromptBlock = ({
     onSuccess: () => {
       showSuccessToast(t("Nueva versión creada correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
       queryClient.invalidateQueries({
         queryKey: [
           "promptBlockVersions",
@@ -165,13 +161,16 @@ const EditPromptBlock = ({
     onError: (err: ApiError) => handleError(err),
   })
 
+  const contentValue = watch("content") ?? ""
+  const patternValue = block.pattern ?? "default"
+
   const onSubmit: SubmitHandler<FormValues> = (data) => {
     const payload: PromptBlockUpdate = {
       version_name: data.version_name.trim() || null,
       version_comment: data.version_comment.trim() || null,
       content: data.content,
       is_approved: data.is_approved,
-      pattern: (data.pattern ?? "").trim() || undefined,
+      pattern: patternValue.trim() || undefined,
     }
 
     updateMutation.mutate(payload)
@@ -190,16 +189,17 @@ const EditPromptBlock = ({
     newVersionMutation.mutate(payload)
   }
 
-  const contentValue = watch("content") ?? ""
-  const patternValue = watch("pattern") ?? ""
+  const hasApprovalChange =
+    approvedValue !== undefined &&
+    !!approvedValue !== !!block.is_approved
+
+  const canModify = canEditFields || canEditApproved || hasApprovalChange
+
   const canSave =
+    canModify &&
     contentValue.trim().length > 0 &&
     patternValue.trim().length > 0 &&
     !isSubmitting
-
-  // Etiqueta legible del kind (usa promptBlocks.kind.*, con fallback)
-  const kindLabel =
-    t(`kind.${block.kind}`, { defaultValue: block.kind }) ?? block.kind
 
   return (
     <DialogRoot
@@ -208,32 +208,19 @@ const EditPromptBlock = ({
       open={isOpen}
       onOpenChange={onOpenChange}
     >
-      {/* Trigger solo cuando no es editor interno */}
       {!hideTrigger && !isControlled && (
         <Button
           variant="ghost"
           size="sm"
+          aria-label={t("Editar")}
+          title={t("Editar")}
+          _hover={{ color: "blue.600", bg: "blue.50" }}
+          color="gray.600"
           onClick={() => setOpenInternal(true)}
         >
-          <HStack gap={1}>
-            <FaEdit fontSize="14px" />
-            <Text>{t("Editar")}</Text>
-
-            {block.is_active && (
-              <Badge colorPalette="green" variant="subtle">
-                {t("activo")}
-              </Badge>
-            )}
-
-            {block.is_approved && !block.is_active && (
-              <Badge colorPalette="blue" variant="subtle">
-                {t("Aprobado")}
-              </Badge>
-            )}
-          </HStack>
+          <FaEdit fontSize="15px" />
         </Button>
       )}
-
       <DialogContent
         maxW="6xl"
         w="100%"
@@ -254,19 +241,11 @@ const EditPromptBlock = ({
           <DialogBody flex="1" overflow="hidden">
             <VStack gap={4} align="stretch" flex="1" minH={0}>
               <HStack gap={4}>
-                <Field
-                  label={t("pattern.short", "Patrón")}
-                  invalid={!!errors.pattern}
-                  errorText={errors.pattern?.toString()}
-                >
+                <Field label={t("pattern.short", "Patrón")}>
                   <Input
                     size="sm"
-                    {...register("pattern", {
-                      required: t("pattern.required", "El pattern es obligatorio"),
-                      validate: (v) =>
-                        (v?.trim()?.length ?? 0) > 0 ||
-                        t("pattern.empty", "El pattern no puede estar vacío"),
-                    })}
+                    disabled
+                    value={block.pattern ?? "default"}
                   />
                 </Field>
 
@@ -282,34 +261,48 @@ const EditPromptBlock = ({
                   <Input value={`v${block.version ?? ""}`} disabled size="sm" />
                 </Field>
 
-                <Field label={t("Estado")}>
-                  <VStack align="flex-start" gap={1}>
-                    <Checkbox checked={isActive} disabled>
-                      {t("Activo")}
-                    </Checkbox>
+<Field label={t("Estado")}>
+  <VStack align="flex-start" gap={1}>
+    {/* Activo: solo lectura */}
+    <Checkbox.Root checked={isActive} disabled>
+      <Checkbox.Control />
+      <Checkbox.Label>{t("Activo")}</Checkbox.Label>
+    </Checkbox.Root>
 
-                    <Controller
-                      name="is_approved"
-                      control={control}
-                      render={({ field }) => (
-                        <Checkbox
-                          checked={field.value}
-                          onCheckedChange={({ checked }) =>
-                            field.onChange(checked === true)
-                          }
-                        >
-                          {t("Aprobado")}
-                        </Checkbox>
-                      )}
-                    />
-                  </VStack>
-                </Field>
+    {/* Aprobado: editable */}
+    <Controller
+      name="is_approved"
+      control={control}
+      render={({ field }) => {
+        const checked = !!field.value;
+        return (
+          <Checkbox.Root
+            defaultChecked={checked}
+            checked={checked}
+            disabled={!canEditApproved}
+          >
+            <Checkbox.HiddenInput
+              checked={checked}
+              onChange={(e) => field.onChange(e.target.checked)}
+              ref={field.ref}
+              name={field.name}
+              onBlur={field.onBlur}
+            />
+            <Checkbox.Control />
+            <Checkbox.Label>{t("Aprobado")}</Checkbox.Label>
+          </Checkbox.Root>
+        );
+      }}
+    />
+  </VStack>
+</Field>
               </HStack>
 
               <Field label={t("Nombre de versión")}>
                 <Input
                   size="sm"
                   placeholder={t("v1 inicial, ajuste X...")}
+                  readOnly={!canEditFields}
                   {...register("version_name")}
                 />
               </Field>
@@ -318,6 +311,7 @@ const EditPromptBlock = ({
                 <Textarea
                   rows={2}
                   placeholder={t("Describe los cambios...")}
+                  readOnly={!canEditFields}
                   {...register("version_comment")}
                 />
               </Field>
@@ -354,6 +348,7 @@ const EditPromptBlock = ({
                       fontFamily="monospace"
                       fontSize="sm"
                       spellCheck={false}
+                      readOnly={!canEditFields}
                     />
                   </Box>
                 </Field>

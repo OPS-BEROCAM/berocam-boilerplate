@@ -723,7 +723,7 @@
       "refresh": "Actualiser",
       "clear": "Effacer les filtres"
     },
-    "loadingSlow":"Le calcul de la disponibilité… peut prendre plusieurs secondes.",
+    "loadingSlow": "Le calcul de la disponibilité… peut prendre plusieurs secondes.",
     "selects": {
       "zone": "Sélectionnez une zone",
       "service": "Sélectionnez un service",
@@ -1459,7 +1459,7 @@
       "technical": "Technique",
       "prompts": "Prompts",
       "language": "Langue",
-      "functions": "Fonctionnalités" 
+      "functions": "Fonctionnalités"
     },
     "language": {
       "defaultLabel": "Langue par défaut de l'entreprise",
@@ -1492,7 +1492,11 @@
       "orchestrator": "Orchestrateur",
       "knowledge": "Connaissance",
       "tools": "Outils / Actions",
-      "summary": "Résumé"
+      "summary": "Résumé",
+      "orquestador_interlocutor": "Orchestrateur + Interlocuteur",
+      "aux_ejecucion": "Assistant d’exécution",
+      "orquestador": "Orchestrateur",
+      "interlocutor": "Interlocuteur"
     },
     "pattern": {
       "label": "Patron",
@@ -1500,7 +1504,12 @@
       "short": "Patron",
       "required": "Le pattern est obligatoire",
       "empty": "Le pattern ne peut pas être vide",
-      "duplicate": "Un bloc existe déjà pour cette combinaison pattern + kind + agent."
+      "duplicate": "Un bloc existe déjà pour cette combinaison pattern + kind + agent.",
+      "values": {
+        "principal_axuiliar": "Agent principal + assistant",
+        "orquestador_interlocutor": "Orchestrateur + interlocuteur",
+        "roles_separados": "Rôles séparés"
+      }
     },
     "buttons": {
       "activateApproved": "Activer toutes les versions approuvées"
@@ -1526,10 +1535,20 @@
       "na": "N/D"
     },
     "toasts": {
-      "activateApproved": "Versions approuvées activées avec succès."
+      "activateApproved": "Versions approuvées activées avec succès.",
+      "deleted": "Bloc supprimé avec succès."
     },
     "yes": "Oui",
-    "no": "Non"
+    "no": "Non",
+    "dialogs": {
+      "confirmDeletePromptBlock": "Êtes-vous sûr de vouloir supprimer le bloc {{kind}} / {{pattern}} ?",
+      "deleteTitle": "Supprimer le bloc"
+    },
+    "actions": {
+      "delete": "Supprimer",
+      "cancel": "Annuler"
+    },
+    "accessDenied": "No tienes permisos para ver los prompts base."
   },
   "planningNewAssignment": {
     "restrictedTitle": "Accès restreint",

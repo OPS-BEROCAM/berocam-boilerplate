@@ -283,9 +283,19 @@ class PromptLookupRequest(BaseModel):
     empresa_id: Optional[UUID] = None   # None => usar base
     locale: Optional[str] = None        # Ej. 'es-DO'; si None, usa locale_default de empresa si lo tienes
     pattern: Optional[str] = Field(
-        "default",
+        None,
         description="Grafo/langraph a usar para la construcción del prompt",
     )
+    agent: Optional[str] = Field(
+        None,
+        description="Agente lógico (orchestrator, knowledge...)",
+    )
+    kind: Optional[str] = Field(
+        None,
+        description="Tipo de bloque (system_core, style, tactical, ...)",
+    )
+    
+    merge_system: MergeMode ="concat"
     merge_style: MergeMode = "concat"    # style: base + empresa
     merge_tactical: MergeMode = "concat" # tactical: base + empresa
     # system_core suele ser override (empresa o base)

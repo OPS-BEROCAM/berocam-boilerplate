@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core import security
-from app.core.security import is_admin
+from app.core.security import is_admin, is_platform_admin
 from app.core.config import settings
 from app.core.db import SessionLocal  # asumiendo que usas SessionLocal como factory
 from app.models import User
@@ -92,7 +92,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 # Superusuario
 def get_current_active_superuser(current_user: CurrentUser, db: SessionDep) -> User:
-    if not is_admin(current_user, db):
+    if not is_admin(current_user, db) and not is_platform_admin(current_user,db):
         logger.info("[DB:] Usuario no es superusuario:%s", current_user.email)
         raise HTTPException(
             status_code=403, detail="El usuario no tiene privilegios suficientes"

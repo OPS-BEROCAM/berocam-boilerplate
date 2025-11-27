@@ -22,7 +22,7 @@
     }
   },
   "include": [
-    "src/**/*.ts", "src/**/*.tsx",
+    "src/**/*.ts", "src/**/*.tsx", "src/client/**/*.ts",
     "src/vite-env.d.ts",
     "tests/**/*.ts",
     "playwright.config.ts",
@@ -34,4 +34,3 @@
     }
   ]
 }
-

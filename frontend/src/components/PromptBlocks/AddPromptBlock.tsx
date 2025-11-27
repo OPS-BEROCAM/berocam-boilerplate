@@ -1,6 +1,10 @@
 // components/PromptBlocks/AddPromptBlock.tsx
-import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { type SubmitHandler, useForm } from "react-hook-form"
 
 import {
@@ -8,7 +12,6 @@ import {
   DialogActionTrigger,
   DialogTitle,
   Input,
-  Text,
   Textarea,
   VStack,
   Box,
@@ -32,7 +35,7 @@ import { Field } from "@/components/ui/field"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useTranslation } from "react-i18next"
 
-/* Kinds permitidos */
+/* Kinds permitidos (fallback / otros usos) */
 const KIND_IDS = [
   "system_core",
   "tools_catalog",
@@ -41,18 +44,36 @@ const KIND_IDS = [
   "tactical",
 ] as const
 
-const AGENT_OPTIONS = [
-  { id: "orchestrator", label: "Orquestador" },
-  { id: "knowledge", label: "Conocimiento" },
-  { id: "tools", label: "Agente de tools" },
-  { id: "summary", label: "Resumen" },
-] as const
-
 type KindId = (typeof KIND_IDS)[number]
 type KindEnum = PromptBlockCreate["kind"]
 
 const isKindId = (v: unknown): v is KindId =>
   typeof v === "string" && KIND_IDS.includes(v as KindId)
+
+/* -----------------------------
+ *  Hook: config patrones/agentes/bloques
+ * ----------------------------- */
+
+type PatternConfigResponse = {
+  patrones: string[]
+  agentes: string[]
+  bloques: string[]
+  relaciones: {
+    patron_agentes: Record<string, string[]>
+    agente_bloques: Record<string, string[]>
+  }
+}
+
+const usePromptPatternConfig = () =>
+  useQuery({
+    queryKey: ["promptPatternConfig"],
+    queryFn: () =>
+      PromptBlocksService.promptBlocksGetPatternConfiguration() as Promise<PatternConfigResponse>,
+  })
+
+/* -----------------------------
+ *  Form
+ * ----------------------------- */
 
 type FormValues = {
   kind: string
@@ -63,7 +84,12 @@ type FormValues = {
   content: string
 }
 
-const AddPromptBlock = () => {
+interface AddPromptBlockProps {
+  scope?: "default" | "nestor"
+  empresaId?: string | null
+}
+
+const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) => {
   // usamos el namespace $dominio (promptBlocks va por debajo)
   const { t } = useTranslation("promptBlocks")
 
@@ -78,26 +104,81 @@ const AddPromptBlock = () => {
     handleSubmit,
     reset,
     watch,
+    setValue,
     formState: { errors, isValid, isSubmitting },
   } = useForm<FormValues>({
     mode: "onChange",
     criteriaMode: "all",
     defaultValues: {
-      kind: "system_core",
+      kind: "",
       agent: "",
-      pattern: "default",
+      pattern: "",
       version_name: "",
       version_comment: "",
       content: "",
     },
   })
 
+  // Config de patrones / agentes / bloques desde backend
+    const {
+      data: patternConfig,
+      isLoading: isConfigLoading,
+      isError: isConfigError,
+    } = usePromptPatternConfig()
+
+  const selectedPattern = watch("pattern")
+  const selectedAgent = watch("agent")
+
+  const patrones = patternConfig?.patrones ?? []
+  const agentesForPattern =
+    selectedPattern && patternConfig
+      ? patternConfig.relaciones.patron_agentes[selectedPattern] ?? []
+      : []
+
+  const bloquesForAgent =
+    selectedAgent && patternConfig
+      ? patternConfig.relaciones.agente_bloques[selectedAgent] ?? []
+      : []
+
+  // kindOptions: si hay relación agente→bloques, usamos eso;
+  // si no, caemos al listado clásico KIND_IDS.
+  const kindOptions: string[] =
+    bloquesForAgent.length > 0 ? bloquesForAgent : [...KIND_IDS]
+
+  const tPattern = (p: string) =>
+    t(`pattern.values.${p}`, { defaultValue: p }) ?? p
+  const tAgent = (a: string) => t(`agents.${a}`, { defaultValue: a }) ?? a
+  const tKind = (k: string) => t(`kind.${k}`, { defaultValue: k }) ?? k
+
+  // Cuando cambia pattern → reset agent y kind
+  useEffect(() => {
+    setValue("agent", "")
+    setValue("kind", "")
+  }, [selectedPattern, setValue])
+
+  // Cuando cambia agent → reset kind
+  useEffect(() => {
+    setValue("kind", "")
+  }, [selectedAgent, setValue])
+
   const mutation = useMutation({
-    mutationFn: (payload: PromptBlockCreate) =>
-      PromptBlocksService.promptBlocksCreatePromptBlock(payload, true),
+    mutationFn: (payload: PromptBlockCreate) => {
+      const payloadWithEmpresa =
+        scope === "nestor"
+          ? payload
+          : {
+              ...payload,
+              empresa_id: payload.empresa_id ?? empresaId ?? null,
+            }
+
+      return scope === "nestor"
+        ? PromptBlocksService.promptBlocksCreateNestorPromptBlock(payloadWithEmpresa, true)
+        : PromptBlocksService.promptBlocksCreatePromptBlock(payloadWithEmpresa, true)
+    },
     onSuccess: () => {
       showSuccessToast(t("Bloque creado correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
       reset()
       setIsApproved(false)
       setIsOpen(false)
@@ -114,31 +195,44 @@ const AddPromptBlock = () => {
     const version_name = (data.version_name ?? "").toString().trim()
     const version_comment = (data.version_comment ?? "").toString().trim()
 
-    if (!agent) {
-      showErrorToast(t("El agente es obligatorio."))
-      return
-    }
-
     if (!pattern) {
       showErrorToast(t("pattern.required", "El pattern es obligatorio."))
       return
     }
 
-    const kind = (isKindId(rawKind) ? rawKind : "system_core") as KindEnum
+    if (!agent) {
+      showErrorToast(t("El agente es obligatorio."))
+      return
+    }
 
-    // --- Comprobación de duplicado kind+agent en la empresa actual ---
+    const kindString = rawKind || "system_core"
+    const kind = (isKindId(kindString) ? kindString : "system_core") as KindEnum
+
+    // --- Comprobación de duplicado pattern+kind+agent en la empresa actual ---
     try {
-      const existing = await PromptBlocksService.promptBlocksListPromptBlocks(
-        undefined, // empresaId → backend lo resuelve
-        kind, // kind
-        agent, // agent
-        pattern, // pattern
-        null, // locale (no usamos)
-        null, // isActive
-        null, // isApproved
-        200,
-        0,
-      )
+      const existing =
+        scope === "nestor"
+          ? await PromptBlocksService.promptBlocksListNestorPromptBlocks(
+              kind, // kind
+              agent, // agent
+              pattern, // pattern
+              null, // locale (no usamos)
+              null, // isActive
+              null, // isApproved
+              200,
+              0,
+            )
+          : await PromptBlocksService.promptBlocksListPromptBlocks(
+              empresaId ?? undefined, // filtra por empresa actual
+              kind, // kind
+              agent, // agent
+              pattern, // pattern
+              null, // locale (no usamos)
+              null, // isActive
+              null, // isApproved
+              200,
+              0,
+            )
 
       const alreadyExists = (existing as any[]).some((pb) => {
         const pbKind = (pb as any).kind
@@ -152,7 +246,7 @@ const AddPromptBlock = () => {
           t(
             "pattern.duplicate",
             "Ya existe un bloque para esta combinación de pattern, bloque y agente (pattern + kind + agent).",
-          )
+          ),
         )
         return
       }
@@ -162,7 +256,7 @@ const AddPromptBlock = () => {
     }
 
     const payload: PromptBlockCreate = {
-      empresa_id: null, // la empresa la resuelve el backend
+      empresa_id: null, // backend resuelve; en modo nestor lo fija la ruta
       kind,
       agent,
       pattern: pattern || "default",
@@ -179,6 +273,8 @@ const AddPromptBlock = () => {
   }
 
   const contentLen = (watch("content") ?? "").length
+
+  const isSelectsDisabled = isConfigLoading || isConfigError
 
   return (
     <DialogRoot
@@ -222,7 +318,6 @@ const AddPromptBlock = () => {
             display="flex"
             flexDirection="column"
           >
-
             <VStack gap={4} align="stretch" flex="1" minH={0}>
               <Flex gap={4} wrap="wrap">
                 {/* PATTERN */}
@@ -230,22 +325,40 @@ const AddPromptBlock = () => {
                   required
                   invalid={!!errors.pattern}
                   errorText={errors.pattern?.toString()}
-                  label={t("pattern.label")}
+                  label={t("pattern.label", "Pattern")}
                   style={{ flex: "1 1 260px" }}
                 >
-                  <Input
-                    size="sm"
-                    placeholder={t("pattern.placeholder", "Ej. default, multiagent_v1...")}
+                  <Box
+                    as="select"
+                    disabled={isSelectsDisabled}
                     {...register("pattern", {
                       required: t("pattern.required", "El pattern es obligatorio"),
                       validate: (v) =>
                         (v?.trim()?.length ?? 0) > 0 ||
                         t("pattern.empty", "El pattern no puede estar vacío"),
                     })}
-                  />
+                    style={{
+                      width: "100%",
+                      padding: "6px 8px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--chakra-colors-gray-200)",
+                      fontSize: "0.875rem",
+                    }}
+                  >
+                    <option value="">
+                      {isConfigLoading
+                        ? t("Cargando patrones...")
+                        : t("Selecciona pattern")}
+                    </option>
+                    {patrones.map((p) => (
+                      <option key={p} value={p}>
+                        {tPattern(p)}
+                      </option>
+                    ))}
+                  </Box>
                 </Field>
 
-                {/* AGENTE */}
+                {/* AGENTE (dependiente de pattern) */}
                 <Field
                   required
                   invalid={!!errors.agent}
@@ -255,6 +368,7 @@ const AddPromptBlock = () => {
                 >
                   <Box
                     as="select"
+                    disabled={isSelectsDisabled || !selectedPattern}
                     {...register("agent", {
                       required: t("El agente es obligatorio."),
                       validate: (v) =>
@@ -269,31 +383,36 @@ const AddPromptBlock = () => {
                       fontSize: "0.875rem",
                     }}
                   >
-                    <option value="">{t("Selecciona agente")}</option>
-                    {AGENT_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {t(opt.label)}
+                    <option value="">
+                      {!selectedPattern
+                        ? t("Selecciona primero un pattern")
+                        : t("Selecciona agente")}
+                    </option>
+                    {agentesForPattern.map((a) => (
+                      <option key={a} value={a}>
+                        {tAgent(a)}
                       </option>
                     ))}
                   </Box>
                 </Field>
 
-                {/* KIND → select cerrado, legible */}
+                {/* KIND / BLOQUE (dependiente de agente; fallback KIND_IDS) */}
                 <Field
                   required
                   invalid={!!errors.kind}
                   errorText={errors.kind?.toString()}
-                  label={t("Tipo")}
+                  label={t("Tipo de bloque")}
                   style={{ flex: "1 1 260px" }}
                 >
                   <Box
                     as="select"
+                    disabled={isSelectsDisabled || !selectedAgent}
                     {...register("kind", {
                       required: t("El bloque es obligatorio"),
                       validate: (v) =>
                         isKindId(v) ||
                         t(
-                          "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical"
+                          "Debe ser uno de: system_core, tools_catalog, knowledge, style, tactical",
                         ),
                     })}
                     style={{
@@ -304,21 +423,16 @@ const AddPromptBlock = () => {
                       fontSize: "0.875rem",
                     }}
                   >
-                    <option value="system_core">
-                      {t("system_core · Instrucciones base (system)")}
+                    <option value="">
+                      {!selectedAgent
+                        ? t("Selecciona primero un agente")
+                        : t("Selecciona tipo de bloque")}
                     </option>
-                    <option value="tools_catalog">
-                      {t("tools_catalog · Catálogo de herramientas")}
-                    </option>
-                    <option value="knowledge">
-                      {t("knowledge · Contexto / RAG")}
-                    </option>
-                    <option value="style">
-                      {t("style · Tono y estilo")}
-                    </option>
-                    <option value="tactical">
-                      {t("tactical · Tácticas de orquestación")}
-                    </option>
+                    {kindOptions.map((k) => (
+                      <option key={k} value={k}>
+                        {tKind(k)}
+                      </option>
+                    ))}
                   </Box>
                 </Field>
               </Flex>

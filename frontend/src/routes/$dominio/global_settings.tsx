@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next"
 
 import { DominioLayoutRoute } from "@/routes/$dominio/_layout"
 import FunctionsCatalog from "@/components/GlobalAdmin/FunctionsCatalog"
+import PromptBlocksPage from "@/routes/$dominio/promt_blocks"
+import useAuth from "@/hooks/useAuth"
 
 export const DominioGlobalSettingsRoute = createRoute({
   path: "/global/settings",
@@ -16,6 +18,9 @@ export const DominioGlobalSettingsRoute = createRoute({
 function GlobalSettings() {
   // Namespace específico para esta ruta
   const { t } = useTranslation("globalSettings")
+  const { hasRole, user } = useAuth()
+  const isPlatformAdmin =
+    hasRole("platform_admin") || user?.role_name === "platform_admin"
 
   const tabsConfig = [
     {
@@ -24,7 +29,18 @@ function GlobalSettings() {
       title: t("tabs.functions"),
       component: FunctionsCatalog,
     },
-  ]
+    isPlatformAdmin
+      ? {
+          value: "PromptBlocksNestor",
+          title: t("tabs.promptBlocks"),
+          component: () => <PromptBlocksPage scope="nestor" />,
+        }
+      : null,
+  ].filter(Boolean) as Array<{
+    value: string
+    title: string
+    component: () => JSX.Element
+  }>
 
   return (
     <Container

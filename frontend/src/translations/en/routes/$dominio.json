@@ -723,7 +723,7 @@
       "refresh": "Refresh",
       "clear": "Clear filters"
     },
-    "loadingSlow":"Calculating availability… may take several seconds.",
+    "loadingSlow": "Calculating availability… may take several seconds.",
     "selects": {
       "zone": "Select a zone",
       "service": "Select a service",
@@ -1459,7 +1459,7 @@
       "technical": "Technical",
       "prompts": "Prompts",
       "language": "Language",
-      "functions": "Functions" 
+      "functions": "Functions"
     },
     "language": {
       "defaultLabel": "Company default language",
@@ -1492,7 +1492,11 @@
       "orchestrator": "Orchestrator",
       "knowledge": "Knowledge",
       "tools": "Tools / Actions",
-      "summary": "Summary"
+      "summary": "Summary",
+      "orquestador_interlocutor": "Orchestrator + Interlocutor",
+      "aux_ejecucion": "Execution assistant",
+      "orquestador": "Orchestrator",
+      "interlocutor": "Interlocutor"
     },
     "pattern": {
       "label": "Pattern",
@@ -1500,7 +1504,12 @@
       "short": "Pattern",
       "required": "Pattern is required",
       "empty": "Pattern cannot be empty",
-      "duplicate": "A block already exists for this pattern + kind + agent combination."
+      "duplicate": "A block already exists for this pattern + kind + agent combination.",
+      "values": {
+        "principal_axuiliar": "Main agent + assistant",
+        "orquestador_interlocutor": "Orchestrator + interlocutor",
+        "roles_separados": "Split roles"
+      }
     },
     "buttons": {
       "activateApproved": "Activate all approved"
@@ -1526,10 +1535,20 @@
       "na": "N/A"
     },
     "toasts": {
-      "activateApproved": "Approved versions activated successfully."
+      "activateApproved": "Approved versions activated successfully.",
+      "deleted": "Block deleted successfully."
     },
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "dialogs": {
+      "confirmDeletePromptBlock": "Are you sure you want to delete block {{kind}} / {{pattern}}?",
+      "deleteTitle": "Delete block"
+    },
+    "actions": {
+      "delete": "Delete",
+      "cancel": "Cancel"
+    },
+    "accessDenied": "No tienes permisos para ver los prompts base."
   },
   "planningNewAssignment": {
     "restrictedTitle": "Restricted access",

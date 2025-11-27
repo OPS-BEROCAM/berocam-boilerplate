@@ -38,7 +38,12 @@ interface UserCreateForm extends UserCreate {
   role_id?: string
 }
 
-const AddUser = () => {
+interface AddUserProps {
+  canAssignAdmin?: boolean
+  allowAdminRole?: boolean
+}
+
+const AddUser = ({ canAssignAdmin = false, allowAdminRole = false }: AddUserProps) => {
   const [optionsRoles, setOptionsRoles] = useState<{ id: string; descripcion: string }[]>([])
   const [loadingRoles, setLoadingRoles] = useState(true)
   const [isOpen, setIsOpen] = useState(false)
@@ -52,11 +57,18 @@ const AddUser = () => {
           id: role.id,
           descripcion: role.name,
         }))
-        setOptionsRoles(roles)
+
+        const filtered = canAssignAdmin
+          ? roles
+          : roles.filter((r) => r.descripcion !== "platform_admin")
+
+        const finalRoles = allowAdminRole ? filtered : filtered.filter((r) => r.descripcion !== "admin")
+
+        setOptionsRoles(finalRoles)
         setLoadingRoles(false)
       })
       .catch(() => setLoadingRoles(false))
-  }, [])
+  }, [canAssignAdmin, allowAdminRole])
 
   const methods = useForm<UserCreateForm>({
     mode: "onChange",
@@ -381,6 +393,3 @@ const AddUser = () => {
 }
 
 export default AddUser
-
-
-

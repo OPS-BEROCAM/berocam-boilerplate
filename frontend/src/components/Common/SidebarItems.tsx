@@ -79,7 +79,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
 
   // Solo OPERADOR o admin
   const planningItems: Item[] =
-    role === "operador" || role === "admin"
+    role === "operador" || role === "admin" || role === "platform_admin"
       ? [
           { icon: FiBarChart2, titleKey: "items.dashboard", to: "/$dominio/planning/dashboard" },
           { icon: FiMessageSquare, titleKey: "items.helpRequests", to: "/$dominio/help_request" },
@@ -94,30 +94,29 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       : []
 
   const service_items: Item[] =
-    role === "operador" || role === "admin"
+    role === "operador" || role === "admin" || role === "platform_admin"
       ? [
           { icon: FiTool, titleKey: "items.resources", to: "/$dominio/planning/resources" },
           { icon: FiMap, titleKey: "items.zonesSettings", to: "/$dominio/planning/settings" },
         ]
       : []
 
-  // Solo ADMIN
-  const adminItems: Item[] =
-    role === "admin"
-      ? [
-          { icon: FiUsers, titleKey: "items.users", to: "/$dominio/admin" },
-          { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
-          { icon: FiSliders, titleKey: "items.globalSettings", to: "/$dominio/global/settings" },
-         
-          {
-            icon: FiSettings,
-            titleKey: "items.companySettings",
-            to: "/$dominio/empresa/settings",
-          },
-        ]
-      : [
-          { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
-        ]
+  // ADMIN y PLATFORM_ADMIN comparten items de admin; platform_admin añade Global Settings
+  const isAdmin = role === "admin" || role === "platform_admin"
+  const adminItems: Item[] = isAdmin
+    ? [
+        { icon: FiUsers, titleKey: "items.users", to: "/$dominio/admin" },
+        { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
+        {
+          icon: FiSettings,
+          titleKey: "items.companySettings",
+          to: "/$dominio/empresa/settings",
+        },
+        ...(role === "platform_admin"
+          ? [{ icon: FiSliders, titleKey: "items.globalSettings", to: "/$dominio/global/settings" }]
+          : []),
+      ]
+    : [{ icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" }]
 
   const ItemRow: React.FC<{ icon: IconType; title: string; to: string }> = ({
     icon,

@@ -723,7 +723,7 @@
       "refresh": "Refrescar",
       "clear": "Limpiar filtros"
     },
-    "loadingSlow":"Calculando disponibilidad… puede tardar varios segundos.",
+    "loadingSlow": "Calculando disponibilidad… puede tardar varios segundos.",
     "selects": {
       "zone": "Selecciona una zona",
       "service": "Selecciona un servicio",
@@ -1459,7 +1459,7 @@
       "technical": "Técnica",
       "prompts": "Prompts",
       "language": "Idioma",
-      "functions": "Funciones" 
+      "functions": "Funciones"
     },
     "language": {
       "defaultLabel": "Idioma por defecto de la empresa",
@@ -1492,7 +1492,11 @@
       "orchestrator": "Orquestador",
       "knowledge": "Conocimiento",
       "tools": "Tools / Acciones",
-      "summary": "Resumen"
+      "summary": "Resumen",
+      "orquestador_interlocutor": "Orquestador + Interlocutor",
+      "aux_ejecucion": "Auxiliar de ejecución",
+      "orquestador": "Orquestador",
+      "interlocutor": "Interlocutor"
     },
     "pattern": {
       "label": "Patrón",
@@ -1500,7 +1504,12 @@
       "short": "Patrón",
       "required": "El pattern es obligatorio",
       "empty": "El pattern no puede estar vacío",
-      "duplicate": "Ya existe un bloque para esta combinación de pattern, bloque y agente (pattern + kind + agent)."
+      "duplicate": "Ya existe un bloque para esta combinación de pattern, bloque y agente (pattern + kind + agent).",
+      "values": {
+        "principal_axuiliar": "Agente principal + auxiliar",
+        "orquestador_interlocutor": "Orquestador + interlocutor",
+        "roles_separados": "Roles separados"
+      }
     },
     "buttons": {
       "activateApproved": "Activar todo lo aprobado"
@@ -1524,7 +1533,19 @@
       "active": "Activo",
       "inactive": "Inactivo",
       "na": "N/D"
-    }
+    },
+    "dialogs": {
+      "confirmDeletePromptBlock": "¿Seguro que quieres eliminar el bloque {{kind}} / {{pattern}}?",
+      "deleteTitle": "Eliminar bloque"
+    },
+    "toasts": {
+      "deleted": "Bloque eliminado correctamente."
+    },
+    "actions": {
+      "delete": "Eliminar",
+      "cancel": "Cancelar"
+    },
+    "accessDenied": "No tienes permisos para ver los prompts base."
   },
   "planningNewAssignment": {
     "restrictedTitle": "Acceso restringido",

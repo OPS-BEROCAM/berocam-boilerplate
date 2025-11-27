@@ -5,13 +5,15 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-
+from app.core.settings_from_db import SettingsFromDB
 from app.models.prompt_block import PromptBlock
 from app.schemas.prompt_block import (
     PromptBlockCreate,
     PromptBlockUpdate,
     PromptBlockQuery,
 )
+
+
 
 
 # -------------------------------------------------------------------
@@ -45,10 +47,11 @@ class PromptBlockCRUD:
     """
     CRUD específico para PromptBlock, incluyendo helpers de versionado.
 
-    Convenciones:
-    - Muchas versiones por combinación (empresa_id, agent, kind, locale).
-    - A lo sumo UNA versión activa por combinación (en BBDD lo garantiza
-      el índice filtrado UX_prompt_block_active).
+    Convenciones (actualizadas):
+    - Muchas versiones por combinación lógica
+      (empresa_id, pattern, agent, kind).
+    - A lo sumo UNA versión activa por combinación lógica
+      (empresa_id, pattern, agent, kind).
     - `version` es un número incremental interno.
     - `version_name` es un alias humano para mostrar en UI.
     - `version_comment` documenta los cambios.
@@ -74,6 +77,7 @@ class PromptBlockCRUD:
         (items, total).
 
         NOTA: el orden por defecto está alineado con el uso en UI:
+        - pattern
         - agent
         - kind
         - order_index
@@ -132,9 +136,9 @@ class PromptBlockCRUD:
         Crea un nuevo PromptBlock.
 
         Si `deactivate_previous=True` y el nuevo bloque se marca como activo,
-        desactiva las versiones previas activas de la misma combinación
-        (empresa_id, agent, kind, locale) y las deja como no aprobadas.
-        La nueva versión pasa a estar activa y aprobada.
+        desactiva las versiones previas activas de la MISMA combinación lógica
+        (empresa_id, pattern, agent, kind). La nueva versión pasa a estar
+        activa y aprobada.
 
         Nota: en la práctica, las nuevas versiones suelen crearse como
         borrador (is_active=False, is_approved=False) y se activan vía
@@ -150,18 +154,14 @@ class PromptBlockCRUD:
             obj.is_approved = True
 
             if deactivate_previous:
+                # Desactivar y des-aprobar cualquier otra versión activa
+                # de la misma combinación (empresa_id, pattern, agent, kind)
                 query = db.query(self.model).filter(
                     self.model.empresa_id == obj.empresa_id,
-                    self.model.kind == obj.kind,
                     self.model.pattern == obj.pattern,
+                    self.model.kind == obj.kind,
                     self.model.id != obj.id,
                 )
-
-                # Locale
-                if obj.locale is None:
-                    query = query.filter(self.model.locale.is_(None))
-                else:
-                    query = query.filter(self.model.locale == obj.locale)
 
                 # Agent
                 if obj.agent is None:
@@ -169,7 +169,6 @@ class PromptBlockCRUD:
                 else:
                     query = query.filter(self.model.agent == obj.agent)
 
-                # Cualquier versión activa de la misma familia se desactiva y se marca no aprobada
                 query.update(
                     {
                         "is_active": False,
@@ -192,20 +191,23 @@ class PromptBlockCRUD:
         """
         Actualiza un PromptBlock existente (sin cambiar versión numérica).
 
-        Reglas adicionales:
+        Reglas adicionales (adaptadas a la nueva combinación lógica):
         - Si obj_in.is_active == True, esta versión se convierte en la única
-          activa para su combinación (empresa_id, agent, kind, locale), desactivando
-          y des-aprobando las demás, y marcando ésta como aprobada+activa.
+          activa para su combinación (empresa_id, pattern, agent, kind),
+          desactivando y des-aprobando las demás.
         - Si obj_in.is_active == False, simplemente se desactiva este bloque;
           is_approved se respeta según el payload.
-        - Si obj_in.is_active no viene informado, no se toca el estado activo.
+        - Si no se informa is_active pero cambia la combinación lógica
+          (pattern / agent / kind) y el bloque estaba activo, forzamos
+          a que se mantenga como la única activa de su nueva combinación.
         """
         data = _to_data(obj_in)
 
         for field, value in data.items():
             setattr(db_obj, field, value)
 
-        combo_changed = any(key in data for key in ("pattern", "locale"))
+        # La combinación lógica ahora es (pattern, agent, kind)
+        combo_changed = any(key in data for key in ("pattern", "agent", "kind"))
         activate_requested = data.get("is_active") is True
         force_activation_due_to_combo_change = (
             db_obj.is_active and combo_changed and data.get("is_active") is not False
@@ -216,16 +218,10 @@ class PromptBlockCRUD:
             # Desactivar y des-aprobar el resto de la familia
             query = db.query(self.model).filter(
                 self.model.empresa_id == db_obj.empresa_id,
-                self.model.kind == db_obj.kind,
                 self.model.pattern == db_obj.pattern,
+                self.model.kind == db_obj.kind,
                 self.model.id != db_obj.id,
             )
-
-            # Locale
-            if db_obj.locale is None:
-                query = query.filter(self.model.locale.is_(None))
-            else:
-                query = query.filter(self.model.locale == db_obj.locale)
 
             # Agent
             if db_obj.agent is None:
@@ -269,10 +265,9 @@ class PromptBlockCRUD:
         agent: Optional[str] = None,
     ) -> Optional[PromptBlock]:
         """
-        Devuelve la versión activa para (empresa_id, agent, kind, pattern, locale), si existe.
-
-        agent es opcional para mantener compatibilidad con código legacy:
-        - agent = None → solo bloques con agent NULL.
+        Devuelve la versión activa para la combinación lógica
+        (empresa_id, pattern, agent, kind). `locale` se usa como filtro
+        adicional, pero ya no forma parte de la clave lógica de unicidad.
         """
         query = db.query(self.model).filter(
             self.model.empresa_id == empresa_id,
@@ -281,7 +276,7 @@ class PromptBlockCRUD:
             self.model.is_active == True,  # noqa: E712
         )
 
-        # Locale
+        # Locale (opcional, pero no forma parte de la combinación única)
         if locale is None or locale == "":
             query = query.filter(self.model.locale.is_(None))
         else:
@@ -307,7 +302,8 @@ class PromptBlockCRUD:
     ) -> List[PromptBlock]:
         """
         Devuelve todas las versiones (activas y desactivadas) para la combinación
-        (empresa_id, agent, kind, pattern, locale), ordenadas de más reciente a más antigua.
+        lógica (empresa_id, pattern, agent, kind), con `locale` como filtro
+        adicional, ordenadas de más reciente a más antigua.
         """
         query = db.query(self.model).filter(
             self.model.empresa_id == empresa_id,
@@ -344,8 +340,9 @@ class PromptBlockCRUD:
         agent: Optional[str] = None,
     ) -> Optional[PromptBlock]:
         """
-        Devuelve una versión concreta para
-        (empresa_id, agent, kind, pattern, locale, version), o None si no existe.
+        Devuelve una versión concreta para la combinación lógica
+        (empresa_id, pattern, agent, kind) + version, con `locale` como filtro
+        adicional.
         """
         query = db.query(self.model).filter(
             self.model.empresa_id == empresa_id,
@@ -379,7 +376,9 @@ class PromptBlockCRUD:
         agent: Optional[str] = None,
     ) -> int:
         """
-        Calcula el siguiente número de versión para la combinación dada.
+        Calcula el siguiente número de versión para la combinación lógica
+        (empresa_id, pattern, agent, kind). `locale` se usa solo como filtro
+        para seguir diferenciando, si procede, a nivel de contenido.
         """
         query = db.query(func.max(self.model.version)).filter(
             self.model.empresa_id == empresa_id,
@@ -413,8 +412,8 @@ class PromptBlockCRUD:
         activate: bool = False,
     ) -> PromptBlock:
         """
-        Crea una nueva versión para la MISMA combinación
-        (empresa_id, agent, kind, locale) a partir de un bloque existente.
+        Crea una nueva versión para la MISMA combinación lógica
+        (empresa_id, pattern, agent, kind) a partir de un bloque existente.
 
         - Calcula version = max(existing) + 1.
         - Crea la nueva versión inicialmente desactivada y no aprobada.
@@ -463,22 +462,16 @@ class PromptBlockCRUD:
     ) -> PromptBlock:
         """
         Implementación interna: activa una instancia concreta y desactiva
-        las demás de su combinación (empresa_id, agent, kind, locale).
+        las demás de su combinación lógica (empresa_id, pattern, agent, kind).
         Además, garantiza que solo ésta queda aprobada en su familia.
         """
         # Desactivar y des-aprobar TODAS las demás versiones de la misma familia
         query = db.query(self.model).filter(
             self.model.empresa_id == prompt_block.empresa_id,
-            self.model.kind == prompt_block.kind,
             self.model.pattern == prompt_block.pattern,
+            self.model.kind == prompt_block.kind,
             self.model.id != prompt_block.id,
         )
-
-        # Locale
-        if prompt_block.locale is None:
-            query = query.filter(self.model.locale.is_(None))
-        else:
-            query = query.filter(self.model.locale == prompt_block.locale)
 
         # Agent
         if prompt_block.agent is None:
@@ -486,8 +479,6 @@ class PromptBlockCRUD:
         else:
             query = query.filter(self.model.agent == prompt_block.agent)
 
-        # 👇 OJO: aquí ya NO filtramos por is_active,
-        # tocamos todas las versiones de la familia
         query.update(
             {
                 "is_active": False,
@@ -498,7 +489,7 @@ class PromptBlockCRUD:
 
         # Esta versión queda activa y aprobada
         prompt_block.is_active = True
-        prompt_block.is_approved = True
+        prompt_block.is_approved = False
 
         if commit:
             db.commit()
@@ -514,7 +505,8 @@ class PromptBlockCRUD:
     ) -> Optional[PromptBlock]:
         """
         Activa la versión identificada por id y desactiva el resto de esa
-        combinación. Devuelve el bloque activado o None si no existe.
+        combinación lógica (empresa_id, pattern, agent, kind).
+        Devuelve el bloque activado o None si no existe.
         """
         block: Optional[PromptBlock] = self.get(db, id=id)
         if not block:
@@ -526,37 +518,31 @@ class PromptBlockCRUD:
     # Activación en bloque: "activar todo lo aprobado"
     # ============================================================
 
-    def activate_all_approved_for_agent(
+    def activate_all_approved(
         self,
         db: Session,
         *,
         empresa_id: UUID,
-        agent: Optional[str] = None,
-        locale: Optional[str] = None,
-        pattern: Optional[str] = None,
+      
     ) -> List[PromptBlock]:
         """
         Activa SOLO la última versión aprobada (is_approved = True)
-        por combinación (kind, locale) dentro de la empresa y el agente dados.
+        por combinación lógica (pattern, kind) dentro de la empresa y
+        el agente dados, para un pattern concreto (o 'default' si no se
+        especifica).
 
-        - Para cada (kind, locale) se escoge la versión aprobada con mayor `version`.
-        - Se desactivan y se des-aprueban todas las versiones de esa combinación.
-        - Se marca como activa y aprobada la versión elegida.
+        Para cada (pattern, kind, locale) se escoge la versión aprobada
+        con mayor `version`. Se desactivan/des-aprueban todas las versiones
+        de esa combinación lógica y se marca como activa+aprobada la elegida.
         """
         # 1. Filtrar candidatos aprobados para empresa+agent(+locale)
         query = db.query(self.model).filter(
             self.model.empresa_id == empresa_id,
             self.model.is_approved == True,  # noqa: E712
-            self.model.pattern == (pattern or "default"),
+            #self.model.pattern == (pattern or "default"),
         )
 
-        if agent is None or agent == "":
-            query = query.filter(self.model.agent.is_(None))
-        else:
-            query = query.filter(self.model.agent == agent)
-
-        if locale is not None and locale != "":
-            query = query.filter(self.model.locale == locale)
+        
 
         approved_blocks: List[PromptBlock] = query.all()
         if not approved_blocks:
@@ -565,7 +551,7 @@ class PromptBlockCRUD:
         # 2. Agrupar por (kind, locale, pattern) y elegir la versión aprobada más alta
         latest_by_family: dict[tuple[str, Optional[str], str], PromptBlock] = {}
         for pb in approved_blocks:
-            key = (pb.kind, pb.locale, pb.pattern)
+            key = (pb.kind, pb.agent,pb.locale, pb.pattern)
             current = latest_by_family.get(key)
             if current is None or pb.version > current.version:
                 latest_by_family[key] = pb
@@ -573,15 +559,16 @@ class PromptBlockCRUD:
         latest_blocks = list(latest_by_family.values())
 
         # 3. Para cada familia, activar la versión elegida y desactivar+des-aprobar el resto
-        for pb in latest_blocks:
+        for pb in approved_blocks:
+            print(f"BLOQUE:{pb}")
             self._activate_instance(db, prompt_block=pb, commit=False)
 
         db.commit()
 
-        for pb in latest_blocks:
+        for pb in approved_blocks:
             db.refresh(pb)
 
-        return latest_blocks
+        return approved_blocks
 
 
 crud_prompt_block = PromptBlockCRUD()

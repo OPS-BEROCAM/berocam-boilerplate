@@ -12,13 +12,26 @@ import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
 export class PromptBlocksService {
     /**
+     * Devuelve la configuración de patrones, agentes y bloques
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksGetPatternConfiguration(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/prompt-blocks/config/patterns',
+            errors: {
+                404: `Not found`,
+            },
+        });
+    }
+    /**
      * List Prompt Blocks
-     * Lista prompt_blocks con todos los filtros disponibles:
-     * (empresa, kind, agent, locale, is_active, is_approved)
+     * Lista prompt_blocks usando el filtro PromptBlockQuery.
      * @param empresaId
-     * @param kind PBKind
+     * @param kind
      * @param agent
-     * @param pattern LangGraph/pattern asociado
+     * @param pattern
      * @param locale
      * @param isActive
      * @param isApproved
@@ -60,13 +73,9 @@ export class PromptBlocksService {
     }
     /**
      * Create Prompt Block
-     * Crea un nuevo prompt_block.
-     *
-     * Si `deactivate_previous=True` y el nuevo bloque se marca como activo,
-     * desactiva las versiones previas de la misma combinación
-     * (empresa_id, agent, kind, locale).
+     * Crea un nuevo PromptBlock aplicando la empresa del usuario si no viene en payload.
      * @param requestBody
-     * @param deactivatePrevious Si el nuevo bloque está activo, desactiva anteriores del mismo (empresa_id, agent, kind, locale)
+     * @param deactivatePrevious Si el nuevo bloque está activo, desactiva anteriores del mismo (empresa_id, pattern, agent, kind)
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
      */
@@ -89,12 +98,81 @@ export class PromptBlocksService {
         });
     }
     /**
+     * Lista PromptBlocks de Nestor (helper backend, empresa fija)
+     * Igual que list_prompt_blocks pero fijando empresa_id=Nestor
+     * sin exponer el UUID al cliente.
+     * @param kind
+     * @param agent
+     * @param pattern
+     * @param locale
+     * @param isActive
+     * @param isApproved
+     * @param limit
+     * @param offset
+     * @returns PromptBlockOut Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksListNestorPromptBlocks(
+        kind?: (string | null),
+        agent?: (string | null),
+        pattern?: (string | null),
+        locale?: (string | null),
+        isActive?: (boolean | null),
+        isApproved?: (boolean | null),
+        limit: number = 100,
+        offset?: number,
+    ): CancelablePromise<Array<PromptBlockOut>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/prompt-blocks/nestor',
+            query: {
+                'kind': kind,
+                'agent': agent,
+                'pattern': pattern,
+                'locale': locale,
+                'is_active': isActive,
+                'is_approved': isApproved,
+                'limit': limit,
+                'offset': offset,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Crea PromptBlock en empresa Nestor (empresa fija)
+     * @param requestBody
+     * @param deactivatePrevious Si el nuevo bloque está activo, desactiva anteriores del mismo (pattern, agent, kind, locale) en Nestor
+     * @returns PromptBlockOut Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksCreateNestorPromptBlock(
+        requestBody: PromptBlockCreate,
+        deactivatePrevious: boolean = true,
+    ): CancelablePromise<PromptBlockOut> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/prompt-blocks/nestor',
+            query: {
+                'deactivate_previous': deactivatePrevious,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Count Prompt Blocks
-     * Devuelve el número total de prompt_blocks que cumplen el filtro.
+     * Devuelve el total de prompt_blocks que cumplen el filtro.
      * @param empresaId
-     * @param kind PBKind
-     * @param agent Agente lógico (orchestrator, knowledge, tools, ...)
-     * @param pattern LangGraph/pattern asociado al bloque
+     * @param kind
+     * @param agent
+     * @param pattern
      * @param locale
      * @param isActive
      * @param isApproved
@@ -129,7 +207,7 @@ export class PromptBlocksService {
         });
     }
     /**
-     * Lista todas las versiones para empresa+kind+agent+locale
+     * Lista todas las versiones para empresa+pattern+agent+kind
      * @param empresaId
      * @param kind
      * @param agent
@@ -163,7 +241,6 @@ export class PromptBlocksService {
     }
     /**
      * Get Prompt Block
-     * Obtiene un prompt_block por id.
      * @param id
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -185,10 +262,6 @@ export class PromptBlocksService {
     }
     /**
      * Update Prompt Block
-     * Actualiza un prompt_block existente (sin crear nueva versión).
-     *
-     * Para cambios de comportamiento, se recomienda usar la ruta de nueva versión
-     * `/{id}/new-version` para mantener histórico.
      * @param id
      * @param requestBody
      * @returns PromptBlockOut Successful Response
@@ -214,7 +287,6 @@ export class PromptBlocksService {
     }
     /**
      * Delete Prompt Block
-     * Elimina un prompt_block.
      * @param id
      * @returns void
      * @throws ApiError
@@ -235,13 +307,7 @@ export class PromptBlocksService {
         });
     }
     /**
-     * Crea una nueva versión a partir de un prompt existente
-     * Crea una nueva versión para la misma combinación (empresa_id, agent, kind, locale)
-     * tomando como base el prompt con id = id.
-     *
-     * - La nueva versión siempre empieza desactivada y sin aprobar.
-     * - Si `payload.activate=True`, se activa y se desactivan las demás versiones
-     * de esa combinación.
+     * Create New Version From Prompt
      * @param id
      * @param requestBody
      * @returns PromptBlockOut Successful Response
@@ -266,9 +332,7 @@ export class PromptBlocksService {
         });
     }
     /**
-     * Activa una versión concreta y desactiva el resto de esa combinación
-     * Activa la versión identificada por id y desactiva el resto de versiones
-     * (misma empresa_id, agent, kind, locale).
+     * Activate Prompt Version
      * @param id
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -289,15 +353,11 @@ export class PromptBlocksService {
         });
     }
     /**
-     * Activa en bloque las últimas versiones aprobadas por agente
-     * Activa en bloque las ÚLTIMAS versiones aprobadas (is_approved = True)
-     * para cada (kind, locale) de la combinación (empresa_id, agent, locale).
-     *
-     * Útil para tu botón “activar todo lo aprobado” por agente.
+     * Activate Approved Prompt Versions
      * @param empresaId Empresa a usar. Si se omite, se toma la del usuario autenticado.
-     * @param agent Agente (orchestrator, knowledge, tools, ...). Si se omite, se asume agent NULL.
-     * @param pattern Pattern/langraph (define la topología de agentes).
-     * @param locale Locale opcional. Si se omite, se asume locale NULL.
+     * @param agent
+     * @param pattern
+     * @param locale
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
      */
@@ -323,9 +383,34 @@ export class PromptBlocksService {
         });
     }
     /**
+     * Activa en bloque las versiones aprobadas de Nestor (empresa fija)
+     * @param agent
+     * @param pattern
+     * @param locale
+     * @returns PromptBlockOut Successful Response
+     * @throws ApiError
+     */
+    public static promptBlocksActivateApprovedPromptVersionsNestor(
+        agent?: (string | null),
+        pattern?: (string | null),
+        locale?: (string | null),
+    ): CancelablePromise<Array<PromptBlockOut>> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/prompt-blocks/nestor/activate-approved',
+            query: {
+                'agent': agent,
+                'pattern': pattern,
+                'locale': locale,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Lookup Prompt Blocks
-     * Punto de entrada para el ensamblado de prompts (lookup por slots/kind),
-     * delegando en el servicio `build_lookup`.
      * @param requestBody
      * @returns any Successful Response
      * @throws ApiError

@@ -20,6 +20,16 @@ from app.schemas import (
 from app.core.settings_from_db import SettingsFromDB
 from app.services.prompt_lookup import build_lookup
 
+from app.core.enums.prompt_patterns import (
+    PatronEnum,
+    AgenteEnum,
+    BloqueEnum,
+    PATRON_AGENTES,
+    AGENTE_BLOQUES,
+)
+
+
+
 
 router = APIRouter(prefix="/prompt-blocks", tags=["prompt-blocks"])
 
@@ -36,33 +46,42 @@ def ensure_can_edit_empresa(
     """
     Reglas de edición:
     - Si empresa_id corresponde a la empresa 'nestor' → sólo roles 'platform_admin'.
-    - Si empresa normal:
-      - Puede editar 'platform_admin' o admin de esa empresa (current_user.empresa_id).
+    - Para cualquier otra empresa:
+      - Puede editar 'platform_admin'.
+      - O un admin cuya empresa coincida con empresa_id.
     """
-    user_roles = set(getattr(current_user, "roles", []) or [])
-    user_empresa_id: UUID | None = getattr(current_user, "empresa_id", None)
+    from app.core.security import is_admin, is_platform_admin
 
-    # Identificamos Nestor vía settings_from_db (slug = 'nestor')
+    user_empresa_id: UUID | None = getattr(current_user, "empresa_id", None)
     nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
 
-    # Nestor (capa base)
+    is_platform = is_platform_admin(current_user, db)
+    is_admin_user = is_admin(current_user, db)
+
+    # Caso Nestor: solo platform_admin
     if empresa_id == nestor_id:
-        if "platform_admin" not in user_roles:
+        if not is_platform:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Solo un administrador de plataforma puede editar los prompts base (Nestor).",
             )
         return
 
-    # Empresa concreta → plataforma siempre puede
-    if "platform_admin" in user_roles:
+    # Admin de plataforma siempre puede
+    if is_platform:
         return
 
-    # Admin de su propia empresa
+    # Empresa normal → solo admins de su propia empresa
     if empresa_id is not None and empresa_id != user_empresa_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No puedes editar prompts de otra empresa.",
+        )
+
+    if not is_admin_user:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos para editar prompts.",
         )
 
 
@@ -95,15 +114,41 @@ def _build_query(
 
 
 # ============================================================
+# Configuración de patrones / agentes / bloques
+# ============================================================
+
+@router.get(
+    "/config/patterns",
+    summary="Devuelve la configuración de patrones, agentes y bloques",
+)
+def get_pattern_configuration():
+    return {
+        "patrones": [p.value for p in PatronEnum],
+        "agentes": [a.value for a in AgenteEnum],
+        "bloques": [b.value for b in BloqueEnum],
+        "relaciones": {
+            "patron_agentes": {
+                patron.value: [agente.value for agente in agentes]
+                for patron, agentes in PATRON_AGENTES.items()
+            },
+            "agente_bloques": {
+                agente.value: [bloque.value for bloque in bloques]
+                for agente, bloques in AGENTE_BLOQUES.items()
+            },
+        },
+    }
+
+
+# ============================================================
 # CRUD básico
 # ============================================================
 
 @router.get("/", response_model=List[PromptBlockOut])
 def list_prompt_blocks(
     empresa_id: Optional[UUID] = Query(None),
-    kind: Optional[str] = Query(None, description="PBKind"),
+    kind: Optional[str] = Query(None),
     agent: Optional[str] = Query(None),
-    pattern: Optional[str] = Query(None, description="LangGraph/pattern asociado"),
+    pattern: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
@@ -112,8 +157,7 @@ def list_prompt_blocks(
     db: Session = Depends(get_db),
 ):
     """
-    Lista prompt_blocks con todos los filtros disponibles:
-    (empresa, kind, agent, locale, is_active, is_approved)
+    Lista prompt_blocks usando el filtro PromptBlockQuery.
     """
     q = PromptBlockQuery(
         empresa_id=empresa_id,
@@ -130,26 +174,58 @@ def list_prompt_blocks(
     return items
 
 
+@router.get(
+    "/nestor",
+    response_model=List[PromptBlockOut],
+    summary="Lista PromptBlocks de Nestor (helper backend, empresa fija)",
+)
+def list_nestor_prompt_blocks(
+    kind: Optional[str] = Query(None),
+    agent: Optional[str] = Query(None),
+    pattern: Optional[str] = Query(None),
+    locale: Optional[str] = Query(None),
+    is_active: Optional[bool] = Query(None),
+    is_approved: Optional[bool] = Query(None),
+    limit: int = Query(100, gt=0, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """
+    Igual que list_prompt_blocks pero fijando empresa_id=Nestor
+    sin exponer el UUID al cliente.
+    """
+    nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
+    ensure_can_edit_empresa(nestor_id, current_user, db)
+
+    q = _build_query(
+        empresa_id=nestor_id,
+        kind=kind,
+        agent=agent,
+        pattern=pattern,
+        locale=locale,
+        is_active=is_active,
+        is_approved=is_approved,
+        limit=limit,
+        offset=offset,
+    )
+    items, _total = crud_prompt_block.list(db, q=q)
+    return items
+
 
 @router.get("/count", response_model=int)
 def count_prompt_blocks(
     empresa_id: Optional[UUID] = Query(None),
-    kind: Optional[str] = Query(None, description="PBKind"),
-    agent: Optional[str] = Query(
-        None,
-        description="Agente lógico (orchestrator, knowledge, tools, ...)",
-    ),
-    pattern: Optional[str] = Query(
-        None,
-        description="LangGraph/pattern asociado al bloque",
-    ),
+    kind: Optional[str] = Query(None),
+    agent: Optional[str] = Query(None),
+    pattern: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
 ):
     """
-    Devuelve el número total de prompt_blocks que cumplen el filtro.
+    Devuelve el total de prompt_blocks que cumplen el filtro.
     """
     q = _build_query(
         empresa_id=empresa_id,
@@ -169,7 +245,7 @@ def count_prompt_blocks(
 @router.get(
     "/versions",
     response_model=List[PromptBlockOut],
-    summary="Lista todas las versiones para empresa+kind+agent+locale"
+    summary="Lista todas las versiones para empresa+pattern+agent+kind",
 )
 def list_prompt_block_versions(
     empresa_id: UUID = Query(...),
@@ -198,9 +274,6 @@ def get_prompt_block(
     id: UUID,
     db: Session = Depends(get_db),
 ):
-    """
-    Obtiene un prompt_block por id.
-    """
     obj = crud_prompt_block.get(db, id=id)
     if not obj:
         raise HTTPException(
@@ -217,23 +290,70 @@ def create_prompt_block(
         True,
         description=(
             "Si el nuevo bloque está activo, desactiva anteriores del mismo "
-            "(empresa_id, agent, kind, locale)"
+            "(empresa_id, pattern, agent, kind)"
         ),
     ),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     """
-    Crea un nuevo prompt_block.
-
-    Si `deactivate_previous=True` y el nuevo bloque se marca como activo,
-    desactiva las versiones previas de la misma combinación
-    (empresa_id, agent, kind, locale).
+    Crea un nuevo PromptBlock aplicando la empresa del usuario si no viene en payload.
     """
-    ensure_can_edit_empresa(payload.empresa_id, current_user, db)
+
+    # 1) Resolver empresa_id del payload o user
+    empresa_id_to_use: UUID | None = payload.empresa_id or getattr(
+        current_user, "empresa_id", None
+    )
+
+    if empresa_id_to_use is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "No se pudo determinar la empresa para crear el PromptBlock. "
+                "Indica empresa_id o asocia una empresa al usuario."
+            ),
+        )
+
+    # 2) Permisos
+    ensure_can_edit_empresa(empresa_id_to_use, current_user, db)
+
+    # 3) Forzar empresa_id resuelta
+    payload_with_empresa = payload.model_copy(update={"empresa_id": empresa_id_to_use})
+
     obj = crud_prompt_block.create(
         db,
-        obj_in=payload,
+        obj_in=payload_with_empresa,
+        deactivate_previous=deactivate_previous,
+    )
+    return obj
+
+
+@router.post(
+    "/nestor",
+    response_model=PromptBlockOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Crea PromptBlock en empresa Nestor (empresa fija)",
+)
+def create_nestor_prompt_block(
+    payload: PromptBlockCreate,
+    deactivate_previous: bool = Query(
+        True,
+        description=(
+            "Si el nuevo bloque está activo, desactiva anteriores del mismo "
+            "(pattern, agent, kind, locale) en Nestor"
+        ),
+    ),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
+    ensure_can_edit_empresa(nestor_id, current_user, db)
+
+    payload_with_empresa = payload.model_copy(update={"empresa_id": nestor_id})
+
+    obj = crud_prompt_block.create(
+        db,
+        obj_in=payload_with_empresa,
         deactivate_previous=deactivate_previous,
     )
     return obj
@@ -246,12 +366,6 @@ def update_prompt_block(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """
-    Actualiza un prompt_block existente (sin crear nueva versión).
-
-    Para cambios de comportamiento, se recomienda usar la ruta de nueva versión
-    `/{id}/new-version` para mantener histórico.
-    """
     db_obj = crud_prompt_block.get(db, id=id)
     if not db_obj:
         raise HTTPException(
@@ -271,9 +385,6 @@ def delete_prompt_block(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """
-    Elimina un prompt_block.
-    """
     db_obj = crud_prompt_block.get(db, id=id)
     if not db_obj:
         raise HTTPException(
@@ -288,14 +399,13 @@ def delete_prompt_block(
 
 
 # ============================================================
-# Versionado: historial / nueva versión / activar versión
+# Versionado
 # ============================================================
 
 @router.post(
     "/{id}/new-version",
     response_model=PromptBlockOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Crea una nueva versión a partir de un prompt existente",
 )
 def create_new_version_from_prompt(
     id: UUID,
@@ -303,14 +413,6 @@ def create_new_version_from_prompt(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """
-    Crea una nueva versión para la misma combinación (empresa_id, agent, kind, locale)
-    tomando como base el prompt con id = id.
-
-    - La nueva versión siempre empieza desactivada y sin aprobar.
-    - Si `payload.activate=True`, se activa y se desactivan las demás versiones
-      de esa combinación.
-    """
     base_block = crud_prompt_block.get(db, id=id)
     if not base_block:
         raise HTTPException(
@@ -334,17 +436,12 @@ def create_new_version_from_prompt(
 @router.post(
     "/{id}/activate",
     response_model=PromptBlockOut,
-    summary="Activa una versión concreta y desactiva el resto de esa combinación",
 )
 def activate_prompt_version(
     id: UUID,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """
-    Activa la versión identificada por id y desactiva el resto de versiones
-    (misma empresa_id, agent, kind, locale).
-    """
     block = crud_prompt_block.get(db, id=id)
     if not block:
         raise HTTPException(
@@ -354,9 +451,11 @@ def activate_prompt_version(
 
     ensure_can_edit_empresa(block.empresa_id, current_user, db)
 
-    activated = crud_prompt_block.activate_by_id(db, id=id)
+    activated = crud_prompt_block.activate_by_id(
+        db,
+        id=id,
+    )
     if not activated:
-        # En teoría no deberíamos llegar aquí si get() ha encontrado el registro
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="No se pudo activar la versión",
@@ -368,35 +467,18 @@ def activate_prompt_version(
 @router.post(
     "/activate-approved",
     response_model=List[PromptBlockOut],
-    summary="Activa en bloque las últimas versiones aprobadas por agente",
 )
 def activate_approved_prompt_versions(
     empresa_id: Optional[UUID] = Query(
         None,
         description="Empresa a usar. Si se omite, se toma la del usuario autenticado.",
     ),
-    agent: Optional[str] = Query(
-        None,
-        description="Agente (orchestrator, knowledge, tools, ...). "
-                    "Si se omite, se asume agent NULL.",
-    ),
-    pattern: Optional[str] = Query(
-        "default",
-        description="Pattern/langraph (define la topología de agentes).",
-    ),
-    locale: Optional[str] = Query(
-        None,
-        description="Locale opcional. Si se omite, se asume locale NULL.",
-    ),
+    agent: Optional[str] = Query(None),
+    pattern: Optional[str] = Query("default"),
+    locale: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """
-    Activa en bloque las ÚLTIMAS versiones aprobadas (is_approved = True)
-    para cada (kind, locale) de la combinación (empresa_id, agent, locale).
-
-    Útil para tu botón “activar todo lo aprobado” por agente.
-    """
     empresa_id_to_use = empresa_id or getattr(current_user, "empresa_id", None)
     if empresa_id_to_use is None:
         raise HTTPException(
@@ -406,18 +488,38 @@ def activate_approved_prompt_versions(
 
     ensure_can_edit_empresa(empresa_id_to_use, current_user, db)
 
-    blocks = crud_prompt_block.activate_all_approved_for_agent(
+    blocks = crud_prompt_block.activate_all_approved(
         db,
         empresa_id=empresa_id_to_use,
-        agent=agent,
-        pattern=pattern,
-        locale=locale,
+      
+    )
+    return blocks
+
+
+@router.post(
+    "/nestor/activate-approved",
+    response_model=List[PromptBlockOut],
+    summary="Activa en bloque las versiones aprobadas de Nestor (empresa fija)",
+)
+def activate_approved_prompt_versions_nestor(
+    agent: Optional[str] = Query(None),
+    pattern: Optional[str] = Query("default"),
+    locale: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
+    ensure_can_edit_empresa(nestor_id, current_user, db)
+
+    blocks = crud_prompt_block.activate_all_approved(
+        db,
+        empresa_id=nestor_id,
     )
     return blocks
 
 
 # ============================================================
-# Lookup: ensamblado/merge de prompts (base → empresa, etc.)
+# Lookup
 # ============================================================
 
 @router.post("/lookup")
@@ -425,8 +527,4 @@ def lookup_prompt_blocks(
     req: PromptLookupRequest,
     db: Session = Depends(get_db),
 ):
-    """
-    Punto de entrada para el ensamblado de prompts (lookup por slots/kind),
-    delegando en el servicio `build_lookup`.
-    """
     return build_lookup(db=db, req=req)

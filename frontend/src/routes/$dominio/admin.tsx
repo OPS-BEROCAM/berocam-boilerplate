@@ -37,6 +37,7 @@ function getUsersQueryOptions({ page }: { page: number }) {
 function UsersTable() {
   const queryClient = useQueryClient()
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
+  const isPlatformAdmin = currentUser?.role_name === "platform_admin"
    
    
   const { page } = DominioAdminRoute.useSearch()
@@ -101,7 +102,7 @@ function UsersTable() {
                 })()}
                 <UserActionsMenu
                   user={user}
-                  
+                  canAssignAdmin={isPlatformAdmin}
                   disabled={currentUser?.id === user.id}
                 />
               </Table.Cell>
@@ -127,12 +128,15 @@ function UsersTable() {
 }
 
 function Admin() {
+  const queryClient = useQueryClient()
+  const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
+  const isPlatformAdmin = currentUser?.role_name === "platform_admin"
   return (
     <Container maxW="full">
       <Heading size="lg" pt={0}>
         Gestión de Usuarios
       </Heading>
-      <AddUser />
+      <AddUser canAssignAdmin={isPlatformAdmin} allowAdminRole={true} />
       <UsersTable />
     </Container>
   )

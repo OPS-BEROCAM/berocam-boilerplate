@@ -123,7 +123,7 @@ class SettingsFromDB:
                 return cache[slug]
 
             role_id: Optional[UUID] = db.scalar(
-                select(Role.id).where(Role.slug == slug)
+                select(Role.id).where(Role.name== slug)
             )
             if role_id is None:
                 raise RuntimeError(f"No se encontró el rol '{slug}' en BBDD")

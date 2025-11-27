@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Dict, Optional, List, Tuple, Any
 from uuid import UUID
+from app.core.settings_from_db import SettingsFromDB
 import json
 
 from sqlalchemy.orm import Session
@@ -48,11 +49,14 @@ def _get_active_block(
     kind: str,
     locale: Optional[str],
     pattern: str,
+    agent: Optional[str],
 ) -> Optional[PromptBlock]:
     """
     Devuelve el bloque ACTIVO que mejor encaja por (empresa_id, kind, locale),
     con prioridad de locale según _locale_candidates.
     """
+    
+
     for cand_locale in _locale_candidates(locale):
         stmt = (
             select(PromptBlock)
@@ -62,6 +66,7 @@ def _get_active_block(
                     (PromptBlock.empresa_id.is_(empresa_id) if empresa_id is None else PromptBlock.empresa_id == empresa_id),
                     PromptBlock.kind == kind,
                     PromptBlock.pattern == pattern,
+                    (PromptBlock.agent.is_(agent) if agent is None else PromptBlock.agent == agent),
                     (PromptBlock.locale.is_(cand_locale) if cand_locale is None else PromptBlock.locale == cand_locale),
                     PromptBlock.is_active == True,
                 )
@@ -154,6 +159,7 @@ def _resolve_kind(
     kind: str,
     base: Optional[PromptBlock],
     company: Optional[PromptBlock],
+    merge_system: MergeMode,
     merge_style: MergeMode,
     merge_tactical: MergeMode,
 ) -> Optional[str]:
@@ -169,13 +175,17 @@ def _resolve_kind(
         return comp_txt or base_txt
 
     if kind == K_TACTICAL:
-        if merge_tactical == "concat":
+        if merge_system == "concat":
             return _merge_concat(base_txt, comp_txt)
         return comp_txt or base_txt
 
     if kind == K_SYSTEM_CORE:
+        if merge_tactical == "concat":
+            print("mezclo")
+            return _merge_concat(base_txt, comp_txt)
         # Por defecto, override: empresa si existe; si no, base
         return comp_txt or base_txt
+    
 
     if kind == K_SYSTEM_EXTRA:
         # Extra se puede concatenar; útil para inyectar avisos/políticas adicionales
@@ -216,29 +226,38 @@ def build_lookup(
     empresa_id = req.empresa_id
     locale = req.locale
     pattern = (req.pattern or "default").strip() or "default"
+    agent = req.agent
+    kind_filter = (req.kind or "").strip() or None
+    merge_system = req.merge_system
     merge_style = req.merge_style
     merge_tactical = req.merge_tactical
     include_service_catalog = bool(req.include_service_catalog)
 
-    kinds: List[str] = list(DEFAULT_KINDS)
+    kinds: List[str] = (
+        [kind_filter] if kind_filter else list(DEFAULT_KINDS)
+    )
     if include_service_catalog and (K_SERVICE_CATALOG not in kinds):
         kinds.append(K_SERVICE_CATALOG)
 
     blocks: Dict[str, Optional[str]] = {}
     sources: Dict[str, Dict[str, Optional[Dict[str, Any]]]] = {}
 
+
+    nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
+    
     for kind in kinds:
         base_blk = _get_active_block(
-            db, empresa_id=None, kind=kind, locale=locale, pattern=pattern
+            db, empresa_id=nestor_id, kind=kind, locale=locale, pattern=pattern, agent = agent
         )
         cmp_blk = _get_active_block(
-            db, empresa_id=empresa_id, kind=kind, locale=locale, pattern=pattern
+            db, empresa_id=empresa_id, kind=kind, locale=locale, pattern=pattern, agent = agent
         )
 
         content = _resolve_kind(
             kind=kind,
             base=base_blk,
             company=cmp_blk,
+            merge_system=merge_system,
             merge_style=merge_style,
             merge_tactical=merge_tactical,
         )
@@ -272,7 +291,7 @@ def build_lookup(
 
     # Filtra None para no ensuciar el paquete final
     blocks_clean = {k: v for k, v in blocks.items() if v is not None}
-
+    print(blocks_clean)
     return {
         "blocks": blocks_clean,
         "sources": sources,

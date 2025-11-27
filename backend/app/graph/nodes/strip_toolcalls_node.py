@@ -217,7 +217,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         def _check_confirm_readiness(tool, raw_args, state, name: str) -> tuple[bool, list]:
             outcome = validate_args_unified(tool, raw_args, state)
             if outcome.ok:
-                logger.info(f"{log_prefix} :CONFIRM TOOL Ready: {name} args={outcome.args_norm}")
+                logger.info(f"{log_prefix} :: {name} args={outcome.args_norm}")
                 return True, []
             ask_spec = build_ask_spec_from_schema(tool, outcome, state)
             #fields_to_ask = outcome.missing if outcome.reason == "missing" else outcome.suggest_fields
@@ -313,6 +313,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     },None
 
             else:
+                # Creación de PENDING INFO 
                 nd, ask_spec = _get_new_decission(wt_name, wt_args,call, state, id,reason,"")
                 if nd["args"]["decision"] in ("confirm", "yes", "no"):
                     pending_info = set_pending_confirm_delta( wt_name, wt_args,"", ask_spec, reason)

@@ -123,7 +123,9 @@ const buildTabsConfig = (t: (key: string) => string) => [
   {
     value: "Prompts",
     title: t("empresaSettings.tabs.prompts"),
-    component: PromptBlocksPage,
+    component: (props: any) => (
+      <PromptBlocksPage scope="default" empresaId={props.empresa?.id} />
+    ),
   },
 
   {
@@ -147,6 +149,7 @@ export const DominioSettingsEmpresaRoute = createRoute({
 
 function EmpresaSettings() {
   const { data: empresa } = useEmpresa()
+  
   const { t } = useTranslation("$dominio")
 
   if (!empresa) return null

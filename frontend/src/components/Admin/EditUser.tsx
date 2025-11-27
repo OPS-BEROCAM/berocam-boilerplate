@@ -33,6 +33,7 @@ import { PhoneField } from "@/components/ui/PhoneField"
 
 interface EditUserProps {
   user: UserPublic
+  canAssignAdmin?: boolean
 }
 
 interface UserUpdateForm extends Omit<UserUpdate, "role_id"> {
@@ -45,12 +46,17 @@ interface UserUpdateForm extends Omit<UserUpdate, "role_id"> {
   telefono_contacto?: string | null
 }
 
-const EditUser = ({ user }: EditUserProps) => {
+const EditUser = ({ user, canAssignAdmin = false }: EditUserProps) => {
   const [optionsRoles, setOptionsRoles] = useState<{ id: string; descripcion: string }[]>([])
   const [loadingRoles, setLoadingRoles] = useState(true)
   const [isOpen, setIsOpen] = useState(false)
   const queryClient = useQueryClient()
   const { showSuccessToast } = useCustomToast()
+  const restrictedNames = ["platform_admin", "admin"]
+  const userHasRestrictedRole = restrictedNames.includes(
+    (user.role_name ?? "").toLowerCase(),
+  )
+  const roleFieldDisabled = !canAssignAdmin && userHasRestrictedRole
 
   const methods = useForm<UserUpdateForm>({
     mode: "onChange",
@@ -94,10 +100,33 @@ const EditUser = ({ user }: EditUserProps) => {
           id: role.id,
           descripcion: role.name,
         }))
-        setOptionsRoles(roles)
+
+        const restricted = ["platform_admin", "admin"]
+        const userRole = (user.role_name ?? "").toLowerCase()
+        const hasRestrictedRole = restricted.includes(userRole)
+
+        const filtered = canAssignAdmin
+          ? roles
+          : roles.filter((r) => !restricted.includes(r.descripcion))
+
+        // Si el usuario tiene un rol restringido y no somos platform_admin,
+        // mantenemos la opción actual para evitar dejar el campo vacío.
+        const finalOptions =
+          !canAssignAdmin && hasRestrictedRole
+            ? [
+                ...filtered,
+                ...roles.filter(
+                  (r) =>
+                    restricted.includes(r.descripcion) &&
+                    r.descripcion.toLowerCase() === userRole,
+                ),
+              ]
+            : filtered
+
+        setOptionsRoles(finalOptions)
       })
       .finally(() => setLoadingRoles(false))
-  }, [])
+  }, [canAssignAdmin, user.role_name])
 
   useEffect(() => {
     if (isOpen && !loadingRoles) {
@@ -334,6 +363,7 @@ const EditUser = ({ user }: EditUserProps) => {
                     isRequired
                     placeholder="Escribe para buscar..."
                     description="Selecciona el rol principal del contacto"
+                    disabled={roleFieldDisabled}
                   />
                 )}
 
@@ -373,4 +403,3 @@ const EditUser = ({ user }: EditUserProps) => {
 }
 
 export default EditUser
-

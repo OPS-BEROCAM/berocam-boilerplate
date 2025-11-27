@@ -1,5 +1,5 @@
 // app_servicios/tsconfig.json
-{
+{ 
   
   "files": [],
  "references": [{ "path": "./frontend" }]
