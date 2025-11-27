@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
-from typing import List, Optional, Tuple, Any
+from typing import List, Optional, Tuple, Any, Dict
 
 from pydantic import BaseModel
 
@@ -16,15 +16,149 @@ from app.schemas.disponibilidad import (
     Slot,
 )
 from app.services.horario_zona import horario_para_fecha
-from app.models.opcion_servicio import OpcionServicio  
+from app.models.opcion_servicio import OpcionServicio
+from app.models.tipo_servicio_recurso import TipoServicioRecurso
+import time as time_module
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 router = APIRouter(prefix="/disponibilidad", tags=["disponibilidad"])
 
 STEP_MINUTES = 15  # tamaño de slot
 
+# ---------------------------
+# Caches simples en memoria
+# ---------------------------
+
+# Cache de requisitos por servicio/opción
+_REQS_CACHE_SERVICIO: Dict[UUID, List[TipoServicioRecurso]] = {}
+_REQS_CACHE_OPCION: Dict[UUID, List[TipoServicioRecurso]] = {}
+
+# Flag para precarga global de todos los requisitos
+_REQUISITOS_GLOBAL_PRECARGADOS: bool = False
+
+# Cache de zona por id (para evitar query por petición)
+_ZONA_CACHE: Dict[UUID, Any] = {}
+
+# Cache de empresa de servicio (servicio_id -> empresa_id)
+_SERVICIO_EMPRESA_CACHE: Dict[UUID, UUID] = {}
+
+# Cache de servicio dueño de una opción (opcion_id -> servicio_id)
+_OPCION_SERVICIO_CACHE: Dict[UUID, UUID] = {}
+
+# Cache de "este servicio tiene opciones" (servicio_id -> bool)
+_SERVICIO_TIENE_OPCIONES_CACHE: Dict[UUID, bool] = {}
+
+
+def _preload_requisitos_global(db: Session) -> None:
+    """
+    Precarga TODOS los TipoServicioRecurso de la base de datos
+    (join con OpcionServicio) y rellena las cachés por servicio y por opción.
+
+    Se ejecuta solo una vez por proceso (_REQUISITOS_GLOBAL_PRECARGADOS).
+    """
+    global _REQUISITOS_GLOBAL_PRECARGADOS
+    if _REQUISITOS_GLOBAL_PRECARGADOS:
+        return
+
+    try:
+        # Traemos todas las filas de requisitos junto con el servicio dueño
+        rows = (
+            db.query(TipoServicioRecurso, OpcionServicio.servicio_id)
+            .join(OpcionServicio, TipoServicioRecurso.opcion_servicio_id == OpcionServicio.id)
+            .all()
+        )
+    except Exception:
+        # Si algo falla, no rompemos la petición; simplemente no precargamos
+        return
+
+    for req, servicio_id in rows:
+        _REQS_CACHE_OPCION.setdefault(req.opcion_servicio_id, []).append(req)
+        _REQS_CACHE_SERVICIO.setdefault(servicio_id, []).append(req)
+
+    _REQUISITOS_GLOBAL_PRECARGADOS = True
+
+
+def _get_reqs_por_servicio(db: Session, servicio_id: UUID) -> List[TipoServicioRecurso]:
+    """
+    Devuelve la lista de TipoServicioRecurso para un servicio,
+    usando una caché en memoria (por proceso) para evitar queries repetidas.
+    """
+    reqs = _REQS_CACHE_SERVICIO.get(servicio_id)
+    if reqs is not None:
+        return reqs
+
+    # Fallback: por si por lo que sea no se precargó bien
+    reqs = crud.crud_tipo_servicio_recurso.get_by_servicio(db, servicio_id)
+    _REQS_CACHE_SERVICIO[servicio_id] = reqs
+    return reqs
+
+
+def _get_reqs_por_opcion(db: Session, opcion_id: UUID) -> List[TipoServicioRecurso]:
+    """
+    Devuelve la lista de TipoServicioRecurso para una opción,
+    usando una caché en memoria (por proceso) para evitar queries repetidas.
+    """
+    reqs = _REQS_CACHE_OPCION.get(opcion_id)
+    if reqs is not None:
+        return reqs
+
+    # Fallback: por si por lo que sea no se precargó bien
+    reqs = crud.crud_tipo_servicio_recurso.get_by_opcion(db, opcion_id)
+    _REQS_CACHE_OPCION[opcion_id] = reqs
+    return reqs
+
+
+def _get_zona_cached(db: Session, zona_id: UUID) -> Any:
+    """
+    Devuelve la zona desde caché en memoria si existe,
+    si no, la recupera de BD y la cachea.
+    """
+    zona = _ZONA_CACHE.get(zona_id)
+    if zona is not None:
+        return zona
+
+    zona = crud.crud_zona_geografica.get(db, zona_id)
+    if zona is not None:
+        _ZONA_CACHE[zona_id] = zona
+    return zona
+
+
+def _get_servicio_empresa_cached(db: Session, servicio_id: UUID) -> Optional[UUID]:
+    """
+    Devuelve empresa_id del servicio usando caché.
+    """
+    if servicio_id in _SERVICIO_EMPRESA_CACHE:
+        return _SERVICIO_EMPRESA_CACHE[servicio_id]
+
+    servicio = crud.crud_servicio.get(db, servicio_id)
+    if not servicio:
+        return None
+    empresa_id = servicio.empresa_id
+    _SERVICIO_EMPRESA_CACHE[servicio_id] = empresa_id
+    return empresa_id
+
+
+def _get_opcion_servicio_id_cached(db: Session, opcion_id: UUID) -> Optional[UUID]:
+    """
+    Devuelve el servicio_id dueño de una opción usando caché.
+    """
+    if opcion_id in _OPCION_SERVICIO_CACHE:
+        return _OPCION_SERVICIO_CACHE[opcion_id]
+
+    opcion = crud.crud_opcion_servicio.get(db, opcion_id)
+    if not opcion:
+        return None
+
+    servicio_id = opcion.servicio_id
+    _OPCION_SERVICIO_CACHE[opcion_id] = servicio_id
+    return servicio_id
+
 
 # ---------------------------
-# Helpers
+# Helpers varios
 # ---------------------------
 
 
@@ -48,15 +182,15 @@ def pick_best_slot(slots: List[Slot], prefer: Optional[time]) -> Optional[Slot]:
 
 
 class AsignacionParaValidar(BaseModel):
-  zona_id: UUID
-  tipo_servicio_id: UUID
-  fecha: date
-  hora_inicio: time
-  duracion_total: int
-  estado_validacion: str
-  estado_confirmacion: str
-  orden_id: Optional[UUID] = None
-  opcion_servicio_id: Optional[UUID] = None
+    zona_id: UUID
+    tipo_servicio_id: UUID
+    fecha: date
+    hora_inicio: time
+    duracion_total: int
+    estado_validacion: str
+    estado_confirmacion: str
+    orden_id: Optional[UUID] = None
+    opcion_servicio_id: Optional[UUID] = None
 
 
 def _es_festivo(db: Session, empresa_id: UUID, zona_id: UUID, d: date) -> bool:
@@ -324,14 +458,28 @@ def _requerir_opcion_si_servicio_tiene_opciones(
     if orden_id:
         return
 
-    # ¿Este servicio tiene alguna opción?
+    # Cacheamos si este servicio tiene al menos una opción
+    cached_flag = _SERVICIO_TIENE_OPCIONES_CACHE.get(tipo_servicio_id)
+    if cached_flag is not None:
+        if cached_flag:
+            # ya sabemos que tiene opciones -> forzamos a elegir
+            raise HTTPException(
+                status_code=422,
+                detail="Debe seleccionar una opción de servicio para este tipo de servicio.",
+            )
+        # si no tiene opciones, nada que hacer
+        return
+
+    # ¿Este servicio tiene alguna opción? (solo se consulta la primera vez)
     hay_opcion = (
         db.query(OpcionServicio)
         .filter(OpcionServicio.servicio_id == tipo_servicio_id)
         .first()
     )
+    flag = bool(hay_opcion)
+    _SERVICIO_TIENE_OPCIONES_CACHE[tipo_servicio_id] = flag
 
-    if hay_opcion:
+    if flag:
         # 422 para distinguir de errores de validación básica
         raise HTTPException(
             status_code=422,
@@ -355,6 +503,12 @@ def consultar_disponibilidad(
     - Si buscar_alternativas=True, intenta encontrar un slot en días cercanos
       de forma optimizada (pocas llamadas a validar_asignacion).
     """
+    # ⏱ inicio de medición
+    t0 = time_module.perf_counter()
+
+    # Precarga global de requisitos (una sola vez por proceso)
+    _preload_requisitos_global(db)
+
     # 0) Reglas mínimas
     if not q.zona_id:
         raise HTTPException(status_code=400, detail="Debe indicar zona_id")
@@ -368,7 +522,7 @@ def consultar_disponibilidad(
 
     # 1) Validar zona
     zona_id: UUID = q.zona_id
-    zona = crud.crud_zona_geografica.get(db, zona_id)
+    zona = _get_zona_cached(db, zona_id)
     if zona is None or zona.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Zona no válida")
 
@@ -381,9 +535,13 @@ def consultar_disponibilidad(
         orden_id=q.orden_id,
     )
 
+    # ⏱ tiempo tras validación de zona/opción
+    t_zona = time_module.perf_counter()
+
     # --- Duración y tipo-servicio "representativo" ---
     tipo_servicio_id_repr: Optional[UUID] = q.tipo_servicio_id  # para validar reglas
     duracion_total: Optional[int] = None
+    requerimientos_base: Optional[List[TipoServicioRecurso]] = None
 
     # 2) Si hay orden, derivar duración efectiva (servicio de mayor duración + buffer)
     if q.orden_id:
@@ -394,48 +552,52 @@ def consultar_disponibilidad(
         # Si la orden ya tiene zona, usarla como preferente
         if getattr(orden, "zona_id", None):
             zona_id = orden.zona_id
-            zona = crud.crud_zona_geografica.get(db, zona_id)
+            zona = _get_zona_cached(db, zona_id)
             if zona is None or zona.empresa_id != empresa.id:
                 raise HTTPException(status_code=404, detail="Zona de la orden no válida")
 
         detalles = getattr(orden, "detalles", None)
         if detalles:
-            duraciones: List[tuple[UUID, int]] = []
+            # Guardamos también los requisitos para el servicio que resulte "representativo"
+            duraciones: List[Tuple[UUID, int, List[TipoServicioRecurso]]] = []
             for det in detalles:
                 servicio_id = getattr(det, "servicio_id", None)
                 if not servicio_id:
                     continue
-                reqs = crud.crud_tipo_servicio_recurso.get_by_servicio(db, servicio_id)
-                if not reqs:
+                # Obtener requisitos de este servicio una sola vez (con caché global)
+                reqs_det = _get_reqs_por_servicio(db, servicio_id)
+                if not reqs_det:
                     continue
-                dur = max(req.duracion + req.buffer for req in reqs)
-                duraciones.append((servicio_id, dur))
+                dur = max(req.duracion + req.buffer for req in reqs_det)
+                duraciones.append((servicio_id, dur, reqs_det))
             if duraciones:
-                tipo_servicio_id_repr, duracion_total = max(duraciones, key=lambda t: t[1])
+                tipo_servicio_id_repr, duracion_total, reqs_repr = max(
+                    duraciones, key=lambda t: t[1]
+                )
+                requerimientos_base = reqs_repr
 
     # --- soporte de opcion_servicio_id como representativo ---
     if opcion_id:
-        opcion = crud.crud_opcion_servicio.get(db, opcion_id)
-        if not opcion:
+        servicio_id_opcion = _get_opcion_servicio_id_cached(db, opcion_id)
+        if not servicio_id_opcion:
             raise HTTPException(status_code=404, detail="Opción de servicio no válida")
 
-        # Validar empresa vía el Servicio propietario de la opción
-        servicio_owner = crud.crud_servicio.get(db, opcion.servicio_id)
-        if not servicio_owner or servicio_owner.empresa_id != empresa.id:
+        empresa_id_servicio = _get_servicio_empresa_cached(db, servicio_id_opcion)
+        if not empresa_id_servicio or empresa_id_servicio != empresa.id:
             raise HTTPException(status_code=404, detail="Opción de servicio no válida para esta empresa")
 
         # Si también vino tipo_servicio_id, debe coincidir con el servicio de la opción
-        if q.tipo_servicio_id and opcion.servicio_id != q.tipo_servicio_id:
+        if q.tipo_servicio_id and servicio_id_opcion != q.tipo_servicio_id:
             raise HTTPException(status_code=400, detail="La opción no pertenece al tipo de servicio indicado")
 
         # Forzamos el "representativo" al servicio dueño de la opción
-        tipo_servicio_id_repr = opcion.servicio_id
+        tipo_servicio_id_repr = servicio_id_opcion
 
     # 4) Si no se pudo derivar de la orden:
     if duracion_total is None:
         # Prioriza duración por opción si viene opcion_servicio_id
         if opcion_id:
-            reqs = crud.crud_tipo_servicio_recurso.get_by_opcion(db, opcion_id)
+            reqs = _get_reqs_por_opcion(db, opcion_id)
             if not reqs and q.duracion_minutos is None:
                 raise HTTPException(
                     status_code=400,
@@ -443,16 +605,17 @@ def consultar_disponibilidad(
                 )
             if reqs:
                 duracion_total = max(r.duracion + r.buffer for r in reqs)
+                requerimientos_base = reqs
             else:
                 duracion_total = q.duracion_minutos
             # tipo_servicio_id_repr ya fue fijado arriba con el servicio de la opción
 
         elif q.tipo_servicio_id:
-            tipo_servicio = crud.crud_servicio.get(db, q.tipo_servicio_id)
-            if tipo_servicio is None or tipo_servicio.empresa_id != empresa.id:
+            empresa_id_servicio = _get_servicio_empresa_cached(db, q.tipo_servicio_id)
+            if empresa_id_servicio is None or empresa_id_servicio != empresa.id:
                 raise HTTPException(status_code=404, detail="Tipo de servicio no válido")
 
-            reqs = crud.crud_tipo_servicio_recurso.get_by_servicio(db, q.tipo_servicio_id)
+            reqs = _get_reqs_por_servicio(db, q.tipo_servicio_id)
             if not reqs and q.duracion_minutos is None:
                 raise HTTPException(
                     status_code=400,
@@ -461,6 +624,7 @@ def consultar_disponibilidad(
 
             if reqs:
                 duracion_total = max(req.duracion + req.buffer for req in reqs)
+                requerimientos_base = reqs
             else:
                 duracion_total = q.duracion_minutos
 
@@ -475,6 +639,16 @@ def consultar_disponibilidad(
                 status_code=400,
                 detail="No se pudo determinar la duración para la disponibilidad",
             )
+
+    # Si sigue sin haber requerimientos_base, los intentamos cargar ahora (caso orden sin detalles válidos)
+    if requerimientos_base is None and tipo_servicio_id_repr:
+        if opcion_id:
+            requerimientos_base = _get_reqs_por_opcion(db, opcion_id)
+        else:
+            requerimientos_base = _get_reqs_por_servicio(db, tipo_servicio_id_repr)
+
+    # ⏱ tiempo hasta cálculo de duración / parámetros (incluye zona + orden + requisitos)
+    t_duracion = time_module.perf_counter()
 
     # 5) Generar bloques posibles dentro de la jornada (respetando festivos)
     step_min = STEP_MINUTES
@@ -505,6 +679,8 @@ def consultar_disponibilidad(
 
     # === Precarga de asignaciones del día (optimización N+1) ===
     asignaciones_del_dia: Optional[List[Any]] = None
+    asignaciones_rangos: Optional[List[Tuple[datetime, datetime]]] = None
+
     if jornada:
         j_ini_jornada, j_fin_jornada = jornada
         try:
@@ -523,32 +699,88 @@ def consultar_disponibilidad(
         # Si no hay jornada no habrá slots, y tampoco necesitamos cargar asignaciones
         asignaciones_del_dia = None
 
+    cache_requisitos_otras: Dict[UUID, List[TipoServicioRecurso]] = {}
+
     # _validar: ordenar una vez por hora_inicio para poder cortar antes
     if asignaciones_del_dia:
         try:
             asignaciones_del_dia.sort(
                 key=lambda a: getattr(a, "hora_inicio", time(0, 0))
             )
-        except Exception:
-            # si algo falla al ordenar, seguimos sin romper el cálculo
-            pass
-
-    # Callback de validación de solapes/capacidad (con fast-path sin DB)
-    def _validar(h_ini: time, h_fin: time) -> str:
-        if not tipo_servicio_id_repr:
-            return "valido"
-
-        # Fast-path en memoria si tenemos precarga
-        if asignaciones_del_dia:
-            slot_ini_dt, slot_fin_dt = _rango_dt(q.fecha, h_ini, h_fin)
-            hay_posible_solape = False
-
+            # Precalcular rangos datetime una sola vez
+            rangos: List[Tuple[datetime, datetime]] = []
             for a in asignaciones_del_dia:
                 try:
                     a_ini_dt, a_fin_dt = _rango_de_asignacion(a)
+                    rangos.append((a_ini_dt, a_fin_dt))
                 except Exception:
                     continue
+            asignaciones_rangos = rangos
 
+            # Prefetch de requisitos de las otras asignaciones (para evitar muchas queries dentro de validar_asignacion)
+            opcion_ids = {
+                getattr(a, "opcion_servicio_id")
+                for a in asignaciones_del_dia
+                if getattr(a, "opcion_servicio_id", None) is not None
+            }
+            servicio_ids = {
+                getattr(a, "tipo_servicio_id")
+                for a in asignaciones_del_dia
+                if getattr(a, "opcion_servicio_id", None) is None
+            }
+
+            requisitos_por_opcion: Dict[UUID, List[TipoServicioRecurso]] = {}
+            requisitos_por_servicio: Dict[UUID, List[TipoServicioRecurso]] = {}
+
+            if opcion_ids:
+                # reutilizamos helpers de caché global
+                for op_id in opcion_ids:
+                    requisitos_por_opcion[op_id] = _get_reqs_por_opcion(db, op_id)
+
+            if servicio_ids:
+                for srv_id in servicio_ids:
+                    requisitos_por_servicio[srv_id] = _get_reqs_por_servicio(db, srv_id)
+
+            # Construimos cache_requisitos_otras por id de asignación
+            for a in asignaciones_del_dia:
+                asig_id = getattr(a, "id", None)
+                if asig_id is None:
+                    continue
+                op_id = getattr(a, "opcion_servicio_id", None)
+                if op_id is not None:
+                    cache_requisitos_otras[asig_id] = requisitos_por_opcion.get(op_id, [])
+                else:
+                    srv_id = getattr(a, "tipo_servicio_id", None)
+                    if srv_id is not None:
+                        cache_requisitos_otras[asig_id] = requisitos_por_servicio.get(srv_id, [])
+        except Exception:
+            # si algo falla al ordenar o precalcular, seguimos sin romper el cálculo
+            asignaciones_rangos = None
+            cache_requisitos_otras = {}
+
+    # ⏱ tiempo hasta precarga de asignaciones / jornada
+    t_precarga = time_module.perf_counter()
+
+    # Métricas de las llamadas "caras" a validar_asignacion
+    total_validacion_db_ms = 0.0
+    total_validacion_calls = 0
+
+    # Caché de recursos por tipo para toda la petición
+    cache_recursos: Dict[str, Any] = {}
+
+    # Callback de validación de solapes/capacidad (con fast-path sin DB)
+    def _validar(h_ini: time, h_fin: time) -> str:
+        nonlocal total_validacion_db_ms, total_validacion_calls
+
+        if not tipo_servicio_id_repr:
+            return "valido"
+
+        # Fast-path en memoria si tenemos precarga de rangos
+        if asignaciones_rangos is not None:
+            slot_ini_dt, slot_fin_dt = _rango_dt(q.fecha, h_ini, h_fin)
+            hay_posible_solape = False
+
+            for a_ini_dt, a_fin_dt in asignaciones_rangos:
                 # La lista está ordenada por hora_inicio: si esta asignación ya
                 # empieza después del fin del slot, las siguientes también,
                 # así que podemos cortar aquí.
@@ -575,12 +807,22 @@ def consultar_disponibilidad(
             orden_id=q.orden_id,
             opcion_servicio_id=opcion_id,
         )
-        return crud.crud_servicio_asignado.validar_asignacion(
+        t_ini_valid = time_module.perf_counter()
+        estado = crud.crud_servicio_asignado.validar_asignacion(
             db=db,
             empresa_id=empresa.id,
             asignacion=asignacion_simulada,
             ignore_asignacion_id=q.ignore_asignacion_id,
+            skip_horario=True,
+            requerimientos_precargados=requerimientos_base,
+            otras_asignaciones_precargadas=asignaciones_del_dia,
+            cache_recursos=cache_recursos,
+            cache_requisitos_otras=cache_requisitos_otras,
         )
+        t_fin_valid = time_module.perf_counter()
+        total_validacion_db_ms += (t_fin_valid - t_ini_valid) * 1000.0
+        total_validacion_calls += 1
+        return estado
 
     slots: List[Slot] = []
     if jornada:
@@ -598,6 +840,9 @@ def consultar_disponibilidad(
 
     # 6) Elegir “mejor alternativa” en el mismo día
     mejor = pick_best_slot(slots, q.prefer_hora)
+
+    # ⏱ tiempo tras generación de slots (mismo día)
+    t_slots = time_module.perf_counter()
 
     # 7) Buscar alternativa en días cercanos SOLO si se pide explícitamente
     mejor_alternativa: Optional[Slot] = mejor
@@ -620,6 +865,37 @@ def consultar_disponibilidad(
         if alt is not None:
             _fecha_alt, mejor_slot_alt = alt
             mejor_alternativa = mejor_slot_alt
+
+    # ⏱ tiempo final tras alternativas
+    t_alt = time_module.perf_counter()
+
+    # Log de tiempos (en ms) y contexto útil, con breakdown interno de t_duracion
+    try:
+        logger.info(
+            (
+                "disponibilidad zona=%s fecha=%s "
+                "t_duracion=%.1fms t_zona=%.1fms t_duracion_calc=%.1fms "
+                "t_precarga=%.1fms t_slots=%.1fms t_alt=%.1fms "
+                "t_validar_db=%.1fms validar_llamadas=%d "
+                "slots=%d limit=%d buscar_alternativas=%s"
+            ),
+            str(zona_id),
+            str(q.fecha),
+            (t_duracion - t0) * 1000,
+            (t_zona - t0) * 1000,
+            (t_duracion - t_zona) * 1000,
+            (t_precarga - t_duracion) * 1000,
+            (t_slots - t_precarga) * 1000,
+            (t_alt - t_slots) * 1000,
+            total_validacion_db_ms,
+            total_validacion_calls,
+            len(slots),
+            limit,
+            buscar_alternativas,
+        )
+    except Exception:
+        # nunca romper la respuesta por culpa del logging
+        pass
 
     # 8) Respuesta normal (con o sin mejor_alternativa)
     return DisponibilidadResponse(
