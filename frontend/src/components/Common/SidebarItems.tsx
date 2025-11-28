@@ -31,11 +31,11 @@ import {
   FiShield,
   FiCreditCard,
   FiSliders,
-  FiMap
+  FiMap,
 } from "react-icons/fi"
 import type { IconType } from "react-icons"
 import { useTranslation } from "react-i18next"
-
+import { useEmpresaFunctionCodes } from "@/hooks/useEmpresaFunctions"
 import { useDominio } from "@/hooks/useDominio"
 import type { UserPublic } from "@/client"
 
@@ -59,6 +59,19 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
   const [bgHover, bgActive] = useToken("colors", ["gray.100", "gray.200"])
   const { t } = useTranslation("common")
 
+  const {
+    data: functionsConfig,
+    isLoading: isLoadingFunctionConfig,
+    isError: isErrorFunctionConfig,
+  } = useEmpresaFunctionCodes()
+
+  const menuEntries = functionsConfig?.menuEntries ?? []
+
+  const hasMenuEntry = (entryId: string): boolean => {
+    if (!menuEntries.length) return false
+    return menuEntries.includes(entryId)
+  }
+
   if (!dominio) {
     return (
       <Text color="red.600" fontSize="sm" px={3} py={2}>
@@ -68,38 +81,110 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
   }
 
   const role = currentUser?.role_name?.toLowerCase()
+  const isOperatorOrAdmin =
+    role === "operador" || role === "admin" || role === "platform_admin"
 
   // Siempre visibles (solo cliente)
   const baseItems: Item[] =
     role === "cliente"
+      ? [{ icon: FiMessageSquare, titleKey: "items.agent", to: "/$dominio" }]
+      : []
+
+  // Items de planning que SIEMPRE están para operador/admin (no dependen de funciones)
+  const planningBaseItems: Item[] = isOperatorOrAdmin
+    ? [
+        {
+          icon: FiBarChart2,
+          titleKey: "items.dashboard",
+          to: "/$dominio/planning/dashboard",
+        },
+        {
+          icon: FiMessageSquare,
+          titleKey: "items.helpRequests",
+          to: "/$dominio/help_request",
+        },
+        {
+          icon: FiActivity,
+          titleKey: "items.chatMonitor",
+          to: "/$dominio/chat/monitor",
+        },
+        {
+          icon: FiCalendar,
+          titleKey: "items.calendar",
+          to: "/$dominio/planning/calendar",
+        },
+        {
+          icon: FiClock,
+          titleKey: "items.availability",
+          to: "/$dominio/planning/availability",
+        },
+      ]
+    : []
+
+  // Items de planning que dependen de funcionalidades (menu_entries)
+  const planningFunctionItems: Item[] =
+    isOperatorOrAdmin && !isLoadingFunctionConfig && !isErrorFunctionConfig
       ? [
-          { icon: FiMessageSquare, titleKey: "items.agent", to: "/$dominio" },
+          // Órdenes (ORDENES_MAIN / ORDENES_NEW)
+          ...(hasMenuEntry("menu.ordenes.main")
+            ? ([
+                {
+                  icon: FiShoppingCart,
+                  titleKey: "items.orders",
+                  to: "/$dominio/planning/orders",
+                },
+              ] as Item[])
+            : []),
+          ...(hasMenuEntry("menu.ordenes.new")
+            ? ([
+                {
+                  icon: FiFilePlus,
+                  titleKey: "items.newOrder",
+                  to: "/$dominio/planning/orders/new",
+                },
+              ] as Item[])
+            : []),
+
+          // Accesos
+          ...(hasMenuEntry("menu.accesos.main")
+            ? ([
+                {
+                  icon: FiShield,
+                  titleKey: "items.accesses",
+                  to: "/$dominio/accesos",
+                },
+              ] as Item[])
+            : []),
+
+          // Cuotas
+          ...(hasMenuEntry("menu.cuotas.main")
+            ? ([
+                {
+                  icon: FiCreditCard,
+                  titleKey: "items.fees",
+                  to: "/$dominio/cuotas",
+                },
+              ] as Item[])
+            : []),
         ]
       : []
 
-  // Solo OPERADOR o admin
-  const planningItems: Item[] =
-    role === "operador" || role === "admin" || role === "platform_admin"
-      ? [
-          { icon: FiBarChart2, titleKey: "items.dashboard", to: "/$dominio/planning/dashboard" },
-          { icon: FiMessageSquare, titleKey: "items.helpRequests", to: "/$dominio/help_request" },
-          { icon: FiActivity, titleKey: "items.chatMonitor", to: "/$dominio/chat/monitor" },
-          { icon: FiCalendar, titleKey: "items.calendar", to: "/$dominio/planning/calendar" },
-          { icon: FiShoppingCart, titleKey: "items.orders", to: "/$dominio/planning/orders" },
-          { icon: FiFilePlus, titleKey: "items.newOrder", to: "/$dominio/planning/orders/new" },
-          { icon: FiClock, titleKey: "items.availability", to: "/$dominio/planning/availability" },
-          { icon: FiShield, titleKey: "items.accesses", to: "/$dominio/accesos" },
-          { icon: FiCreditCard, titleKey: "items.fees", to: "/$dominio/cuotas" },
-        ]
-      : []
+  const planningItems: Item[] = [...planningBaseItems, ...planningFunctionItems]
 
-  const service_items: Item[] =
-    role === "operador" || role === "admin" || role === "platform_admin"
-      ? [
-          { icon: FiTool, titleKey: "items.resources", to: "/$dominio/planning/resources" },
-          { icon: FiMap, titleKey: "items.zonesSettings", to: "/$dominio/planning/settings" },
-        ]
-      : []
+  const service_items: Item[] = isOperatorOrAdmin
+    ? [
+        {
+          icon: FiTool,
+          titleKey: "items.resources",
+          to: "/$dominio/planning/resources",
+        },
+        {
+          icon: FiMap,
+          titleKey: "items.zonesSettings",
+          to: "/$dominio/planning/settings",
+        },
+      ]
+    : []
 
   // ADMIN y PLATFORM_ADMIN comparten items de admin; platform_admin añade Global Settings
   const isAdmin = role === "admin" || role === "platform_admin"
@@ -113,7 +198,13 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
           to: "/$dominio/empresa/settings",
         },
         ...(role === "platform_admin"
-          ? [{ icon: FiSliders, titleKey: "items.globalSettings", to: "/$dominio/global/settings" }]
+          ? [
+              {
+                icon: FiSliders,
+                titleKey: "items.globalSettings",
+                to: "/$dominio/global/settings",
+              },
+            ]
           : []),
       ]
     : [{ icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" }]
@@ -193,7 +284,14 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
       <Box>
         {baseItems.map((it) => {
           const title = t(it.titleKey)
-          return <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+          return (
+            <ItemRow
+              key={`${it.to}-${it.titleKey}`}
+              icon={it.icon}
+              title={title}
+              to={it.to}
+            />
+          )
         })}
       </Box>
 
@@ -216,7 +314,12 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
             {planningItems.map((it) => {
               const title = t(it.titleKey)
               return (
-                <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+                <ItemRow
+                  key={`${it.to}-${it.titleKey}`}
+                  icon={it.icon}
+                  title={title}
+                  to={it.to}
+                />
               )
             })}
           </Box>
@@ -241,13 +344,23 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
           {service_items.map((it) => {
             const title = t(it.titleKey)
             return (
-              <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+              <ItemRow
+                key={`${it.to}-${it.titleKey}`}
+                icon={it.icon}
+                title={title}
+                to={it.to}
+              />
             )
           })}
           {adminItems.map((it) => {
             const title = t(it.titleKey)
             return (
-              <ItemRow key={`${it.to}-${it.titleKey}`} icon={it.icon} title={title} to={it.to} />
+              <ItemRow
+                key={`${it.to}-${it.titleKey}`}
+                icon={it.icon}
+                title={title}
+                to={it.to}
+              />
             )
           })}
         </Box>

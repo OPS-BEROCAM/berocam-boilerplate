@@ -21,11 +21,16 @@ export type PromptLookupRequest = {
      * Tipo de bloque (system_core, style, tactical, ...)
      */
     kind?: (string | null);
+    merge_system?: PromptLookupRequest.merge_system;
     merge_style?: PromptLookupRequest.merge_style;
     merge_tactical?: PromptLookupRequest.merge_tactical;
     include_service_catalog?: boolean;
 };
 export namespace PromptLookupRequest {
+    export enum merge_system {
+        OVERRIDE = 'override',
+        CONCAT = 'concat',
+    }
     export enum merge_style {
         OVERRIDE = 'override',
         CONCAT = 'concat',
