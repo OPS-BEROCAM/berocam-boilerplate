@@ -25,7 +25,7 @@ from typing import Any, Dict
 from langchain_core.messages import AIMessage
 
 from app.utils.logger import logger
-from app.graph.make_tools import first_missing_flag_for_intent_object
+from app.graph.make_tools import first_missing_flag_for_intent_object, _extract_metadata
 from app.graph.utils.hints import build_hint_for_intent_and_flag
 
 
@@ -34,7 +34,115 @@ GENERIC_DISALLOWED_MSG = (
 )
 
 
-def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> str:
+
+from typing import Any, Dict, List, Optional, Sequence, Set
+
+
+def _as_list(x: Any) -> List[str]:
+    """
+    Normaliza un valor a lista de strings.
+    - None -> []
+    - "foo" -> ["foo"]
+    - [..], (..), {..} -> lista de strings
+    - cualquier otro tipo -> [str(x)]
+    """
+    if x is None:
+        return []
+    if isinstance(x, str):
+        return [x]
+    if isinstance(x, (list, tuple, set)):
+        return [str(v) for v in x if v]
+    return [str(x)]
+
+
+def order_write_calls_by_final_flags(
+    write_calls: Sequence[Dict[str, Any]],
+    flags: Sequence[str],
+    tools_meta: Dict[str, Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Reordena la lista de write tool_calls según sus `final_flags` y los flags actuales.
+
+    Criterio:
+      - Para cada tool, miramos meta["final_flags"] (normalizado por `_extract_metadata`).
+      - Si ALGUNA de sus final_flags NO está en `flags` => tool "útil" (aún no aplicada).
+      - Si TODAS sus final_flags ya están en `flags` => tool "redundante".
+      - Devuelve primero todas las útiles (en el orden original),
+        y después todas las redundantes (también en su orden original).
+
+    Esto NO decide si el flujo está completo, solo evita repetir pasos ya hechos.
+    """
+    flags_set: Set[str] = set(flags or [])
+
+    useful: List[Dict[str, Any]] = []
+    redundant: List[Dict[str, Any]] = []
+
+    for tc in write_calls:
+        name = tc.get("name")
+        meta = tools_meta.get(name, {}) or {}
+        final_flags = _as_list(meta.get("final_flags"))
+
+        # Sin final_flags declaradas => consideramos la tool como "útil" por defecto
+        if not final_flags:
+            useful.append(tc)
+            continue
+
+        # ¿Al menos una flag que esta tool produciría aún no está activa?
+        if any(ff not in flags_set for ff in final_flags):
+            useful.append(tc)
+        else:
+            redundant.append(tc)
+
+    ordered = useful + redundant
+
+    # Log opcional
+    try:
+        from app.utils.logger import logger
+        logger.info(
+            "order_write_calls_by_final_flags: flags=%s, ordered=%s",
+            list(flags_set),
+            [tc.get("name") for tc in ordered],
+        )
+    except Exception:
+        pass
+
+    return ordered
+
+# TOOLS PRIORITY: elige una sola write_tool en base a final_flags
+def pick_write_call(
+    write_calls: Sequence[Dict[str, Any]],
+    flags: Sequence[str],
+    tools_meta: Dict[str, Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """
+    Selecciona de forma GENÉRICA qué write_tool ejecutar cuando el LLM devuelve
+    varias en el mismo turno.
+
+    - Si solo hay una -> la devuelve tal cual.
+    - Si hay varias:
+        * Se reordenan con `order_write_calls_by_final_flags` (útiles primero).
+        * Devuelve la PRIMERA de la lista reordenada.
+
+    No decide si el flujo está "terminado", solo cuál write ejecutar en este turno.
+    """
+    if not write_calls:
+        return None
+    if len(write_calls) == 1:
+        return write_calls[0]
+
+    ordered = order_write_calls_by_final_flags(write_calls, flags, tools_meta)
+    chosen = ordered[0] if ordered else None
+
+    logger.info(
+        "TOOLS PRIORITY pick_write_call: flags=%s, candidates=%s, chosen=%s",
+        list(flags or []),
+        [tc.get("name") for tc in write_calls],
+        chosen.get("name") if chosen else None,
+    )
+    return chosen
+
+
+def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any], gen_int="", gen_obj="")-> str:
     """
     Devuelve:
       - Un hint específica si en el AIMessage hay un apply_write_tool(tool='get_hint')
@@ -72,8 +180,13 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> st
 
         intent = (args.get("intent") or args.get("INTENT") or "").strip()
         obj = (args.get("object") or args.get("OBJECT") or "").strip()
+
         if not intent or not obj:
-            continue
+            if gen_int and gen_obj:
+                intent = gen_int
+                obj = gen_obj
+            else:
+                continue
 
         intent_object = f"{intent}:{obj}"
         logger.info("HINT: intent:obj: %s",intent_object)
@@ -99,7 +212,7 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any]) -> st
             hint = (
                 f"Indica  al usuario que tienes problemas para atender su solicitud y ofrécele  contactar con una persona. Lanaz help_request_tool "
             )
-
+        logger.info("HINT: LLM MESSAGE: %s",hint)
         return hint
 
     # Si no hemos encontrado ningún get_hint válido → mensaje genérico
@@ -177,6 +290,33 @@ def _log_and_strip_reason_in_call(call: Dict[str, Any], state: Dict[str, Any], k
         )
         call["args"] = args
     return call
+
+
+import re
+
+import re
+from typing import Tuple, Optional
+
+def extract_intent_object(s: str) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Extrae INTENT y OBJECT de un string del tipo:
+    'INTENT=<a> | OBJECT=<b> | REASON=... | STAGE=...'
+
+    Devuelve:
+        (intent, object)
+    o (None, None) si no se encuentran.
+    """
+    pattern = r"INTENT\s*=\s*([^|]+?)\s*\|\s*OBJECT\s*=\s*([^|]+?)\s*(?:\||$)"
+    m = re.search(pattern, s)
+    if not m:
+        return None, None
+
+    intent = m.group(1).strip()
+    obj = m.group(2).strip()
+
+    return intent, obj
+
+
 
 
 # ---------------------------------------------------------------------
@@ -277,7 +417,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         def _process_apply_write_tool(pending, call, state,message) ->Tuple[ Dict[str, Any], Dict[str, Any]| None]:
             if pending.get("stage"):
                 wt_name = pending.get("tool")
-                wt_args = pending.get("args")
+                wt_args = pending.get("args") 
                 reason = pending.get("why")
                 logger.info(f"{log_prefix}:wt from pending:{pending}",extra={"pretty":True})
                 logger.info(f"{log_prefix}:wt from pending:{reason}")
@@ -294,7 +434,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             if pending.get("tool"):
                 if pending.get("tool") == call["args"].get("tool"):
                     logger.info(f"{log_prefix}:wt from pending  2: {reason}")
-                    nd, ask_spec = _get_new_decission(wt_name, wt_args, call, state, id,reason,message)
+                    Wtarg2 = call["args"].get("args")
+                    nd, ask_spec = _get_new_decission(wt_name, Wtarg2, call, state, id,reason,message)
                     return nd, None
                 else:
                     wtarg2 = deepcopy(wt_args)
@@ -304,7 +445,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     if reason:
                         args_payload["why"] = reason
                     if message:
-                        args_payload["message"] = message
+                        args_payload["message"] = f"Solicitar confirmación para continuar con la acción"
                     return {
                         "id": _new_tool_id(),
                         "name": "apply_write_tool",
@@ -314,16 +455,22 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             else:
                 # Creación de PENDING INFO 
+                clean_args = dict(wt_args or {})  
+                clean_args.pop("refs", None)
                 nd, ask_spec = _get_new_decission(wt_name, wt_args,call, state, id,reason,"")
+                
                 if nd["args"]["decision"] in ("confirm", "yes", "no"):
-                    pending_info = set_pending_confirm_delta( wt_name, wt_args,"", ask_spec, reason)
+                    pending_info = set_pending_confirm_delta( wt_name, clean_args,"", ask_spec, reason)
                 else:
-                    pending_info = set_pending_collecting_delta( wt_name, wt_args,"", ask_spec, reason)
+                    pending_info = set_pending_collecting_delta( wt_name, clean_args,"", ask_spec, reason)
                 return nd, pending_info
 
         # -----------------------------------------------------------------
         # MAIN BODY
         # -----------------------------------------------------------------
+        gen_int = ""
+        gen_obj = ""
+        main_flow = ""
         pending_info= None
         msgs: List[BaseMessage] = state.get("messages", [])
         if not msgs or not isinstance(msgs[-1], AIMessage):
@@ -336,6 +483,13 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         allowed_tools, _, _ = get_tools_from_state(state)
         allowed_names: Set[str] = {getattr(t, "name", "") for t in allowed_tools}
         by_name: Dict[str, Any] = {getattr(t, "name", ""): t for t in allowed_tools}
+
+        # Construimos diccionario de metadatos de las tools 
+        
+        tools_meta: Dict[str, Dict[str, Any]] = {}
+        for t in allowed_tools:
+            meta = _extract_metadata(t)
+            tools_meta[meta["name"]] = meta
 
         new_refs = {}
         new_flags = list(state.get("flags", []) or [])
@@ -360,6 +514,89 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         filtered_by_name = [tc for tc in tcalls if (tc.get("name") in allowed_names)]
         filtered_by_name = _prefer_prereq_write(filtered_by_name)
         logger.info("%s: TOOL CALLS reordenadas :%s", log_prefix, filtered_by_name)
+
+        # TOOLS PRIORITY - BEGIN
+        # Normalizamos y priorizamos writes (directas + via apply_write_tool)
+        # usando metadatos (final_flags) y las flags actuales.
+        write_candidates: List[Dict[str, Any]] = []
+        for tc in filtered_by_name:
+            name = tc.get("name")
+            # Caso apply_write_tool: mirar la tool interna
+            if name == "apply_write_tool":
+                args = tc.get("args") or {}
+                inner_name = (args.get("tool") or "").strip()
+                if inner_name and inner_name in allowed_names and is_write_tool(by_name.get(inner_name)):
+                    write_candidates.append({"orig": tc, "wt_name": inner_name})
+                elif inner_name and inner_name not in allowed_names and is_write_tool(by_name.get(inner_name)):
+                    gen_int, gen_obj = extract_intent_object(call["args"].get("why") or [])
+                    logger.info(f"{log_prefix}: CONFIRM TOOL con tool no permitida: {call['args'].get('tool')}")
+                
+                    
+
+            else:
+                # Caso write directa (tool_select_*, tool_create_*, etc.)
+                if name in allowed_names and is_write_tool(by_name.get(name)):
+                    write_candidates.append({"orig": tc, "wt_name": name})
+
+        if len(write_candidates) > 1:
+            # Construimos llamadas sintéticas para alimentar pick_write_call
+            synthetic_calls: List[Dict[str, Any]] = [
+                {"name": c["wt_name"], "args": (c["orig"].get("args") or {})}
+                for c in write_candidates
+            ]
+            best = pick_write_call(
+                write_calls=synthetic_calls,
+                flags=new_flags,
+                tools_meta=tools_meta,
+            )
+            if best is not None:
+                best_wt_name = best.get("name")
+                # Buscar el candidate cuyo wt_name coincide
+                best_candidate = next(
+                    (c for c in write_candidates if c["wt_name"] == best_wt_name),
+                    None,
+                )
+                if best_candidate is not None:
+                    keep_call = best_candidate["orig"]
+                    logger.info(
+                        "%s [TOOLS PRIORITY] múltiples writes %s, se prioriza %s",
+                        log_prefix,
+                        [c["wt_name"] for c in write_candidates],
+                        best_wt_name,
+                    )
+                    new_filtered: List[Dict[str, Any]] = []
+                    for tc in filtered_by_name:
+                        if tc is keep_call:
+                            new_filtered.append(tc)
+                        elif any(c["orig"] is tc for c in write_candidates):
+                            # Este tc era una write candidata y NO es la elegida → la ignoramos
+                            if tc.get("name") == "apply_write_tool":
+                                a = tc.get("args") or {}
+                                ignored_name = (a.get("tool") or tc.get("name"))
+                                ignored_args = a.get("args") or {}
+                            else:
+                                ignored_name = tc.get("name")
+                                ignored_args = tc.get("args") or {}
+                            ignored_writes.append(
+                                {"tool": ignored_name, "args": canon(ignored_args)}
+                            )
+                            logger.info(
+                                "%s [TOOLS PRIORITY] WRITE ignorada por política 1-por-turno: %s",
+                                log_prefix,
+                                ignored_name,
+                            )
+                        else:
+                            # No es write candidata: se mantiene tal cual
+                            new_filtered.append(tc)
+                    filtered_by_name = new_filtered
+        # TOOLS PRIORITY - END
+
+
+        allowed_tools, _, _ = get_tools_from_state(state)
+        allowed_names = {getattr(t, "name", "") for t in allowed_tools}
+        by_name = {getattr(t, "name", ""): t for t in allowed_tools}
+
+        
 
         if not filtered_by_name:
             # Solo añadimos mensaje si hay texto humano útil
@@ -406,14 +643,23 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             if not is_write_tool(tool):
                 if name == "apply_write_tool":
+                    
+
                     if call["args"].get("tool") in allowed_names:
                         result,pending_info = _process_apply_write_tool(pending, call, state, message)
                         logger.info(f"{log_prefix}: Processed CONFIRM TOOL result:{result} pending_info:{pending_info}",extra={"pretty":True})
+                    
                         if result:
-                            write_seen = True
-                            gated.append(result)
-                            gated_count += 1
+                            if call["args"].get("tool") =="get_hint":
+                                main_flow= (call["args"].get("args")).get("intent") & ":" (call["args"].get("args")).get("object")
+                            else:
+                                write_seen = True
+                                gated.append(result)
+                                gated_count += 1
+
                     else:
+                        # Forzamos llamada a get_hint 
+                        gen_int, gen_obj = extract_intent_object(call["args"].get("why") or [])
                         logger.info(f"{log_prefix}: CONFIRM TOOL con tool no permitida: {call['args'].get('tool')}")
                 else:
                     if pending.get("stage"):
@@ -488,8 +734,12 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         )
         new_refs["runtime_message"] = (
             "" if gated_count > 0
-            else build_hint_or_disallowed_message(ai, state)
+            else build_hint_or_disallowed_message(ai, state,gen_int,gen_obj)
         )
+        if main_flow:
+            logger.info("%s:MAIN_FLOW:%s,%s",log_prefix,main_flow,(state.get("refs") or {}).get("main_flow") or "")
+            new_refs["main_flow"] = main_flow
+            new_refs["runtime_message"]= main_flow
 
         delta: Dict[str, Any] = {"messages": [SystemMessage(
             content="__CLEAN_AND_ADD__",

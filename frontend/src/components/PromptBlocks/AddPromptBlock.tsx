@@ -79,6 +79,7 @@ type FormValues = {
   kind: string
   agent: string
   pattern: string
+  procedimiento: string
   version_name?: string | null
   version_comment?: string | null
   content: string
@@ -113,6 +114,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
       kind: "",
       agent: "",
       pattern: "",
+      procedimiento: "base",
       version_name: "",
       version_comment: "",
       content: "",
@@ -128,6 +130,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
 
   const selectedPattern = watch("pattern")
   const selectedAgent = watch("agent")
+  const procedimientoValue = watch("procedimiento")
 
   const patrones = patternConfig?.patrones ?? []
   const agentesForPattern =
@@ -149,6 +152,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
     t(`pattern.values.${p}`, { defaultValue: p }) ?? p
   const tAgent = (a: string) => t(`agents.${a}`, { defaultValue: a }) ?? a
   const tKind = (k: string) => t(`kind.${k}`, { defaultValue: k }) ?? k
+  const tProcedimientoLabel = t("promptBlocks.procedimiento", "Procedimiento")
 
   // Cuando cambia pattern → reset agent y kind
   useEffect(() => {
@@ -160,6 +164,13 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
   useEffect(() => {
     setValue("kind", "")
   }, [selectedAgent, setValue])
+
+  // Al abrir el modal, si no hay valor, pre-cargar procedimiento como "base"
+  useEffect(() => {
+    if (isOpen && !(procedimientoValue ?? "").trim()) {
+      setValue("procedimiento", "base")
+    }
+  }, [isOpen, procedimientoValue, setValue])
 
   const mutation = useMutation({
     mutationFn: (payload: PromptBlockCreate) => {
@@ -179,7 +190,15 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
       showSuccessToast(t("Bloque creado correctamente."))
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
-      reset()
+      reset({
+        kind: "",
+        agent: "",
+        pattern: "",
+        procedimiento: "base",
+        version_name: "",
+        version_comment: "",
+        content: "",
+      })
       setIsApproved(false)
       setIsOpen(false)
     },
@@ -192,6 +211,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
     const rawKind = (data.kind ?? "").trim()
     const agent = (data.agent ?? "").trim()
     const pattern = (data.pattern ?? "").trim()
+    const procedimiento = (data.procedimiento ?? "").trim()
     const version_name = (data.version_name ?? "").toString().trim()
     const version_comment = (data.version_comment ?? "").toString().trim()
 
@@ -202,6 +222,11 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
 
     if (!agent) {
       showErrorToast(t("El agente es obligatorio."))
+      return
+    }
+
+    if (!procedimiento) {
+      showErrorToast(tProcedimientoLabel + " " + t("es obligatorio", "es obligatorio."))
       return
     }
 
@@ -216,6 +241,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
               kind, // kind
               agent, // agent
               pattern, // pattern
+              procedimiento, // procedimiento
               null, // locale (no usamos)
               null, // isActive
               null, // isApproved
@@ -227,6 +253,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
               kind, // kind
               agent, // agent
               pattern, // pattern
+              procedimiento, // procedimiento
               null, // locale (no usamos)
               null, // isActive
               null, // isApproved
@@ -238,7 +265,13 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
         const pbKind = (pb as any).kind
         const pbAgent = (pb as any).agent ?? ""
         const pbPattern = (pb as any).pattern ?? "default"
-        return pbKind === kind && pbAgent === agent && pbPattern === pattern
+        const pbProc = (pb as any).procedimiento ?? "base"
+        return (
+          pbKind === kind &&
+          pbAgent === agent &&
+          pbPattern === pattern &&
+          pbProc === (procedimiento || "base")
+        )
       })
 
       if (alreadyExists) {
@@ -265,6 +298,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
       version_comment: version_comment || null,
       content: data.content,
       is_approved: isApproved,
+      procedimiento: procedimiento || "base",
       // La activación se hace fuera (activar aprobados / versiones)
       is_active: false,
     } as PromptBlockCreate
@@ -274,7 +308,8 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
 
   const contentLen = (watch("content") ?? "").length
 
-  const isSelectsDisabled = isConfigLoading || isConfigError
+  // Solo bloqueamos mientras carga; si hay error dejamos seleccionar manualmente
+  const isSelectsDisabled = isConfigLoading
 
   return (
     <DialogRoot
@@ -434,6 +469,35 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
                       </option>
                     ))}
                   </Box>
+                </Field>
+
+                {/* PROCEDIMIENTO (campo libre) */}
+                <Field
+                  required
+                  invalid={!!errors.procedimiento}
+                  errorText={errors.procedimiento?.toString()}
+                  label={t("promptBlocks.procedimiento", "Procedimiento")}
+                  style={{ flex: "1 1 260px" }}
+                >
+                  <Input
+                    size="sm"
+                    placeholder={t(
+                      "promptBlocks.procedimientoPlaceholder",
+                      "Procedimiento...",
+                    )}
+                    {...register("procedimiento", {
+                      required: t(
+                        "promptBlocks.procedimiento",
+                        "Procedimiento",
+                      ),
+                      validate: (v) =>
+                        (v?.trim()?.length ?? 0) > 0 ||
+                        t(
+                          "promptBlocks.procedimiento",
+                          "Procedimiento",
+                        ),
+                    })}
+                  />
                 </Field>
               </Flex>
 

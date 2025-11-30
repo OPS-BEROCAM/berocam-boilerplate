@@ -72,7 +72,7 @@ class SettingsFromDB:
                 )
 
             cache[dominio] = empresa_id
-            logger.info(
+            logger.debug(
                 "SettingsFromDB: cacheada empresa dominio='%s' con id=%s",
                 dominio,
                 empresa_id,
@@ -129,7 +129,7 @@ class SettingsFromDB:
                 raise RuntimeError(f"No se encontró el rol '{slug}' en BBDD")
 
             cache[slug] = role_id
-            logger.info(
+            logger.debug(
                 "SettingsFromDB: cacheado rol slug='%s' con id=%s",
                 slug,
                 role_id,

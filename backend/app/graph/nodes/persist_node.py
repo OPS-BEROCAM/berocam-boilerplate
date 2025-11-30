@@ -1,9 +1,9 @@
-from app.graph.state.state_io import to_snapshot_dict
 from app.crud.session_state import crud_session_state
 from app.schemas.session_state import SessionStateCreate
 from app.graph.state.state_types import LGState
 from app.graph.state.state_io import pack_persistent_state
-from app.graph.utils.logger import log_messages_types   
+from app.graph.utils.messages import clean_messages_for_persist
+
 import logging, json
 from app.utils.logger import logger
 log_prefix = "PERSIST:"
@@ -18,6 +18,8 @@ def persist_node_factory():
        
         db = total_state["runnable"]["db"]               # Session del request
         state = pack_persistent_state(total_state)
+        msgs = state.get("messages") or []
+        state["messages"] = clean_messages_for_persist(msgs)
         snap = to_snapshot_dict(
         messages=state["messages"],
         memory =state.get("memory") or {}, 

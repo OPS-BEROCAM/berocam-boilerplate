@@ -19,9 +19,9 @@ def canon(x: Any) -> Any:
     """Normaliza a JSON-safe (datetime→ISO, UUID→str, sets→listas, pydantic→dict...)."""
     return jsonable_encoder(x)
 
-def normalize_ask_spec_value(v: Any) -> Optional[List[str]]:
+def normalize_ask_spec_value(v: Any) -> Optional[str]:
     """
-    Normaliza ask_spec a List[str] o None.
+    Normaliza ask_spec a str o None.
 
     Admite:
       - None
@@ -32,19 +32,11 @@ def normalize_ask_spec_value(v: Any) -> Optional[List[str]]:
         return None
 
     if isinstance(v, str):
-        # Permitimos multilínea separada por saltos de línea
-        parts = [p.strip() for p in v.split("\n") if p.strip()]
-        return parts or None
+        return v
 
     if isinstance(v, list):
-        out: List[str] = []
-        for item in v:
-            if item is None:
-                continue
-            s = str(item).strip()
-            if s:
-                out.append(s)
-        return out or None
+        lines = "\n".join(str(x) for x in v)
+        return lines or None
 
     return None
 
@@ -80,9 +72,9 @@ class ApplyWriteToolArgs(BaseModel):
     tool: Optional[str] = Field(None, description="Nombre de la tool gestionada")
     message: Optional[str] = Field(None, description="Mensaje aclaratorio para el usuario, que emitirá el agente auxiliar.")
     args: Optional[Dict[str, Any]] = Field(None, description="Argumentos actualizados para la tool")
-    ask_spec: Optional[List[str]] = Field(
+    ask_spec: Optional[str] = Field(
         default=None,
-        description="Lista de strings 'campo=... | label=... | instrucciones=...'"
+        description="String con los errores  'campo=... | label=... | instrucciones=...'\n"
     )
     model_config = ConfigDict(
         extra="allow",

@@ -72,6 +72,11 @@ class PromptBlockBase(BaseModel):
         max_length=80,
         description="Identificador del grafo/langraph asociado (patrón de agentes)",
     )
+    procedimiento: str = Field(
+        "default",
+        max_length=80,
+        description="Procedimiento/flujo dentro del patrón",
+    )
     locale: Optional[str] = Field(
         None,
         max_length=16,
@@ -141,6 +146,16 @@ class PromptBlockBase(BaseModel):
             raise ValueError("pattern no puede estar vacío")
         return v
 
+    @field_validator("procedimiento")
+    @classmethod
+    def normalize_procedimiento(cls, v: str) -> str:
+        if v is None:
+            return "default"
+        v = v.strip()
+        if not v:
+            return "default"
+        return v
+
     @field_validator("content")
     @classmethod
     def must_not_be_empty(cls, v: str) -> str:
@@ -185,6 +200,11 @@ class PromptBlockUpdate(BaseModel):
         max_length=80,
         description="Identificador de grafo/langraph asociado",
     )
+    procedimiento: Optional[str] = Field(
+        None,
+        max_length=80,
+        description="Procedimiento/flujo dentro del patrón",
+    )
 
     @field_validator("locale")
     @classmethod
@@ -213,6 +233,16 @@ class PromptBlockUpdate(BaseModel):
             raise ValueError("pattern no puede estar vacío si se incluye en el update")
         return v
 
+    @field_validator("procedimiento")
+    @classmethod
+    def normalize_procedimiento(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return "default"
+        return v
+
 
 class PromptBlockOut(PromptBlockBase):
     """
@@ -239,6 +269,10 @@ class PromptBlockQuery(BaseModel):
         None,
         max_length=40,
         description="Agente (orchestrator, knowledge, tools, ...)",
+    )
+    procedimiento: Optional[str] = Field(
+        None,
+        description="Procedimiento/flujo dentro del patrón",
     )
     locale: Optional[str] = None
     is_active: Optional[bool] = None
@@ -274,6 +308,14 @@ class PromptBlockQuery(BaseModel):
         v = v.strip()
         return v or None
 
+    @field_validator("procedimiento")
+    @classmethod
+    def normalize_procedimiento(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
 
 class PromptLookupRequest(BaseModel):
     """
@@ -293,6 +335,10 @@ class PromptLookupRequest(BaseModel):
     kind: Optional[str] = Field(
         None,
         description="Tipo de bloque (system_core, style, tactical, ...)",
+    )
+    procedimiento: Optional[str] = Field(
+        None,
+        description="Procedimiento/flujo dentro del patrón",
     )
     
     merge_system: MergeMode ="concat"

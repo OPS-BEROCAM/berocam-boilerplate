@@ -174,11 +174,11 @@ def run_turn(
     # === Flags derivados usando .get() seguro ===
     addr_ctx = refs_n.get("address_ctx") or {}
     dirs = len(addr_ctx.get("address_list") or [])
-    val = ctf._validate_principal()
-    if  val.get("needs_update"):
-        principal_validation = f.PRINCIPAL_NOT_VALIDATED
-    else:
-        principal_validation =f.PRINCIPAL_VALIDATED
+    #val = ctf._validate_principal()
+    #if  val.get("needs_update"):
+    #    principal_validation = f.PRINCIPAL_NOT_VALIDATED
+    #else:
+    #    principal_validation =f.PRINCIPAL_VALIDATED
 
      
     user_ctx_safe = refs_n.get("user_ctx") or {}
@@ -188,8 +188,8 @@ def run_turn(
     user_flag = f.USR_HAS_DATA_CONTACT if (nombre_ok and apellido_ok) else f.USR_WITHOUT_DATA_CONTACT
     address_flag = f.ADDR_HAS_ANY if (dirs > 0) else f.ADDR_NOT_ANY
     derived = [user_flag, address_flag] 
-    if principal_validation:
-        derived.append(principal_validation)
+    #if principal_validation:
+    #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)
     flags = merge_flags(flags, derived, flags_updates)
 

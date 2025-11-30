@@ -57,7 +57,7 @@ class PendingInfo(TypedDict, total=False):
 
     # === DATOS RELACIONADOS CON CAMPOS PENDIENTES ===
 
-    ask_spec: List[str]
+    ask_spec: str
     """
     Lista de nombres de campos y preguntas a realizar al usuaruio en formato: 
     Por ejemplo: ["direccion_id", "fecha_inicio"].
@@ -127,9 +127,28 @@ def clear_pending_info_delta() -> Dict[str, Any]:
 
 from fastapi.encoders import jsonable_encoder
 
+def _strip_refs(obj: Any) -> Any:
+    """
+    Elimina cualquier clave 'refs' de un objeto ya json-safe, recursivamente.
+    """
+    if isinstance(obj, dict):
+        # Quitamos 'refs' y aplicamos recursión al resto
+        return {
+            k: _strip_refs(v)
+            for k, v in obj.items()
+            if k != "refs"
+        }
+    if isinstance(obj, list):
+        return [_strip_refs(v) for v in obj]
+    if isinstance(obj, tuple):
+        return tuple(_strip_refs(v) for v in obj)
+    # Otros tipos (str, int, float, None...) se devuelven tal cual
+    return obj
+
 def canon(x: Any) -> Any:
     """Normaliza a JSON-safe (datetime→ISO, UUID→str, sets→listas, pydantic→dict...)."""
-    return jsonable_encoder(x)  
+    endoded = jsonable_encoder(x)  
+    return _strip_refs(endoded)
 
 # ============================================================
 #  Update helpers (no mutan el state)
@@ -151,16 +170,7 @@ def update_pending_info_delta(
         else:
             current["args"] = canon(raw_args)  # JSON-safe + copia profunda
 
-    # Manejo especial de ask_spec (lista)
-    if "ask_spec" in patch:
-        raw_ask = patch.pop("ask_spec")
-        if raw_ask is None:
-            current["ask_spec"] = None
-        else:
-            # Copia de la lista para evitar aliasing
-            current["ask_spec"] = list(raw_ask)
-
-    # Patch superficial para el resto
+    
     current.update(patch)
 
     current["ts"] = datetime.now(timezone.utc).isoformat()

@@ -154,3 +154,25 @@ class HybridCacheService:
         )
         self.set(db, key, cache_value, ttl)
         return result
+
+    def clear_like(self, db: Session, pattern: str):
+            """
+            Elimina todas las entradas de caché (memoria + base de datos)
+            cuya key coincida con un patrón LIKE SQL.
+
+            Ejemplo:
+                clear_like(db, "prompt_blocks:%")
+
+            Args:
+                db (Session): Sesión SQLAlchemy.
+                pattern (str): Patrón SQL LIKE (por ejemplo 'prompt_blocks:%').
+            """
+            # 1. Borrar en memoria todas las claves coincidentes
+            keys_to_delete = [k for k in self.memory_cache if k.startswith(pattern.rstrip('%'))]
+            for k in keys_to_delete:
+                del self.memory_cache[k]
+
+            # 2. Borrar en base de datos (más preciso; usa LIKE real)
+            db.query(CacheStore).filter(CacheStore.key.like(pattern)).delete(synchronize_session=False)
+            
+            db.commit()

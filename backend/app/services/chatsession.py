@@ -104,7 +104,7 @@ def listar_sesiones_unificadas_srv(
             "  OR LOWER(ISNULL(u.email, '')) LIKE LOWER(:uq_like)"
            ")"
         )
-        print (f"user_q filter applied: {user_q} -> {uq_like}")
+        
         params["uq_like"] = uq_like
 
     if from_date:

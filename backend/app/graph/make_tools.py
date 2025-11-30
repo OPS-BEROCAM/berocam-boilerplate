@@ -88,11 +88,15 @@ def _extract_metadata(tool: Any) -> Dict[str, Any]:
     raw = getattr(tool, "metadata", {}) or {}
     meta: Dict[str, Any] = dict(raw)  # copia superficial
 
+    # -------------------------
     # Normaliza tags
+    # -------------------------
     tags = meta.get("tags", []) or []
-    meta["tags"] = [str(t) for t in (tags if isinstance(tags, (list, tuple)) else [tags])]
+    meta["tags"] = [str(t) for t in (tags if isinstance(tags, (list, tuple, set)) else [tags])]
 
-    # Normaliza allow/forbid/policies (acepta 'policy' por compatibilidad)
+    # -------------------------
+    # Normaliza allow/forbid/policies (en DNF)
+    # -------------------------
     allow = meta.get("allow", [])
     forbid = meta.get("forbid", [])
     policies = meta.get("policies", meta.get("policy", []))
@@ -101,26 +105,50 @@ def _extract_metadata(tool: Any) -> Dict[str, Any]:
     meta["forbid"] = _to_dnf(forbid)
     meta["policies"] = _to_dnf(policies)
 
-    # Normaliza confirmation  
+    # -------------------------
+    # Normaliza confirmation
+    # -------------------------
     meta["confirmation"] = meta.get("confirmation", "Runtime")
 
+    # -------------------------
     # Nivel / prioridad si existen
+    # -------------------------
     if "level" in meta:
         try:
             meta["level"] = int(meta["level"])
         except Exception:
             pass
+
     if "priority" in meta:
         try:
             meta["priority"] = int(meta["priority"])
         except Exception:
             pass
 
+    # -------------------------
     # Nombre lógico garantizado
+    # -------------------------
     if "name" not in meta or not meta["name"]:
         meta["name"] = _tool_name(tool)
 
+    # -------------------------------------------------------
+    # NUEVO: Normalización genérica de final_flags
+    # -------------------------------------------------------
+    final_flags = meta.get("final_flags", [])
+
+    if isinstance(final_flags, (list, tuple, set)):
+        meta["final_flags"] = [str(f) for f in final_flags]
+    elif isinstance(final_flags, str):
+        meta["final_flags"] = [final_flags]
+    else:
+        # No reconocido → lo tratamos como "sin flags finales"
+        meta["final_flags"] = []
+
+    # Puedes imprimirlo si quieres depurar:
+    # logger.debug("TOOL META NORMALIZADA: %s", meta, extra={"pretty": True})
+
     return meta
+
 
 
 # ============================================================

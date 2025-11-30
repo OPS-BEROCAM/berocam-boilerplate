@@ -40,7 +40,7 @@ class SessionStateCRUD:
     @staticmethod
     def _to_state_json(state_dict: Dict[str, Any]) -> str:
         """dict -> JSON (str). Normaliza tipos no-JSON (UUID, datetime, etc.)."""
-        logger.info("Serializing state dict to JSON,%s", state_dict)
+        logger.debug("Serializing state dict to JSON,%s", state_dict)
         safe = jsonable_encoder(state_dict)
         # separators para JSON más compacto; ensure_ascii=False para UTF-8 limpio
         return orjson.dumps(safe).decode("utf-8")   

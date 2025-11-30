@@ -104,77 +104,94 @@ def _is_clean_and_add_signal(msg: BaseMessage) -> bool:
 def strip_on_signal_and_add(
     old: Optional[List[BaseMessage]],
     new: Optional[Iterable[BaseMessage]],
+    *,
+    drop_empty_ai: bool = True,
 ) -> List[BaseMessage]:
     """
     Reducer gobernado por dos señales:
 
+    Parámetro:
+        drop_empty_ai (bool): si True (por defecto), elimina AIMessage
+        que queden sin texto tras limpiar tool_calls.
+
     1) strip_now:
-       - Siempre concatena old + new.
+       - Concatena old+new.
        - Si en 'new' hay SystemMessage con additional_kwargs[strip_now]=True:
-           · Limpia TODO el acumulado (old+new):
-             - elimina ToolMessage,
-             - limpia AIMessage (quita tool_calls; si sin texto → content=""),
-             - elimina la propia señal.
-       - Uso típico: fin de turno de tools o cuando se han propuesto tools
-         que no se van a ejecutar y se quiere dejar el histórico LIMPIO
-         antes de la siguiente llamada al LLM.
+           · Limpia TODO prev+batch:
+               - elimina ToolMessage,
+               - limpia AIMessage (quita tool_calls; si vacío y drop_empty_ai=True → descartar),
+               - elimina la propia señal.
 
     2) clean_and_add:
-       - Si en 'new' hay SystemMessage con additional_kwargs[clean_and_add]=True
-         y NO hay strip_now:
-           · Limpia SOLO el histórico previo (old):
-             - elimina ToolMessage,
-             - limpia AIMessage (quita tool_calls),
-           · Añade el batch casi tal cual, sin la propia señal.
-       - Uso típico: “resetear” el histórico anterior y a continuación
-         introducir un nuevo bloque de mensajes que ya vienen saneados.
+       - Limpia SOLO old:
+           - elimina ToolMessage,
+           - limpia AIMessage (si vacío y drop_empty_ai=True → descartar)
+       - Añade batch tal cual, excepto la señal.
 
-    Si no hay ninguna señal, actúa como append puro (old + new).
+    3) Sin señales → append normal.
     """
+
     prev = list(old or [])
     batch = list(new or [])
 
-    # 1) Señal clásica: strip_now -> limpia TODO prev+batch (comportamiento anterior)
+    # Utilidad interna para decidir si un AIMessage se queda fuera
+    def _maybe_add_ai(clean_ai_msg: AIMessage, out_list: List[BaseMessage]):
+        if not drop_empty_ai:
+            out_list.append(clean_ai_msg)
+            return
+        text = getattr(clean_ai_msg, "content", "")
+        if isinstance(text, str) and not text.strip():
+            return  # lo descartamos
+        out_list.append(clean_ai_msg)
+
+    # ===========================================
+    # 1) strip_now → limpiar TODO prev + batch
+    # ===========================================
     if any(_is_strip_signal(m) for m in batch):
         out = prev + batch
         cleaned: List[BaseMessage] = []
+
         for m in out:
-            # quitar la propia señal
             if _is_strip_signal(m):
                 continue
-            # eliminar ToolMessage
             if isinstance(m, ToolMessage):
                 continue
-            # limpiar AI con tool_calls (o sin ellos) para homogeneizar
             if isinstance(m, AIMessage):
-                cleaned.append(_clean_ai(m))
+                ai_clean = _clean_ai(m)
+                _maybe_add_ai(ai_clean, cleaned)
                 continue
-            # resto pasa tal cual (Human/System)
             cleaned.append(m)
+
         return cleaned
 
-    # 2) Nuevo modo: clean_and_add -> limpia SOLO prev y luego añade batch saneado
+    # ===========================================
+    # 2) clean_and_add → limpiar solo prev
+    # ===========================================
     if any(_is_clean_and_add_signal(m) for m in batch):
-        # limpiar SOLO el histórico previo
         cleaned_prev: List[BaseMessage] = []
+
+        # limpiar SOLO el histórico previo
         for m in prev:
             if isinstance(m, ToolMessage):
                 continue
             if isinstance(m, AIMessage):
-                cleaned_prev.append(_clean_ai(m))
+                ai_clean = _clean_ai(m)
+                _maybe_add_ai(ai_clean, cleaned_prev)
                 continue
             cleaned_prev.append(m)
 
-        # el batch se añade casi tal cual, quitando la propia señal
+        # batch sin la señal
         cleaned_batch: List[BaseMessage] = []
         for m in batch:
             if _is_clean_and_add_signal(m):
-                continue  # no persistimos la señal
+                continue
             cleaned_batch.append(m)
 
         return cleaned_prev + cleaned_batch
 
-    # 3) Sin ninguna señal -> append normal
+    # ===========================================
+    # 3) Sin señales → append normal
+    # ===========================================
     return prev + batch
 
 

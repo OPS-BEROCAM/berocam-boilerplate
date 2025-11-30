@@ -44,6 +44,7 @@ type PBFilters = {
   kind?: string
   agent?: string
   pattern?: string
+  procedimiento?: string
   onlyApproved?: boolean
   onlyActive?: boolean
 }
@@ -71,6 +72,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
     kind: "",
     agent: "",
     pattern: "",
+    procedimiento: "",
     onlyApproved: false,
     onlyActive: true,
   })
@@ -78,10 +80,12 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
   const kindFilter = normStr(filters.kind)
   const agentFilter = normStr(filters.agent)
   const patternFilter = normStr(filters.pattern)
+  const procedimientoFilter = normStr(filters.procedimiento)
   // Usa null para no forzar el default "default" del backend
   const kindParam = kindFilter || null
   const agentParam = agentFilter || null
   const patternParam = patternFilter || null
+  const procedimientoParam = procedimientoFilter || null
   // Para empresa settings podemos forzar empresaId; en nestor ignoramos
   const empresaIdForScope = scope === "nestor" ? null : empresaId ?? undefined
   const isApprovedFilter = filters.onlyApproved ? true : undefined
@@ -158,6 +162,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         kind: kindFilter ?? "",
         agent: agentFilter ?? "",
         pattern: patternFilter ?? "",
+        procedimiento: procedimientoFilter ?? "",
         onlyApproved: !!filters.onlyApproved,
         onlyActive: !!filters.onlyActive,
         empresaId: empresaIdForScope ?? "auto",
@@ -170,6 +175,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
           kindParam,
           agentParam,
           patternParam,
+          procedimientoParam,
           undefined,
           isActiveFilter ?? null,
           isApprovedFilter ?? null,
@@ -183,6 +189,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         kindParam,
         agentParam,
         patternParam, // null = no filtro por pattern
+        procedimientoParam,
         null,
         isActiveFilter ?? null,
         isApprovedFilter ?? null,
@@ -201,21 +208,20 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
     queryKey: [
       scope === "nestor" ? "promptBlocksNestor" : "promptBlocks",
       "pendingApproved",
-      agentFilter ?? "",
-      kindFilter ?? "",
-      patternFilter ?? "",
       empresaIdForScope ?? "auto",
     ],
     enabled: canUseNestor,
     queryFn: async () => {
+      // Activación debe ignorar los filtros: traemos todas las aprobadas y no activas
       if (scope === "nestor") {
         return PromptBlocksService.promptBlocksListNestorPromptBlocks(
-          kindParam,
-          agentParam,
-          patternParam,
-          undefined,
-          false,
-          true,
+          null, // kind
+          null, // agent
+          null, // pattern
+          null, // procedimiento
+          undefined, // locale
+          false, // is_active
+          true, // is_approved
           200,
           0,
         )
@@ -223,12 +229,13 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
 
       return PromptBlocksService.promptBlocksListPromptBlocks(
         empresaIdForScope ?? undefined,
-        kindParam,
-        agentParam,
-        patternParam,
-        null,
-        false,
-        true,
+        null, // kind
+        null, // agent
+        null, // pattern
+        null, // procedimiento
+        null, // locale
+        false, // is_active
+        true, // is_approved
         200,
         0,
       )
@@ -240,16 +247,18 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
       if (!canUseNestor) return []
       if (scope === "nestor") {
         return PromptBlocksService.promptBlocksActivateApprovedPromptVersionsNestor(
-          agentParam,
-          patternParam, // null → activa sin forzar pattern "default"
+          null, // agent (ignora filtros)
+          null, // pattern
+          null, // procedimiento
           null,
         )
       }
 
       return PromptBlocksService.promptBlocksActivateApprovedPromptVersions(
         empresaIdForScope ?? undefined,
-        agentParam,
-        patternParam, // null → back decide default
+        null, // agent
+        null, // pattern
+        null, // procedimiento
         null,
       )
     },
@@ -424,6 +433,32 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                 </select>
               </Box>
 
+              {/* PROCEDIMIENTO */}
+              <Box minW={{ base: "100%", md: "220px" }}>
+                <Text
+                  mb={1}
+                  fontSize="sm"
+                  fontWeight="semibold"
+                  color="gray.700"
+                >
+                  {t("promptBlocks.procedimiento", "Procedimiento")}
+                </Text>
+                <input
+                  value={filters.procedimiento ?? ""}
+                  onChange={(e) =>
+                    setFilters((prev) => ({ ...prev, procedimiento: e.target.value }))
+                  }
+                  placeholder={t("promptBlocks.procedimientoPlaceholder", "Procedimiento…")}
+                  style={{
+                    width: "100%",
+                    padding: "6px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--chakra-colors-gray-200)",
+                    fontSize: "0.875rem",
+                  }}
+                />
+              </Box>
+
               <HStack>
                 <Checkbox
                   checked={!!filters.onlyApproved}
@@ -528,12 +563,13 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                 >
                   <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                     <Table.Row>
-                      <Table.ColumnHeader>
-                        {t("promptBlocks.pattern.short", "Patrón")}
-                      </Table.ColumnHeader>
-                      <Table.ColumnHeader>{t("Agente")}</Table.ColumnHeader>
-                      <Table.ColumnHeader>{t("Tipo")}</Table.ColumnHeader>
-                      <Table.ColumnHeader>{t("Versión")}</Table.ColumnHeader>
+                  <Table.ColumnHeader>
+                    {t("promptBlocks.pattern.short", "Patrón")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader>{t("Agente")}</Table.ColumnHeader>
+                  <Table.ColumnHeader>{t("Tipo")}</Table.ColumnHeader>
+                  <Table.ColumnHeader>{t("promptBlocks.procedimiento", "Procedimiento")}</Table.ColumnHeader>
+                  <Table.ColumnHeader>{t("Versión")}</Table.ColumnHeader>
                       <Table.ColumnHeader>
                         {t("Nombre versión")}
                       </Table.ColumnHeader>
@@ -557,6 +593,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                         </Table.Cell>
                         <Table.Cell>{tAgent(item.agent)}</Table.Cell>
                         <Table.Cell>{tKind(item.kind)}</Table.Cell>
+                        <Table.Cell>{item.procedimiento ?? "—"}</Table.Cell>
                         <Table.Cell>{item.version ?? "—"}</Table.Cell>
                         <Table.Cell>{item.version_name ?? "—"}</Table.Cell>
                         <Table.Cell>

@@ -10,7 +10,7 @@ from sqlalchemy import select, and_
 
 from app.models import PromptBlock  # ORM
 from app.schemas import PromptLookupRequest, MergeMode
-
+from app.core.enums.prompt_patterns import BloqueEnum
 
 # ----- Utilidades de locale -----
 
@@ -50,13 +50,13 @@ def _get_active_block(
     locale: Optional[str],
     pattern: str,
     agent: Optional[str],
+    procedimiento: Optional[str],
 ) -> Optional[PromptBlock]:
     """
     Devuelve el bloque ACTIVO que mejor encaja por (empresa_id, kind, locale),
     con prioridad de locale según _locale_candidates.
     """
     
-
     for cand_locale in _locale_candidates(locale):
         stmt = (
             select(PromptBlock)
@@ -66,6 +66,7 @@ def _get_active_block(
                     (PromptBlock.empresa_id.is_(empresa_id) if empresa_id is None else PromptBlock.empresa_id == empresa_id),
                     PromptBlock.kind == kind,
                     PromptBlock.pattern == pattern,
+                    PromptBlock.procedimiento == (procedimiento or "base"),
                     (PromptBlock.agent.is_(agent) if agent is None else PromptBlock.agent == agent),
                     (PromptBlock.locale.is_(cand_locale) if cand_locale is None else PromptBlock.locale == cand_locale),
                     PromptBlock.is_active == True,
@@ -135,24 +136,6 @@ def _try_json_merge(base_text: Optional[str], company_text: Optional[str]) -> Op
     return json.dumps(comp_val, ensure_ascii=False, indent=2)
 
 
-# ----- Política por kind -----
-
-K_STYLE = "style"
-K_TACTICAL = "tactical"
-K_SYSTEM_CORE = "system_core"
-K_SERVICE_CATALOG = "service_catalog"
-K_TOOLS_CATALOG = "tools_catalog"
-K_SYSTEM_EXTRA = "system_extra"
-
-DEFAULT_KINDS: Tuple[str, ...] = (
-    K_SYSTEM_CORE,
-    K_STYLE,
-    K_TACTICAL,
-    K_TOOLS_CATALOG,   # suele ser necesario para tools
-    K_SYSTEM_EXTRA,    # opcional si lo usas
-    # service_catalog se controla con flag
-)
-
 
 def _resolve_kind(
     *,
@@ -169,35 +152,20 @@ def _resolve_kind(
     base_txt = base.content if base else None
     comp_txt = company.content if company else None
 
-    if kind == K_STYLE:
+    if kind == BloqueEnum.STYLE:
         if merge_style == "concat":
             return _merge_concat(base_txt, comp_txt)
         return comp_txt or base_txt
 
-    if kind == K_TACTICAL:
+    if kind == BloqueEnum.SYSTEM_CORE:
         if merge_system == "concat":
             return _merge_concat(base_txt, comp_txt)
         return comp_txt or base_txt
-
-    if kind == K_SYSTEM_CORE:
-        if merge_tactical == "concat":
-            print("mezclo")
-            return _merge_concat(base_txt, comp_txt)
-        # Por defecto, override: empresa si existe; si no, base
-        return comp_txt or base_txt
     
-
-    if kind == K_SYSTEM_EXTRA:
-        # Extra se puede concatenar; útil para inyectar avisos/políticas adicionales
-        return _merge_concat(base_txt, comp_txt)
-
-    if kind == K_SERVICE_CATALOG:
-        # Suele ser conocimiento para turno actual: concat por defecto
-        return _merge_concat(base_txt, comp_txt)
-
-    if kind == K_TOOLS_CATALOG:
-        # Preferir merge JSON si posible; si no, concat
-        return _try_json_merge(base_txt, comp_txt)
+    if kind == BloqueEnum.TACTICAL:
+        if merge_tactical == "concat":
+            return _merge_concat(base_txt, comp_txt)
+        return comp_txt or base_txt
 
     # Fallback genérico
     return comp_txt or base_txt
@@ -227,17 +195,15 @@ def build_lookup(
     locale = req.locale
     pattern = (req.pattern or "default").strip() or "default"
     agent = req.agent
+    procedimiento = (req.procedimiento or "base").strip() or "base"
     kind_filter = (req.kind or "").strip() or None
     merge_system = req.merge_system
     merge_style = req.merge_style
     merge_tactical = req.merge_tactical
-    include_service_catalog = bool(req.include_service_catalog)
-
+    
     kinds: List[str] = (
-        [kind_filter] if kind_filter else list(DEFAULT_KINDS)
-    )
-    if include_service_catalog and (K_SERVICE_CATALOG not in kinds):
-        kinds.append(K_SERVICE_CATALOG)
+        [kind_filter] if kind_filter else [k.value for k in BloqueEnum])
+
 
     blocks: Dict[str, Optional[str]] = {}
     sources: Dict[str, Dict[str, Optional[Dict[str, Any]]]] = {}
@@ -247,10 +213,10 @@ def build_lookup(
     
     for kind in kinds:
         base_blk = _get_active_block(
-            db, empresa_id=nestor_id, kind=kind, locale=locale, pattern=pattern, agent = agent
+            db, empresa_id=nestor_id, kind=kind, locale=locale, pattern=pattern, agent=agent, procedimiento=procedimiento
         )
         cmp_blk = _get_active_block(
-            db, empresa_id=empresa_id, kind=kind, locale=locale, pattern=pattern, agent = agent
+            db, empresa_id=empresa_id, kind=kind, locale=locale, pattern=pattern, agent=agent, procedimiento=procedimiento
         )
 
         content = _resolve_kind(
@@ -291,7 +257,7 @@ def build_lookup(
 
     # Filtra None para no ensuciar el paquete final
     blocks_clean = {k: v for k, v in blocks.items() if v is not None}
-    print(blocks_clean)
+    
     return {
         "blocks": blocks_clean,
         "sources": sources,

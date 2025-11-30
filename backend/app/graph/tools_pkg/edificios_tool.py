@@ -172,6 +172,8 @@ class EdificiosToolFactory:
                 "is_visible": True,
                 "tags": ["edificios"],
                 "level": 1,
+                "final_flags":""
+
             },
         )
         tools.append(crear_tool)
@@ -179,5 +181,5 @@ class EdificiosToolFactory:
         return tools
 
 
-def build_tools(ctx) -> List[StructuredTool]:
-    return EdificiosToolFactory(ctx).build()
+#def build_tools(ctx) -> List[StructuredTool]:
+#    return EdificiosToolFactory(ctx).build()

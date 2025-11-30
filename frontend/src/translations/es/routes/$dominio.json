@@ -1545,7 +1545,9 @@
       "delete": "Eliminar",
       "cancel": "Cancelar"
     },
-    "accessDenied": "No tienes permisos para ver los prompts base."
+    "accessDenied": "No tienes permisos para ver los prompts base.",
+    "procedimiento": "Procedimiento",
+    "procedimientoPlaceholder": "Procedimiento…"
   },
   "planningNewAssignment": {
     "restrictedTitle": "Acceso restringido",

@@ -369,6 +369,10 @@ class HumanFormatter(logging.Formatter):
         if getattr(record, "single_line", False):
             return f"{head}{record.getMessage()}"
 
+        # Si es pretty explícito o el mensaje trae saltos de línea, forzamos bloque multilinea
+        if getattr(record, "pretty", False) and isinstance(record.msg, str):
+            return f"{head}\n{record.getMessage()}"
+
         if getattr(record, "pretty", False) and isinstance(record.msg, str) and record.args and "%s" in record.msg:
             composed = _render_pretty_placeholders(
                 record.msg,
@@ -463,6 +467,10 @@ def _color_formatter() -> logging.Formatter:
             def format(self, record: logging.LogRecord) -> str:
                 if getattr(record, "single_line", False):
                     return base_full.format(record)
+
+                if getattr(record, "pretty", False) and isinstance(record.msg, str):
+                    head = base_header.format(record)
+                    return f"{head} {record.getMessage()}"
 
                 has_pretty = bool(getattr(record, "pretty", False))
 

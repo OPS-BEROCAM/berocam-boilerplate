@@ -80,6 +80,13 @@ class PromptBlock(Base):
         default="default",
     )
 
+    # Procedimiento asociado (flujo/slot concreto dentro del patrón)
+    procedimiento: Mapped[str] = mapped_column(
+        String(80),
+        nullable=False,
+        default="default",
+    )
+
     # Locale específico del bloque (ej. "es-DO", "es", None)
     locale: Mapped[Optional[str]] = mapped_column(String(16))
 
@@ -140,6 +147,7 @@ class PromptBlock(Base):
             "empresa_id",
             "agent",
             "pattern",
+            "procedimiento",
             "kind",
             "is_active",
             "locale",
@@ -153,6 +161,7 @@ class PromptBlock(Base):
             "empresa_id",
             "agent",
             "pattern",
+            "procedimiento",
             "kind",
             "locale",
             unique=True,
@@ -164,6 +173,7 @@ class PromptBlock(Base):
             "empresa_id",
             "agent",
             "pattern",
+            "procedimiento",
             "kind",
             "locale",
             "version",

@@ -49,6 +49,7 @@ const DeletePromptBlock = ({
           block.empresa_id ?? "null",
           block.kind,
           block.pattern ?? "default",
+          block.procedimiento ?? "base",
           block.locale ?? "",
         ],
       })

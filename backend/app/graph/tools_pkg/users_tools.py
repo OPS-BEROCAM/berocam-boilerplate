@@ -136,6 +136,8 @@ class UserTools:
                 "level": 0,
                 "priority": 0,
                 "intent_object": "actualizar:user",
+                "final_flags":""
+
             },
         )
 

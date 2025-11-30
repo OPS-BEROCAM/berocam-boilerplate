@@ -7,17 +7,17 @@ from  app.graph.flags import VALID_FLAGS as f
 HINT_BY_INTENT_AND_FLAG: dict[tuple[str, str], str] = {
     # EJEMPLOS: rellena / ajusta a tu gusto
     ("crear:orden", f.USR_HAS_DATA_CONTACT): (
-        "Antes de crear una orden, asegúrate en llm_ctx,views.user que los datos de contacto del usuario"
+        "Antes de crear una orden, asegúrate en llm_ctx.views.user que los datos de contacto del usuario"
         "están completos (nombre, apellidos y correo electrónico). "
         "Si faltan, pídelo de forma clara y amable."
     ),
     ("crear:orden", f.ADDR_HAS_SELECTED): (
-        "Para avanzar hacia la creación de la orden, necesitas una dirección de servicio seleccionada. "
-        "Puedes conseguir que este flag se active ofreciendo las disponibles en llm_ctx.views.address al usuario para que seleccione o creando una nueva dirección."
+        "Antes de crear orden, se debe seleccionar una dirección."
+        "Solicita al usuario que escoja una de las existentes en llm_ctx.views.address y usa tool_select_address o pídele que creee una nueva y usa tool_create_address."
     ),
     ("crear:orden", f.CLIENT_SELECTED): (
-        "Antes de crear la orden, se debe seleccionar unaa cuenta de facturación"
-        "Puedes consegui que este flag se active ofreciendo las disponibles en llm_ctx.views.address.client al usuario para que seleccione o creando una nueva cuenta."
+        "Antes de crear la orden, se debe seleccionar unaa cuenta de facturación."
+        "Solicita al usuario que escoja una de las existentes en llm_ctx.views.address.client y usa tool_select_client, o que cree una nueva (tool_create_client))."
     ),
 
     # Añade aquí más combinaciones intent_object + flag según tu diseño

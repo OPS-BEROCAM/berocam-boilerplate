@@ -974,7 +974,7 @@ class _CreateOrdenTools_Original:
         refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
         pending_raw = self.ctx.get("pending_info") or {}
         pending_info: Dict[str, Any] = dict(pending_raw) if isinstance(pending_raw, dict) else {}
-        flags = self.ctx("flags") or {}
+        flags = self.ctx.get("flags") or {}
         if f.ADDR_HAS_SELECTED not in flags:
             return _jsonable({
                 "status": "need_more_data",
@@ -1650,7 +1650,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
 
     common_metadata = {
-        "allow": [],
+        "allow": [[f.CLIENT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT]],
             
         "forbid": [],
         "policies": [],
@@ -1669,6 +1669,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "orden_id": "UUID (cuando confirmado)",
             "order_number": "string (código legible de la orden, p.ej. NNN-000001, cuando confirmado)",
         },
+        "final_flags":""
+
     }
 
     # DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args

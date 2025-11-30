@@ -32,6 +32,7 @@ export class PromptBlocksService {
      * @param kind
      * @param agent
      * @param pattern
+     * @param procedimiento
      * @param locale
      * @param isActive
      * @param isApproved
@@ -45,6 +46,7 @@ export class PromptBlocksService {
         kind?: (string | null),
         agent?: (string | null),
         pattern?: (string | null),
+        procedimiento?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -59,6 +61,7 @@ export class PromptBlocksService {
                 'kind': kind,
                 'agent': agent,
                 'pattern': pattern,
+                'procedimiento': procedimiento,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -104,6 +107,7 @@ export class PromptBlocksService {
      * @param kind
      * @param agent
      * @param pattern
+     * @param procedimiento
      * @param locale
      * @param isActive
      * @param isApproved
@@ -116,6 +120,7 @@ export class PromptBlocksService {
         kind?: (string | null),
         agent?: (string | null),
         pattern?: (string | null),
+        procedimiento?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -129,6 +134,7 @@ export class PromptBlocksService {
                 'kind': kind,
                 'agent': agent,
                 'pattern': pattern,
+                'procedimiento': procedimiento,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -173,6 +179,7 @@ export class PromptBlocksService {
      * @param kind
      * @param agent
      * @param pattern
+     * @param procedimiento
      * @param locale
      * @param isActive
      * @param isApproved
@@ -184,6 +191,7 @@ export class PromptBlocksService {
         kind?: (string | null),
         agent?: (string | null),
         pattern?: (string | null),
+        procedimiento?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -196,6 +204,7 @@ export class PromptBlocksService {
                 'kind': kind,
                 'agent': agent,
                 'pattern': pattern,
+                'procedimiento': procedimiento,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -212,6 +221,7 @@ export class PromptBlocksService {
      * @param kind
      * @param agent
      * @param pattern
+     * @param procedimiento
      * @param locale
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -221,6 +231,7 @@ export class PromptBlocksService {
         kind: string,
         agent?: (string | null),
         pattern?: (string | null),
+        procedimiento?: (string | null),
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {
@@ -231,6 +242,7 @@ export class PromptBlocksService {
                 'kind': kind,
                 'agent': agent,
                 'pattern': pattern,
+                'procedimiento': procedimiento,
                 'locale': locale,
             },
             errors: {
@@ -357,6 +369,7 @@ export class PromptBlocksService {
      * @param empresaId Empresa a usar. Si se omite, se toma la del usuario autenticado.
      * @param agent
      * @param pattern
+     * @param procedimiento
      * @param locale
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -365,6 +378,7 @@ export class PromptBlocksService {
         empresaId?: (string | null),
         agent?: (string | null),
         pattern?: (string | null),
+        procedimiento?: (string | null),
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {
@@ -374,6 +388,7 @@ export class PromptBlocksService {
                 'empresa_id': empresaId,
                 'agent': agent,
                 'pattern': pattern,
+                'procedimiento': procedimiento,
                 'locale': locale,
             },
             errors: {
@@ -386,6 +401,7 @@ export class PromptBlocksService {
      * Activa en bloque las versiones aprobadas de Nestor (empresa fija)
      * @param agent
      * @param pattern
+     * @param procedimiento
      * @param locale
      * @returns PromptBlockOut Successful Response
      * @throws ApiError
@@ -393,6 +409,7 @@ export class PromptBlocksService {
     public static promptBlocksActivateApprovedPromptVersionsNestor(
         agent?: (string | null),
         pattern?: (string | null),
+        procedimiento?: (string | null),
         locale?: (string | null),
     ): CancelablePromise<Array<PromptBlockOut>> {
         return __request(OpenAPI, {
@@ -401,6 +418,7 @@ export class PromptBlocksService {
             query: {
                 'agent': agent,
                 'pattern': pattern,
+                'procedimiento': procedimiento,
                 'locale': locale,
             },
             errors: {

@@ -23,9 +23,9 @@ def _remove_flag(flags: List[str], flag: str) -> None:
         flags.remove(flag)
 
 
-# def _set_ref(refs: Dict[str, Any], key: str, value: Any) -> None:
-#     if value is not None:
-#         refs[key] = value
+def _set_ref(refs: Dict[str, Any], key: str, value: Any) -> None:
+     if value is not None:
+         refs[key] = value
 
 
 def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> None:
@@ -243,9 +243,9 @@ def on_validate_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str
         if status == "ok":
             refs_n["client_ctx"] = add_ctx
             _add_flag(flags_n, f.CLIENT_SELECTED)
-            _add_flag(flags_n, f.PRINCIPAL_VALIDATED)
+           # _add_flag(flags_n, f.PRINCIPAL_VALIDATED)
             _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
-            _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
+           # _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
         elif status == "error":
             logger.error("on_validate_client error payload:%s",payload,extra={"pretty":True})
             _remove_flag(flags_n, f.CLIENT_SELECTED)
@@ -294,8 +294,8 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
             refs_n["selected_ctx"] = add_ctx
             _add_flag(flags_n, f.CLIENT_SELECTED)
             _remove_flag(flags_n, f.CLIENT_NOT_SELECTED)
-            if principal:
-                _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
+            #if principal:
+            #    _remove_flag(flags_n, f.PRINCIPAL_NOT_VALIDATED)
         elif status == "error":
             logger.error("on_update_client error payload:%s",payload,extra={"pretty":True})
     
@@ -339,7 +339,8 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, "without_address")
             _remove_flag(flags_n, "missing_address")
             _remove_flag(flags_n, "without_services")
-
+            _set_ref(refs_n, "main_flow", "")
+                      
         #    _set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
         #    _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
         #    _set_ref(refs_n, "orden_id", payload.get("orden_id"))

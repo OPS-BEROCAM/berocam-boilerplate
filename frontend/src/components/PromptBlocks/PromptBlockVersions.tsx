@@ -78,6 +78,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
       block.empresa_id ?? "null",
       block.kind,
       block.pattern ?? "default",
+      block.procedimiento ?? "base",
       block.locale ?? "",
     ],
     enabled: isOpen && canListVersions,
@@ -88,6 +89,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         block.kind,
         block.agent ?? null,
         block.pattern ?? "default",
+        block.procedimiento ?? "base",
         block.locale ?? "",
       )
     },
@@ -123,9 +125,11 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
           block.empresa_id ?? "null",
           block.kind,
           block.pattern ?? "default",
+          block.procedimiento ?? "base",
           block.locale ?? "",
         ],
       })
+      queryClient.invalidateQueries({ queryKey: ["promptBlockVersions"] })
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
     },
@@ -157,9 +161,11 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
           block.empresa_id ?? "null",
           block.kind,
           block.pattern ?? "default",
+          block.procedimiento ?? "base",
           block.locale ?? "",
         ],
       })
+      queryClient.invalidateQueries({ queryKey: ["promptBlockVersions"] })
 
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
@@ -241,6 +247,8 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                 agent: block.agent ?? t("N/A"),
                 kind: block.kind,
               })}
+              {" - "}
+              {block.procedimiento ?? "base"}
             </DialogTitle>
           </DialogHeader>
 

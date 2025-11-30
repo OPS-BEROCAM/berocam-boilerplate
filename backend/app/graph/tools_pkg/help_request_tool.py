@@ -112,6 +112,9 @@ class HelpRequestTools:
                 "write": True,
                 "confirmation": "Runtime",
                 "intent_object": "solicitar_ayuda:help_request",  
+                "final_flags":""
+
+                
             },
         )
         return [request_help_tool]

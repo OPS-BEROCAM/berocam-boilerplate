@@ -94,6 +94,7 @@ def _build_query(
     kind: Optional[str],
     agent: Optional[str],
     pattern: Optional[str],
+    procedimiento: Optional[str],
     locale: Optional[str],
     is_active: Optional[bool],
     is_approved: Optional[bool],
@@ -105,6 +106,7 @@ def _build_query(
         kind=kind,
         agent=agent,
         pattern=pattern,
+        procedimiento=procedimiento,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -149,6 +151,7 @@ def list_prompt_blocks(
     kind: Optional[str] = Query(None),
     agent: Optional[str] = Query(None),
     pattern: Optional[str] = Query(None),
+    procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
@@ -164,6 +167,7 @@ def list_prompt_blocks(
         kind=kind,
         agent=agent,
         pattern=pattern,
+        procedimiento=procedimiento,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -183,6 +187,7 @@ def list_nestor_prompt_blocks(
     kind: Optional[str] = Query(None),
     agent: Optional[str] = Query(None),
     pattern: Optional[str] = Query(None),
+    procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
@@ -203,6 +208,7 @@ def list_nestor_prompt_blocks(
         kind=kind,
         agent=agent,
         pattern=pattern,
+        procedimiento=procedimiento,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -219,6 +225,7 @@ def count_prompt_blocks(
     kind: Optional[str] = Query(None),
     agent: Optional[str] = Query(None),
     pattern: Optional[str] = Query(None),
+    procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
@@ -232,6 +239,7 @@ def count_prompt_blocks(
         kind=kind,
         agent=agent,
         pattern=pattern,
+        procedimiento=procedimiento,
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
@@ -252,6 +260,7 @@ def list_prompt_block_versions(
     kind: str = Query(...),
     agent: Optional[str] = Query(None),
     pattern: Optional[str] = Query("default"),
+    procedimiento: Optional[str] = Query("default"),
     locale: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -264,6 +273,7 @@ def list_prompt_block_versions(
         kind=kind,
         agent=agent,
         pattern=pattern or "default",
+        procedimiento=procedimiento or "default",
         locale=locale,
     )
     return blocks
@@ -474,7 +484,8 @@ def activate_approved_prompt_versions(
         description="Empresa a usar. Si se omite, se toma la del usuario autenticado.",
     ),
     agent: Optional[str] = Query(None),
-    pattern: Optional[str] = Query("default"),
+    pattern: Optional[str] = Query(None),
+    procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -491,6 +502,10 @@ def activate_approved_prompt_versions(
     blocks = crud_prompt_block.activate_all_approved(
         db,
         empresa_id=empresa_id_to_use,
+        agent=agent,
+        pattern=pattern,
+        procedimiento=procedimiento,
+        locale=locale,
       
     )
     return blocks
@@ -503,7 +518,8 @@ def activate_approved_prompt_versions(
 )
 def activate_approved_prompt_versions_nestor(
     agent: Optional[str] = Query(None),
-    pattern: Optional[str] = Query("default"),
+    pattern: Optional[str] = Query(None),
+    procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -514,6 +530,10 @@ def activate_approved_prompt_versions_nestor(
     blocks = crud_prompt_block.activate_all_approved(
         db,
         empresa_id=nestor_id,
+        agent=agent,
+        pattern=pattern,
+        procedimiento=procedimiento,
+        locale=locale,
     )
     return blocks
 

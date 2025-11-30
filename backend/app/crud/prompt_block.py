@@ -13,7 +13,10 @@ from app.schemas.prompt_block import (
     PromptBlockQuery,
 )
 
-
+from app.graph.utils.prompt_vars import _cache_key
+from app.services.cache_service import CacheCentral
+from app.core.enums.prompt_patterns import PatronEnum, AgenteEnum
+from app.utils.logger import logger
 
 
 # -------------------------------------------------------------------
@@ -97,6 +100,13 @@ class PromptBlockCRUD:
         if q.pattern is not None:
             query = query.filter(self.model.pattern == q.pattern)
 
+        if getattr(q, "procedimiento", None) is not None:
+            proc = (q.procedimiento or "").strip()
+            if proc:
+                query = query.filter(
+                    func.lower(self.model.procedimiento).like(f"%{proc.lower()}%")
+                )
+
         if q.locale is not None:
             query = query.filter(self.model.locale == q.locale)
 
@@ -113,6 +123,7 @@ class PromptBlockCRUD:
             query
             .order_by(
                 self.model.pattern,
+                self.model.procedimiento,
                 self.model.agent,
                 self.model.kind,
                 self.model.order_index,
@@ -159,6 +170,7 @@ class PromptBlockCRUD:
                 query = db.query(self.model).filter(
                     self.model.empresa_id == obj.empresa_id,
                     self.model.pattern == obj.pattern,
+                    self.model.procedimiento == obj.procedimiento,
                     self.model.kind == obj.kind,
                     self.model.id != obj.id,
                 )
@@ -206,8 +218,8 @@ class PromptBlockCRUD:
         for field, value in data.items():
             setattr(db_obj, field, value)
 
-        # La combinación lógica ahora es (pattern, agent, kind)
-        combo_changed = any(key in data for key in ("pattern", "agent", "kind"))
+        # La combinación lógica ahora es (pattern, procedimiento, agent, kind)
+        combo_changed = any(key in data for key in ("pattern", "procedimiento", "agent", "kind"))
         activate_requested = data.get("is_active") is True
         force_activation_due_to_combo_change = (
             db_obj.is_active and combo_changed and data.get("is_active") is not False
@@ -219,6 +231,7 @@ class PromptBlockCRUD:
             query = db.query(self.model).filter(
                 self.model.empresa_id == db_obj.empresa_id,
                 self.model.pattern == db_obj.pattern,
+                self.model.procedimiento == db_obj.procedimiento,
                 self.model.kind == db_obj.kind,
                 self.model.id != db_obj.id,
             )
@@ -262,6 +275,7 @@ class PromptBlockCRUD:
         kind: str,
         locale: Optional[str],
         pattern: str,
+        procedimiento: str,
         agent: Optional[str] = None,
     ) -> Optional[PromptBlock]:
         """
@@ -273,17 +287,27 @@ class PromptBlockCRUD:
             self.model.empresa_id == empresa_id,
             self.model.kind == kind,
             self.model.pattern == pattern,
+            self.model.procedimiento == procedimiento,
             self.model.is_active == True,  # noqa: E712
         )
 
         # Locale (opcional, pero no forma parte de la combinación única)
-        if locale is None or locale == "":
-            query = query.filter(self.model.locale.is_(None))
-        else:
-            query = query.filter(self.model.locale == locale)
+        # Locale: si no se envía, no filtramos (activamos con cualquier locale)
+        if locale is not None:
+            if locale == "":
+                # Considerar tanto NULL como cadena vacía como "sin locale"
+                query = query.filter(
+                    (self.model.locale.is_(None)) | (self.model.locale == "")
+                )
+            else:
+                query = query.filter(self.model.locale == locale)
 
         # Agent
-        if agent is None or agent == "":
+        # Agente: si se pasa None → no filtramos (activa para todos los agentes)
+        # si se pasa "" explícito → solo los que tienen agent NULL
+        if agent is None:
+            pass
+        elif agent == "":
             query = query.filter(self.model.agent.is_(None))
         else:
             query = query.filter(self.model.agent == agent)
@@ -298,6 +322,7 @@ class PromptBlockCRUD:
         kind: str,
         locale: Optional[str],
         pattern: str,
+        procedimiento: str,
         agent: Optional[str] = None,
     ) -> List[PromptBlock]:
         """
@@ -309,6 +334,7 @@ class PromptBlockCRUD:
             self.model.empresa_id == empresa_id,
             self.model.kind == kind,
             self.model.pattern == pattern,
+            self.model.procedimiento == procedimiento,
         )
 
         # Locale
@@ -337,6 +363,7 @@ class PromptBlockCRUD:
         locale: Optional[str],
         version: int,
         pattern: str,
+        procedimiento: str,
         agent: Optional[str] = None,
     ) -> Optional[PromptBlock]:
         """
@@ -349,6 +376,7 @@ class PromptBlockCRUD:
             self.model.kind == kind,
             self.model.version == version,
             self.model.pattern == pattern,
+            self.model.procedimiento == procedimiento,
         )
 
         # Locale
@@ -373,6 +401,7 @@ class PromptBlockCRUD:
         kind: str,
         locale: Optional[str],
         pattern: str,
+        procedimiento: str,
         agent: Optional[str] = None,
     ) -> int:
         """
@@ -384,6 +413,7 @@ class PromptBlockCRUD:
             self.model.empresa_id == empresa_id,
             self.model.kind == kind,
             self.model.pattern == pattern,
+            self.model.procedimiento == procedimiento,
         )
 
         # Locale
@@ -425,6 +455,7 @@ class PromptBlockCRUD:
             kind=base_block.kind,
             locale=base_block.locale,
             pattern=base_block.pattern,
+            procedimiento=base_block.procedimiento,
             agent=base_block.agent,
         )
 
@@ -433,6 +464,7 @@ class PromptBlockCRUD:
             kind=base_block.kind,
             agent=base_block.agent,
             pattern=base_block.pattern,
+            procedimiento=base_block.procedimiento,
             locale=base_block.locale,
             version=new_version,
             is_active=False,      # siempre empieza desactivada
@@ -469,6 +501,7 @@ class PromptBlockCRUD:
         query = db.query(self.model).filter(
             self.model.empresa_id == prompt_block.empresa_id,
             self.model.pattern == prompt_block.pattern,
+            self.model.procedimiento == prompt_block.procedimiento,
             self.model.kind == prompt_block.kind,
             self.model.id != prompt_block.id,
         )
@@ -490,6 +523,7 @@ class PromptBlockCRUD:
         # Esta versión queda activa y aprobada
         prompt_block.is_active = True
         prompt_block.is_approved = False
+        db.flush()
 
         if commit:
             db.commit()
@@ -514,6 +548,59 @@ class PromptBlockCRUD:
 
         return self._activate_instance(db, prompt_block=block, commit=True)
 
+
+    def _invalidate_prompt_cache_for_blocks(
+        self,
+        db: Session,
+        blocks: List[PromptBlock],
+    ) -> None:
+        """
+        Invalida la caché de prompt_blocks solo para las combinaciones
+        (empresa, pattern, agent, locale) presentes en los bloques pasados.
+
+        Se apoya en _cache_key para construir exactamente la misma clave
+        que usa build_prompt_vars.
+        """
+        seen_keys: set[str] = set()
+
+
+        for b in blocks:
+            # Si por lo que sea pattern/agent vienen nulos o raros, saltamos
+            if not b.pattern or not b.agent:
+                continue
+
+            try:
+                patron = PatronEnum(b.pattern)
+            except ValueError:
+                logger.warning("Pattern '%s' no está en PatronEnum, no se invalida cache.", b.pattern)
+                continue
+
+            try:
+                agente = AgenteEnum(b.agent)
+            except ValueError:
+                logger.warning("Agent '%s' no está en AgenteEnum, no se invalida cache.", b.agent)
+                continue
+
+            key = _cache_key(
+                empresa_id=str(b.empresa_id) if b.empresa_id else None,
+                locale=b.locale,
+                patron=patron,
+                agente=agente,
+                procedimiento=b.procedimiento or "base",
+            )
+
+            if key in seen_keys:
+                continue
+
+            try:
+                CacheCentral.invalidate(db, key)
+                seen_keys.add(key)
+                logger.info("Prompt cache invalidada para key=%s", key)
+            except Exception:
+                logger.exception("Error borrando clave de caché de prompt_blocks: %s", key)
+
+
+
     # ============================================================
     # Activación en bloque: "activar todo lo aprobado"
     # ============================================================
@@ -523,7 +610,10 @@ class PromptBlockCRUD:
         db: Session,
         *,
         empresa_id: UUID,
-      
+        agent: Optional[str] = None,
+        pattern: Optional[str] = None,
+        procedimiento: Optional[str] = None,
+        locale: Optional[str] = None,
     ) -> List[PromptBlock]:
         """
         Activa SOLO la última versión aprobada (is_approved = True)
@@ -539,36 +629,59 @@ class PromptBlockCRUD:
         query = db.query(self.model).filter(
             self.model.empresa_id == empresa_id,
             self.model.is_approved == True,  # noqa: E712
-            #self.model.pattern == (pattern or "default"),
         )
 
-        
+        # if pattern is not None:
+        #     query = query.filter(self.model.pattern == pattern)
+
+        # if procedimiento is not None:
+        #     proc = (procedimiento or "").strip()
+        #     if proc:
+        #         query = query.filter(
+        #             func.lower(self.model.procedimiento).like(f"%{proc.lower()}%")
+        #         )
+
+        # if agent is None or agent == "":
+        #     query = query.filter(self.model.agent.is_(None))
+        # else:
+        #     query = query.filter(self.model.agent == agent)
+
+        # if locale is None or locale == "":
+        #     query = query.filter(self.model.locale.is_(None))
+        # else:
+        #     query = query.filter(self.model.locale == locale)
 
         approved_blocks: List[PromptBlock] = query.all()
         if not approved_blocks:
             return []
 
-        # 2. Agrupar por (kind, locale, pattern) y elegir la versión aprobada más alta
-        latest_by_family: dict[tuple[str, Optional[str], str], PromptBlock] = {}
+        # 2. Agrupar por (kind, agent, locale, pattern, procedimiento) y elegir la versión aprobada más alta
+        latest_by_family: dict[tuple[str, Optional[str], Optional[str], str, str], PromptBlock] = {}
         for pb in approved_blocks:
-            key = (pb.kind, pb.agent,pb.locale, pb.pattern)
+            key = (pb.kind, pb.agent, pb.locale, pb.pattern, pb.procedimiento)
             current = latest_by_family.get(key)
             if current is None or pb.version > current.version:
                 latest_by_family[key] = pb
 
         latest_blocks = list(latest_by_family.values())
-
+        
         # 3. Para cada familia, activar la versión elegida y desactivar+des-aprobar el resto
-        for pb in approved_blocks:
-            print(f"BLOQUE:{pb}")
+        for pb in latest_blocks:
             self._activate_instance(db, prompt_block=pb, commit=False)
 
         db.commit()
 
-        for pb in approved_blocks:
+        for pb in latest_blocks:
             db.refresh(pb)
 
-        return approved_blocks
+        nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
+        if empresa_id == nestor_id:
+            CacheCentral.clear_like(db,"prompt_blocks:%")
+        else:
+            self._invalidate_prompt_cache_for_blocks(db, latest_blocks)
+
+
+        return latest_blocks
 
 
 crud_prompt_block = PromptBlockCRUD()

@@ -382,7 +382,7 @@ class AddressTools:
                 "write": True,
                 "confirmation": "None",
                 "intent_object": "seleccionar:address",
-
+                "final_flags":f.ADDR_HAS_SELECTED
             },
         )
 
@@ -408,6 +408,7 @@ class AddressTools:
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "crear:address",
+                "final_flags":f.ADDR_HAS_SELECTED
 
             },
         )
@@ -419,6 +420,7 @@ class AddressTools:
                 "Debes pasar 'direccion_id' tomando el valor del campo id del elemento de "
                 "llm_ctx.views.address.address_list que el cliente haya seleccionado. "
                 "No crea nuevas direcciones; solo modifica una existente."
+                "Esta tool no debe utilizarse cuando el cliente quiera cambiar de dirección de servicio, sino para actualizar los datos de una dirección. "
             ),
             func=self._update_address,
             args_schema=UpdateDireccionArgs,
@@ -441,7 +443,7 @@ class AddressTools:
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "actualizar:address",
-
+"               final_flags":f.ADDR_HAS_SELECTED
             },
         )
 

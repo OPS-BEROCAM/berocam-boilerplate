@@ -2,7 +2,7 @@ from typing import List,Dict,Callable,Any,List, Sequence
 
 from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-
+from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.state.state_types import LGState
 from app.services.llm import llm
 from app.services.llm_usage_collector import UsageTokenCollector
@@ -17,6 +17,9 @@ from app.core.enums.prompt_patterns import (
     AGENTE_SLOTS
 )
 import json,logging
+
+
+from app.graph.utils.messages import normalize_ai_message
 
 from app.graph.utils.llm_ctx import build_llm_ctx
 from app.graph.utils.llm_policy import SYSTEM_CORE_BASE,SYSTEM_CORE_PT, STYLE_BASE,TACTICAL_BASE
@@ -107,63 +110,6 @@ def _select_mode(state) -> str:
     if last_tool and getattr(last_tool, "name", None) != "apply_write_tool":
         return "summarize_last_tool"
     return "general_reply"
- 
-def _build_scaffold(mode: str, state, ctx) -> tuple[str, str]:
-    # devuelve (system, human)
-    if mode == "ask_confirmation":
-        p = ctx.get("pending_info") or {}
-        tool = p.get("tool", "operación")
-        args = p.get("args") or {}
-        detalle = ""  # opcional: enriquecer con views (dirección, etc.)
-        sys = (
-          'No llames herramientas. Responde con UNA sola oración que comience EXACTAMENTE con '
-          '"PETICIÓN DE CONFIRMACIÓN: ". Resume qué se ejecutará y pide confirmación explícita (sí/no). '
-          'No inventes datos. Idioma: el de la conversación.'
-          f"Pide confirmación funcional de la operación descrita {json.dumps(args, ensure_ascii=False)}.{detalle}"      
-        )
-        if tool ==  "apply_write_tool":
-            human = f"Solicitame confirmación funcional de la operación descrita {json.dumps(args, ensure_ascii=False)}.{detalle}"
-        else:
-            human = f"Solicitame confirmación funcional de la operación{json.dumps(args, ensure_ascii=False)}.{detalle}"
-        return sys, human
-
-    if mode == "ask_missing_fields":
-        p = ctx.get("pending_info") or {}
-        ask = (p.get("ask_spec") or {}) or []
-        sys = "No llames herramientas. Pide la corrección de los errores, en una o dos frases, idioma de la conversación."
-        parts = []
-        for item in ask:
-            field = item.get("field")
-            label = item.get("label")
-            question = item.get("ask") or f"¿Cuál es el valor de {label}?"
-            fmt = item.get("format")
-            choices = item.get("choices")
-
-            line = f"- Campo '{field}': {question}"
-            if choices:
-                opts = ", ".join([c["label"] for c in choices])
-                line += f" (Opciones: {opts})"
-            elif fmt:
-                line += f" (Formato esperado: {fmt})"
-
-            parts.append(line)
-
-        human = "Faltan datos o hay errores. Solicita al usuario lo siguiente:\n" + "\n".join(parts)
-        return sys, human
-
-    if mode == "summarize_last_tool":
-        last_tool = next((m for m in reversed(state.get("messages") or []) if getattr(m,"type","")=="tool"), None)
-        name = getattr(last_tool, "name", "tool")
-        raw  = (getattr(last_tool, "content", "") or "")
-        sys = "No llames herramientas. Resume en una frase clara para usuario no técnico. Idioma de la conversación."
-        human = f"Resumen humano de la ejecución de {name}: {raw}"
-        return sys, human
-
-    # general_reply
-    sys = "No llames herramientas. Responde breve y útil usando el objeto LLM_CTX. Idioma de la conversación."
-    human = "Resumeme la situación a partir de tu contexto"
-    human = "Responde según tus políticas"
-    return sys, human
 
 def build_write_tool_catalog(allowed_tools,flags) -> str:
     catalog = []
@@ -323,20 +269,20 @@ def post_invoke_handle_confirmation(
 
 PROMPT_WITH_TOOLS = ChatPromptTemplate.from_messages([
     ("system",    "{system_core}"),
-    ("assistant", "{tools_catalog_block}"),
-    ("assistant", "{knowledge_block}"),
-    ("assistant", "{llm_ctx_block}"),
-    ("assistant", "{style_block}"),
-    ("assistant", "{tactical_block}"),
+    ("system", "{tools_catalog_block}"),
+    ("system", "{knowledge_block}"),
+    ("system", "{llm_ctx_block}"),
+    ("system", "{style_block}"),
+    ("system", "{tactical_block}"),
     MessagesPlaceholder("messages"),
     
 ])
 
 PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system",    "{system_core}"),
-    ("assistant", "{llm_ctx_block}"),
-    ("assistant", "{style_block}"),
-    ("assistant", "{tactical_block}"),  # táctica post-tools (si la tienes)
+    ("system", "{style_block}"),
+    ("system", "{tactical_block}"),
+    ("user",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
     MessagesPlaceholder("messages"),           
 ])
 
@@ -414,13 +360,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
  
     def _llm_node(state: LGState) -> dict:
        
-
         db = state["runnable"]["db"]
         empresa_id = state["empresa_id"]
         log_prefix = "LLM:" if allow_tools else "LLM PT:"
-
         cache = CacheCentral
-        
+
+        # Catálogo de servicios cacheado para la empresa        
         prompt_servicios = cache.get_or_set(
             db=db,
             key=f"Catalogo{empresa_id if empresa_id else 'anon'}",
@@ -429,7 +374,6 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             model=None  # Si no estás usando un modelo Pydantic, deja None
         )
 
-        
         # CONSTRUYE CATÁLOGO DE HERRAMIENTAS
 
         tools, no_permitidas, obligadas = get_tools_from_state(state)
@@ -460,8 +404,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 tools_for_llm.append(t)
             if is_write:
                 write_tools.append(t)
+        
         nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]  
-
 
         if allow_tools:
             logger.info("%s: BOUND TOOLS: %s",log_prefix, ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
@@ -485,19 +429,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
-        
-        
-        # if not allow_tools:
-        #     # Estructura  de la respuesta post-tools (confirmación, collecting, resumen…)
-        #     mode = _select_mode(state)
-        #     logger.info(f"{log_prefix}: - MODO SELECCIONADO: {mode}")
-        #     sys, human = _build_scaffold(mode, state, llm_ctx)
-        #     user_msg = ""
-        # else:
-            
-        #     user_basemsg = msgs.pop()
-        #     user_msg = user_basemsg.content
-
+     
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
          
         if allow_tools and tools_for_llm:
@@ -516,8 +448,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         collector = UsageTokenCollector()
         # Importante: pasamos callbacks por config para este run
+
         flags = state.get("flags") or []
         pi = llm_ctx.get("pending_info")
+        main_flow = (state.get("refs") or {}).get("main_flow") or ""
+        why_old  = (state.get("refs") or {}).get("why") or ""
 
         # 6. Construcción del prompt y llamada al LLM
         if allow_tools:
@@ -526,34 +461,34 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         else:
             prompt_tmpl = PROMPT_POST
            
-        
+        #runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
         vars = build_prompt_vars(
-            #phase=("normal" if allow_tools else "post_tools"),
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
             agente = AgenteEnum.ORQUESTADOR_INTERLOCUTOR if allow_tools else AgenteEnum.AUX_EJECUCION,
             empresa_id=empresa_id,
             locale="",
-            tools_catalog_text="", #(sys_catalog if allow_tools else ""),
+            tools_catalog_text= sys_catalog if allow_tools else "",
             business_catalog_text=(prompt_servicios if allow_tools else ""),
             llm_ctx_text=sys_llmctx,
             summary_text=((state.get("memory") or {}).get("rolling_summary")),
             cache_ttl_seconds=3600,
-            add_service_catalog_from_db=False,
-            confirmacion=""  # ya no usamos scaffold
+            hints="",
+            procedimiento=main_flow
+                 
         ) 
-        # Render final (con o sin user_input según plantilla)
+        
+
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs)
-
-        # vars base (reutiliza tu build_prompt_vars_phase_cached)
-           
-        logger.info("%s PROMPT COMPLETO %s",log_prefix,prompt_msgs,extra={"pretty":True,"topic":"full_prompt"})
-
-        # ATENCIÓN: no mandamos la clave 'tools' ni 'tool_choice'
         ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
+
+
         logger.info(f"{log_prefix}: FLAGS:{flags}")
         logger.info("%s: TOOLS: %s",log_prefix,", ".join(nombres) if nombres else "<none>")
-               
+
+        clean_msg, why,_,_ = normalize_ai_message(ai_msg)
+
+
         # 7. Post-proceso de confirmación (si aplica)           
         new_pending = post_invoke_handle_confirmation(ai_msg, state,log_prefix)
 
@@ -590,16 +525,64 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             or getattr(model, "model_name", None)
             or getattr(model, "deployment_name", None)
         )
+       
         logger.info(f"{log_prefix} RESPUESTA LLM: {ai_msg.content}")
 
         loc_time =get_local_datetime_string("UTC")
 
+        why_dict = why or {}
+        intent = why_dict.get("intent")
+        obj = why_dict.get("object")
+        if not intent or not obj: 
+            intent_obj = ""
+        else:
+            intent_obj = f"{intent}:{obj}"
+
+        logger.info(f"{log_prefix}:[WHY];{why}")
+        if not allow_tools:
+            viewer = render_prompt_for_logging(
+                prompt_msgs,
+                hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},
+            )
+            
+            logger.info(
+                "%s PROMPT AGENTE AUXILIAR\n%s",
+                log_prefix,
+                viewer,
+                extra={"pretty": True, "topic": "full_prompt_auxt"},
+            )
+        else:
+            if why_old != why:
+                viewer = render_prompt_for_logging(
+                    prompt_msgs,
+                    hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},
+                )
+                
+                logger.info(
+                    "%s PROMPT COMPLETO\n%s",
+                    log_prefix,
+                    viewer,
+                    extra={"pretty": True, "topic": "full_prompt"},
+                ) 
+            else:
+                 logger.info(
+                    "%s PROMPT  SIN CAMBIOS\n")
+
+
+
+        #POST TOOLS NO CAMBIA EL WHY
+        if not allow_tools:
+            why = why_old
+
         result = {
-            "messages": [ai_msg],
+            "messages": [clean_msg],
             "usage": usage,
             "model_name": model_name,
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
-            "refs": {"last_user_turn": loc_time }
+            "refs": {"last_user_turn": loc_time },
+            "refs": {"runtime_message":""},
+            "refs": {"why":why},
+            "refs": {"main_flow": intent_obj }
         }
 
         

@@ -82,17 +82,42 @@ def _clean_why(name, args: Dict[str, Any]) -> Any:
                 args["args"] = inner
     return args
 
+from typing import Any, Dict
+from pydantic import ValidationError
+
 def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
     # Eliminación del why, salvo que sea apply_write_tool
     args = _clean_why(name, args)
 
-    logger.info(f"{log_prefix} : {args}")
+    # 🔴 INYECTAMOS refs EN EL DICcionario DE ARGUMENTOS
+    if refs is not None:
+        # si ya existe "refs" en args, lo machacamos con el que trae el estado
+        args = {**args, "refs": refs}
 
-    if hasattr(tool, "invoke"):
-        return tool.invoke(args)
-    if hasattr(tool, "run"):
-        return tool.run(**args)
-    return tool(**args)
+    logger.info(f"{log_prefix} _call_tool name={name} args={args}")
+
+    try:
+        if hasattr(tool, "invoke"):
+            # LangChain hará la validación con args_schema sobre ESTE dict (cliente_id + refs)
+            return tool.invoke(args)
+
+        if hasattr(tool, "run"):
+            return tool.run(**args)
+
+        return tool(**args)
+
+    except ValidationError as e:
+        logger.error(f"{log_prefix} ValidationError en tool={name}: {e}")
+        return {
+            "status": "validation_error",
+            "tool": name,
+            "message": str(e),
+        }
+    except Exception as e:
+        logger.exception(f"{log_prefix} Error ejecutando tool={name}")
+        raise
+
+
 
 
 def _dedupe_meta(tool_obj: Any) -> Dict[str, Any]:
@@ -293,7 +318,7 @@ def safe_tools_node_factory(get_tools_from_state):
         tool_calls_source: List[Dict[str, Any]] = []
 
         if pending_tool_calls:
-            # Caso A: post_tools_update inyectó una WRITE confirmada
+            # Caso A:    post_tools_update inyectó una WRITE confirmada
             # Creamos un AIMessage sintético SOLO para alimentar este nodo.
             ai = AIMessage(content="", tool_calls=pending_tool_calls, id=f"synthetic_ai_{uuid4().hex[:8]}",)
             out.append(ai)

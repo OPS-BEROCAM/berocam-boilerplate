@@ -28,6 +28,10 @@ export type PromptBlockCreate = {
      */
     pattern?: string;
     /**
+     * Procedimiento/flujo dentro del patrón
+     */
+    procedimiento?: string;
+    /**
      * Ej. 'es-DO', 'es' o None
      */
     locale?: (string | null);

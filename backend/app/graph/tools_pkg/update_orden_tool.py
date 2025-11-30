@@ -544,6 +544,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {"status": "ok|already_current|need_more_data|error"},
         "intent_object": "actualizar:order",
+        "final_flags":""
+
 
     }
     return [tool]

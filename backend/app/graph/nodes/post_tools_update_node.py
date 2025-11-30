@@ -1,7 +1,7 @@
 # app/graph/nodes/post_tools_update_node.py
 from __future__ import annotations
 import json
-
+from typing import cast
 """
 post_tools_update_node
 
@@ -118,7 +118,7 @@ def _extra_tool(
     """
     Manejo genérico de otras tools sin particularizar por tipo de herramienta:
     No añade/normaliza argumentos según 'tool'; se limita a:
-      - needs_more_data  -> pasa a collecting en pending_info
+      - need_more_data  -> pasa a collecting en pending_info
       - ok,error,alredy_current: limpiar pending info y flags
       - require_confirmation: 
     """
@@ -127,25 +127,50 @@ def _extra_tool(
     st = (payload or {}).get("status")
     tool = (payload or {}).get("tool") or p.get("tool")
     args = (payload or {}).get("args") or p.get("args")
+    missing = (payload or {}).get("missing") or []
+    missing_str = "\n".join(str(x) for x in missing)
+    message2 = (payload or {}).get("message") or ""
+    ask_spec = (payload or {}).get("ask_spec")  or  f"{message2}:{missing_str}"
 
-    if st == "needs_more_data":
-        pending_delta = set_pending_info_delta(state, PendingInfo={
-             "stage": "collecting",
-             "tool": tool,
-             "args": canon(args),
-
-        })
+    if st == "need_more_data":        
+        pi: PendingInfo = cast(
+        PendingInfo,
+        {
+            "stage": "collecting",
+            "tool": tool,
+            "args": canon(args),
+            # campos recomendados aunque sean opcionales en el TypedDict:
+            "ask_spec": ask_spec,                
+            "summary": None,
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "call_id": None,
+            "message": None,
+            "error_count": 0,
+        },
+        )
+        pending_delta = set_pending_info_delta(pi)
         
     elif st in ["ok","error","already_current"]:
         pending_delta = None
         flags = _clean_flags_after_confirm(flags)
         
     elif st == "require_confirmation":
-        pending_delta = set_pending_info_delta(state, PendingInfo={
-             "stage": "confirm",
-             "tool": tool,
-             "args": canon(args),
-        })
+        pi: PendingInfo = cast(
+            PendingInfo,
+            {
+                "stage": "confirm",
+                "tool": tool,
+                "args": canon(args),
+                # campos recomendados aunque sean opcionales en el TypedDict:
+                "ask_spec":ask_spec,                # todavía no has calculado preguntas concretas
+                "summary": None,
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "call_id": None,
+                "message": None,
+                "error_count": 0,
+                },
+            )
+        pending_delta = set_pending_info_delta(pi)
         if "needs_confirmation" in flags:
             flags.append("needs_confirmation")
 
@@ -178,7 +203,10 @@ def _pt_apply_write_tool(
     st = (payload or {}).get("status")
     tool = (payload or {}).get("tool") or p.get("tool")
     args = (payload or {}).get("args") or p.get("args")
-    ask_spec = (payload or {}).get("ask_spec") or p.get("args")
+    missing = (payload or {}).get("missing") or []
+    missing_str = "\n".join(str(x) for x in missing)
+    message2 = (payload or {}).get("message") or ""
+    ask_spec = (payload or {}).get("ask_spec")  or  f"{message2}:{missing_str}"
     pending_delta = None
     flags_n = list(flags)
 

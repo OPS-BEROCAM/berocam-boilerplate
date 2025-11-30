@@ -22,5 +22,9 @@ export type PromptBlockUpdate = {
      * Identificador de grafo/langraph asociado
      */
     pattern?: (string | null);
+    /**
+     * Procedimiento/flujo dentro del patrón
+     */
+    procedimiento?: (string | null);
 };
 

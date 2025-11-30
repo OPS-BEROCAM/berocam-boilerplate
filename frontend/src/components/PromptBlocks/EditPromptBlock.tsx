@@ -127,6 +127,7 @@ const EditPromptBlock = ({
           block.empresa_id ?? "null",
           block.kind,
           block.pattern ?? "default",
+          block.procedimiento ?? "base",
           block.locale ?? "",
         ],
       })
@@ -154,6 +155,7 @@ const EditPromptBlock = ({
           block.empresa_id ?? "null",
           block.kind,
           block.pattern ?? "default",
+          block.procedimiento ?? "base",
           block.locale ?? "",
         ],
       })
@@ -163,6 +165,7 @@ const EditPromptBlock = ({
 
   const contentValue = watch("content") ?? ""
   const patternValue = block.pattern ?? "default"
+  const procedimientoValue = block.procedimiento ?? "base"
 
   const onSubmit: SubmitHandler<FormValues> = (data) => {
     const payload: PromptBlockUpdate = {
@@ -171,6 +174,7 @@ const EditPromptBlock = ({
       content: data.content,
       is_approved: data.is_approved,
       pattern: patternValue.trim() || undefined,
+      procedimiento: procedimientoValue.trim() || undefined,
     }
 
     updateMutation.mutate(payload)
@@ -199,6 +203,7 @@ const EditPromptBlock = ({
     canModify &&
     contentValue.trim().length > 0 &&
     patternValue.trim().length > 0 &&
+    procedimientoValue.trim().length > 0 &&
     !isSubmitting
 
   return (
@@ -255,6 +260,14 @@ const EditPromptBlock = ({
 
                 <Field label={t("Tipo")}>
                   <Input value={block.kind} disabled size="sm" />
+                </Field>
+
+                <Field label={t("promptBlocks.procedimiento", "Procedimiento")}>
+                  <Input
+                    size="sm"
+                    disabled
+                    value={block.procedimiento ?? "base"}
+                  />
                 </Field>
 
                 <Field label={t("Versión")}>

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from app.utils.logger import logger 
 from app.graph.flags import canon
 from app.graph.state.state_types import LGState
-from app.graph.state.pending_info_helpers import PendingInfo, get_pending_info, set_pending_info_delta, clear_pending_info_delta
+from app.graph.state.pending_info_helpers import PendingInfo,  set_pending_info_delta
  
 
 def ensure_state_basics(state: Dict) -> None:
@@ -46,13 +46,12 @@ def set_pending_collecting_delta(
         "stage": "collecting",
         "tool": tool,
         "args": canon(args),   # mantengo tu normalización
-        "ask_spec": list(missing),
+        "ask_spec": "\n".join(missing),
         "why": reason,
         "ts": datetime.now(timezone.utc).isoformat(),
         **({"summary": summary} if summary else {}),
     }
-    if missing:
-        pi["ask_spec"] = list(missing)
+   
     return  pi
 
 
@@ -60,7 +59,7 @@ def set_pending_confirm_delta(
     tool: str,
     args: Dict[str, Any],
     summary: Optional[str] = None,
-    ask_spec: Optional[List[str]] = None,   
+    ask_spec: Optional[str] = None,   
     reason: str = "INTENT=desconocida | OBJECT=- | REASON=-",
 ) -> Dict[str, Any]:
     """
@@ -409,22 +408,25 @@ def build_ask_spec_from_schema(
     tool_obj: Any,
     fields_or_outcome: Union[List[str], "ValidationOutcome"],
     state: Dict
-) -> List[str]:
+) -> str:
     """
-    Genera especificación de preguntas para los campos indicados o derivados de un ValidationOutcome,
-    devolviendo una lista de strings del estilo:
+    Construye la especificación de preguntas para una herramienta.
 
-      "campo=<nombre> | label=<etiqueta legible> | instrucciones=<cómo preguntarlo>[ | opciones=<lista u origen>]"
+    ENTRADA:
+      - lista de campos, o
+      - ValidationOutcome con missing / suggest_fields / business_rule.
 
-    Admite:
-      - lista de campos -> comportamiento original (pero ahora devuelve strings)
-      - ValidationOutcome -> unifica missing/invalid/business_rule en una sola lista
+    SALIDA:
+      - UN ÚNICO STRING (multilínea), ideal para el LLM, con formato:
+          "campo=foo | label=Foo | instrucciones=¿Foo?
+           campo=bar | label=Bar | instrucciones=¿Bar?"
     """
+
     schema_cls = tool_args_schema(tool_obj)
     fields_meta = extract_field_meta(schema_cls)
     ask_spec_strings: List[str] = []
 
-    # ---- Detección automática de ValidationOutcome ----
+    # ---- Caso ValidationOutcome ----
     if is_dataclass(fields_or_outcome) and getattr(fields_or_outcome, "reason", None):
         outcome = fields_or_outcome
         fields_to_ask: List[str] = []
@@ -436,12 +438,10 @@ def build_ask_spec_from_schema(
                     fields_to_ask.append(x)
                     seen.add(x)
 
-        # a) missing primero
-        push(outcome.missing)
-        # b) luego invalid (suggest_fields)
-        push(outcome.suggest_fields)
+        push(outcome.missing)          # primero missing
+        push(outcome.suggest_fields)   # luego invalid/suggested
 
-        # c) si business_rule y aún vacío → busca vacíos o grupos dependientes
+        # reglas de negocio sin campos → buscar vacíos
         if outcome.reason == "business_rule" and not fields_to_ask:
             empty = [
                 f for f in fields_meta.keys()
@@ -450,11 +450,16 @@ def build_ask_spec_from_schema(
             push(empty)
 
         fields_to_ask = sorted(fields_to_ask)
+
+    # ---- Caso lista explícita ----
     else:
-        # Caso original: se le pasa directamente una lista de campos
         fields_to_ask = fields_or_outcome  # type: ignore[assignment]
 
-    # ---- Construcción de la ask-spec (como lista de strings) ----
+        # protección para el caso de string:
+        if isinstance(fields_to_ask, str):
+            fields_to_ask = [fields_to_ask]
+
+    # ---- Construcción de cada item ----
     for fname in fields_to_ask:
         fmeta = fields_meta.get(fname, {}) or {}
         title = fmeta.get("title") or fname
@@ -462,7 +467,7 @@ def build_ask_spec_from_schema(
 
         label = extras.get("label") or title
         ask = extras.get("ask") or f"¿{title}?"
-        fmt = extras.get("format")  # date, time, email, uuid...
+        fmt = extras.get("format")
 
         partes = [
             f"campo={fname}",
@@ -470,25 +475,22 @@ def build_ask_spec_from_schema(
             f"instrucciones={ask}",
         ]
 
-        # Si hay formato, lo incluimos como pista adicional
         if fmt:
             partes.append(f"formato_esperado={fmt}")
 
-        # enum estático
+        # options enums
         enum_vals = fmeta.get("enum")
         if enum_vals:
-            # Para el LLM, mejor un resumen textual de las opciones
             opciones = ", ".join(str(v) for v in enum_vals[:8])
             partes.append(f"opciones={opciones}")
 
-        # choices dinámicos (por ejemplo desde state.refs.*)
+        # opciones dinámicas desde state.refs.*
         cref = extras.get("choices_ref")
         if cref:
             arr = _get_by_path(state, cref)
             if isinstance(arr, list) and arr:
-                id_key = extras.get("choice_id", "id")
-                lbl_key = extras.get("choice_label") or "label"
                 labels: List[str] = []
+                lbl_key = extras.get("choice_label") or "label"
 
                 for o in arr[:8]:
                     if isinstance(o, dict):
@@ -502,7 +504,8 @@ def build_ask_spec_from_schema(
 
         ask_spec_strings.append(" | ".join(partes))
 
-    return ask_spec_strings
+    # Devolvemos un SOLO STRING, separado por saltos de línea.
+    return "\n".join(ask_spec_strings)
 
 
 

@@ -481,6 +481,8 @@ class CrearAccesoToolFactory:
                 "aliases": ["crear_acceso", "autorizacion_acceso", "permiso_entrada"],
                 "level": 1,
                 "intent_object": "crear:acceso",
+                "final_flags":""
+
             },
         )
         return [tool]

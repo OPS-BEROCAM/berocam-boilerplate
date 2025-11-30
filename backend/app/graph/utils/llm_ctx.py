@@ -228,9 +228,9 @@ def build_llm_ctx(state: Dict) -> Dict:
         last_turn_indication = None
   
     
-    runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
+    
     last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
-
+    main_flow =((state.get("refs") or {}).get("main_flow")) or ""
     # -------- NUEVO: incorporar meta.llm_last_tool al contexto --------  # LLM_LAST_TOOL_META_CHANGE
     meta = state.get("meta") or {}
     llm_last_tool_raw = meta.get("llm_last_tool")
@@ -242,15 +242,16 @@ def build_llm_ctx(state: Dict) -> Dict:
         llm_last_tool = _sanitize(llm_last_tool_capped)
     else:
         llm_last_tool = None
+    
     # -------------------------------------------------------------------  # LLM_LAST_TOOL_META_CHANGE
 
     llm_ctx = {
         "pending_info": pending_info,
         "views": views or None,
         "last_turn_indication": last_turn_indication,
-        "runtime_message": runtime_message,
         "last_user_turn": last_user_turn,
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
+        "main_flow": main_flow,
 
     }
     llm_ctx["flags"] = list(state["flags"]) or []
