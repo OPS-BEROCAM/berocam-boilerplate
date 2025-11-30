@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 from uuid import UUID
 import threading
 
@@ -10,6 +10,8 @@ from sqlalchemy import select
 
 from app.models.empresa import Empresa
 from app.models.role import Role
+from app.models.llm_function import LlmFunction
+from app.models.empresa_function import EmpresaFunction
 from app.utils.logger import logger
 
 
@@ -20,9 +22,11 @@ class _SettingsFromDBState:
 
     - empresa_dominio_to_id: cachea ids de empresa por dominio (ej. "nestor").
     - role_slug_to_id: cachea ids de roles por slug (ej. "admin").
+    - empresa_id_to_function_codes: cache de funciones por empresa
     """
     empresa_dominio_to_id: Dict[str, UUID] = field(default_factory=dict)
     role_slug_to_id: Dict[str, UUID] = field(default_factory=dict)
+    empresa_id_to_function_codes: Dict[UUID, List[str]] = field(default_factory=dict)
 
 
 class SettingsFromDB:
@@ -89,6 +93,84 @@ class SettingsFromDB:
         return cls.get_empresa_id_by_dominio(db, dominio="nestor")
 
     # ---------------------------------------------------------
+    # Funciones LLM / funcionalidades por empresa
+    # ---------------------------------------------------------
+
+    @classmethod
+    def get_empresa_function_codes(
+        cls,
+        db: Session,
+        empresa_id: UUID,
+    ) -> list[str]:
+        """
+        Devuelve la lista de códigos de función (strings) que tiene habilitados
+        una empresa concreta, cacheando el resultado.
+
+        Los códigos son típicamente cosas como 'accesos.crear_acceso',
+        'cuentas_facturacion.listar_clientes', etc.
+        """
+        cache = cls._state.empresa_id_to_function_codes
+
+        # 1) cache rápida sin lock
+        if empresa_id in cache:
+            return cache[empresa_id]
+
+        # 2) doble comprobación con lock
+        with cls._lock:
+            if empresa_id in cache:
+                return cache[empresa_id]
+
+            stmt = (
+                select(LlmFunction.code)
+                .join(
+                    EmpresaFunction,
+                    EmpresaFunction.function_id == LlmFunction.id,
+                )
+                .where(EmpresaFunction.empresa_id == empresa_id)
+                # Solo funciones habilitadas para esa empresa
+                .where(EmpresaFunction.is_enabled == True)
+                # Solo funciones activas en catálogo
+                .where(LlmFunction.is_active == True)
+            )
+
+            # list(...) para materializar; dict.fromkeys para deduplicar preservando orden
+            codes = list(dict.fromkeys(db.scalars(stmt)))
+
+            cache[empresa_id] = codes
+            logger.info(
+                "SettingsFromDB: cacheadas %d funciones para empresa_id=%s",
+                len(codes),
+                empresa_id,
+            )
+            return codes
+
+    @classmethod
+    def get_empresa_function_codes_by_dominio(
+        cls,
+        db: Session,
+        dominio: str,
+    ) -> list[str]:
+        """
+        Atajo: igual que get_empresa_function_codes pero partiendo del dominio.
+        """
+        empresa_id = cls.get_empresa_id_by_dominio(db, dominio)
+        return cls.get_empresa_function_codes(db, empresa_id)
+
+    @classmethod
+    def invalidate_empresa_functions_cache(cls, empresa_id: UUID) -> None:
+        """
+        Invalida solo la caché de funciones para una empresa concreta.
+        Útil tras hacer upsert/delete de EmpresaFunction.
+        """
+        with cls._lock:
+            if empresa_id in cls._state.empresa_id_to_function_codes:
+                cls._state.empresa_id_to_function_codes.pop(empresa_id, None)
+                logger.info(
+                    "SettingsFromDB: invalidada caché de funciones para empresa_id=%s",
+                    empresa_id,
+                )
+
+    # ---------------------------------------------------------
     # Utilidades
     # ---------------------------------------------------------
 
@@ -123,7 +205,7 @@ class SettingsFromDB:
                 return cache[slug]
 
             role_id: Optional[UUID] = db.scalar(
-                select(Role.id).where(Role.name== slug)
+                select(Role.id).where(Role.name == slug)
             )
             if role_id is None:
                 raise RuntimeError(f"No se encontró el rol '{slug}' en BBDD")

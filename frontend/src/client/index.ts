@@ -42,6 +42,7 @@ export type { EdificioUpdate } from './models/EdificioUpdate';
 export type { EmpresaCreate } from './models/EmpresaCreate';
 export type { EmpresaFunctionCreate } from './models/EmpresaFunctionCreate';
 export type { EmpresaFunctionOut } from './models/EmpresaFunctionOut';
+export type { EmpresaFunctionsOut } from './models/EmpresaFunctionsOut';
 export type { EmpresaOut } from './models/EmpresaOut';
 export type { EmpresaPublicaRead } from './models/EmpresaPublicaRead';
 export type { EmpresaUpdate } from './models/EmpresaUpdate';

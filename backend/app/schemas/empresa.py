@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict, EmailStr, constr, field_validator
-from typing import Optional
+from typing import Optional, List
 from uuid import UUID
 
 LANG_CHOICES = {"es", "en", "fr"}
@@ -64,3 +64,8 @@ class EmpresaPublicaRead(BaseModel):
     logo_url: Optional[str] = None
     color_primario: Optional[str] = None
     default_language: str = "es"
+    
+class EmpresaFunctionsOut(BaseModel):
+    empresa_id: UUID
+    function_codes: List[str]  
+    menu_entries: List[str]  

@@ -6,13 +6,14 @@ from app.utils.logger import logger
 import pkgutil
 import threading
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Iterable, Callable, Tuple
+from typing import Any, Dict, List, Optional, Iterable, Callable
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 from typing import Union
 from app.utils.logger import logger
- 
+from app.core.enums.empresa_functions import FUNCTION_CODE_TO_FUNC, TOOL_TO_FUNCIONALIDADES
+from app.core.settings_from_db import SettingsFromDB
 
 
 # Paquete donde residen los módulos de tools (cada módulo expone build_tools(ctx) -> List[Tool])
@@ -193,7 +194,7 @@ def get_specs_by_intent_object(
     Devuelve los ToolSpec cuya metadata['intent_object'] coincide exactamente
     con intent_object (ej. 'crear:orden').
     """
-    specs = _ensure_catalog( force_reload=False)
+    specs = _ensure_catalog(force_reload=False)
     io = (intent_object or "").strip()
     if not io:
         return []
@@ -269,7 +270,7 @@ def get_tool_by_name(name: str, *, module_hint: Optional[str] = None, force_relo
         Instancia de la tool o None si no se encuentra.
     """
     log = logger or logging.getLogger(__name__)
-    specs = _ensure_catalog( force_reload=force_reload)
+    specs = _ensure_catalog(force_reload=force_reload)
 
     # Filtro opcional por módulo
     if module_hint:
@@ -497,6 +498,42 @@ def make_tools(
       - obligadas: lista de objetos Tool (instanciadas)
     """
     specs = _ensure_catalog(force_reload=force_reload)
+
+    # 0) Filtro por funcionalidades de empresa (feature flags por empresa)
+    try:
+        # Códigos de función habilitados para esta empresa
+        function_codes = SettingsFromDB.get_empresa_function_codes(db, empresa_id)
+
+        # Set de funcionalidades activas (ORDENES, ACCESOS, CUOTAS, ...)
+        active_funcs = {
+            FUNCTION_CODE_TO_FUNC[code]
+            for code in function_codes
+            if code in FUNCTION_CODE_TO_FUNC
+        }
+
+        def _allowed_by_empresa(spec: ToolSpec) -> bool:
+            """
+            - Si la tool NO está ligada a ninguna funcionalidad explícita
+              (no aparece en TOOL_TO_FUNCIONALIDADES) => se considera global y se permite.
+            - Si está ligada a una o varias funcionalidades => solo se permite
+              si al menos una de esas funcionalidades está activa para la empresa.
+            """
+            funcs_for_tool = TOOL_TO_FUNCIONALIDADES.get(spec.name, [])
+            if not funcs_for_tool:
+                # tool global (no asociada a feature concreta)
+                return True
+
+            # Solo permitimos si alguna de las funcionalidades de esa tool está activa
+            return any(f in active_funcs for f in funcs_for_tool)
+
+        specs = [s for s in specs if _allowed_by_empresa(s)]
+
+    except Exception:
+        # Fallback defensivo: si algo peta, no rompemos el grafo, solo log
+        logger.exception(
+            "Error aplicando filtro de funcionalidades de empresa sobre tools; "
+            "se usará el catálogo completo."
+        )
 
     # 1) Filtros por módulo y tags (sobre metadata, sin instanciar)
     if only_modules:

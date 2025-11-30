@@ -103,6 +103,11 @@ def upsert_empresa_function(
         )
 
     obj = crud_empresa_function.upsert(db, obj_in=payload)
+
+    # invalidamos la caché de funciones de esa empresa
+    # para que SettingsFromDB.get_empresa_function_codes(...) se recalcule.
+    SettingsFromDB.invalidate_empresa_functions_cache(payload.empresa_id)
+
     return obj
 
 
@@ -126,8 +131,12 @@ def delete_empresa_function(
     ensure_can_edit_empresa(empresa_id, current_user, db)
 
     crud_empresa_function.delete(
-      db,
-      empresa_id=empresa_id,
-      function_id=function_id,
+        db,
+        empresa_id=empresa_id,
+        function_id=function_id,
     )
+
+    # Igual que en el upsert: si borramos la relación, la caché queda obsoleta.
+    SettingsFromDB.invalidate_empresa_functions_cache(empresa_id)
+
     return None

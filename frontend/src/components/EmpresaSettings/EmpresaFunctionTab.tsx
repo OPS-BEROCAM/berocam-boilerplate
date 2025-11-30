@@ -1,5 +1,5 @@
 // src/components/EmpresaSettings/EmpresaFunctionsTab.tsx
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ChangeEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Box,
@@ -167,7 +167,10 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
       EmpresaFunctionsService.empresaFunctionsUpsertEmpresaFunction(payload),
     onSuccess: () => {
       toast.showSuccessToast(t("functionsTab.messages.updated"))
+      // Refresca lista de funciones de la empresa (esta tabla)
       queryClient.invalidateQueries({ queryKey: ["empresaFunctions", empresaId] })
+      // refresca también los códigos cacheados que usa el sidebar
+      queryClient.invalidateQueries({ queryKey: ["empresaFunctionCodes"] })
     },
     onError: (err: ApiError) => handleError(err),
   })
@@ -211,7 +214,7 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
             </Text>
             <select
               value={categoryFilter}
-              onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+              onChange={(e: ChangeEvent<HTMLSelectElement>) =>
                 setCategoryFilter(e.target.value)
               }
               style={{
@@ -346,7 +349,9 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
                               handleToggleFunction(fn, toBool(checked))
                             }
                           >
-                            {isEnabled ? tCommon("labels.yes") : tCommon("labels.no")}
+                            {isEnabled
+                              ? tCommon("labels.yes")
+                              : tCommon("labels.no")}
                           </Checkbox>
                         </HStack>
                       </Table.Cell>

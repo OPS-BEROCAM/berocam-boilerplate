@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { EmpresaCreate } from '../models/EmpresaCreate';
+import type { EmpresaFunctionsOut } from '../models/EmpresaFunctionsOut';
 import type { EmpresaOut } from '../models/EmpresaOut';
 import type { EmpresaUpdate } from '../models/EmpresaUpdate';
 import type { CancelablePromise } from '../core/CancelablePromise';
@@ -41,6 +42,29 @@ export class EmpresasService {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/empresas/dominio/{dominio_busqueda}',
+            path: {
+                'dominio_busqueda': dominioBusqueda,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Obtener Funciones Empresa Por Dominio
+     * Devuelve la lista de códigos de función habilitados para una empresa,
+     * identificada por su dominio.
+     * @param dominioBusqueda
+     * @returns EmpresaFunctionsOut Successful Response
+     * @throws ApiError
+     */
+    public static empresasObtenerFuncionesEmpresaPorDominio(
+        dominioBusqueda: string,
+    ): CancelablePromise<EmpresaFunctionsOut> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/empresas/dominio/{dominio_busqueda}/functions',
             path: {
                 'dominio_busqueda': dominioBusqueda,
             },
