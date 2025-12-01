@@ -117,6 +117,42 @@ def _extract_why_from_content(content: str) -> Tuple[str, Optional[Dict[str, str
 
 
 # ---------------------------------------------------------
+# Reconstruir WHY string desde dict
+# ---------------------------------------------------------
+def build_why_string(why: Optional[Dict[str, str]]) -> str:
+    """
+    Reconstruye la cadena WHY en el formato:
+      INTENT=<...> | OBJECT=<...> | REASON=<...> | STAGE=<...> | DECISION=<...>
+
+    - Orden fijo: INTENT, OBJECT, REASON, STAGE, DECISION.
+    - Omite claves ausentes/vacías; INTENT y OBJECT son obligatorias para que tenga sentido.
+    - Devuelve cadena vacía si no hay intent u object.
+    """
+    if not why:
+        return ""
+    intent = (why.get("intent") or "").strip()
+    obj = (why.get("object") or "").strip()
+    if not intent or not obj:
+        return ""
+    reason = (why.get("reason") or "").strip()
+    stage = (why.get("stage") or "").strip()
+    decision = (why.get("decision") or "").strip()
+
+    parts = [
+        f"INTENT={intent}",
+        f"OBJECT={obj}",
+    ]
+    if reason:
+        parts.append(f"REASON={reason}")
+    if stage:
+        parts.append(f"STAGE={stage}")
+    if decision:
+        parts.append(f"DECISION={decision}")
+
+    return " | ".join(parts)
+
+
+# ---------------------------------------------------------
 # WHY desde tool_calls (cualquier tool con args["why"])
 # ---------------------------------------------------------
 

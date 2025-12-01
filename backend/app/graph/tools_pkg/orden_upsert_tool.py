@@ -928,24 +928,7 @@ class _CreateImpl:
         self.ctx = ctx
         self.log = ctx.get("logger")
 
-    # Heurística original
-    def _user_said_yes(self) -> bool:
-        try:
-            flags = set(self.ctx.get("flags") or [])
-            last_decision = (self.ctx.get("last_confirm_decision") or "").strip().lower()
-            if last_decision in {"yes", "y", "si", "sí"}:
-                return True
-            txt = (self.ctx.get("last_user_text") or "").strip().lower()
-            if txt in {"si", "sí", "vale", "ok", "confirmo", "confirmar", "adelante", "de acuerdo"}:
-                return True
-            intent = (self.ctx.get("last_user_intent") or "").strip().lower()
-            if intent in {"confirm", "accept", "yes"}:
-                return True
-            if "pending_confirmation" in flags and "awaiting_user_input" in flags and txt:
-                return True
-        except Exception:
-            pass
-        return False
+   
 
     # ================== trozo núcleo de tu _create_orden ===================
     def create(self, **kw) -> Dict[str, Any]:
@@ -1075,7 +1058,7 @@ class _CreateOrdenTools_Original:
  
 
         has_services = bool(kw.get("servicios"))
-        is_confirmed = True # bool(kw.get("confirmado")) or (_user_said_yes_local() and has_services)
+        is_confirmed = True 
 
         if not is_confirmed:
             db = self.ctx["db"]
@@ -1573,8 +1556,7 @@ class OrdenUpsertTool:
         self.drafts = _DraftsImpl(ctx)
         self.create = _CreateImpl(ctx)
 
-    def _user_said_yes(self) -> bool:
-        return _CreateImpl(self.ctx)._user_said_yes()
+     
 
     def run(self, **kw) -> Dict[str, Any]:
         # Tolerar forma {"kwargs": {...}}
@@ -1585,7 +1567,7 @@ class OrdenUpsertTool:
         kw = _pre_normalize_incoming(kw, self.ctx)
 
         # ¿Confirmado?
-        #confirmed = bool(kw.get("confirmado")) or self._user_said_yes()
+       
         confirmed = True
         if confirmed:
             # → PERSISTENCIA (reutiliza la lógica completa del create original)

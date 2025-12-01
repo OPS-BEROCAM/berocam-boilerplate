@@ -146,7 +146,7 @@ def _route_after_post_tools_update(state: LGState) -> str:
     if state.get("pending_tool_calls"):
         return "tools"
     # Si seguimos en confirmación → volver a llm para que emita apply_write_tool
-    #if p.get("stage") == "confirm":
+    #if p.get("stage") == "ask_confirm":
     return "llm_after_tools"
     
     # Si no hay nada pendiente → ya puedes pasar a llm_after_tools (texto final) o summary

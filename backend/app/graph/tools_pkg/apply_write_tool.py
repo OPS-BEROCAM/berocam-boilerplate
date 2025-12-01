@@ -7,13 +7,11 @@ from fastapi.encoders import jsonable_encoder
 from langchain_core.tools import StructuredTool
 
 # ----------------------------------------------------------------------------- 
-# apply_write_tool: tool de SISTEMA para confirmar/cancelar/revisar una acción pendiente.
+# apply_write_tool: tool de SISTEMA para gestioinar el ciclo de vida de las 
+# operaciones de escritura confirmar/cancelar/revisar una acción pendiente.
 # - Siempre "read" (no ejecuta nada de negocio).
 # - El plegado del resultado (actualizar flags/pending_info) lo hará post_tools_update.
 # -----------------------------------------------------------------------------
-
-
-
 
 def canon(x: Any) -> Any:
     """Normaliza a JSON-safe (datetime→ISO, UUID→str, sets→listas, pydantic→dict...)."""
@@ -41,16 +39,15 @@ def normalize_ask_spec_value(v: Any) -> Optional[str]:
     return None
 
 
-
 class ApplyWriteToolArgs(BaseModel):
     """
     Argumentos de la tool 'apply_write_tool'.
 
-    decision: 'yes' | 'no' | 'revise' | 'confirm' | 'continue'
+    decision: 'yes' | 'no' | 'revise' | 'ask_confirm' | 'continue'
       - yes     → confirma la propuesta vigente (si tool/args vienen, se confirman esos)
       - no      → cancela
       - revise  → actualiza tool/args y seguirá pidiendo confirmación
-      - confirm → solicita/ratifica confirmación explícita (mantiene stage de confirmación)
+      - ask_confirm → solicita confirmación usuario
       - continue→ continuar el flujo (mantiene/actualiza contexto si procede)
 
     tool: opcional; si se indica, sobrescribe/ajusta la tool pendiente
@@ -68,7 +65,7 @@ class ApplyWriteToolArgs(BaseModel):
         validation_alias=AliasChoices("why", "_why"),
         description="Motivo humano breve. Formato: INTENT=<...> | OBJECT=<...> | REASON=<...>"
     )
-    decision: Literal["yes", "no", "revise", "confirm", "continue"] = Field(..., description="Tu decisión siguiendo las normas")
+    decision: Literal["yes", "no", "revise", "ask_confirm", "continue"] = Field(..., description="Tu decisión siguiendo las normas")
     tool: Optional[str] = Field(None, description="Nombre de la tool gestionada")
     message: Optional[str] = Field(None, description="Mensaje aclaratorio para el usuario, que emitirá el agente auxiliar.")
     args: Optional[Dict[str, Any]] = Field(None, description="Argumentos actualizados para la tool")
@@ -91,7 +88,7 @@ from typing import Literal
 def _apply_write_tool_impl(
     *,
     why: str,
-    decision: Literal["yes", "no", "revise", "confirm", "continue"],
+    decision: Literal["yes", "no", "revise", "ask_confirm", "continue"],
     tool: Optional[str] = None,
     message: Optional[str] = None,
     args: Optional[Dict[str, Any]] = None,
@@ -105,7 +102,7 @@ def _apply_write_tool_impl(
       - "confirmed"  (cuando d == "yes")
       - "cancelled"  (cuando d == "no")
       - "revised"    (cuando d == "revise")
-      - "confirm"    (cuando d == "confirm")   → mantener/pedir confirmación
+      - "ask_confirm"    (cuando d == "ask_confirm")   → mantener/pedir confirmación
       - "continue"   (cuando d == "continue")  → continuar flujo
 
     Siempre devolvemos 'why' para trazabilidad/post-procesado.
@@ -174,9 +171,9 @@ def _apply_write_tool_impl(
         return out
 
     # --- CONFIRM: seguir pidiendo confirmación explícita ---
-    if d == "confirm":
+    if d == "ask_confirm":
         out: Dict[str, Any] = {
-            "status": "confirm",
+            "status": "ask_confirm",
             "why": why or "",
         }
         if isinstance(tool, str) and tool:
@@ -221,14 +218,14 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
       - tags: ["system", "read"] → nunca se considera 'write'
       - metadata.write = False
     """
-    confirm = StructuredTool.from_function(
+    appwrt = StructuredTool.from_function(
         name="apply_write_tool",
         description=(
             "Uasala para gestionar el ciclo de vida de la orden de escritura en curso. Partiendoo del estado actual y la decisión que aportes,"
             "la herramienta define los pasos siguientes a realizar. Las decisiones posibles son:"
             "yes'|'no' , que reflejan la decisión del usuario cuando se le pide confirmación para realizar la acción"
             "'revise': cuando aún no se dispone de toda la información requerida para realizar la acción"
-            "'confirm': cuando debe solicitarse al agente auxiliar que pida confirmación para ejecutar la acción"
+            "'ask_confirm': cuando debe solicitarse al agente auxiliar que pida confirmación para ejecutar la acción"
             "'continue' : cuando debe solicitarse al agente auxiliar que se preegunte al usuario si debe continuar la acción"
             "Debes incluir siempre los parámetros tool (tool gestionada) y arg (argumentos de invocación)"  
             "Cuando te lo indiquen las políticas debes generar incluir también el mensaje que el agente auxilliar debe comunicar, en message"
@@ -239,4 +236,4 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         tags=["system", "read"],
         metadata={"write": False, "domain": "system"},
     )
-    return [confirm]
+    return [appwrt]

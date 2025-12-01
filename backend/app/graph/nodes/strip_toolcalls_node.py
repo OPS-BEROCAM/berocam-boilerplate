@@ -20,6 +20,7 @@ from app.graph.utils.confirm_flow import (
 )
 
 
+
 import json
 from typing import Any, Dict
 from langchain_core.messages import AIMessage
@@ -33,9 +34,84 @@ GENERIC_DISALLOWED_MSG = (
     "Has invocado tools no permitidas. Sigue las políticas y solicita la información adicional al usuario."
 )
 
-
+ 
 
 from typing import Any, Dict, List, Optional, Sequence, Set
+
+
+def build_supervisor_message(
+    blocked_tools: list,
+    deprioritized_tools: list,
+    hint: str,
+) -> str:
+    """
+    Construye el texto para un SystemMessage supervisor que informa al LLM de:
+
+    - tool_calls BLOQUEADAS por estado (no permitidas ahora),
+    - tool_calls DESPRIORIZADAS por política de una sola tool activa,
+    - e incluye un hint para guiar la siguiente acción.
+
+    blocked_tools: lista de nombres de tools bloqueadas por estado actual.
+    deprioritized_tools: lista de nombres de tools que son válidas en general,
+                         pero que NO deben usarse en este momento por política.
+    hint: texto adicional para guiar al LLM.
+    """
+
+    # Sección de bloqueadas por estado actual
+    if blocked_tools:
+        blocked_lines = [
+            f"- tool={name} → motivo: no permitida en el estado actual del flujo"
+            for name in blocked_tools
+        ]
+        blocked_block = "\n".join(blocked_lines)
+        blocked_text = (
+            "Tools BLOQUEADAS (no se pueden usar en este estado):\n\n"
+            f"{blocked_block}\n\n"
+            "Motivo general: el estado actual del flujo NO permite ejecutar estas herramientas."
+        )
+    else:
+        blocked_text = (
+            "No hay tools bloqueadas explícitamente por estado en este momento."
+        )
+
+    # Sección de despriorizadas por política de una sola tool
+    if deprioritized_tools:
+        deprio_lines = [
+            f"- tool={name} → motivo: despriorizada por política de una sola tool activa"
+            for name in deprioritized_tools
+        ]
+        deprio_block = "\n".join(deprio_lines)
+        deprio_text = (
+            "Tools DESPRIORIZADAS (válidas en general, pero NO deben usarse ahora):\n\n"
+            f"{deprio_block}\n\n"
+            "Motivo general: ya hay un flujo principal activo. "
+            "Estas tools solo podrán usarse cuando el flujo actual termine o el supervisor lo permita."
+        )
+    else:
+        deprio_text = (
+            "No hay tools despriorizadas por política en este momento."
+        )
+
+    msg = f"""
+[SUPERVISOR_TOOLS]
+{blocked_text}
+
+{deprio_text}
+
+Normas obligatorias a partir de ahora:
+1) No propongas tools bloqueadas mientras el estado actual no lo permita.
+2) No uses tools despriorizadas mientras exista un flujo principal activo.
+3) Respeta siempre la intención funcional (INTENT y OBJECT) y el procedimiento vigente.
+4) Si faltan datos → pregunta al usuario en modo 'collecting'.
+5) Si ya tienes datos suficientes → usa SOLO una tool coherente con el estado actual y la política.
+
+{hint.strip()}
+
+Tu siguiente mensaje debe ajustarse estrictamente a estas normas.
+[/SUPERVISOR_TOOLS]
+"""
+    return msg.strip()
+
 
 
 def _as_list(x: Any) -> List[str]:
@@ -175,7 +251,7 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any], gen_i
         decision = (args.get("decision") or "").strip().lower()
 
         # Sólo nos interesa apply_write_tool(tool="get_hint") con decisión afirmativa
-        # if tool_name != "get_hint" or decision not in {"yes", "confirm"}:
+        # if tool_name != "get_hint" or decision not in {"yes", "ask_confirm"}:
         #     continue
 
         intent = (args.get("intent") or args.get("INTENT") or "").strip()
@@ -381,11 +457,11 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             if ready:
                 if req_conf == "Runtime":
-                    new_dec = "confirm" if d == "revise" else d
+                    new_dec = "ask_confirm" if d == "revise" else d
                 elif req_conf == "Tool":
-                    new_dec = "confirm" if flag_conf_required else d
+                    new_dec = "ask_confirm" if flag_conf_required else d
                 else:
-                    new_dec = "yes" if d in ("revise", "confirm") else d
+                    new_dec = "yes" if d in ("revise", "ask_confirm") else d
             else:
                 new_dec = "revise"
 
@@ -459,7 +535,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 clean_args.pop("refs", None)
                 nd, ask_spec = _get_new_decission(wt_name, wt_args,call, state, id,reason,"")
                 
-                if nd["args"]["decision"] in ("confirm", "yes", "no"):
+                if nd["args"]["decision"] in ("ask_confirm", "yes", "no"):
                     pending_info = set_pending_confirm_delta( wt_name, clean_args,"", ask_spec, reason)
                 else:
                     pending_info = set_pending_collecting_delta( wt_name, clean_args,"", ask_spec, reason)
@@ -484,6 +560,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         allowed_names: Set[str] = {getattr(t, "name", "") for t in allowed_tools}
         by_name: Dict[str, Any] = {getattr(t, "name", ""): t for t in allowed_tools}
 
+
         # Construimos diccionario de metadatos de las tools 
         
         tools_meta: Dict[str, Dict[str, Any]] = {}
@@ -506,12 +583,14 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         tcalls = [
             _log_and_strip_reason_in_call(
                 call=c, state=state,
-                kind=("confirm" if c.get("name") == "apply_write_tool" else "direct")
+                kind=("ask_confirm" if c.get("name") == "apply_write_tool" else "direct")
             )
             for c in tcalls
         ]
 
         filtered_by_name = [tc for tc in tcalls if (tc.get("name") in allowed_names)]
+        disallowed_by_name = [tc for tc in tcalls if (tc.get("name") not in allowed_names)]
+        
         filtered_by_name = _prefer_prereq_write(filtered_by_name)
         logger.info("%s: TOOL CALLS reordenadas :%s", log_prefix, filtered_by_name)
 
@@ -529,8 +608,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     write_candidates.append({"orig": tc, "wt_name": inner_name})
                 elif inner_name and inner_name not in allowed_names and is_write_tool(by_name.get(inner_name)):
                     gen_int, gen_obj = extract_intent_object(call["args"].get("why") or [])
-                    logger.info(f"{log_prefix}: CONFIRM TOOL con tool no permitida: {call['args'].get('tool')}")
-                
+                    logger.info(f"{log_prefix}: APPLY WRITE TOOL  con tool no permitida: {call['args'].get('tool')}")
+                    disallowed_by_name.append(call['args'].get('tool'))
                     
 
             else:
@@ -591,13 +670,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     filtered_by_name = new_filtered
         # TOOLS PRIORITY - END
 
-
-        allowed_tools, _, _ = get_tools_from_state(state)
-        allowed_names = {getattr(t, "name", "") for t in allowed_tools}
-        by_name = {getattr(t, "name", ""): t for t in allowed_tools}
-
-        
-
+        #Si Nos quedamos sin llamadas permitidas, termnamos con mensaje vacío
+ 
         if not filtered_by_name:
             # Solo añadimos mensaje si hay texto humano útil
             delta: Dict[str, Any] = {}
@@ -626,9 +700,9 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 delta["flags"] = new_flags
             return delta
 
+        # Si si que hay tools filtradas por nombre, NOS queda tratar los apply_write_tools para anticipar su estado       
 
-
-        if pending.get("stage") in {"confirm", "continue", "collecting", "confirm_asked"}:
+        if pending.get("stage") in {"ask_confirm", "continue", "collecting", "confirm_asked"}:
             write_seen = True
 
         gated: List[Dict] = []
@@ -684,7 +758,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 gated_count += 1
 
         # [WHY-FIX] revise forzado conserva why
-        if pending.get("stage") in {"confirm", "collecting", "confirm_asked"} and gated_count == 0:
+        if pending.get("stage") in {"ask_confirm", "collecting", "confirm_asked"} and gated_count == 0:
             reason = _extract_why(pending.get("args"))
             call = {
                 "id": pending.get("id"),
@@ -707,6 +781,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             a.get("name") != b.get("name") or canon(a.get("args")) != canon(b.get("args"))
             for a, b in zip(gated, filtered_by_name)
         )
+
+        #Si todo está bien y no hay cambios, no tocamo nada
         if not changed_calls:
             delta: Dict[str, Any] = {"messages": []}
 
@@ -722,7 +798,12 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             logger.info(f"{log_prefix}: Setting delta to : {delta}",extra={"pretty":True})        
 
             return delta
-
+        
+        ## Pero si hemos toqueteado las tool calls, GRAN HERMANO II : 
+        new_refs["runtime_message"] = (
+            "" if gated_count > 0
+            else build_hint_or_disallowed_message(ai, state,gen_int,gen_obj)
+        )
         kw = dict(ai.additional_kwargs or {})
         kw.pop("tool_calls", None)
         new_ai = AIMessage(
@@ -732,10 +813,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             id=getattr(ai, "id", None),
             tool_calls=gated,
         )
-        new_refs["runtime_message"] = (
-            "" if gated_count > 0
-            else build_hint_or_disallowed_message(ai, state,gen_int,gen_obj)
-        )
+
         if main_flow:
             logger.info("%s:MAIN_FLOW:%s,%s",log_prefix,main_flow,(state.get("refs") or {}).get("main_flow") or "")
             new_refs["main_flow"] = main_flow

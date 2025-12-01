@@ -39,7 +39,7 @@ def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: L
     p = get_pending(state_view)
     if not p:
         return
-    if p.get("stage") == "confirm" and p.get("tool") == tool_name:
+    if p.get("stage") == "ask_confirm" and p.get("tool") == tool_name:
         del_flag(state_view, "confirmed")
         del_flag(state_view, "needs_confirmation")
         del_flag(state_view, "needs_params")

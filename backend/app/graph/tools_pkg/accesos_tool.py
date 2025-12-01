@@ -463,9 +463,7 @@ class CrearAccesoToolFactory:
                 "Haz preguntas CONCRETAS, pidiendo una o dos cosas por mensaje como máximo, y si falta algo vuelve a preguntar. "
                 "NO llames a la herramienta hasta que tengas todos esos datos o el usuario diga explícitamente que algún campo "
                 "no aplica o no quiere facilitarlo.\n\n"
-                "Antes de llamar a accesos.crear_acceso haz SIEMPRE un resumen con todos los datos recogidos y pide una "
-                "confirmación explícita del usuario (por ejemplo: '¿Confirmas que creo el acceso con estos datos?'). "
-                "Solo después de la confirmación llama a esta herramienta.\n"
+                
             ),
             func=self._crear_acceso_impl,
             args_schema=CrearAccesoArgs,

@@ -2,6 +2,9 @@
 from __future__ import annotations
 import json
 from typing import cast
+
+from app.graph.utils.messages import build_why_string
+
 """
 post_tools_update_node
 
@@ -14,7 +17,7 @@ Nodo responsable de:
 Convenciones de estado:
 - state["pending_info"] puede ser:
   • None → no hay propuesta pendiente
-  • {"stage": "confirm", "tool": <str>, "args": <dict>} → hay propuesta de WRITE lista para confirmar
+  • {"stage": "ask_confirm", "tool": <str>, "args": <dict>} → hay propuesta de WRITE lista para confirmar
    
 - flags relevantes:
   • "needs_confirmation" → el LLM debe pedir/gestionar confirmación de una propuesta WRITE en pending_info
@@ -76,7 +79,7 @@ def _inject_confirmed_tool(tool: str, args: Dict[str, Any],why) -> List[Dict[str
         "name": tool,
         "id": f"call_{uuid4().hex[:8]}",
         "args": canon(deepcopy(args)),
-        #"why": why
+        #"why": 
     }]
 
 
@@ -131,6 +134,7 @@ def _extra_tool(
     missing_str = "\n".join(str(x) for x in missing)
     message2 = (payload or {}).get("message") or ""
     ask_spec = (payload or {}).get("ask_spec")  or  f"{message2}:{missing_str}"
+    why_dict = (state.get("refs") or{}).get("why") or {}
 
     if st == "need_more_data":        
         pi: PendingInfo = cast(
@@ -146,6 +150,7 @@ def _extra_tool(
             "call_id": None,
             "message": None,
             "error_count": 0,
+            "why": build_why_string(why_dict)
         },
         )
         pending_delta = set_pending_info_delta(pi)
@@ -158,7 +163,7 @@ def _extra_tool(
         pi: PendingInfo = cast(
             PendingInfo,
             {
-                "stage": "confirm",
+                "stage": "ask_confirm",
                 "tool": tool,
                 "args": canon(args),
                 # campos recomendados aunque sean opcionales en el TypedDict:
@@ -167,6 +172,7 @@ def _extra_tool(
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "call_id": None,
                 "message": None,
+                 "why": build_why_string(why_dict),
                 "error_count": 0,
                 },
             )
@@ -245,8 +251,8 @@ def _pt_apply_write_tool(
         if not "needs_confirmation" in flags_n:
             flags_n.append("needs_confirmation")
 
-    elif st == "confirm":
-        patch = {"stage": "confirm","tool":tool, "args": args, "why": why}   
+    elif st == "ask_confirm":
+        patch = {"stage": "ask_confirm","tool":tool, "args": args, "why": why}   
         if message:
             patch["message"] = message
 
@@ -258,7 +264,7 @@ def _pt_apply_write_tool(
         logger.info("post_tools_update: pending_delta %s", pending_delta)
     
     elif st == "error":
-        patch = {"stage": "confirm","tool":tool, "args": args, "why": why}   
+        patch = {"stage": "ask_confirm","tool":tool, "args": args, "why": why}   
         if message:
             patch["message"] = message
 

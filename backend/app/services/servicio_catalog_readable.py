@@ -183,7 +183,7 @@ def build_llm_catalog_readable(
         bloque.append(f"Condiciones especiales: {condiciones}")
 
         if opciones:
-            bloque.append("Opciones - Reglas de Precio:")
+            bloque.append(f"Opciones - Reglas de Precio:{_nz(getattr(s, 'nombre', None))} ")
             for o in opciones:
                 desc = _nz(getattr(o, "descripcion", None))
                 regla = _nz(getattr(o, "regla_precio", None))

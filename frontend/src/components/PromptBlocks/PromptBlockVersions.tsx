@@ -72,7 +72,11 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
   // -------------------------------
   // 🔄 Query: listar versiones
   // -------------------------------
-  const { data: versions = [], isLoading } = useQuery<PromptBlockOut[]>({
+  const {
+    data: versions = [],
+    isLoading,
+    refetch: refetchVersions,
+  } = useQuery<PromptBlockOut[]>({
     queryKey: [
       "promptBlockVersions",
       block.empresa_id ?? "null",
@@ -130,6 +134,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         ],
       })
       queryClient.invalidateQueries({ queryKey: ["promptBlockVersions"] })
+      refetchVersions()
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
     },
@@ -166,6 +171,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         ],
       })
       queryClient.invalidateQueries({ queryKey: ["promptBlockVersions"] })
+      refetchVersions()
 
       queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
       queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })

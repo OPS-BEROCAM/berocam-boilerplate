@@ -33,11 +33,11 @@ class PendingInfo(TypedDict, total=False):
 
     # === ESTADO Y CONTEXTO GENERAL ===
 
-    stage: Literal["collecting", "confirm", "confirm_asked", "continue"]
+    stage: Literal["collecting", "ask_confirm", "confirm_asked", "continue"]
     """
     Fase actual del flujo de interacción.
       - 'collecting' → el agente está recopilando datos faltantes del usuario.
-      - 'confirm' → se ha reunido toda la información, y se espera confirmación final.
+      - 'ask_confirm' → se ha reunido toda la información, y se espera confirmación final.
       - 'confirm_asked' → ya se solicitó confirmación explícita al usuario.
       - 'continue' → el usuario confirmó, y se puede proceder a ejecutar la tool.
     """

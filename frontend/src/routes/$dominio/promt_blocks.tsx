@@ -10,7 +10,7 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createRoute } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
@@ -54,6 +54,9 @@ interface PromptBlocksPageProps {
   empresaId?: string | null
 }
 
+type SortColumn = "pattern" | "agent" | "kind" | "procedimiento"
+type SortDirection = "asc" | "desc"
+
 function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProps) {
   const { t } = useTranslation("$dominio")
   const { hasRole, user } = useAuth()
@@ -76,6 +79,15 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
     onlyApproved: false,
     onlyActive: true,
   })
+
+  const [sortConfig, setSortConfig] = useState<
+    { column: SortColumn; direction: SortDirection }[]
+  >([
+    { column: "pattern", direction: "asc" },
+    { column: "agent", direction: "asc" },
+    { column: "kind", direction: "asc" },
+    { column: "procedimiento", direction: "asc" },
+  ])
 
   const kindFilter = normStr(filters.kind)
   const agentFilter = normStr(filters.agent)
@@ -200,6 +212,45 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
   })
 
   const items = data ?? []
+  const sortedItems = useMemo(() => {
+    const list = items.slice()
+    const val = (pb: PromptBlockOut, col: SortColumn) => {
+      if (col === "pattern") return (pb.pattern ?? "").toString()
+      if (col === "agent") return (pb.agent ?? "").toString()
+      if (col === "kind") return (pb.kind ?? "").toString()
+      return (pb.procedimiento ?? "").toString()
+    }
+    list.sort((a, b) => {
+      for (const cfg of sortConfig) {
+        const dir = cfg.direction === "asc" ? 1 : -1
+        const va = val(a, cfg.column)
+        const vb = val(b, cfg.column)
+        const cmp = va.localeCompare(vb)
+        if (cmp !== 0) return cmp * dir
+      }
+      return 0
+    })
+    return list
+  }, [items, sortConfig])
+
+  const handleSortClick = (column: SortColumn) => {
+    setSortConfig((prev) =>
+      prev.map((cfg) =>
+        cfg.column === column
+          ? {
+              column,
+              direction: cfg.direction === "asc" ? "desc" : "asc",
+            }
+          : cfg,
+      ),
+    )
+  }
+
+  const sortArrow = (column: SortColumn) => {
+    const cfg = sortConfig.find((c) => c.column === column)
+    if (!cfg) return ""
+    return cfg.direction === "asc" ? " ▵" : " ▿"
+  }
 
   const {
     data: pending = [],
@@ -563,12 +614,34 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                 >
                   <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                     <Table.Row>
-                  <Table.ColumnHeader>
+                  <Table.ColumnHeader
+                    cursor="pointer"
+                    onClick={() => handleSortClick("pattern")}
+                  >
                     {t("promptBlocks.pattern.short", "Patrón")}
+                    {sortArrow("pattern")}
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader>{t("Agente")}</Table.ColumnHeader>
-                  <Table.ColumnHeader>{t("Tipo")}</Table.ColumnHeader>
-                  <Table.ColumnHeader>{t("promptBlocks.procedimiento", "Procedimiento")}</Table.ColumnHeader>
+                  <Table.ColumnHeader
+                    cursor="pointer"
+                    onClick={() => handleSortClick("agent")}
+                  >
+                    {t("Agente")}
+                    {sortArrow("agent")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader
+                    cursor="pointer"
+                    onClick={() => handleSortClick("kind")}
+                  >
+                    {t("Tipo")}
+                    {sortArrow("kind")}
+                  </Table.ColumnHeader>
+                  <Table.ColumnHeader
+                    cursor="pointer"
+                    onClick={() => handleSortClick("procedimiento")}
+                  >
+                    {t("promptBlocks.procedimiento", "Procedimiento")}
+                    {sortArrow("procedimiento")}
+                  </Table.ColumnHeader>
                   <Table.ColumnHeader>{t("Versión")}</Table.ColumnHeader>
                       <Table.ColumnHeader>
                         {t("Nombre versión")}
@@ -583,7 +656,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                   </Table.Header>
 
                   <Table.Body>
-                    {items.map((item) => (
+                    {sortedItems.map((item) => (
                       <Table.Row
                         key={item.id}
                         opacity={isPlaceholderData ? 0.5 : 1}

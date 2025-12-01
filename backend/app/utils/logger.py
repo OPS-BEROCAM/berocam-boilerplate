@@ -32,6 +32,7 @@ Cambios 2025-11-16:
 import logging
 import sys
 import json
+import ast
 from logging.handlers import RotatingFileHandler
 from typing import Any, Dict, Optional, Set, Iterable
 from datetime import datetime
@@ -179,6 +180,7 @@ def _try_parse_json_str(s: str):
     """
     Intenta parsear una cadena como JSON. Si falla, intenta extraer un bloque JSON
     (primer '{'/'[' y último '}'/']') y parsearlo.
+    Si no hay manera, intenta ast.literal_eval para dict/list con comillas simples.
     Si no hay manera, devuelve la cadena original.
     """
     s = _strip_llm_markers(s).strip()
@@ -203,7 +205,19 @@ def _try_parse_json_str(s: str):
         try:
             return json.loads(candidate)
         except Exception:
-            pass
+            # último intento: literal_eval por si lleva comillas simples
+            try:
+                val = ast.literal_eval(candidate)
+                return val
+            except Exception:
+                pass
+
+    # intento final con literal_eval del texto completo
+    try:
+        val = ast.literal_eval(s)
+        return val
+    except Exception:
+        pass
 
     return s  # no parseable → tal cual
 
@@ -369,9 +383,26 @@ class HumanFormatter(logging.Formatter):
         if getattr(record, "single_line", False):
             return f"{head}{record.getMessage()}"
 
-        # Si es pretty explícito o el mensaje trae saltos de línea, forzamos bloque multilinea
-        if getattr(record, "pretty", False) and isinstance(record.msg, str):
+        if getattr(record, "force_multiline", False) and isinstance(record.msg, str):
             return f"{head}\n{record.getMessage()}"
+
+        if getattr(record, "pretty", False):
+            # Dict/list → bloque pretty recursivo con indentación
+            if isinstance(record.msg, (dict, list)):
+                return f"{head}\n{_pretty_block(record.msg)}"
+
+            msg_txt = record.getMessage()
+            if isinstance(record.msg, str):
+                # Normaliza literales de salto de línea
+                msg_txt = (
+                    msg_txt.replace("\\r\\n", "\n")
+                    .replace("\\n", "\n")
+                    .replace("\\r", "\n")
+                )
+                return f"{head}\n{msg_txt}"
+            prettified = _maybe_pretty_message(record)
+            if prettified:
+                return f"{head}\n{prettified}"
 
         if getattr(record, "pretty", False) and isinstance(record.msg, str) and record.args and "%s" in record.msg:
             composed = _render_pretty_placeholders(
@@ -468,9 +499,28 @@ def _color_formatter() -> logging.Formatter:
                 if getattr(record, "single_line", False):
                     return base_full.format(record)
 
-                if getattr(record, "pretty", False) and isinstance(record.msg, str):
+                if getattr(record, "force_multiline", False) and isinstance(record.msg, str):
                     head = base_header.format(record)
-                    return f"{head} {record.getMessage()}"
+                    return f"{head}\n{record.getMessage()}"
+
+                if getattr(record, "pretty", False):
+                    # Dict/list → bloque pretty recursivo con indentación
+                    if isinstance(record.msg, (dict, list)):
+                        head = base_header.format(record)
+                        return f"{head}\n{_pretty_block(record.msg)}"
+
+                    head = base_header.format(record)
+                    if isinstance(record.msg, str):
+                        txt = (
+                            record.getMessage()
+                            .replace("\\r\\n", "\n")
+                            .replace("\\n", "\n")
+                            .replace("\\r", "\n")
+                        )
+                        return f"{head}\n{txt}"
+                    prettified = _maybe_pretty_message(record)
+                    if prettified:
+                        return f"{head}\n{prettified}"
 
                 has_pretty = bool(getattr(record, "pretty", False))
 

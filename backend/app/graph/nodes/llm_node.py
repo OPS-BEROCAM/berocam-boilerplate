@@ -99,7 +99,7 @@ def _select_mode(state) -> str:
 
     if p and p.get("stage") == "collecting":
         return "ask_missing_fields"
-    if (p and p.get("stage") in {"confirm","confirm_asked"}) or ("needs_confirmation" in flags):
+    if (p and p.get("stage") in {"ask_confirm","confirm_asked"}) or ("needs_confirmation" in flags):
         return "ask_confirmation"
 
     # si la tool pidió más datos vía flags
@@ -453,6 +453,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         pi = llm_ctx.get("pending_info")
         main_flow = (state.get("refs") or {}).get("main_flow") or ""
         why_old  = (state.get("refs") or {}).get("why") or ""
+        logger.info("%s: main_flow_old: %s why_old: %s ",log_prefix,main_flow,why_old)
+
 
         # 6. Construcción del prompt y llamada al LLM
         if allow_tools:
@@ -474,11 +476,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             summary_text=((state.get("memory") or {}).get("rolling_summary")),
             cache_ttl_seconds=3600,
             hints="",
-            procedimiento=main_flow
+            procedimiento= main_flow if allow_tools else ""
                  
         ) 
         
-
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs)
         ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
 
@@ -488,7 +489,40 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         clean_msg, why,_,_ = normalize_ai_message(ai_msg)
 
+        if not why:
 
+            logger.info("%s[GRAN HERMANO]:No has incluido WHY : %s (MAINFLOW: %s)",log_prefix, ai_msg.content, main_flow)
+            # 1) Construimos el prompt normal
+            prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs)
+
+            prompt_msgs.append(ai_msg)
+
+            # 2) Añadimos un mensaje system pidiendo repetición con WHY obligatorio
+            prompt_msgs.append(
+                SystemMessage(
+                    content=(
+                        "ATENCIÓN: Tu última respuesta no incluía el parámetro WHY. "
+                        "Repite la respuesta EXACTA que querías dar, pero esta vez asegurando "
+                        "que incluyes un bloque WHY en el mensaje  y/o en los parámetros de las tools invocadas." 
+                        "Solo vuelve a generarlo incluyendo el WHY obligatorio."
+                    )
+                )
+            )
+
+            # 3) Volvemos a invocar al modelo con el message system añadido
+            ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
+
+            # 4) Normalizamos otra vez (ahora sí debe venir el WHY)
+            clean_msg, why, _, _ = normalize_ai_message(ai_msg)
+
+            if why:
+                logger.info("%s[GRAN HERMANO]:Al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
+            else:
+                logger.info("%s[GRAN HERMANO]:No has dao WHY al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
+
+      
+
+            
         # 7. Post-proceso de confirmación (si aplica)           
         new_pending = post_invoke_handle_confirmation(ai_msg, state,log_prefix)
 
@@ -498,15 +532,17 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         
 
         logger.info("%s: TOOL CALLS  %s",log_prefix, json.dumps(tool_calls, ensure_ascii=False))
+        
         if allow_tools:
+            logger.info("%s: PROCEDIMIENTO CARGADO: %s",log_prefix, main_flow)
             logger.info("LLM: PENDING_INFO: %s", state.get("pending_info", "{}"),extra={"pretty":True})
         else:
             logger.info("LLM PT: PENDING_INFO: %s", state.get("pending_info", "{}"),extra={"pretty":True})
 
         # --- ALERTAS DE FLUJO --------------------------------------------------------
         # 1) Estamos pidiendo confirmación pero el LLM NO pidió confirmación ni llamó apply_write_tool
-        if (pi and pi.get("stage") == "confirm") and not tool_calls and not (ai_msg.content or "").strip():
-            logger.warning("%s: ALERTA: pending_info.stage=confirm pero el LLM respondió vacío (no pidió confirmación).",log_prefix)
+        if (pi and pi.get("stage") == "ask_confirm") and not tool_calls and not (ai_msg.content or "").strip():
+            logger.warning("%s: ALERTA: pending_info.stage=ask_confirm pero el LLM respondió vacío (no pidió confirmación).",log_prefix)
 
         # 2) Si no hay pending_info y el LLM ha emitido >1 write: (dependerá de tu strip posterior)
         w_names = [c.get("name") for c in tool_calls if c.get("type") == "tool_call"]
@@ -530,7 +566,14 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         loc_time =get_local_datetime_string("UTC")
 
-        why_dict = why or {}
+        logger.info( "[%s] [WHY ANTES DE CAMBIOS] %s", log_prefix,  why,
+            extra={"pretty": True, "topic": "why"})
+        #POST TOOLS NO CAMBIA EL WHY
+        if not allow_tools:
+            why = (why_old or {}).copy()
+
+        why_dict = (why or {}).copy()
+
         intent = why_dict.get("intent")
         obj = why_dict.get("object")
         if not intent or not obj: 
@@ -538,7 +581,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         else:
             intent_obj = f"{intent}:{obj}"
 
-        logger.info(f"{log_prefix}:[WHY];{why}")
+        logger.info( "[%s] [WHY] %s", log_prefix,  why,
+            extra={"pretty": True, "topic": "why"})
+        
         if not allow_tools:
             viewer = render_prompt_for_logging(
                 prompt_msgs,
@@ -549,7 +594,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 "%s PROMPT AGENTE AUXILIAR\n%s",
                 log_prefix,
                 viewer,
-                extra={"pretty": True, "topic": "full_prompt_auxt"},
+                extra={"pretty": True, "topic": "full_prompt_aux"},
             )
         else:
             if why_old != why:
@@ -557,22 +602,19 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                     prompt_msgs,
                     hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},
                 )
-                
                 logger.info(
                     "%s PROMPT COMPLETO\n%s",
                     log_prefix,
                     viewer,
-                    extra={"pretty": True, "topic": "full_prompt"},
-                ) 
+                    extra={
+                        "pretty": True,
+                        "topic": "full_prompt",
+                        "force_multiline": True,
+                    },
+                )
             else:
-                 logger.info(
-                    "%s PROMPT  SIN CAMBIOS\n")
+                logger.info("%s PROMPT  SIN CAMBIOS\n", log_prefix)
 
-
-
-        #POST TOOLS NO CAMBIA EL WHY
-        if not allow_tools:
-            why = why_old
 
         result = {
             "messages": [clean_msg],

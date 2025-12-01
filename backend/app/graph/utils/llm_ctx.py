@@ -230,7 +230,7 @@ def build_llm_ctx(state: Dict) -> Dict:
     
     
     last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
-    main_flow =((state.get("refs") or {}).get("main_flow")) or ""
+    main_flow =str(((state.get("refs") or {}).get("main_flow")) or "")
     # -------- NUEVO: incorporar meta.llm_last_tool al contexto --------  # LLM_LAST_TOOL_META_CHANGE
     meta = state.get("meta") or {}
     llm_last_tool_raw = meta.get("llm_last_tool")
