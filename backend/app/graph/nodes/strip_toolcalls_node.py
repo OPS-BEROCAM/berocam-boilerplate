@@ -556,6 +556,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         write_seen = False
         ignored_writes: list[dict] = []
         message = ai.content or ""
+        blocked_tools: List[str] = []
+        deprioritized_tools: List[str] = []
         allowed_tools, _, _ = get_tools_from_state(state)
         allowed_names: Set[str] = {getattr(t, "name", "") for t in allowed_tools}
         by_name: Dict[str, Any] = {getattr(t, "name", ""): t for t in allowed_tools}
@@ -594,6 +596,9 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         filtered_by_name = _prefer_prereq_write(filtered_by_name)
         logger.info("%s: TOOL CALLS reordenadas :%s", log_prefix, filtered_by_name)
 
+        # Tools cuyo NOMBRE no está permitido en este estado
+        blocked_tools = [tc.get("name") for tc in disallowed_by_name if tc.get("name")]
+
         # TOOLS PRIORITY - BEGIN
         # Normalizamos y priorizamos writes (directas + via apply_write_tool)
         # usando metadatos (final_flags) y las flags actuales.
@@ -605,11 +610,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 args = tc.get("args") or {}
                 inner_name = (args.get("tool") or "").strip()
                 if inner_name and inner_name in allowed_names and is_write_tool(by_name.get(inner_name)):
-                    write_candidates.append({"orig": tc, "wt_name": inner_name})
-                elif inner_name and inner_name not in allowed_names and is_write_tool(by_name.get(inner_name)):
-                    gen_int, gen_obj = extract_intent_object(call["args"].get("why") or [])
-                    logger.info(f"{log_prefix}: APPLY WRITE TOOL  con tool no permitida: {call['args'].get('tool')}")
-                    disallowed_by_name.append(call['args'].get('tool'))
+                    write_candidates.append({"orig": tc, "wt_name": inner_name})  
                     
 
             else:
@@ -659,6 +660,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                             ignored_writes.append(
                                 {"tool": ignored_name, "args": canon(ignored_args)}
                             )
+                            deprioritized_tools.append(ignored_name)
                             logger.info(
                                 "%s [TOOLS PRIORITY] WRITE ignorada por política 1-por-turno: %s",
                                 log_prefix,
@@ -670,28 +672,51 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     filtered_by_name = new_filtered
         # TOOLS PRIORITY - END
 
-        #Si Nos quedamos sin llamadas permitidas, termnamos con mensaje vacío
+        # Si Nos quedamos sin llamadas permitidas, cortamos el bucle:
+        # limpiamos histórico de sistema y metemos mensaje de supervisor.
  
         if not filtered_by_name:
             # Solo añadimos mensaje si hay texto humano útil
             delta: Dict[str, Any] = {}
 
+            # Hint / mensaje base para el supervisor (usa get_hint si el LLM lo ha pedido)
+            hint = build_hint_or_disallowed_message(ai, state, gen_int, gen_obj)
+
+            # Nombres únicos de tools bloqueadas y despriorizadas
+            blocked_names = sorted(set(blocked_tools or []))
+            deprio_names = sorted(
+                {w["tool"] for w in (ignored_writes or []) if w.get("tool")}
+            )
+            supervisor_text = build_supervisor_message(
+                blocked_names,
+                deprio_names,
+                hint,
+            )
+            messages: List[BaseMessage] = [
+                # Señal al reducer para limpiar mensajes previos
+                SystemMessage(
+                    content="__CLEAN_AND_ADD__",
+                    additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
+                ),
+                # Mensaje real de supervisor que verá el LLM
+                SystemMessage(content=supervisor_text),
+            ]
+          
+            # Si había texto "humano" útil en la respuesta, lo preservamos sin tool_calls
             if _has_human_text(ai.content):
                 kw = dict(ai.additional_kwargs or {})
                 kw.pop("tool_calls", None)
                 new_ai = AIMessage(
-                    content=ai.content,              # conserva el texto
-                    additional_kwargs=kw,            # sin tool_calls
+                    content=ai.content,              
+                    additional_kwargs=kw,           
                     response_metadata=getattr(ai, "response_metadata", None),
                     id=getattr(ai, "id", None),
                     tool_calls=[],                   # explícito, pero podría omitirse
                 )
-                delta["messages"] =  [SystemMessage(
-                        content="__CLEAN_AND_ADD__",
-                        additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
-                    ),new_ai]
-            else:
-                delta["messages"] = []  # no añadimos nada
+                messages.append(new_ai)
+                
+            delta["messages"] =  messages
+            
             if pending_info is not None:
                 delta["pending_info"] = pending_info
             if new_refs != state.get("refs"):
@@ -725,13 +750,19 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     
                         if result:
                             if call["args"].get("tool") =="get_hint":
-                                main_flow= (call["args"].get("args")).get("intent") & ":" (call["args"].get("args")).get("object")
+                                args_inner = call["args"].get("args") or {}
+                                intent = args_inner.get("intent")
+                                obj = args_inner.get("object")
+                                if intent and obj:
+                                    main_flow = f"{intent}:{obj}"
                             else:
                                 write_seen = True
                                 gated.append(result)
                                 gated_count += 1
 
                     else:
+                        # Tool interna no permitida → la marcamos como bloqueada
+                        blocked_tools.append(call["args"].get("tool"))
                         # Forzamos llamada a get_hint 
                         gen_int, gen_obj = extract_intent_object(call["args"].get("why") or [])
                         logger.info(f"{log_prefix}: CONFIRM TOOL con tool no permitida: {call['args'].get('tool')}")
@@ -746,6 +777,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             if write_seen or gated_count > 0:
                 ignored_writes.append({"tool": name, "args": canon(raw_args)})
+                deprioritized_tools.append(name)
                 logger.info(f"{log_prefix}: WRITE ignorada por política 1-por-turno: {name}")
                 continue
 
@@ -800,29 +832,55 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             return delta
         
         ## Pero si hemos toqueteado las tool calls, GRAN HERMANO II : 
-        new_refs["runtime_message"] = (
-            "" if gated_count > 0
-            else build_hint_or_disallowed_message(ai, state,gen_int,gen_obj)
-        )
+        if gated_count > 0:
+            hint = ""
+            new_refs["runtime_message"] = ""
+        else:
+            hint = build_hint_or_disallowed_message(ai, state, gen_int, gen_obj)
+            new_refs["runtime_message"] = hint
+
         kw = dict(ai.additional_kwargs or {})
         kw.pop("tool_calls", None)
         new_ai = AIMessage(
-            content="",#ai.content,
+            content="",  # ai.content,
             additional_kwargs=kw,
             response_metadata=getattr(ai, "response_metadata", None),
             id=getattr(ai, "id", None),
             tool_calls=gated,
         )
 
+
         if main_flow:
             logger.info("%s:MAIN_FLOW:%s,%s",log_prefix,main_flow,(state.get("refs") or {}).get("main_flow") or "")
             new_refs["main_flow"] = main_flow
-            new_refs["runtime_message"]= main_flow
+            
+            # Mensajes a añadir: limpiador + (opcional) supervisor + nuevo AIMessage
+            messages: List[BaseMessage] = [
+            SystemMessage(
+                content="__CLEAN_AND_ADD__",
+                additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
+                )
+            ]
+            # Si después de strip/gating no queda ninguna tool a ejecutar,
+            # construimos el supervisor para cortar el bucle.
+            if gated_count == 0:
+                blocked_names = sorted(
+                {tc.get("name") for tc in disallowed_by_name if tc.get("name")}
+                )
+                deprio_names = sorted(
+                    {w["tool"] for w in (ignored_writes or []) if w.get("tool")}
+                )
+                if blocked_names or deprio_names or hint:
+                    supervisor_text = build_supervisor_message(
+                    blocked_names,
+                    deprio_names,
+                    hint or GENERIC_DISALLOWED_MSG,
+                    )
+                    messages.append(SystemMessage(content=supervisor_text))
 
-        delta: Dict[str, Any] = {"messages": [SystemMessage(
-            content="__CLEAN_AND_ADD__",
-            additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
-        ), new_ai]}
+        messages.append(new_ai)
+
+        delta: Dict[str, Any] = {"messages": messages}
         if new_refs != state.get("refs"):
             delta["refs"] = new_refs
         if new_flags != state.get("flags"):

@@ -172,12 +172,22 @@ def strip_on_signal_and_add(
 
         # limpiar SOLO el histórico previo
         for m in prev:
+            # 1) siempre eliminamos ToolMessage
             if isinstance(m, ToolMessage):
                 continue
+            # 2) limpiamos AIMessage (quitando tool_calls)
             if isinstance(m, AIMessage):
                 ai_clean = _clean_ai(m)
                 _maybe_add_ai(ai_clean, cleaned_prev)
                 continue
+            # 3) opcional: eliminar antiguos supervisores de tools
+            if isinstance(m, SystemMessage):
+                content = getattr(m, "content", "") or ""
+                if isinstance(content, str) and "[SUPERVISOR_TOOLS]" in content:
+                    # este supervisor viejo ya no nos sirve: lo omitimos
+                    continue
+            
+            # 4) el resto de mensajes se conservan
             cleaned_prev.append(m)
 
         # batch sin la señal
