@@ -298,6 +298,68 @@ def _build_llm_last_tool(name: str, args: Dict[str, Any], payload: Dict[str, Any
         pass
     return slim
 
+# =========================
+# LAST_TURN_INDICATION helper
+# =========================
+
+def _build_last_turn_indication(name: str, payload: Any) -> Optional[Dict[str, Any]]:
+    """
+    Construye un resumen legible de la última ejecución de tool para el LLM/auxiliar.
+    Se apoya en:
+      - payload["status"]
+      - payload["summary"] (si existe)
+      - payload["kind"] (si existe)
+      - payload["missing"] (si existe, en need_more_data/require_fields)
+    """
+    if not name:
+        return None
+
+    payload_dict: Dict[str, Any] = payload if isinstance(payload, dict) else {}
+    status = (payload_dict.get("status") or "").lower()
+    kind = payload_dict.get("kind") or name
+
+    msg = ""
+
+    if status == "ok":
+        if payload_dict.get("summary"):
+            msg = str(payload_dict["summary"])
+        else:
+            msg = f"La operación '{kind}' se ha completado correctamente."
+    elif status in {"need_more_data", "require_fields"}:
+        missing = payload_dict.get("missing")
+        if isinstance(missing, list) and missing:
+            campos = ", ".join(str(x) for x in missing)
+            msg = (
+                f"La herramienta '{kind}' necesita más información del usuario "
+                f"(campos pendientes: {campos})."
+            )
+        else:
+            msg = f"La herramienta '{kind}' requiere más datos del usuario para continuar."
+    elif status == "already_current":
+        msg = (
+            f"La herramienta '{kind}' indica que los datos ya estaban actualizados, "
+            "no se han realizado cambios."
+        )
+    elif status == "error":
+        err = payload_dict.get("message") or payload_dict.get("error")
+        if err:
+            msg = f"Se ha producido un error en '{kind}': {err}"
+        else:
+            msg = f"Se ha producido un error al ejecutar la herramienta '{kind}'."
+    else:
+        if payload_dict.get("summary"):
+            msg = str(payload_dict["summary"])
+        elif status:
+            msg = f"La herramienta '{kind}' ha terminado con estado '{status}'."
+        else:
+            msg = f"Se ha ejecutado la herramienta '{kind}'."
+
+    return {
+        "text": _truncate(msg, 400),
+        "from_tool": name,
+        "ts": datetime.now(timezone.utc).isoformat(),
+    }
+
 
 def safe_tools_node_factory(get_tools_from_state):
     def _node(state) -> Dict[str, Any]:
@@ -523,20 +585,16 @@ def safe_tools_node_factory(get_tools_from_state):
         if any_emitted:
             out.append(SystemMessage(content="", additional_kwargs={"strip_now": True}))
 
-
-        result = {
-            "messages": out,
-            "pending_tool_calls": [],
-            "meta": {
-                "last_tool": {
-                    "had_tool_messages": bool(any_emitted),
-                    "last_tool_name": last_tool_name,
-                    "last_tool_payload": last_tool_payload,
-                    "last_tool_status": last_tool_status,
-                }
+        # --- META: last_tool + llm_last_tool (compacto para el LLM) ---
+        meta_result: Dict[str, Any] = {
+            "last_tool": {
+                "had_tool_messages": bool(any_emitted),
+                "last_tool_name": last_tool_name,
+                "last_tool_payload": last_tool_payload,
+                "last_tool_status": last_tool_status,
             }
         }
-
+        
         # LLM_LAST_TOOL_META_CHANGE: añadimos meta.llm_last_tool (compacto para LLM, no rompemos el namespace actual)
         try:
             if any_emitted and last_tool_name:
@@ -547,12 +605,37 @@ def safe_tools_node_factory(get_tools_from_state):
                     payload=payload_dict,
                 )
                 if llm_last:
-                    result["meta"]["llm_last_tool"] = llm_last
+                    meta_result["llm_last_tool"] = llm_last
         except Exception:
             # Falla silenciosa: jamás debe romper el nodo
             logger.exception("%s Error construyendo meta.llm_last_tool", log_prefix)
 
-        logger.info("%s INFO LAST TOOL  :%s", log_prefix, result, extra={"pretty": True, "topic": "safe_node_results"})
+        # --- REFS: resumen del último turno para el agente auxiliar ---
+        refs_result: Dict[str, Any] = {}
+        try:
+            if any_emitted and last_tool_name:
+                lti = _build_last_turn_indication(last_tool_name, last_tool_payload)
+                if lti:
+                    refs_result["last_turn_indication"] = lti
+        except Exception:
+            logger.exception("%s Error construyendo refs.last_turn_indication", log_prefix)
 
+        # --- Resultado final del nodo ---
+        result: Dict[str, Any] = {
+            "messages": out,
+            "pending_tool_calls": [],
+            "meta": meta_result,
+        }
+        if refs_result:
+            result["refs"] = refs_result
+
+        logger.info(
+            "%s INFO LAST TOOL  :%s",
+            log_prefix,
+            result,
+            extra={"pretty": True, "topic": "safe_node_results"},
+        )
+        
         return result
+        
     return _node

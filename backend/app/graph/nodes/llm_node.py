@@ -420,7 +420,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             sys_catalog = ""
 
 
-        msgs: List[BaseMessage] = list (state["messages"])
+        msgs_all: List[BaseMessage] = list (state["messages"])
         
  
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
@@ -459,9 +459,13 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # 6. Construcción del prompt y llamada al LLM
         if allow_tools:
             prompt_tmpl = PROMPT_WITH_TOOLS
+            # Supervisor: ve el histórico completo
+            msgs_for_prompt: List[BaseMessage] = msgs_all
             
         else:
             prompt_tmpl = PROMPT_POST
+            # Auxiliar: NO ve el histórico conversacional para no distraerse
+            msgs_for_prompt = []
            
         #runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
         vars = build_prompt_vars(
@@ -480,7 +484,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                  
         ) 
         
-        prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs)
+        prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
         ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
 
 
@@ -568,7 +572,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         logger.info( "[%s] [WHY ANTES DE CAMBIOS] %s", log_prefix,  why,
             extra={"pretty": True, "topic": "why"})
-        #POST TOOLS NO CAMBIA EL WHY
+        # POST-TOOLS (agente auxiliar) NO debe cambiar el WHY de flujo principal:
+        # reutilizamos el WHY previo solo para logging/cálculos locales.
         if not allow_tools:
             why = (why_old or {}).copy()
 
@@ -615,19 +620,34 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             else:
                 logger.info("%s PROMPT  SIN CAMBIOS\n", log_prefix)
 
+        # Construcción de refs sin pisar claves previas
+        old_refs = (state.get("refs") or {}).copy()
+        new_refs = dict(old_refs)
 
+        # Siempre actualizamos la marca de tiempo del último turno de usuario
+        new_refs["last_user_turn"] = loc_time
+
+        # Limpiamos runtime_message (siempre puede rellenarse luego por otros nodos)
+        new_refs["runtime_message"] = ""
+
+        # Solo el supervisor (allow_tools=True) puede actualizar WHY y MAIN_FLOW
+        if allow_tools:
+            # WHY: diccionario con intent/object/reason/stage...
+            if why is not None:
+                new_refs["why"] = why
+
+            # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
+            if intent_obj:
+                new_refs["main_flow"] = intent_obj
+                
         result = {
             "messages": [clean_msg],
             "usage": usage,
             "model_name": model_name,
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
-            "refs": {"last_user_turn": loc_time },
-            "refs": {"runtime_message":""},
-            "refs": {"why":why},
-            "refs": {"main_flow": intent_obj }
+            "refs": new_refs,
         }
 
-        
         if new_pending:
             result["pending_info"] = new_pending.get("pending_info") or {}
             result["flags"] = new_pending.get("flags") or state.get("flags") or []

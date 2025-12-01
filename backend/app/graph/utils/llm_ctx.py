@@ -8,6 +8,7 @@ from uuid import UUID
 from app.crud.user import get_user_by_id
 import logging
 from  app.utils.logger import logger
+from langchain_core.messages import HumanMessage, BaseMessage
 
 SENSITIVE_KEYS = {"token", "password", "secret", "authorization", "apikey", "apiKey"}
 
@@ -194,14 +195,42 @@ def build_llm_ctx_summary(llm_ctx: Dict[str, Any], cutoff_level: int = 3) -> Dic
     summarized = _summarize_by_depth(sanitized, depth=1, cutoff_level=cutoff_level)
     return summarized
 
+def _get_last_user_message(state: Dict[str, Any]) -> str:
+    """
+    Devuelve el contenido del último HumanMessage del historial,
+    o cadena vacía si no hay ninguno.
+    Se usa para dar contexto al agente auxiliar sin pasarle todo el histórico.
+    """
+    msgs = state.get("messages") or []
+    if not isinstance(msgs, list):
+        return ""
+    for m in reversed(msgs):
+        if isinstance(m, HumanMessage):
+            content = getattr(m, "content", "")
+            # HumanMessage normalmente tiene content str, pero por si acaso:
+            if isinstance(content, str):
+                return content
+            try:
+                return str(content)
+            except Exception:
+                return ""
+    return ""
+
 
 def build_llm_ctx(state: Dict) -> Dict:
     """
     Devuelve un objeto compacto para el LLM con:
       - pending_info: snapshot del flujo de confirmación (o null)
       - views: vistas de dominio (address, agenda, etc.) capadas y saneadas
-      - llm_last_tool: bloque compacto con la última tool para el LLM (si existe)  # LLM_LAST_TOOL_META_CHANGE
+      - last_turn_indication: indicación estructurada del turno anterior (si existe)
+      - last_user_turn: marca temporal legible del último turno de usuario
+      - last_user_message: último mensaje de usuario en texto plano
+      - last_tool: bloque compacto con la última tool para el LLM (si existe)
+      - main_flow: cadena INTENT:OBJECT del flujo principal actual
+      - flags: lista de flags de estado
     """
+    
+    # --- pending_info limpio y acotado ---
     p = get_pending(state)
     if p:
         allowed = {"stage", "tool", "args", "why", "ask_spec",  "message", "summary", "ts", "call_id", "error_count"}
@@ -210,7 +239,8 @@ def build_llm_ctx(state: Dict) -> Dict:
         
     else:
         pending_info = None
-    
+        
+    # --- vistas de dominio desde refs.*_ctx ---
     views = _build_views(state)  # {"address": {...}, ...}
      
     # === exponer la indicación del turno anterior ===
@@ -228,10 +258,16 @@ def build_llm_ctx(state: Dict) -> Dict:
         last_turn_indication = None
   
     
-    
+    # --- info básica de flujo y usuario ---
     last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
     main_flow =str(((state.get("refs") or {}).get("main_flow")) or "")
-    # -------- NUEVO: incorporar meta.llm_last_tool al contexto --------  # LLM_LAST_TOOL_META_CHANGE
+    
+    # Último mensaje humano del historial, para que el auxiliar
+    # sepa qué se le pidió sin ver toda la conversación.
+    last_user_message_raw = _get_last_user_message(state)
+    last_user_message = _sanitize(last_user_message_raw, max_str=500)
+    
+    # --- meta de la última tool ejecutada (llm_last_tool) ---
     meta = state.get("meta") or {}
     llm_last_tool_raw = meta.get("llm_last_tool")
     if isinstance(llm_last_tool_raw, dict) and llm_last_tool_raw:
@@ -250,11 +286,11 @@ def build_llm_ctx(state: Dict) -> Dict:
         "views": views or None,
         "last_turn_indication": last_turn_indication,
         "last_user_turn": last_user_turn,
+        "last_user_message": last_user_message,
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
         "main_flow": main_flow,
-
+        "flags": list(state.get("flags") or []),
     }
-    llm_ctx["flags"] = list(state["flags"]) or []
 
     #log
     # ger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})
