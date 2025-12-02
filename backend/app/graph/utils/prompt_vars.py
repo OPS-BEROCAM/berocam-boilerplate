@@ -309,9 +309,10 @@ def build_prompt_vars(
                 "[INTENT_OBJECT_CANON]\n"
                 f"INTENT_OBJECT_CANON = [{canon_str}]\n"
                 "Sólo puedes usar combinaciones EXACTAS de INTENT:OBJECT presentes en esta lista.\n"
-                "No inventes nuevos INTENT ni nuevos OBJECT.\n"
+                "NUNCA inventes nuevos INTENT ni nuevos OBJECT.\n"
             )
             tactical_block = _concat(tactical_block, extra_tactical)
+            logger.info("LLM:INTENT_OBJECT_CANON:%s",canon_str,extra={"pretty":"True"})
 
     # 4) catálogos (entradas) — independientes del agente/patrón
     tools_catalog_block = (tools_catalog_text or "").strip()

@@ -22,7 +22,6 @@ from app.graph.make_tools import make_tools
 from app.graph.tools_pkg.orden_upsert_tool import build_tools as build_order_tools
 
 
-import re
 import logging
 logger = logging.getLogger(__name__)
  
@@ -40,53 +39,6 @@ def get_tools_from_state(state: LGState):
     else:
         effective_policy = []
     flags = list(state.get("flags") or [])
-
-    """JNC 2024-06-10: Comentado porque no podemos resolver con heurísticas si el humano dijo "sí" o no.
-    refs  = dict(state.get("refs") or {})
-    msgs  = list(state.get("messages") or [])
-    last  = msgs[-1] if msgs else None
-    last_text = (getattr(last, "content", "") or "") if isinstance(last, HumanMessage) else ""
-
-    def is_yes(text: str) -> bool:
-        t = (text or "").strip().lower()
-        return bool(re.search(
-            r"\b(s[ií]|si|sí|confirm(o|a)|vale|ok(ay)?|de acuerdo|correct(o|a)|adelante|proced(e|er)|acepto)\b",
-            t
-        ))
-
-    # Si la tool previa pidió confirmación y el humano dijo "sí", habilitamos la policy
-    if ("pending_confirmation" in flags or refs.get("last_tool_status") == "require_confirmation") and is_yes(last_text):
-        if "todo_reunido_y_confirmado" not in effective_policy:
-            effective_policy.append("todo_reunido_y_confirmado")
-    # --- política efectiva (coerción defensiva) ---
-    raw_policy = state.get("policy") or []
-    if isinstance(raw_policy, dict):     # por si te llega {}
-        effective_policy = []
-    elif isinstance(raw_policy, (list, tuple, set)):
-        effective_policy = list(raw_policy)
-    else:
-        effective_policy = []
-
-    flags = list(state.get("flags") or [])
-    refs  = dict(state.get("refs") or {})
-    msgs  = list(state.get("messages") or [])
-    last  = msgs[-1] if msgs else None
-    last_text = (getattr(last, "content", "") or "") if isinstance(last, HumanMessage) else ""
-
-    def is_yes(text: str) -> bool:
-        t = (text or "").strip().lower()
-        return bool(re.search(
-            r"\b(s[ií]|si|sí|confirm(o|a)|vale|ok(ay)?|de acuerdo|correct(o|a)|adelante|proced(e|er)|acepto)\b",
-            t
-        ))
-
-    # Si la tool previa pidió confirmación y el humano dijo "sí", habilitamos la policy
-    if ("pending_confirmation" in flags or refs.get("last_tool_status") == "require_confirmation") and is_yes(last_text):
-        if "todo_reunido_y_confirmado" not in effective_policy:
-            effective_policy.append("todo_reunido_y_confirmado")"""
-    
- 
-
 
     ctx = {
         "db": db,           # Session por request
@@ -154,9 +106,6 @@ def _route_after_post_tools_update(state: LGState) -> str:
 
 
 
-import json
-from pydantic import BaseModel
-
 
 def build_graph( ):
     g = StateGraph(LGState)  # o tu TypedState
@@ -177,7 +126,11 @@ def build_graph( ):
     g.add_conditional_edges("post_tools_update", _route_after_post_tools_update)
     g.add_edge("llm_after_tools", "summary")
     g.add_edge("summary", "persist")
-    g.add_edge("persist", END)
+    g.add_conditional_edges(
+    "persist",
+    lambda state: llm if state.get("refs", {}).get("skip_user_turn")  else END
+)
+    #g.add_edge("persist", END)
 
     return g.compile(checkpointer=None)
   

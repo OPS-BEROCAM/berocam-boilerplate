@@ -814,7 +814,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             for a, b in zip(gated, filtered_by_name)
         )
 
-        #Si todo está bien y no hay cambios, no tocamo nada
+        #Si todo está bien y no hay cambios, no tocamos nada
         if not changed_calls:
             delta: Dict[str, Any] = {"messages": []}
 
@@ -848,19 +848,19 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             id=getattr(ai, "id", None),
             tool_calls=gated,
         )
-
+        
+        # Mensajes base: limpiador + AIMessage (se añaden más abajo)
+        messages: List[BaseMessage] = [
+            SystemMessage(
+                content="__CLEAN_AND_ADD__",
+                additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
+            )
+        ]
 
         if main_flow:
             logger.info("%s:MAIN_FLOW:%s,%s",log_prefix,main_flow,(state.get("refs") or {}).get("main_flow") or "")
             new_refs["main_flow"] = main_flow
-            
-            # Mensajes a añadir: limpiador + (opcional) supervisor + nuevo AIMessage
-            messages: List[BaseMessage] = [
-            SystemMessage(
-                content="__CLEAN_AND_ADD__",
-                additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
-                )
-            ]
+        
             # Si después de strip/gating no queda ninguna tool a ejecutar,
             # construimos el supervisor para cortar el bucle.
             if gated_count == 0:

@@ -46,6 +46,7 @@ def persist_node_factory():
         )
         crud_session_state.upsert_state(db, payload)
         logger.info("%s ESTADO: %s",log_prefix,state, extra={"pretty":True,"topic":"state_full"})
+            
         return {}
         
     return _persist_node   

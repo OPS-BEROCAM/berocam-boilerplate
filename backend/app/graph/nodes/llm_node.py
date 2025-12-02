@@ -92,25 +92,32 @@ def last_human_text(msgs: List[BaseMessage]) -> str:
 
 
 
-def _select_mode(state) -> str:
+def skip_user_turn(state) -> str:
     ctx = build_llm_ctx(state)
     p = (ctx.get("pending_info") or {})
     flags = state.get("flags") or []
+    skipv = ( state.get("refs") or {}).get("skip_user_turn") or ""
 
+    print (f"valor anterior: {skipv}")
     if p and p.get("stage") == "collecting":
-        return "ask_missing_fields"
+        print("COLLECTIN: PASAMO EOR EL USUARIO")
+        return False
+    
+    meta = state.get("meta") or {}
+    llm_last_tool_raw = meta.get("llm_last_tool")
+    if isinstance(llm_last_tool_raw, dict) and llm_last_tool_raw:
+        print("SIN ERROR: NO PASAMO EOR EL USUARIO", )
+        return (llm_last_tool_raw.get("status") !="error")
+
+    
     if (p and p.get("stage") in {"ask_confirm","confirm_asked"}) or ("needs_confirmation" in flags):
-        return "ask_confirmation"
+        print("COLLECTIN: PASAMO EOR EL USUARIO")
+        return True
 
-    # si la tool pidió más datos vía flags
-    if "awaiting_user_input" in flags:
-        return "ask_missing_fields"
+    
+    return True
 
-    last_tool = next((m for m in reversed(state.get("messages") or []) if getattr(m,"type","")=="tool"), None)
-    if last_tool and getattr(last_tool, "name", None) != "apply_write_tool":
-        return "summarize_last_tool"
-    return "general_reply"
-
+ 
 def build_write_tool_catalog(allowed_tools,flags) -> str:
     catalog = []
     count =  0
@@ -464,8 +471,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             
         else:
             prompt_tmpl = PROMPT_POST
-            # Auxiliar: NO ve el histórico conversacional para no distraerse
-            msgs_for_prompt = []
+            # Auxiliar: solo ve el último mensaje humano para minimizar ruido
+            last_human = next(
+                (m for m in reversed(msgs_all) if isinstance(m, HumanMessage)), None
+            )
+            msgs_for_prompt = [last_human] if last_human else []
            
         #runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
         vars = build_prompt_vars(
@@ -497,7 +507,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
             logger.info("%s[GRAN HERMANO]:No has incluido WHY : %s (MAINFLOW: %s)",log_prefix, ai_msg.content, main_flow)
             # 1) Construimos el prompt normal
-            prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs)
+            prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
 
             prompt_msgs.append(ai_msg)
 
@@ -522,7 +532,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             if why:
                 logger.info("%s[GRAN HERMANO]:Al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
             else:
-                logger.info("%s[GRAN HERMANO]:No has dao WHY al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
+                logger.info("%s[GRAN HERMANO]:No has dado WHY al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
 
       
 
@@ -639,14 +649,23 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
             if intent_obj:
                 new_refs["main_flow"] = intent_obj
-                
+
+        if not allow_tools:
+            skip_user = skip_user_turn(state)
+        else: 
+            skip_user = False
+        new_refs["skip_user_turn"]=skip_user
+         
+        
+ 
         result = {
             "messages": [clean_msg],
             "usage": usage,
             "model_name": model_name,
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
             "refs": new_refs,
-        }
+                  }
+
 
         if new_pending:
             result["pending_info"] = new_pending.get("pending_info") or {}
