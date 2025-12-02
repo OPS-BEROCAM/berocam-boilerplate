@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Optional, Union,Any
+from typing import List, Optional, Union, Any
 from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 from uuid import UUID
 from datetime import date, time, datetime
@@ -9,9 +9,9 @@ from datetime import date, time, datetime
 # Así no acoplamos la tool a todos los modelos de negocio de golpe.
 
 class ClienteIn(BaseModel):
-    """Datos mínimos para crear el cliente (cuenta)."""
-    id: Optional[UUID] = None 
-    nombre: str
+    """Datos mínimos necesarios para asociar la orden a una cuenta ya seleccionada."""
+    id: Optional[UUID] = None
+    nombre: Optional[str] = None
     apellido_1: Optional[str] = None
     apellido_2: Optional[str] = None
     email: Optional[str] = None
@@ -25,11 +25,26 @@ class ClienteIn(BaseModel):
     tipo_cliente: Optional[str] = None       # si no viene, derivamos de `tipo`
     sexo: Optional[str] = None               # "Hombre"/"Mujer"/"M"/"F"
     fecha_nacimiento: Optional[str] = None   # aceptamos "18/12/1994" o ISO
-    
+
     @field_validator("nombre", mode="before")
     @classmethod
     def strip_nombre(cls, v):
         return v.strip() if isinstance(v, str) else v
+
+    @field_validator("id")
+    @classmethod
+    def id_obligatorio_para_orden(cls, v):
+        """
+        Para crear la orden, el cliente debe estar ya seleccionado con las tools
+        correspondientes. La orden no debe crearse sin cliente.id.
+        """
+        if v is None:
+            raise ValueError(
+                "cliente.id es obligatorio para crear la orden; "
+                "usa antes la tool de selección/validación de cliente."
+            )
+        return v
+
 
 class DireccionIn(BaseModel):
     id: Optional[UUID] = None
@@ -42,9 +57,27 @@ class DireccionIn(BaseModel):
     provincia: Optional[str] = None
     codigo_postal: Optional[str] = None
 
+    @field_validator("id")
+    @classmethod
+    def id_obligatorio_para_orden(cls, v):
+        """
+        Para crear la orden, la dirección debe estar ya seleccionada con las
+        tools de direcciones. La orden no debe crearse sin direccion.id.
+        """
+        if v is None:
+            raise ValueError(
+                "direccion.id es obligatorio para crear la orden; "
+                "usa antes la tool de selección/creación de dirección."
+            )
+        return v
+
+
 class DetalleServicioIn(BaseModel):
     # Requerido, pero lo rellenamos automáticamente si llega como id/servicio/nombre
-    servicio_id: Union[UUID, str] = Field(..., description="UUID del servicio o nombre exacto del catálogo")
+    servicio_id: Union[UUID, str] = Field(
+        ...,
+        description="UUID del servicio o nombre exacto del catálogo",
+    )
 
     # El resto igual que antes, pero permitimos también str para no romper si llega 'RD$ 3,200'
     cantidad: int = 1
@@ -60,7 +93,8 @@ class DetalleServicioIn(BaseModel):
     def _map_aliases(cls, values):
         """
         Si no viene 'servicio_id', mapear desde 'id' | 'servicio' | 'nombre'.
-        También tolera payloads con 'precio'/'importe' en lugar de 'precio_unitario'/'total'.
+        También tolera payloads con 'precio'/'importe' en lugar de
+        'precio_unitario'/'total'.
         """
         if isinstance(values, dict):
             # servicio_id ← id|servicio|nombre
@@ -84,24 +118,42 @@ class DetalleServicioIn(BaseModel):
 
 
 class OrdenIn(BaseModel):
-    metoto_pago: str = Field(
+    metodo_pago: str = Field(
         ...,
-        description="Método de pago elegido por el cliente (ej. efectivo, tarjeta, transferencia, bizum, etc.)",
+        description=(
+            "Método de pago elegido por el cliente "
+            "(efectivo, tarjeta, transferencia, bizum, etc.)"
+        ),
     )
     resumen: str = Field(
         ...,
-        description="Resumen de confirmación que el asistente genera y lee al usuario antes de crear la orden.",
+        description=(
+            "Resumen de confirmación que el asistente genera y lee al usuario "
+            "antes de crear la orden."
+        ),
     )
     observaciones: str = Field(
         ...,
-        description="Indicaciones del usuario para el servicio. Puede ser una cadena vacía si el usuario no añadió nada.",
+        description=(
+            "Indicaciones del usuario para el servicio. Puede ser una cadena vacía "
+            "si el usuario no añadió nada."
+        ),
     )
     cotizacion: str = Field(
         ...,
-        description="Cotización o razonamiento de precios generado por el asistente, explicando cómo se calcula el importe.",
+        description=(
+            "Cotización o razonamiento de precios generado por el asistente, "
+            "explicando cómo se calcula el importe."
+        ),
     )
-    fecha: Optional[Union[date, str]] = None
-    hora_inicio: Optional[Union[time, str]] = None
+    # AHORA requeridos: fecha, hora_inicio y zona
+    fecha: Union[date, str]
+    hora_inicio: Union[time, str]
+    zona: Union[UUID, str] = Field(
+        ...,
+        description="Zona geográfica donde se realizará el servicio (id o nombre exacto).",
+    )
+
     @field_validator("fecha", mode="before")
     @classmethod
     def _coerce_fecha(cls, v):
@@ -113,7 +165,8 @@ class OrdenIn(BaseModel):
                 return datetime.strptime(s, fmt).date()
             except Exception:
                 pass
-        return v  # deja que pydantic falle si es inválido en validación final
+        # deja que pydantic falle si es inválido en validación final
+        return v
 
     @field_validator("hora_inicio", mode="before")
     @classmethod
@@ -128,16 +181,32 @@ class OrdenIn(BaseModel):
                 pass
         return v
 
+    @field_validator("metodo_pago", "resumen", "cotizacion", mode="before")
+    @classmethod
+    def campos_texto_obligatorios(cls, v):
+        """
+        Estos campos no pueden ser nulos ni cadenas vacías: el asistente debe
+        haber generado un resumen, explicación de precios y método de pago
+        antes de crear la orden.
+        """
+        if v is None:
+            raise ValueError("Campo obligatorio.")
+        s = str(v).strip()
+        if not s:
+            raise ValueError("No puede estar vacío.")
+        return s
+
+
 class GuiaOrden(BaseModel):
     """
-    Sin agrumentos
+    Sin argumentos
     """
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
 class CreateOrdenArgs(BaseModel):
     """
-    Argumentos de la tool `orden_upsert_tool`.
+    Argumentos de la tool `orden_upsert_tool` en modo creación.
     - confirmado: el LLM debe pedir confirmación humana antes de ejecutar.
     - cliente, direccion, orden, servicios: datos recogidos durante el diálogo.
     """
@@ -155,6 +224,7 @@ class CreateOrdenArgs(BaseModel):
             raise ValueError("Debes indicar al menos un servicio para la orden.")
         return v
 
+
 class UpdateOrdenArgs(BaseModel):
     """
     Actualiza una orden existente y su asignación:
@@ -165,6 +235,7 @@ class UpdateOrdenArgs(BaseModel):
     No pide confirmación y no usa drafts/refs.
     """
     orden_id: Optional[UUID] = None
+
     # Servicios NUEVOS (reemplazan a los anteriores). Si no envías, se mantienen.
     servicios: List[DetalleServicioIn] = Field(default_factory=list)
 
@@ -182,7 +253,8 @@ class UpdateOrdenArgs(BaseModel):
         Acepta placeholders tipo '<orden_id>' sin romper la validación.
         - Si viene None o '', deja None.
         - Si viene con '<' o '>' (placeholder), devuelve None.
-        - Si es string UUID válido, lo deja; si no, permite que Pydantic lance el error normal.
+        - Si es string UUID válido, lo deja; si no, permite que Pydantic
+          lance el error normal.
         """
         if v is None:
             return None
@@ -196,3 +268,22 @@ class UpdateOrdenArgs(BaseModel):
             if s.startswith("<") or s.endswith(">") or s.lower() in {"<orden_id>", "orden_id"}:
                 return None
         return v
+
+    @model_validator(mode="after")
+    def al_menos_un_cambio(self):
+        """
+        Evita llamadas 'vacías': debe haber al menos un cambio real
+        (servicios, fecha, hora_inicio, zona u observaciones).
+        """
+        if (
+            not self.servicios
+            and self.fecha is None
+            and self.hora_inicio is None
+            and self.zona is None
+            and (self.observaciones is None or not str(self.observaciones).strip())
+        ):
+            raise ValueError(
+                "Debes indicar al menos un cambio: servicios, fecha, hora_inicio, "
+                "zona u observaciones."
+            )
+        return self
