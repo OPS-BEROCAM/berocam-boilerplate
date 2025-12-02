@@ -39,41 +39,51 @@ def _parse_iso_dt(s: str) -> datetime:
 
 def _resolve_edificio_id(db, empresa_id: UUID, args: CrearAccesoArgs) -> UUID:
     """
-    Devuelve el UUID del edificio a partir de:
-      - args.edificio_id (preferido)
-      - o args.edificio_nombre (búsqueda parcial, solo como fallback)
-    IMPORTANTE: el LLM debe obtener normalmente edificio_id usando
-    las tools `edificios.listar_edificios` / `edificios.crear_edificio`.
+    Resuelve el UUID del edificio a utilizar para el acceso.
+
+    Prioridad:
+      1) args.edificio_id si viene explícito.
+      2) args.edificio_nombre (búsqueda parcial por nombre).
+      3) Si no se ha proporcionado nada, seleccionar automáticamente
+         el primer edificio de la empresa.
+
+    En el escenario actual se asume un único edificio por empresa, por lo que
+    normalmente el LLM NO debe preguntar al usuario qué edificio quiere usar.
     """
-    # Camino principal: edificio_id ya resuelto por otras tools
+    # 1) Explícito: el agente o un flujo avanzado ya ha elegido el edificio.
     if args.edificio_id:
         return UUID(str(args.edificio_id))
 
-    # Fallback para compatibilidad: intentar por nombre si viene
+    # 2) Fallback por nombre, solo si se ha rellenado edificio_nombre.
     if args.edificio_nombre:
         nombre = args.edificio_nombre.strip()
-        q = (
-            db.query(Edificio)
-            .filter(Edificio.empresa_id == empresa_id)
-            .filter(Edificio.nombre.ilike(f"%{nombre}%"))
-        )
-        found = q.first()
-        if not found:
-            raise ValueError(
-                f"No encuentro un edificio cuyo nombre contenga '{nombre}'. "
-                f"Antes de llamar a accesos.crear_acceso, usa la tool "
-                f"`edificios.listar_edificios` para mostrar las opciones al usuario "
-                f"y pásame el edificio_id elegido."
+        if nombre:
+            q = (
+                db.query(Edificio)
+                .filter(Edificio.empresa_id == empresa_id)
+                .filter(Edificio.nombre.ilike(f"%{nombre}%"))
             )
-        return UUID(str(found.id))
+            found = q.first()
+            if found:
+                return UUID(str(found.id))
 
-    # Sin edificio: error claro para el agente
-    raise ValueError(
-        "Falta el edificio. Antes de llamar a accesos.crear_acceso debes:\n"
-        "- Usar `edificios.listar_edificios` para listar los edificios actuales y pedir al usuario que elija uno\n"
-        "- O, si ninguno le sirve, usar `edificios.crear_edificio` para crear uno nuevo\n"
-        "Luego llama a accesos.crear_acceso pasando el campo edificio_id."
+    # 3) Comportamiento por defecto: usar el primer edificio de la empresa.
+    edificios = (
+        db.query(Edificio)
+        .filter(Edificio.empresa_id == empresa_id)
+        .order_by(Edificio.id.asc())
+        .all()
     )
+    if not edificios:
+        # Esto ya es un problema de configuración, no de diálogo.
+        raise ValueError(
+            "No hay ningún edificio configurado para esta empresa. "
+            "Configura al menos un edificio en el panel antes de crear accesos."
+        )
+        
+    # Caso actual: se asume un único edificio por empresa → usamos el primero.
+    return UUID(str(edificios[0].id))
+
 
 
 def _normalize_phone_or_none(raw: Optional[str]) -> Optional[str]:
@@ -434,36 +444,33 @@ class CrearAccesoToolFactory:
             name="accesos.crear_acceso",
             description=(
                 "Crea una nueva gestión de ACCESO.\n\n"
-                "MUY IMPORTANTE: el edificio (edificio_id) NUNCA debe obtenerse de listas de direcciones "
-                "(por ejemplo 'views.address.address_list'). Solo puede venir de las tools "
-                "`edificios.listar_edificios` o `edificios.crear_edificio`.\n"
-                "Primero lista los edificios existentes con `edificios.listar_edificios` y pídele al usuario "
-                "que elija uno; si ninguno le sirve y lo indica claramente, crea un nuevo edificio con "
-                "`edificios.crear_edificio` y usa su id.\n\n"
-                "ANTES de llamar a esta herramienta debes ENTREVISTAR al usuario paso a paso, "
-                "pidiendo de forma explícita todos los datos posibles del acceso, en este orden:\n"
-                "1) Edificio / instalación (id obtenido de `edificios.listar_edificios` o "
-                "`edificios.crear_edificio`, nunca de una lista de direcciones).\n"
-                "2) Dirección asociada (si hay varias, que elija una de la lista de direcciones del cliente, "
-                "por ejemplo `views.address.address_list` o la tool específica de selección de direcciones).\n"
-                "3) Nombre completo de la persona autorizada.\n"
-                "4) Número de documento de identidad (si lo tiene).\n"
-                "5) Email de la persona autorizada (si quiere facilitarlo).\n"
-                "6) Teléfono móvil de la persona autorizada (si quiere facilitarlo).\n"
-                "7) Matrícula del vehículo (si procede).\n"
-                "8) Número de acompañantes.\n"
-                "9) Fecha y hora de entrada.\n"
-                "10) Fecha y hora de salida.\n"
-                "11) Margen de entrada (minutos) y margen de salida (minutos).\n"
-                "12) Si desea que enviemos el QR directamente al autorizado por email/WhatsApp "
-                "(campo enviar_autorizado: sí/no).\n\n"
-                "Cuando se cree el acceso, se notificará SIEMPRE al cliente asociado a la dirección (si existe) "
-                "por email (y WhatsApp si tiene teléfono) con el QR y el resumen del acceso. "
-                "Al autorizado solo se le notificará si enviar_autorizado=True.\n\n"
-                "Haz preguntas CONCRETAS, pidiendo una o dos cosas por mensaje como máximo, y si falta algo vuelve a preguntar. "
-                "NO llames a la herramienta hasta que tengas todos esos datos o el usuario diga explícitamente que algún campo "
-                "no aplica o no quiere facilitarlo.\n\n"
-                
+            "En el escenario actual cada empresa tiene un único edificio principal, "
+            "y la herramienta RESUELVE automáticamente el edificio asociado a la empresa. "
+            "Por tanto, normalmente NO debes preguntar al usuario qué edificio usar ni "
+            "invocar las tools de edificios para este flujo.\n"
+            "Solo si el negocio incorpora varios edificios por empresa y el flujo lo exige "
+            "tendría sentido pasar `edificio_id` o `edificio_nombre` en los argumentos; "
+            "si no se pasan, se usará el primer edificio de la empresa.\n\n"
+            "ANTES de llamar a esta herramienta debes ENTREVISTAR al usuario paso a paso, "
+            "pidiendo de forma explícita todos los datos posibles del acceso, en este orden:\n"
+            "1) Dirección asociada (si hay varias, que elija una de la lista de direcciones del cliente).\n"
+            "2) Nombre completo de la persona autorizada.\n"
+            "3) Número de documento de identidad (si lo tiene).\n"
+            "4) Email de la persona autorizada (si quiere facilitarlo).\n"
+            "5) Teléfono móvil de la persona autorizada (si quiere facilitarlo).\n"
+            "6) Matrícula del vehículo (si procede).\n"
+            "7) Número de acompañantes.\n"
+            "8) Fecha y hora de entrada.\n"
+            "9) Fecha y hora de salida.\n"
+            "10) Margen de entrada (minutos) y margen de salida (minutos).\n"
+            "11) Si desea que enviemos el QR directamente al autorizado por email/WhatsApp "
+            "(campo enviar_autorizado: sí/no).\n\n"
+            "Cuando se cree el acceso, se notificará SIEMPRE al cliente asociado a la dirección (si existe) "
+            "por email (y WhatsApp si tiene teléfono) con el QR y el resumen del acceso. "
+            "Al autorizado solo se le notificará si enviar_autorizado=True.\n\n"
+            "Haz preguntas CONCRETAS, pidiendo una o dos cosas por mensaje como máximo, y si falta algo vuelve a preguntar. "
+            "NO llames a la herramienta hasta que tengas todos esos datos o el usuario diga explícitamente que algún campo "
+            "no aplica o no quiere facilitarlo.\n"
             ),
             func=self._crear_acceso_impl,
             args_schema=CrearAccesoArgs,
@@ -472,7 +479,6 @@ class CrearAccesoToolFactory:
                 "category": "accesos",
                 "domain": "accesos",
                 "write": True,
-                # obliga a pasar por el flujo de confirmación antes de ejecutar
                 "confirmation": "Runtime",
                 "is_visible": True,
                 "tags": ["accesos", "qr", "autorizaciones"],
