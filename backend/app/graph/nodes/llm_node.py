@@ -584,7 +584,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         loc_time =get_local_datetime_string("UTC")
 
-        logger.info( "[%s] [WHY ANTES DE CAMBIOS] %s", log_prefix,  why,
+        logger.info( "[%s] [WHY ANTES DE CAMBIOS] %s", log_prefix,  why_old,
             extra={"pretty": True, "topic": "why"})
         # POST-TOOLS (agente auxiliar) NO debe cambiar el WHY de flujo principal:
         # reutilizamos el WHY previo solo para logging/cálculos locales.

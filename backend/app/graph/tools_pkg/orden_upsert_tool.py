@@ -1671,7 +1671,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
 
 
     main_tool = StructuredTool.from_function(
-        name="orden_upsert_tool",
+        name="crear_orden_tool",
         description=edu_description,
         func=impl.run,
         args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección

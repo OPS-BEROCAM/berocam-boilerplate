@@ -788,7 +788,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
 
     tool = StructuredTool.from_function(
         func=impl.run,
-        name="update_orden_tool",
+        name="actualizar_orden_tool",
         description=edu_description,
         args_schema=UpdateOrdenArgsLoose,
     )
@@ -803,7 +803,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "updated_fields": "list de campos modificados (cliente_id, direccion_id, asignacion.fecha, etc.)",
             "orden_ctx": "resumen de la orden y asignación tras aplicar los cambios",
         },
-        "intent_object": "actualizar:order",
+        "intent_object": "actualizar:orden",
         "final_flags": "",
     }
     return [tool]

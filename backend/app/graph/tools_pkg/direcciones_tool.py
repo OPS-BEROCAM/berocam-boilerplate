@@ -353,7 +353,7 @@ class AddressTools:
         # )
 
         select_tool = StructuredTool.from_function(
-            name="tool_select_address",
+            name="seleccionar_direccion_tool",
             description=(
                 "ENTITY=dirección. Selecciona una dirección ya registrada del usuario para usarla en servicios "
                 "(por ejemplo, contratación o cambios de una orden). "
@@ -387,7 +387,7 @@ class AddressTools:
         )
 
         create_tool = StructuredTool.from_function(
-            name="tool_create_address",
+            name="crear_direccion_tool",
             description=(
                 "ENTITY=dirección. Crea una nueva dirección de servicio para el usuario. "
                 "Úsala SOLO si el usuario pide explícitamente crear una nueva dirección o si no hay ninguna "
@@ -414,7 +414,7 @@ class AddressTools:
         )
 
         update_tool = StructuredTool.from_function(
-            name="tool_update_address",
+            name="actualizar_direccion_tool",
             description=(
                 "ENTITY=dirección. Actualiza los datos de una dirección previamente registrada del usuario. "
                 "Debes pasar 'direccion_id' tomando el valor del campo id del elemento de "

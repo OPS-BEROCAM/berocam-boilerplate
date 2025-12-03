@@ -126,10 +126,11 @@ def build_graph( ):
     g.add_conditional_edges("post_tools_update", _route_after_post_tools_update)
     g.add_edge("llm_after_tools", "summary")
     g.add_edge("summary", "persist")
-    g.add_conditional_edges(
-    "persist",
-    lambda state: "llm" if state.get("refs", {}).get("skip_user_turn")  else END
-)
+    g.add_edge("persist",END )
+    #g.add_conditional_edges(
+    #"persist",
+    #lambda state: "llm" if state.get("refs", {}).get("skip_user_turn")  else END
+
     #g.add_edge("persist", END)
 
     return g.compile(checkpointer=None)

@@ -79,7 +79,7 @@ class HelpRequestTools:
         Construye la herramienta LangChain (StructuredTool.from_function).
         """
         request_help_tool = StructuredTool.from_function(
-            name="request_help_tool",
+            name="crear_solicitud_ayuda_tool",
             description=(
                 "ENTITY=soporte. Registra una solicitud de contacto con una persona (escalado a humano). "
                 "Invócala SOLO cuando el usuario lo solicita explícitamente o cuando se producen errores en la ejecución "
@@ -111,7 +111,7 @@ class HelpRequestTools:
                 "priority": 0,
                 "write": True,
                 "confirmation": "Runtime",
-                "intent_object": "solicitar_ayuda:help_request",  
+                "intent_object": "crear:solicitud_ayuda",  
                 "final_flags":""
 
                 

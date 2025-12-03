@@ -162,7 +162,7 @@ def build_tools(ctx: Dict[str, Any]):
 
     tool = StructuredTool.from_function(
         func=impl.run,
-        name="order_select_tool",
+        name="seleccionar_orden_tool",
         description=(
             "ENTITY=orden. Selecciona una orden existente a partir de su 'order_id'. "
             "Debes obtener el id de la lista llm_ctx.views.order.order_list, que contiene "

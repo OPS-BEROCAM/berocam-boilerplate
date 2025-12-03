@@ -327,7 +327,7 @@ class ClienteTools:
     def as_tools(self):
         return [
             StructuredTool.from_function(
-                name="tool_select_client",
+                name="seleccionar_cuenta_tool",
                 description=(
                     "ENTITY=cuenta. Selecciona una cuenta de facturación del usuario ya existente. "
                     "Debes pasar el id de la cuenta seleccionada, obteniéndolo de la lista disponible en "
@@ -369,7 +369,7 @@ class ClienteTools:
             #     },
             # ),
             StructuredTool.from_function(
-                name="tool_update_client",
+                name="actualizar_cuenta_tool",
                 description=(
                     "ENTITY=cuenta. Actualiza una cuenta de facturación existente. "
                     "Proporciona únicamente los campos que cambian. El esquema `UpdateClienteInput` "
@@ -394,7 +394,7 @@ class ClienteTools:
                 },
             ),
             StructuredTool.from_function(
-                name="tool_create_client",
+                name="crear_cuenta_tool",
                 description=(
                     "ENTITY=cuenta. Crea una nueva cuenta de facturación del usuario "
                     "(persona/empresa, email obligatorio y documento fiscal si se requiere factura oficial). "

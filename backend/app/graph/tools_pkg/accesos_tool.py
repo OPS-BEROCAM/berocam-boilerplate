@@ -441,7 +441,7 @@ class CrearAccesoToolFactory:
         Expone la herramienta como StructuredTool.
         """
         tool = StructuredTool.from_function(
-            name="accesos.crear_acceso",
+            name="crear_acceso_tool",
             description=(
                 "Crea una nueva gestión de ACCESO.\n\n"
             "En el escenario actual cada empresa tiene un único edificio principal, "
