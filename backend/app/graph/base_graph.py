@@ -128,7 +128,7 @@ def build_graph( ):
     g.add_edge("summary", "persist")
     g.add_conditional_edges(
     "persist",
-    lambda state: llm if state.get("refs", {}).get("skip_user_turn")  else END
+    lambda state: "llm" if state.get("refs", {}).get("skip_user_turn")  else END
 )
     #g.add_edge("persist", END)
 

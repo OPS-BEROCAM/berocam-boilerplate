@@ -353,12 +353,10 @@ def _log_and_strip_reason_in_call(call: Dict[str, Any], state: Dict[str, Any], k
     rr = args.get("why") or (args.get("args") or {}).get("why")
     if rr:
         parsed = _parse_reason_text(rr)
-        slot = state.get("pending_info", {}).get("slot", "")
         logger.info(
-            "[REASON][%s] tool=%s slot=%s intent=%s object=%s reason=%s raw=%s",
+            "[REASON][%s] tool=%s intent=%s object=%s reason=%s raw=%s",
             kind,
             call.get("name", ""),
-            slot,
             parsed.get("intent", ""),
             parsed.get("object", ""),
             (parsed.get("reason", "")[:200]),

@@ -100,7 +100,11 @@ def skip_user_turn(state) -> str:
 
     print (f"valor anterior: {skipv}")
     if p and p.get("stage") == "collecting":
-        print("COLLECTIN: PASAMO EOR EL USUARIO")
+        print("COLLECTING:  PASAMOS EOR EL USUARIO")
+        return False
+    # En stage=continue no debemos saltarnos al usuario (para evitar bucles)
+    if p and p.get("stage") == "continue":
+        print("CONTINUE:  PASAMOS POR EL USUARIO")
         return False
     
     meta = state.get("meta") or {}
@@ -111,11 +115,11 @@ def skip_user_turn(state) -> str:
 
     
     if (p and p.get("stage") in {"ask_confirm","confirm_asked"}) or ("needs_confirmation" in flags):
-        print("COLLECTIN: PASAMO EOR EL USUARIO")
-        return True
+        print("CON: PASAMO EOR EL USUARIO")
+        return False
 
     
-    return True
+    return False
 
  
 def build_write_tool_catalog(allowed_tools,flags) -> str:

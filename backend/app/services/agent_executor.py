@@ -421,9 +421,22 @@ def procesar_mensaje_chat(
 
     #mensaje_llm = respuesta_final["output"] if isinstance(respuesta_final, dict) else str(respuesta_final)
 
-    #  Recuperar último AIMessage del estado
-    last_ai = next((m for m in reversed(final_state["messages"]) if isinstance(m, AIMessage)), None)
-    respuesta_texto = last_ai.content if last_ai else "I'm sorry it seems I have network problems."
+    #  Recuperar respuesta del estado: concatenar todos los AIMessages posteriores al último mensaje de usuario
+    all_msgs = final_state.get("messages") or []
+    last_user_idx = max(
+        (idx for idx, m in enumerate(all_msgs) if isinstance(m, HumanMessage)),
+        default=-1,
+    )
+    ai_after_user = [
+        (m.content or "").strip()
+        for m in all_msgs[last_user_idx + 1 :]
+        if isinstance(m, AIMessage) and (m.content or "").strip()
+    ]
+    if ai_after_user:
+        respuesta_texto = "\n\n".join(ai_after_user)
+    else:
+        last_ai = next((m for m in reversed(all_msgs) if isinstance(m, AIMessage)), None)
+        respuesta_texto = last_ai.content if last_ai else "I'm sorry it seems I have network problems."
 
     #  Métricas de uso/modelo del estado
     usage = final_state.get("usage") or {}
@@ -448,4 +461,3 @@ def procesar_mensaje_chat(
 
     return bot_message
     
-
