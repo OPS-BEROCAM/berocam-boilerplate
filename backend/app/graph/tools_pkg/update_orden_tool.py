@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Union
 from datetime import date, time, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, ValidationError
 from langchain_core.tools import StructuredTool
 
 from uuid import UUID
@@ -21,6 +21,7 @@ from app.models.detalle_orden_servicio import DetalleOrdenServicio as DetalleOrd
 from app.models.servicio import Servicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.schemas.servicio_asignado import EstadoValidacion
+from app.graph.tools_schemas.orders import UpdateOrdenArgs as StrictUpdateOrdenArgs
 
 
 # =============================================================================
@@ -30,11 +31,13 @@ from app.schemas.servicio_asignado import EstadoValidacion
 def _as_dict(v: Any) -> Dict[str, Any]:
     return v if isinstance(v, dict) else {}
 
+
 def _to_uuid(v: Any) -> Optional[UUID]:
     try:
         return UUID(str(v))
     except Exception:
         return None
+
 
 def _coerce_amount(v: Any) -> Optional[float]:
     if v is None:
@@ -43,6 +46,7 @@ def _coerce_amount(v: Any) -> Optional[float]:
         return float(v)
     except Exception:
         return None
+
 
 def _coerce_date(v: Any) -> Optional[date]:
     if not v:
@@ -63,6 +67,7 @@ def _coerce_date(v: Any) -> Optional[date]:
             pass
     return None
 
+
 def _coerce_time(v: Any) -> Optional[time]:
     if not v:
         return None
@@ -78,17 +83,21 @@ def _coerce_time(v: Any) -> Optional[time]:
             pass
     return None
 
+
 def _resolve_zona_id(raw: Any) -> Optional[UUID | str]:
     if not raw:
         return None
     u = _to_uuid(raw)
     return u if u else str(raw)
 
+
 def _jsonable_date(d: Optional[date]) -> Optional[str]:
     return d.isoformat() if d else None
 
+
 def _jsonable_time(t: Optional[time]) -> Optional[str]:
     return t.strftime("%H:%M") if t else None
+
 
 def _enum_to_str(v: Any) -> Optional[str]:
     """Convierte enums u objetos similares a un string JSON-safe."""
@@ -98,6 +107,7 @@ def _enum_to_str(v: Any) -> Optional[str]:
         return v.value  # Enum típico
     except Exception:
         return str(v)
+
 
 # --- Normalización de estado (mínimo para encajar con el ENUM real) ---
 _ALLOWED_ESTADOS = {"pendiente", "confirmado", "realizado"}
@@ -121,6 +131,7 @@ _NORMALIZE_ESTADO = {
     "completada": "realizado",
 }
 
+
 def _normalize_estado(s: Optional[str]) -> Optional[str]:
     if not s:
         return None
@@ -132,14 +143,17 @@ def _normalize_estado(s: Optional[str]) -> Optional[str]:
 # Args schema
 # =============================================================================
 
-class UpdateOrdenArgs(BaseModel):
+class UpdateOrdenArgsLoose(BaseModel):
     """
     Actualiza:
       - OrdenServicio: cliente_id, direccion_id, zona_id, observaciones
       - ServicioAsignado (si existe): fecha, hora_inicio, zona_id, estado_confirmacion
       - Detalle (único) de la orden: servicio_id/cantidad/precio_unitario
     """
-    orden_id: str = Field(..., description="Identificador de la orden a actualizar")
+    orden_id: Optional[str] = Field(
+        default=None,
+        description="Identificador de la orden a actualizar (UUID de la orden seleccionada).",
+    )
 
     # Cambios simples (OrdenServicio)
     cliente: Optional[str] = Field(None, description="Id del cliente (si se reasigna)")
@@ -178,6 +192,26 @@ class UpdateOrdenArgs(BaseModel):
 
     echo: Optional[Dict[str, Any]] = Field(None, description="Objeto para eco/debug")
 
+    @field_validator("orden_id", mode="before")
+    @classmethod
+    def _coerce_orden_id(cls, v: Any) -> Optional[str]:
+        """
+        Acepta placeholders tipo '<orden_id>' sin romper la validación.
+        - None o '' -> None
+        - '<orden_id>' o 'orden_id' -> None
+        - En otros casos, se normaliza a str recortado.
+        """
+        if v is None:
+            return None
+        if isinstance(v, str):
+            s = v.strip()
+            if not s:
+                return None
+            if s.startswith("<") or s.endswith(">") or s.lower() in {"<orden_id>", "orden_id"}:
+                return None
+            return s
+        return str(v)
+
 
 # =============================================================================
 # Implementación principal (con persistencia)
@@ -189,6 +223,61 @@ class UpdateOrdenToolImpl:
         self.db: Session = ctx["db"]
         self.empresa_id: UUID = ctx["empresa_id"]
         self.log = ctx.get("logger")
+        
+    def _validate_update_args(
+        self, kw: Dict[str, Any]
+    ) -> tuple[Optional[Dict[str, Any]], Optional[StrictUpdateOrdenArgs]]:
+        """
+        Valida con el esquema estricto de negocio (StrictUpdateOrdenArgs)
+        cuando hay cambios de agenda/servicios/zona/observaciones.
+
+        Devuelve:
+          - (error_payload, None) si hay errores → status=need_more_data.
+          - (None, strict_args) si todo está ok.
+          - (None, None) si solo se están cambiando cliente/direccion/estado
+            y no aplicamos validación estricta.
+        """
+        # ¿Hay cambios "estructurados" que afecten a agenda/servicios/zona/observaciones?
+        has_structured_change = any(
+            kw.get(field) not in (None, [], {}, "")
+            for field in ("servicios", "fecha", "hora", "zona", "notas", "observaciones")
+        )
+        if not has_structured_change:
+            # p.ej. solo cambia cliente/direccion/estado → dejamos pasar sin schema estricto
+            return None, None
+
+        raw = {
+            "orden_id": kw.get("orden_id"),
+            "servicios": kw.get("servicios") or [],
+            "fecha": kw.get("fecha"),
+            # el schema estricto espera 'hora_inicio'
+            "hora_inicio": kw.get("hora") or kw.get("hora_inicio"),
+            "zona": kw.get("zona"),
+            # mapeamos notas → observaciones de dominio
+            "observaciones": kw.get("notas") or kw.get("observaciones"),
+        }
+
+        try:
+            strict = StrictUpdateOrdenArgs(**raw)
+            return None, strict
+        except ValidationError as e:
+            # Construimos lista de campos problemáticos
+            missing: List[str] = []
+            for err in e.errors():
+                loc = err.get("loc") or ()
+                if loc and loc != ("__root__",):
+                    missing.append(".".join(str(p) for p in loc))
+            missing = sorted(set(missing))
+
+            return {
+                "status": "need_more_data",
+                "message": (
+                    "Faltan datos o tienen un formato inválido para modificar la orden. "
+                    "Revisa los campos indicados e inténtalo de nuevo."
+                ),
+                "missing": missing,
+                "raw_errors": e.errors(),
+            }, None
 
     def _apply_detalle_patch_unico(
         self,
@@ -287,7 +376,15 @@ class UpdateOrdenToolImpl:
                 descripcion=descripcion,
             )
             self.db.add(det)
-            updated_fields.extend(["detalle.created", "detalle.servicio_id", "detalle.cantidad", "detalle.precio_unitario", "detalle.total"])
+            updated_fields.extend(
+                [
+                    "detalle.created",
+                    "detalle.servicio_id",
+                    "detalle.cantidad",
+                    "detalle.precio_unitario",
+                    "detalle.total",
+                ]
+            )
             if descripcion:
                 updated_fields.append("detalle.descripcion")
 
@@ -296,7 +393,7 @@ class UpdateOrdenToolImpl:
 
     def run(
         self,
-        orden_id: str,
+        orden_id: Optional[str] = None,
         cliente: Optional[str] = None,
         direccion: Optional[str] = None,
         estado: Optional[str] = None,
@@ -315,6 +412,72 @@ class UpdateOrdenToolImpl:
         descripcion: Optional[str] = None,
     ) -> Dict[str, Any]:
 
+        # Empaquetamos todo en un dict para validación
+        kw = {
+            "orden_id": orden_id,
+            "cliente": cliente,
+            "direccion": direccion,
+            "estado": estado,
+            "notas": notas,
+            "fecha": fecha,
+            "hora": hora,
+            "servicios": servicios,
+            "zona": zona,
+            "total": total,
+            "echo": echo,
+            "servicio_id": servicio_id,
+            "cantidad": cantidad,
+            "precio": precio,
+            "descripcion": descripcion,
+        }
+
+        # Validación con schema estricto (solo si hay cambios de agenda/servicios/zona/obs)
+        error_payload, strict = self._validate_update_args(kw)
+        if error_payload is not None:
+            return error_payload
+
+        if strict is not None:
+            # Si el schema estricto ha validado algo, usamos SUS valores
+            if strict.orden_id is not None:
+                orden_id = str(strict.orden_id)
+                kw["orden_id"] = orden_id
+
+            # Si manda servicios estructurados, tomamos el PRIMERO
+            if strict.servicios:
+                first = strict.servicios[0]
+                servicio_id = str(first.servicio_id)
+                cantidad = first.cantidad
+                # Preferimos precio_unitario; si no viene, usamos total
+                precio = (
+                    first.precio_unitario
+                    if first.precio_unitario not in (None, "")
+                    else first.total
+                )
+                descripcion = first.descripcion
+
+                kw.update(
+                    {
+                        "servicio_id": servicio_id,
+                        "cantidad": cantidad,
+                        "precio": precio,
+                        "descripcion": descripcion,
+                    }
+                )
+
+            # Reprogramación / zona / observaciones
+            if strict.fecha is not None:
+                fecha = strict.fecha
+                kw["fecha"] = fecha
+            if strict.hora_inicio is not None:
+                hora = strict.hora_inicio
+                kw["hora"] = hora
+            if strict.zona is not None:
+                zona = strict.zona
+                kw["zona"] = zona
+            if strict.observaciones is not None:
+                notas = strict.observaciones
+                kw["notas"] = notas
+
         out: Dict[str, Any] = {
             "status": "ok",
             "kind": "update_orden",
@@ -323,11 +486,19 @@ class UpdateOrdenToolImpl:
             "echo": echo or {},
         }
 
-        # ---- Cargar orden
-        oid = _to_uuid(orden_id)
+        # ---- Validación temprana de orden_id
+        oid = _to_uuid(orden_id) if orden_id else None
         if not oid:
-            return {"status": "error", "message": "orden_id inválido."}
+            return {
+                "status": "need_more_data",
+                "message": (
+                    "Falta la orden que quieres modificar. "
+                    "Primero selecciona una orden y pásame su `orden_id`."
+                ),
+                "missing": ["orden_id"],
+            }
 
+        # ---- Cargar orden
         orden = self.db.get(OrdenServicioModel, oid)
         if not orden or getattr(orden, "empresa_id", None) != self.empresa_id:
             return {"status": "error", "message": "La orden no existe o no pertenece a la empresa."}
@@ -375,9 +546,33 @@ class UpdateOrdenToolImpl:
                     "options": sorted(_ALLOWED_ESTADOS),
                 }
 
-        # ---- Preparar datos programados
-        fecha_prog = _coerce_date(fecha) if fecha is not None else None
-        hora_prog = _coerce_time(hora) if hora is not None else None
+        # ---- Preparar datos programados (validación fuerte de formato)
+        invalid_fields: List[str] = []
+        fecha_prog: Optional[date] = None
+        hora_prog: Optional[time] = None
+
+        if fecha is not None:
+            fecha_prog = _coerce_date(fecha)
+            if fecha_prog is None:
+                invalid_fields.append("fecha")
+
+        if hora is not None:
+            hora_prog = _coerce_time(hora)
+            if hora_prog is None:
+                invalid_fields.append("hora")
+
+        if invalid_fields:
+            return {
+                "status": "need_more_data",
+                "message": (
+                    "Los siguientes campos tienen un formato inválido: "
+                    + ", ".join(invalid_fields)
+                    + ". Usa fecha en formato 'YYYY-MM-DD' o 'DD/MM/YYYY' "
+                    + "y hora en formato 'HH:MM' o 'HH:MM:SS'."
+                ),
+                "missing": invalid_fields,
+            }
+
         zona_id_asig = _resolve_zona_id(zona) if zona is not None else None
 
         # ---- Cambiar/crear el detalle ÚNICO (servicio_id/cantidad/precio/descripcion)
@@ -434,15 +629,22 @@ class UpdateOrdenToolImpl:
 
             if touched_asig:
                 try:
-                    val = crud_servicio_asignado.validar_asignacion(self.db, empresa_id=self.empresa_id, asignacion=asign)
-                    asign.estado_validacion = val if isinstance(val, EstadoValidacion) else EstadoValidacion.valido
+                    val = crud_servicio_asignado.validar_asignacion(
+                        self.db, empresa_id=self.empresa_id, asignacion=asign
+                    )
+                    asign.estado_validacion = (
+                        val if isinstance(val, EstadoValidacion) else EstadoValidacion.valido
+                    )
                 except Exception:
                     pass
 
         else:
             # Fallback UPDATE directo si hay enum inválido o no se pudo leer
-            if assign_read_failed and any(x is not None for x in (fecha_prog, hora_prog, zona_id_asig, estado_conf, new_tipo_servicio_id)):
-                patch = {}
+            if assign_read_failed and any(
+                x is not None
+                for x in (fecha_prog, hora_prog, zona_id_asig, estado_conf, new_tipo_servicio_id)
+            ):
+                patch: Dict[str, Any] = {}
                 if fecha_prog is not None:
                     patch["fecha"] = fecha_prog
                 if hora_prog is not None:
@@ -477,7 +679,10 @@ class UpdateOrdenToolImpl:
                         )
 
         if not updated_fields:
-            return {"status": "already_current", "message": "No se proporcionaron campos a actualizar."}
+            return {
+                "status": "already_current",
+                "message": "No se proporcionaron campos a actualizar.",
+            }
 
         # ---- Persistencia
         try:
@@ -506,10 +711,22 @@ class UpdateOrdenToolImpl:
                 "fecha": _jsonable_date(getattr(asign, "fecha", None)) if asign else None,
                 "hora_inicio": _jsonable_time(getattr(asign, "hora_inicio", None)) if asign else None,
                 "zona_id": str(getattr(asign, "zona_id", "") or "") if asign else None,
-                "estado_confirmacion": _enum_to_str(getattr(asign, "estado_confirmacion", None)) if asign else None,
-                "estado_validacion": _enum_to_str(getattr(asign, "estado_validacion", None)) if asign else None,
-                "tipo_servicio_id": str(getattr(asign, "tipo_servicio_id", "") or "") if asign else None,
-            } if asign else None,
+                "estado_confirmacion": _enum_to_str(
+                    getattr(asign, "estado_confirmacion", None)
+                )
+                if asign
+                else None,
+                "estado_validacion": _enum_to_str(
+                    getattr(asign, "estado_validacion", None)
+                )
+                if asign
+                else None,
+                "tipo_servicio_id": str(getattr(asign, "tipo_servicio_id", "") or "")
+                if asign
+                else None,
+            }
+            if asign
+            else None,
         }
         return out
 
@@ -521,31 +738,72 @@ class UpdateOrdenToolImpl:
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = UpdateOrdenToolImpl(ctx)
 
+    edu_description = (
+        "ENTITY=orden. Actualiza una orden existente; NO crea órdenes nuevas.\n"
+        "\n"
+        "CUÁNDO USARLA:\n"
+        "- Cuando el usuario quiera modificar una orden ya seleccionada en el contexto.\n"
+        "- Requiere SIEMPRE `orden_id`, que debes tomar de `llm_ctx.views.order.order_list`.\n"
+        "\n"
+        "CAMPOS QUE PUEDES MODIFICAR:\n"
+        "1) Datos básicos de la orden (OrdenServicio):\n"
+        "   - `cliente`: UUID del nuevo cliente (si se reasigna).\n"
+        "   - `direccion`: UUID de la nueva dirección (si se reasigna).\n"
+        "   - `notas`: observaciones/nota interna de la orden.\n"
+        "   - `zona`: id de zona o nombre exacto de la zona.\n"
+        "\n"
+        "2) Agenda y estado del servicio (ServicioAsignado):\n"
+        "   - `fecha`: fecha programada (YYYY-MM-DD o DD/MM/YYYY).\n"
+        "   - `hora`: hora programada (HH:MM o HH:MM:SS).\n"
+        "   - `estado`: nuevo estado de confirmación (pendiente | confirmado | realizado).\n"
+        "     Puedes usar sinónimos como 'pending', 'confirmed', 'done'; la tool los normaliza.\n"
+        "\n"
+        "3) Detalle de servicio (UN único detalle principal):\n"
+        "   - Opción rápida: usar directamente `servicio_id`, `cantidad`, `precio`, `descripcion`.\n"
+        "     * `servicio_id`: UUID del servicio o nombre exacto del catálogo.\n"
+        "     * `cantidad`: número de unidades (entero o flotante).\n"
+        "     * `precio`: precio unitario; si también existe `total`, el sistema recalcula.\n"
+        "     * `descripcion`: texto libre del detalle.\n"
+        "   - Opción estructurada: enviar una lista `servicios` con el MISMO formato que en la tool de creación\n"
+        "     (`DetalleServicioIn`: servicio_id, cantidad, precio_unitario, total, descripcion). La tool tomará el\n"
+        "     PRIMER elemento de la lista y lo aplicará como detalle único.\n"
+        "\n"
+        "REGLAS IMPORTANTES:\n"
+        "A) Siempre debes pasar `orden_id`. Si falta, la tool devolverá `status=need_more_data` con `missing=['orden_id']`.\n"
+        "B) Si solo quieres cambiar cliente, dirección o estado, puedes enviar únicamente esos campos; la tool NO exigirá\n"
+        "   fecha/servicios/zona.\n"
+        "C) Si quieres reprogramar (fecha/hora), cambiar la zona o modificar servicios mediante la lista `servicios`, entonces\n"
+        "   la tool validará internamente los datos con un esquema estricto. Si algo es inválido o falta, devolverá\n"
+        "   `status=need_more_data` con la lista de `missing`.\n"
+        "D) Si la llamada no incluye ningún cambio real (sin servicios, sin fecha/hora, sin zona, sin notas), la tool devolverá\n"
+        "   `status=already_current` y NO debes decir que has modificado nada.\n"
+        "E) Respuesta:\n"
+        "   - `status=ok`: la orden se ha actualizado correctamente. Revisa `updated_fields` para saber qué ha cambiado.\n"
+        "   - `status=already_current`: no había cambios que aplicar.\n"
+        "   - `status=need_more_data`: faltan datos o hay formato inválido; usa `missing` y/o `options` para preguntar.\n"
+        "   - `status=error`: error de servidor o de integridad; informa al usuario y no repitas la acción sin cambios.\n"
+        "\n"
+        "NO uses esta tool para crear una orden nueva: para eso debes usar la tool de creación de orden."
+    )
+
     tool = StructuredTool.from_function(
         func=impl.run,
         name="update_orden_tool",
-        description=(
-            "ENTITY=orden. Actualiza una orden existente; no crea nuevas órdenes. "
-            "Úsala cuando el usuario solicite modificar una orden previamente seleccionada. "
-            "Requiere siempre `orden_id` obtenido de llm_ctx.views.order.order_list. "
-            "Campos modificables: "
-            " - OrdenServicio: cliente, dirección, zona, observaciones. "
-            " - ServicioAsignado (si existe): fecha, hora, zona, estado_confirmacion, tipo_servicio_id. "
-            " - Detalle de servicio: servicio_id, cantidad y precio (el sistema recalcula el total). "
-            "No utilizar esta tool para crear órdenes nuevas; para eso usa la tool específica de creación de orden."
-        ),
-        args_schema=UpdateOrdenArgs,
+        description=edu_description,
+        args_schema=UpdateOrdenArgsLoose,
     )
 
     tool.metadata = {
         "write": True,
         "confirmation": "Runtime",
-        "allow": [[f.USR_HAS_DATA_CONTACT,f.ORDER_SELECTED]],
+        "allow": [[f.USR_HAS_DATA_CONTACT, f.ORDER_SELECTED]],
         "policies": [],
-        "returns": {"status": "ok|already_current|need_more_data|error"},
+        "returns": {
+            "status": "ok|already_current|need_more_data|error",
+            "updated_fields": "list de campos modificados (cliente_id, direccion_id, asignacion.fecha, etc.)",
+            "orden_ctx": "resumen de la orden y asignación tras aplicar los cambios",
+        },
         "intent_object": "actualizar:order",
-        "final_flags":""
-
-
+        "final_flags": "",
     }
     return [tool]

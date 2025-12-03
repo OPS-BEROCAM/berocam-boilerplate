@@ -6,11 +6,19 @@ from typing import Optional
 class CrearAccesoArgs(BaseModel):
     edificio_id: Optional[str] = Field(
         default=None,
-        description="UUID del edificio, si se conoce."
+        description=(
+            "UUID del edificio, solo si el flujo de negocio exige elegir uno explícitamente. "
+            "En el caso normal, NO lo envíes: el sistema usará automáticamente el edificio "
+            "principal de la empresa."
+        ),
     )
     edificio_nombre: Optional[str] = Field(
         default=None,
-        description="Nombre del edificio, si no se sabe el UUID exacto."
+        description=(
+            "Nombre del edificio, como ayuda opcional cuando existan varios edificios por empresa. "
+            "En el caso actual normalmente no es necesario; el sistema elegirá el edificio "
+            "principal de la empresa."
+        ),
     )
     direccion_id: Optional[str] = Field(
         default=None,

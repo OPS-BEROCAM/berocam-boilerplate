@@ -1556,75 +1556,69 @@ class OrdenUpsertTool:
         self.drafts = _DraftsImpl(ctx)
         self.create = _CreateImpl(ctx)
 
-     
+    def _validate_create_args(
+        self, kw: Dict[str, Any]
+    ) -> tuple[Optional[Dict[str, Any]], Optional[CreateOrdenArgs]]:
+        """
+        Valida con el esquema estricto de negocio (CreateOrdenArgs) ANTES de llamar al backend.
+
+        Devuelve:
+          - (error_payload, None) si faltan datos → status=need_more_data.
+          - (None, strict_args) si todo está ok y se puede persistir.
+        """
+        raw = {
+            "cliente": kw.get("cliente") or {},
+            "direccion": kw.get("direccion") or {},
+            "orden": kw.get("orden") or {},
+            "servicios": kw.get("servicios") or [],
+            # de momento tratamos siempre este flujo como “confirmado”
+            "confirmado": True,
+        }
+
+        try:
+            strict = CreateOrdenArgs(**raw)
+            return None, strict
+        except ValidationError as e:
+            missing: List[str] = []
+            for err in e.errors():
+                loc = err.get("loc") or ()
+                if loc and loc != ("__root__",):
+                    # p.ej. ('orden','fecha') -> "orden.fecha"
+                    missing.append(".".join(str(p) for p in loc))
+
+            missing = sorted(set(missing))
+            return {
+                "status": "need_more_data",
+                "message": (
+                    "Faltan datos obligatorios para crear la orden. "
+                    "Completa los campos indicados y vuelve a intentarlo."
+                ),
+                "missing": missing,
+                "raw_errors": e.errors(),
+            }, None
+
 
     def run(self, **kw) -> Dict[str, Any]:
         # Tolerar forma {"kwargs": {...}}
         if "kwargs" in kw and isinstance(kw["kwargs"], dict):
             kw = kw["kwargs"]
 
-        # Pre-normaliza para aceptar entradas “blandas”
+        # Normalización “sucia” para alias de LLM (fecha → orden.fecha, etc.)
         kw = _pre_normalize_incoming(kw, self.ctx)
 
-        # ¿Confirmado?
-       
-        confirmed = True
-        if confirmed:
-            # → PERSISTENCIA (reutiliza la lógica completa del create original)
-            return self.create.create(**kw)
+        # Validación de negocio con CreateOrdenArgs
+        error_payload, strict_args = self._validate_create_args(kw)
+        if error_payload is not None:
+            # Devolvemos NEED_MORE_DATA con lista de campos
+            return _jsonable(error_payload)
 
-        # → MODO BORRADOR: valida orden/servicios
-        out: Dict[str, Any] = {"status": "ok", "set_flags": []}
-
-        # orden/servicios (fecha/hora/servicios)
-        orden_in = kw.get("orden") or {}
-        servicios_in = kw.get("servicios")
-        merged = dict(orden_in)
-        if servicios_in is not None:
-            merged["servicios"] = servicios_in
-        if merged:
-            r_ord = self.drafts.upsert_orden(**merged)
-            if r_ord.get("status") == "need_more_data":
-                return _jsonable(r_ord)
-            out.update(r_ord)
-
-        # Compacta flags
-        flags = set(out.get("set_flags") or [])
-        if "draft_orden" in out:
-            flags.add("order_available")
-        out["set_flags"] = list(flags)
-
-        # Si ya tenemos orden con fecha/hora y ≥1 servicio ⇒ pedir confirmación
-        dord = out.get("draft_orden") or (self.ctx.get("refs", {}) or {}).get("draft_orden")
-        have_all = bool(
-            dord
-            and (dord.get("fecha") and dord.get("hora_inicio"))
-            and (out.get("servicios") or out.get("draft_servicios"))
+        # A partir de aquí, SOLO usamos lo que ha pasado por CreateOrdenArgs
+        payload = strict_args.model_dump(
+            exclude={"refs", "confirmado"},
+            mode="python",
         )
-        if have_all:
-            resp = {
-                "status": "require_confirmation",
-                "message": "Tengo todo listo. ¿Confirmas crear la orden?",
-                "preview": {
-                    "cliente": kw.get("cliente") or {},         # opcional
-                    "direccion": kw.get("direccion") or {},     # opcional
-                    "orden": {
-                        "fecha": str(dord.get("fecha") or ""),
-                        "hora_inicio": str(dord.get("hora_inicio") or ""),
-                        "metodo_pago": dord.get("metodo_pago"),
-                        "resumen": dord.get("resumen"),
-                        "observaciones": dord.get("observaciones"),
-                        "cotizacion": dord.get("cotizacion"),
-                    },
-                    "servicios": out.get("servicios") or out.get("draft_servicios") or [],
-                },
-                "draft_orden": dord,
-                "draft_servicios": out.get("draft_servicios"),
-                "set_flags": out["set_flags"],
-            }
-            return _jsonable(resp)
-
-        return _jsonable(out)
+        # → PERSISTENCIA (reutiliza la lógica completa del create original)
+        return self.create.create(**payload)
 
 
 # ============ Registro como StructuredTool (LangChain) ============
@@ -1659,17 +1653,22 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     edu_description = (
         "ENTITY=orden. Tool de órdenes para crear o actualizar una orden de servicio. "
         "REGLAS para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
-        "0) Asegúrate de incluir la zona; si no la tienes explícita, dedúcela de la dirección según tus conocimientos.\n"
+        "0) Asegúrate de incluir la zona en `orden.zona`; si no la tienes explícita, "
+        "puedes deducirla a partir de la dirección según tus conocimientos.\n"
         "1) Informa siempre al usuario de los precios finales de cada servicio antes de invocar la tool.\n"
         "2) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
-        "Si tienes un datetime ISO, SEPÁRALO en fecha + hora_inicio. NO pongas fecha/hora dentro de `servicios`.\n"
-        "3) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; si no los tienes, pide seleccionarlos.\n"
+        "NUNCA pongas fecha/hora dentro de `servicios`. Si tienes un datetime ISO, "
+        "SEPÁRALO en fecha + hora_inicio.\n"
+        "3) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; "
+        "si no los tienes, pide seleccionarlos.\n"
         "4) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
         "`precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando proceda.\n"
-        "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. NO afirmes éxito hasta recibir `status=ok`.\n"
+        "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. "
+        "NO afirmes éxito hasta recibir `status=ok`.\n"
         "6) Cuando la orden se crea correctamente, la tool devuelve también `order_number` con el código legible "
         "(ej. NNN--000001). Debes leerlo al usuario explícitamente."
     )
+
 
     main_tool = StructuredTool.from_function(
         name="orden_upsert_tool",
@@ -1697,4 +1696,4 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         metadata= {**common_metadata, "intent_object": "enviar_acceso:orden"}
     )
     
-    return [main_tool]
+    return [main_tool, access_tool]
