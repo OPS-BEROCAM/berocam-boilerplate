@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 from uuid import UUID
+from decimal import Decimal
 
 from pydantic import BaseModel, Field, ConfigDict
 from langchain_core.tools import StructuredTool
@@ -15,12 +16,15 @@ from app.graph.tools_schemas.direcciones import (ListDireccionesArgs,
 
 # Modelos (OK importar aquí)
 from app.models import Contacto, DireccionCliente
+from app.models.cuota import CuotaComunidad, EstadoCuota
 from app.schemas.direccion_cliente import (
     DireccionClienteCreate,
     DireccionClienteUpdate,
     DireccionClienteRead,
 )
+from app.crud.cuota import crud_cuota
 from app.graph.flags import VALID_FLAGS as f
+
 
  
 # =========================
@@ -166,7 +170,76 @@ class AddressTools:
             return f"{base} — {', '.join(details)}"
         return base
 
+    def _build_estado_pago_cuotas(self, cuotas: List[CuotaComunidad]) -> Dict[str, Any]:
+        """
+        A partir de la lista de cuotas de una dirección, construye un resumen:
 
+        - resumen: por cada estado (pendiente, impagada, pagada, anulada):
+            - count
+            - importe_total (suma de importes en ese estado)
+        - pendiente_total: suma de importes en estado pendiente + impagada
+        - detalle: lista de cuotas con año, mes, estado, importe y fechas.
+
+        NOTA:
+        - 'impagada' es lo que antes llamabas "vencida / no pagada".
+        - 'pendiente_total' = pendiente + impagada.
+        """
+        # Inicializamos resumen con todos los estados conocidos
+        resumen: Dict[str, Dict[str, Any]] = {
+            e.value: {"count": 0, "importe_total": Decimal("0.00")}
+            for e in EstadoCuota
+        }
+
+        detalle: List[Dict[str, Any]] = []
+        pendiente_total = Decimal("0.00")
+
+        for c in cuotas:
+            # estado como string estable
+            if isinstance(c.estado_pago, EstadoCuota):
+                estado_key = c.estado_pago.value
+            else:
+                estado_key = str(c.estado_pago)
+
+            # importe seguro como Decimal
+            importe = Decimal(str(c.importe_total or "0.00"))
+
+            # Acumular en resumen
+            if estado_key not in resumen:
+                resumen[estado_key] = {"count": 0, "importe_total": Decimal("0.00")}
+
+            resumen[estado_key]["count"] += 1
+            resumen[estado_key]["importe_total"] += importe
+
+            # Para pendiente_total solo sumamos pendiente + impagada
+            if c.estado_pago in (EstadoCuota.pendiente, EstadoCuota.impagada):
+                pendiente_total += importe
+
+            # Detalle por mes
+            detalle.append(
+                {
+                    "anio": c.anio,
+                    "mes": c.mes,
+                    "estado": estado_key,
+                    "importe_total": str(importe),
+                    "fecha_vencimiento": c.fecha_vencimiento.isoformat()
+                    if c.fecha_vencimiento
+                    else None,
+                    "fecha_pago": c.fecha_pago.isoformat() if c.fecha_pago else None,
+                }
+            )
+
+        # Convertir importes de resumen a str para que todo sea JSON-friendly
+        for est, data in resumen.items():
+            if isinstance(data.get("importe_total"), Decimal):
+                data["importe_total"] = str(data["importe_total"])
+
+        return {
+            "resumen": resumen,
+            "pendiente_total": str(pendiente_total),
+            "detalle": sorted(
+                detalle, key=lambda x: (x["anio"], x["mes"])
+            ),  # orden cronológico opcional
+        }
 
     # ---------- Métodos negocio ----------
 
@@ -200,13 +273,38 @@ class AddressTools:
 
         items = [{"id": str(d.id), "text": self._format_address_label(d)} for d in direcciones]
 
+        # ===== cargar cuotas por dirección y construir estado_pago =====
+        address_list_raw: List[Dict[str, Any]] = []
+        if direcciones:
+            # IDs de todas las direcciones
+            dir_ids = [d.id for d in direcciones]
+
+            # Cargamos cuotas agrupadas por direccion_id
+            cuotas_por_dir = crud_cuota.get_by_direccion_ids(
+                self.db,
+                direccion_ids=dir_ids,
+                empresa_id=self.empresa_id,
+            )
+
+            for d in direcciones:
+                raw = self._to_read(d)  # dict base de DireccionClienteRead
+                cuotas = cuotas_por_dir.get(str(d.id), [])
+
+                if cuotas:
+                    # Añadimos estado_pago resumen + pendiente_total
+                    raw["estado_pago"] = self._build_estado_pago_cuotas(cuotas)
+
+                address_list_raw.append(raw)
+        else:
+            address_list_raw = []
+
         return {
             "status": "ok",
             "kind": "address_list",
             "address_ctx": {
                 "clients_list": [str(cid) for cid in cliente_ids],
                 "address_list": items,   
-                "address_list_raw": [self._to_read(d) for d in direcciones]
+                "address_list_raw": address_list_raw,
             }                 
         }
 
