@@ -15,7 +15,7 @@ import {
   chakra,
   Separator,
 } from "@chakra-ui/react"
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import {
@@ -23,10 +23,13 @@ import {
   ServiciosService,
   ZonasGeograficasService,
   type ServicioAsignadoRead,
-  OpenAPI
+  OpenAPI,
+  type UserPublic,
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
+import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
+
 
 const Select = chakra("select")
 

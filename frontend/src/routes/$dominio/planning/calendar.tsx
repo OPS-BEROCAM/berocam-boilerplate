@@ -16,8 +16,8 @@ import {
 } from "@chakra-ui/react"
 import useCustomToast from "@/hooks/useCustomToast"
 import { FiEdit2, FiTrash2 } from "react-icons/fi"
-import { createRoute, useNavigate } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
+import { useMutation, useQuery, useQueryClient, QueryClient } from "@tanstack/react-query"
 import {
   Calendar as RBCalendar,
   momentLocalizer,
@@ -41,6 +41,8 @@ import {
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
+import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
+
 
 type UUID = string
 
@@ -106,6 +108,23 @@ function colorsFor(ev: any) {
 
 export const DominioPlanningCalendarRoute = createRoute({
   path: "/planning/calendar",
+  beforeLoad: ({ context, params }) => {
+    const qc = (context as { queryClient: QueryClient }).queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const roleName = currentUser?.role_name
+
+    if (
+      roleName &&
+      !isRouteAllowedForRole(roleName, ROUTE_KEYS.PLANNING_CALENDAR)
+    ) {
+      const to = getHomePathForRole(roleName)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   getParentRoute: () => DominioLayoutRoute,
   component: PlanningCalendar,
 })
@@ -161,17 +180,6 @@ function PlanningCalendar() {
     }
   }, [i18n.language])
 
-  if (currentUser?.role_name?.toLowerCase() !== "operador") {
-    return (
-      <Container maxW="full" py={10}>
-        <Heading size="md" mb={2}>
-          {t("planningCalendar.restricted.title")}
-        </Heading>
-        <Text>{t("planningCalendar.restricted.description")}</Text>
-      </Container>
-    )
-  }
-
   // Filtros
   const [zonaFilter, setZonaFilter] = useState<string>("__all__")
   const [servicioFilter, setServicioFilter] = useState<string>("__all__")
@@ -212,7 +220,7 @@ function PlanningCalendar() {
   // Mapas ID->obj / nombre
   const zonaById = useMemo(() => {
     const map = new Map<string, any>()
-    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
+      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
     return map
   }, [zonas])
 
@@ -242,9 +250,8 @@ function PlanningCalendar() {
     queryFn: async () => {
       const base = (OpenAPI as any)?.BASE || ""
       const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
-      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${
-        selectedZona!.id
-      }`
+      const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${selectedZona!.id
+        }`
       const resp = await fetch(url, { credentials: cred as RequestCredentials })
       if (!resp.ok) throw new Error(await resp.text())
       return (await resp.json()) as Festivo[]
@@ -666,9 +673,9 @@ function PlanningCalendar() {
     const first =
       items.length > 0
         ? items.reduce(
-            (min, it) => (moment(it.start).isBefore(min.start) ? it : min),
-            items[0],
-          )
+          (min, it) => (moment(it.start).isBefore(min.start) ? it : min),
+          items[0],
+        )
         : null
     const isFirstOfDay = first && String(first.id) === String(event.id)
     const total = items.length
@@ -978,9 +985,9 @@ function PlanningCalendar() {
             const singleColors = single
               ? colorsFor(single)
               : {
-                  bg: "white",
-                  border: "var(--chakra-colors-border, #e5e7eb)",
-                }
+                bg: "white",
+                border: "var(--chakra-colors-border, #e5e7eb)",
+              }
             const height = Math.min(56 + overlay.items.length * 64, 480)
             const { left, top } = clampToViewport(overlay.rect, 340, height)
             return (

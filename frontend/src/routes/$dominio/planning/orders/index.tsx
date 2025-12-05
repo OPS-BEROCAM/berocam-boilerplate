@@ -2,10 +2,10 @@
 // src/routes/$dominio/planning/orders/index.tsx
 // Lista de Órdenes + filtros
 // =============================
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../../_layout"
 import React, { useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, QueryClient } from "@tanstack/react-query"
 import {
   Box,
   Button,
@@ -31,13 +31,32 @@ import {
   FiXCircle,
   FiEyeOff,
 } from "react-icons/fi"
-import { OrdenServicioService, ServiciosService } from "@/client"
+import { OrdenServicioService, ServiciosService, type UserPublic } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
+import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
+
 
 export const DominioPlanningOrdersListRoute = createRoute({
   path: "/planning/orders",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = (context as { queryClient: QueryClient }).queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const roleName = currentUser?.role_name
+
+    if (
+      roleName &&
+      !isRouteAllowedForRole(roleName, ROUTE_KEYS.PLANNING_ORDERS_LIST)
+    ) {
+      const to = getHomePathForRole(roleName)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: OrdersListPage,
 })
 
