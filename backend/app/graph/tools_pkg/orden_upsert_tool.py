@@ -932,7 +932,7 @@ class _CreateImpl:
 
    
 
-    # ================== trozo núcleo de tu _create_orden ===================
+    # ================== trozo núcleo de _create_orden ===================
     def create(self, **kw) -> Dict[str, Any]:
 
 
@@ -1396,6 +1396,21 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         except Exception:
             logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
 
+        # === enviar enlace del lector de QR al cliente ===
+        access_send_result = None
+        try:
+            access_impl = _SendAccessReaderImpl(self.ctx)
+            access_send_result = access_impl.run(orden.id)
+        except Exception:
+            logger.exception(
+                "Error enviando lector de acceso tras crear la orden %s (id=%s)",
+                order_number,
+                getattr(orden, "id", None),
+            )
+
+        # Guardamos el resultado en echo para que el agente pueda explicarlo al usuario
+        if isinstance(access_send_result, dict):
+            echo["access_reader"] = access_send_result
 
         return _jsonable({
             "status": "ok",
@@ -1668,6 +1683,9 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "NO afirmes éxito hasta recibir `status=ok`.\n"
         "6) Cuando la orden se crea correctamente, la tool devuelve también `order_number` con el código legible "
         "(ej. NNN--000001). Debes leerlo al usuario explícitamente."
+        "7) Cuando la orden se crea, la herramienta envía AUTOMÁTICAMENTE al cliente el "
+        "enlace al lector de QR de acceso por el mismo canal de contratación disponible "
+        "(WhatsApp o email). No intentes usar ninguna otra herramienta para esto."
     )
 
 
@@ -1678,23 +1696,5 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección
         metadata={**common_metadata,  "intent_object": "crear:orden"}
     )
-    
-    # === NUEVA TOOL: enviar lector de acceso por el mismo canal de contratación ===
-    access_impl = _SendAccessReaderImpl(ctx)
-    access_tool = StructuredTool.from_function(
-        name="enviar_lector_acceso_cliente",
-        description=(
-        "ENTITY=orden. Envía al cliente el enlace al lector de QR de acceso asociado a una orden ya creada, "
-        "para que pueda validar el QR del equipo de limpieza. "
-        "Úsala SOLO después de crear la orden, pasando el `orden_id` devuelto por `orden_upsert_tool`. "
-        "La tool enviará el enlace por el mismo canal por el que se está realizando la contratación "
-        "cuando sea posible (por ejemplo, WhatsApp si la conversación es por WhatsApp; email si es por web). "
-        "No crea ni modifica la orden; solo gestiona el envío del enlace de acceso."
-
-         ),
-        func=access_impl.run,
-        args_schema=SendAccessReaderArgs,
-        metadata= {**common_metadata, "intent_object": "enviar_acceso:orden"}
-    )
-    
+        
     return [main_tool]

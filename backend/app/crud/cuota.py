@@ -1,7 +1,7 @@
 # app/crud/crud_cuota.py
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Union, Dict
 from uuid import UUID
 from decimal import Decimal
 
@@ -250,6 +250,44 @@ class CRUDCuota:
             query = query.limit(limit)
 
         return query.all()
+    
+    # ===== obtener cuotas agrupadas por dirección =====
+
+    def get_by_direccion_ids(
+        self,
+        db: Session,
+        *,
+        direccion_ids: List[Union[UUID, str]],
+        empresa_id: Optional[UUID] = None,
+    ) -> Dict[str, List[CuotaComunidad]]:
+        """
+        Devuelve un dict {str(direccion_id): [CuotaComunidad, ...]} para las
+        direcciones indicadas.
+
+        - Si se pasa empresa_id, se filtra también por empresa (multi-tenant safe).
+        - Pensado para enriquecer el contexto del LLM con estado de pago
+          por dirección.
+        """
+        if not direccion_ids:
+            return {}
+
+        ids_norm = [str(d) for d in direccion_ids]
+
+        query = db.query(CuotaComunidad).filter(
+            CuotaComunidad.direccion_id.in_(ids_norm)
+        )
+
+        if empresa_id:
+            query = query.filter(CuotaComunidad.empresa_id == empresa_id)
+
+        rows = query.all()
+
+        by_dir: Dict[str, List[CuotaComunidad]] = {}
+        for cuota in rows:
+            key = str(cuota.direccion_id)
+            by_dir.setdefault(key, []).append(cuota)
+
+        return by_dir 
 
 
 crud_cuota = CRUDCuota()

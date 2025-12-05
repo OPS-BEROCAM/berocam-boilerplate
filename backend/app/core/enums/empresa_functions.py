@@ -35,11 +35,8 @@ class ToolKeyEnum(str, Enum):
     Códigos de tools tal y como las ve el grafo (StructuredTool.name).
     IMPORTANT: Deben coincidir EXACTAMENTE con el name de la tool.
     """
-    ACCESOS_CREAR = "accesos.crear_acceso"
-    # Cuando tengas más tools de cuotas u órdenes, las añades aquí:
-    # CUOTAS_CONSULTAR = "cuotas.consultar_cupo"
-    # ORDENES_CREAR   = "ordenes.crear_orden"
-    # ...
+    ACCESOS_CREAR = "crear_acceso_tool"
+    ORDENES_CREAR   = "crear_orden_tool"
 
 
 # ============================================================
