@@ -1,135 +1,127 @@
 // src/utils/authz.ts
 import type { UserPublic } from "@/client"
+import {
+  AppRole,
+  RouteTemplate,
+  mapRawRole as mapRawAppRole,
+  isRouteAllowedForRole as isRouteAllowedForTemplate,
+  getHomeRouteForRole as getHomeRouteForTemplate,
+} from "@/security/rolePermissions"
 
 /**
- * Roles que manejamos en el front.
- * Ajusta los strings si en backend usáis otros nombres.
+ * Roles que manejamos en el front (alias directo de AppRole).
  */
-export type RoleName = "cliente" | "operador" | "admin" | "platform_admin"
+export type RoleName = `${AppRole}` // "cliente" | "operador" | "admin" | "platform_admin"
 
 /**
  * Claves lógicas de rutas protegidas.
- * Úsalas tanto en el sidebar como en las propias rutas (beforeLoad).
+ * Úsalas tanto en el sidebar como en las rutas que aún tiran de ROUTE_KEYS.
  */
 export const ROUTE_KEYS = {
   CHAT_MONITOR: "chat.monitor",
+  ACTIONS_RESULT: "acciones.resultado",
+  ACCESOS: "accesos",
+  ACCESOS_ASSIGNMENT_ID: "accesos.asignacionId",
+  CUOTAS: "cuotas",
+  PROFILE: "settings.profile",
+  ADMIN_USERS: "admin.users",
   PLANNING_DASHBOARD: "planning.dashboard",
   PLANNING_ORDERS_LIST: "planning.orders.list",
   PLANNING_ORDERS_NEW: "planning.orders.new",
+  PLANNING_ORDERS_ID: "planning.orders.id",
   PLANNING_AVAILABILITY: "planning.availability",
   PLANNING_CALENDAR: "planning.calendar",
   PLANNING_NEW_ASSIGNMENT: "planning.newAssignment",
+  PLANNING_RESOURCES: "planning.resources",
+  PLANNING_ZONES_SETTINGS: "planning.zonesSettings",
+  GLOBAL_SETTINGS: "global.settings",
+  HELP_REQUESTS: "help.requests",
+  COMPANY_SETTINGS: "company.settings",
 } as const
 
 export type RouteKey = (typeof ROUTE_KEYS)[keyof typeof ROUTE_KEYS]
 
 /**
- * Ruta "home" por rol (usa el placeholder $dominio).
- * La parte de params la resuelve TanStack Router luego.
+ * Mapeo de clave lógica → plantilla de ruta del sistema nuevo.
+ * IMPORTANTE: ajusta este mapa si añades nuevas rutas o cambian paths.
  */
-const ROLE_HOME_ROUTE: Record<RoleName, string> = {
-  cliente: "/$dominio",
-  operador: "/$dominio/planning/dashboard",
-  admin: "/$dominio/planning/dashboard",
-  platform_admin: "/$dominio/planning/dashboard",
+const ROUTE_KEY_TO_TEMPLATE: Record<RouteKey, RouteTemplate> = {
+  [ROUTE_KEYS.CHAT_MONITOR]: RouteTemplate.CHAT_MONITOR,
+  [ROUTE_KEYS.ACTIONS_RESULT]: RouteTemplate.ACTIONS_RESULT,
+  [ROUTE_KEYS.ACCESOS]: RouteTemplate.ACCESOS,
+  [ROUTE_KEYS.ACCESOS_ASSIGNMENT_ID]: RouteTemplate.ACCESOS_ASSIGNMENT_ID,
+  [ROUTE_KEYS.CUOTAS]: RouteTemplate.CUOTAS,
+  [ROUTE_KEYS.PLANNING_DASHBOARD]: RouteTemplate.PLANNING_DASHBOARD,
+  // List e ID de órdenes comparten permiso con la sección de órdenes
+  [ROUTE_KEYS.PLANNING_ORDERS_LIST]: RouteTemplate.PLANNING_ORDERS,
+  [ROUTE_KEYS.PLANNING_ORDERS_ID]: RouteTemplate.PLANNING_ORDERS_ID,
+  [ROUTE_KEYS.PLANNING_ORDERS_NEW]: RouteTemplate.PLANNING_ORDERS_NEW,
+  [ROUTE_KEYS.PLANNING_AVAILABILITY]: RouteTemplate.PLANNING_AVAILABILITY,
+  [ROUTE_KEYS.PLANNING_CALENDAR]: RouteTemplate.PLANNING_CALENDAR,
+  // nueva asignación: mismo permiso que crear orden
+  [ROUTE_KEYS.PLANNING_NEW_ASSIGNMENT]: RouteTemplate.PLANNING_ORDERS_NEW,
+  [ROUTE_KEYS.PLANNING_RESOURCES]: RouteTemplate.PLANNING_RESOURCES,
+  [ROUTE_KEYS.PLANNING_ZONES_SETTINGS]: RouteTemplate.PLANNING_ZONES_SETTINGS,
+  [ROUTE_KEYS.GLOBAL_SETTINGS]: RouteTemplate.GLOBAL_SETTINGS,
+  [ROUTE_KEYS.PROFILE]: RouteTemplate.PROFILE,
+  [ROUTE_KEYS.ADMIN_USERS]: RouteTemplate.ADMIN_USERS,
+  [ROUTE_KEYS.HELP_REQUESTS]: RouteTemplate.HELP_REQUESTS,
+  [ROUTE_KEYS.COMPANY_SETTINGS]: RouteTemplate.COMPANY_SETTINGS,
+
 }
 
 /**
- * Matriz de permisos rol → rutas permitidas.
- * Aquí es donde centralizamos la seguridad de navegación.
- */
-const ROLE_ALLOWED_ROUTES: Record<RoleName, RouteKey[]> = {
-  cliente: [
-    // ahora mismo no le damos acceso a ninguna de estas rutas
-    // (el cliente solo ve su home/chat agente, etc.)
-  ],
-  operador: [
-    ROUTE_KEYS.CHAT_MONITOR,
-    ROUTE_KEYS.PLANNING_DASHBOARD,
-    ROUTE_KEYS.PLANNING_ORDERS_LIST,
-    ROUTE_KEYS.PLANNING_ORDERS_NEW,
-    ROUTE_KEYS.PLANNING_AVAILABILITY,
-    ROUTE_KEYS.PLANNING_CALENDAR,
-    ROUTE_KEYS.PLANNING_NEW_ASSIGNMENT,
-  ],
-  admin: [
-    ROUTE_KEYS.CHAT_MONITOR,
-    ROUTE_KEYS.PLANNING_DASHBOARD,
-    ROUTE_KEYS.PLANNING_ORDERS_LIST,
-    ROUTE_KEYS.PLANNING_ORDERS_NEW,
-    ROUTE_KEYS.PLANNING_AVAILABILITY,
-    ROUTE_KEYS.PLANNING_CALENDAR,
-    ROUTE_KEYS.PLANNING_NEW_ASSIGNMENT,
-  ],
-  platform_admin: [
-    ROUTE_KEYS.CHAT_MONITOR,
-    ROUTE_KEYS.PLANNING_DASHBOARD,
-    ROUTE_KEYS.PLANNING_ORDERS_LIST,
-    ROUTE_KEYS.PLANNING_ORDERS_NEW,
-    ROUTE_KEYS.PLANNING_AVAILABILITY,
-    ROUTE_KEYS.PLANNING_CALENDAR,
-    ROUTE_KEYS.PLANNING_NEW_ASSIGNMENT,
-  ],
-}
-
-/**
- * Normaliza el nombre de rol que viene del backend.
- * Si llega algo raro/desconocido → undefined.
+ * Normaliza el nombre de rol que viene del backend apoyándonos
+ * en el mapRawRole del sistema nuevo.
  */
 export function normalizeRole(
   roleName?: string | null,
 ): RoleName | undefined {
-  switch ((roleName ?? "").toLowerCase()) {
-    case "cliente":
-      return "cliente"
-    case "operador":
-      return "operador"
-    case "admin":
-      return "admin"
-    case "platform_admin":
-      return "platform_admin"
-    default:
-      return undefined
-  }
+  const appRole = mapRawAppRole(roleName)
+  return appRole as RoleName | undefined
 }
 
 /**
  * ¿Puede este rol acceder a la ruta lógica indicada?
- * Se usa en:
- *  - beforeLoad de las rutas (para redirigir)
- *  - render del sidebar (para ocultar items)
+ * Ahora delega en la matriz central de rolePermissions.ts
  */
 export function isRouteAllowedForRole(
   roleName: string | null | undefined,
   routeKey: RouteKey,
 ): boolean {
-  const role = normalizeRole(roleName)
-  if (!role) return false
-  return ROLE_ALLOWED_ROUTES[role].includes(routeKey)
+  const appRole = mapRawAppRole(roleName)
+  const template = ROUTE_KEY_TO_TEMPLATE[routeKey]
+  if (!appRole || !template) return false
+  return isRouteAllowedForTemplate(appRole, template)
 }
 
 /**
  * Devuelve el path "home" para un rol dado.
- * Se usa cuando redirigimos a una ruta no permitida.
+ * Usa la ruta home central (RouteTemplate) del sistema nuevo.
  */
 export function getHomePathForRole(
   roleName: string | null | undefined,
 ): string {
-  const role = normalizeRole(roleName)
-  if (!role) return "/$dominio"
-  return ROLE_HOME_ROUTE[role]
+  const appRole = mapRawAppRole(roleName)
+  const tpl = getHomeRouteForTemplate(appRole)
+  // RouteTemplate ya es un string tipo "/$dominio/..."
+  return tpl
 }
 
 /**
- * Helpers legacy que ya usabas, reimplementados encima
- * de normalizeRole para que todo vaya alineado.
+ * Helpers legacy que ya usabas, apoyados sobre AppRole
+ * para ir todos alineados.
  */
 export const isOperator = (u?: UserPublic | null): boolean => {
-  const role = normalizeRole(u?.role_name)
-  return role === "operador" || role === "admin" || role === "platform_admin"
+  const appRole = mapRawAppRole(u?.role_name)
+  return (
+    appRole === AppRole.OPERADOR ||
+    appRole === AppRole.ADMIN ||
+    appRole === AppRole.PLATFORM_ADMIN
+  )
 }
 
 export const isCliente = (u?: UserPublic | null): boolean => {
-  const role = normalizeRole(u?.role_name)
-  return role === "cliente"
+  const appRole = mapRawAppRole(u?.role_name)
+  return appRole === AppRole.CLIENTE
 }

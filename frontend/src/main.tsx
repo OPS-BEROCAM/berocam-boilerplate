@@ -1,3 +1,4 @@
+// main.tsx
 import {
   MutationCache,
   QueryCache,
@@ -6,11 +7,10 @@ import {
 } from "@tanstack/react-query"
 
 import { RouterProvider, createRouter } from "@tanstack/react-router"
-import  { StrictMode } from "react"
+import { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
 
 import { routeTree } from "./customRouteTree"
-
 
 import { ApiError, OpenAPI } from "./client"
 import { EmpresaProvider } from "./components/ui/empresaprovider"
@@ -19,9 +19,11 @@ import { obtenerDominio } from "./utils"
 import "react-international-phone/style.css"
 import "./i18n"
 
-
+// ======================
+// Config API
+// ======================
 OpenAPI.BASE = `${import.meta.env.VITE_API_URL}/api/v1/${obtenerDominio()}`
-console.log ("API Base URL:", OpenAPI.BASE)   
+console.log("API Base URL:", OpenAPI.BASE)
 
 OpenAPI.TOKEN = async () => {
   return localStorage.getItem("access_token") || ""
@@ -33,7 +35,11 @@ const handleApiError = (error: Error) => {
     window.location.href = "/login"
   }
 }
-const queryClient = new QueryClient({
+
+// ======================
+// React Query client
+// ======================
+export const queryClient = new QueryClient({
   queryCache: new QueryCache({
     onError: handleApiError,
   }),
@@ -42,7 +48,17 @@ const queryClient = new QueryClient({
   }),
 })
 
-const router = createRouter({ routeTree })
+// ======================
+// Router con contexto
+// ======================
+
+const router = createRouter({
+  routeTree,
+  context: {
+    queryClient,
+  },
+})
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router

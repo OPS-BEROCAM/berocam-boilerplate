@@ -5,7 +5,7 @@
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../../_layout"
 import React, { useMemo, useState } from "react"
-import { useQuery, QueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import {
   Box,
   Button,
@@ -34,29 +34,26 @@ import {
 import { OrdenServicioService, ServiciosService, type UserPublic } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
-import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 
 
 export const DominioPlanningOrdersListRoute = createRoute({
   path: "/planning/orders",
   getParentRoute: () => DominioLayoutRoute,
   beforeLoad: ({ context, params }) => {
-    const qc = (context as { queryClient: QueryClient }).queryClient
-    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-    const roleName = currentUser?.role_name
-
-    if (
-      roleName &&
-      !isRouteAllowedForRole(roleName, ROUTE_KEYS.PLANNING_ORDERS_LIST)
-    ) {
-      const to = getHomePathForRole(roleName)
-      throw redirect({
-        to,
-        params: { dominio: params.dominio },
-        replace: true,
-      })
-    }
-  },
+      const qc = context.queryClient
+      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+      const role = mapRawRole(currentUser?.role_name)
+  
+      if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_ORDERS)) {
+        const to = getHomeRouteForRole(role)
+        throw redirect({
+          to,
+          params: { dominio: params.dominio },
+          replace: true,
+        })
+      }
+    },
   component: OrdersListPage,
 })
 

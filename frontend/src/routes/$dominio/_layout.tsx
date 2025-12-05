@@ -19,7 +19,7 @@ export const DominioLayoutRoute = createRoute({
     if (!isLoggedIn()) {
       
       throw redirect({
-        to: `/${params.dominio}/login`,params: { dominio: params.dominio },
+        to: "/$dominio/login", params: { dominio: params.dominio }, replace: true,
       })
     } else {
       console.log("🚀 Entró en el layout de dominio")

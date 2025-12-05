@@ -16,13 +16,14 @@ import {
   Icon,
 } from "@chakra-ui/react"
 import { createRoute, redirect } from "@tanstack/react-router"
-import { useQuery, QueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { FiRefreshCw, FiSearch, FiChevronLeft, FiChevronRight } from "react-icons/fi"
 import { DominioLayoutRoute } from "../_layout"
 import { OpenAPI, type UserPublic } from "@/client"
-import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
 import { obtenerDominio } from "../../../utils"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 /* ---------- helpers base ---------- */
 const HtmlSelect = chakra("select")
@@ -930,16 +931,11 @@ export const DominioChatMonitorRoute = createRoute({
   path: "/chat/monitor",
   getParentRoute: () => DominioLayoutRoute,
   beforeLoad: ({ context, params }) => {
-    const qc = (context as { queryClient: QueryClient }).queryClient
+    const qc = context.queryClient
     const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-    const roleName = currentUser?.role_name
-
-    // Solo aplicamos la redirección si YA sabemos el rol
-    if (
-      roleName &&
-      !isRouteAllowedForRole(roleName, ROUTE_KEYS.CHAT_MONITOR)
-    ) {
-      const to = getHomePathForRole(roleName)
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.CHAT_MONITOR)) {
+      const to = getHomeRouteForRole(role)
       throw redirect({
         to,
         params: { dominio: params.dominio },

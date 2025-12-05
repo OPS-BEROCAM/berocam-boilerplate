@@ -18,12 +18,17 @@ export enum RouteTemplate {
   PLANNING_DASHBOARD = "/$dominio/planning/dashboard",
   HELP_REQUESTS = "/$dominio/help_request",
   CHAT_MONITOR = "/$dominio/chat/monitor",
+  ACTIONS_RESULT = "/$dominio/acciones/resultado",
   PLANNING_CALENDAR = "/$dominio/planning/calendar",
   PLANNING_ORDERS = "/$dominio/planning/orders",
+  PLANNING_ORDERS_ID = "/$dominio/planning/orders/$orderId",
   PLANNING_ORDERS_NEW = "/$dominio/planning/orders/new",
   PLANNING_AVAILABILITY = "/$dominio/planning/availability",
+  PLANNING_NEW_ASSIGNMENT = "/$dominio/planning/new", 
 
   ACCESOS = "/$dominio/accesos",
+  ACCESOS_ASSIGNMENT_ID = "/$dominio/acceso/$asignacionId",
+
   CUOTAS = "/$dominio/cuotas",
 
   // Servicios / configuración de servicio
@@ -66,12 +71,16 @@ export const ROLE_ALLOWED_ROUTES: Record<AppRole, RouteTemplate[]> = {
     RouteTemplate.PLANNING_DASHBOARD,
     RouteTemplate.HELP_REQUESTS,
     RouteTemplate.CHAT_MONITOR,
+    RouteTemplate.ACTIONS_RESULT,
     RouteTemplate.PLANNING_CALENDAR,
     RouteTemplate.PLANNING_ORDERS,
+    RouteTemplate.PLANNING_ORDERS_ID,
     RouteTemplate.PLANNING_ORDERS_NEW,
     RouteTemplate.PLANNING_AVAILABILITY,
+    RouteTemplate.PLANNING_NEW_ASSIGNMENT,
 
     RouteTemplate.ACCESOS,
+    RouteTemplate.ACCESOS_ASSIGNMENT_ID,
     RouteTemplate.CUOTAS,
 
     RouteTemplate.PLANNING_RESOURCES,
@@ -87,12 +96,15 @@ export const ROLE_ALLOWED_ROUTES: Record<AppRole, RouteTemplate[]> = {
     RouteTemplate.PLANNING_DASHBOARD,
     RouteTemplate.HELP_REQUESTS,
     RouteTemplate.CHAT_MONITOR,
+    RouteTemplate.ACTIONS_RESULT,
     RouteTemplate.PLANNING_CALENDAR,
     RouteTemplate.PLANNING_ORDERS,
+    RouteTemplate.PLANNING_ORDERS_ID,
     RouteTemplate.PLANNING_ORDERS_NEW,
     RouteTemplate.PLANNING_AVAILABILITY,
 
     RouteTemplate.ACCESOS,
+    RouteTemplate.ACCESOS_ASSIGNMENT_ID,
     RouteTemplate.CUOTAS,
 
     RouteTemplate.PLANNING_RESOURCES,
@@ -109,12 +121,15 @@ export const ROLE_ALLOWED_ROUTES: Record<AppRole, RouteTemplate[]> = {
     RouteTemplate.PLANNING_DASHBOARD,
     RouteTemplate.HELP_REQUESTS,
     RouteTemplate.CHAT_MONITOR,
+    RouteTemplate.ACTIONS_RESULT,
     RouteTemplate.PLANNING_CALENDAR,
     RouteTemplate.PLANNING_ORDERS,
+    RouteTemplate.PLANNING_ORDERS_ID,
     RouteTemplate.PLANNING_ORDERS_NEW,
     RouteTemplate.PLANNING_AVAILABILITY,
 
     RouteTemplate.ACCESOS,
+    RouteTemplate.ACCESOS_ASSIGNMENT_ID,
     RouteTemplate.CUOTAS,
 
     RouteTemplate.PLANNING_RESOURCES,

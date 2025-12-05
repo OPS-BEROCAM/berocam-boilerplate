@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { FormProvider, useForm } from "react-hook-form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../_layout"
 
 import {
@@ -37,6 +37,7 @@ import {
   RecursosService,
   OpenAPI,
   RequisitosOpcionService,
+  type UserPublic,
 } from "@/client"
 
 import useCustomToast from "@/hooks/useCustomToast"
@@ -51,6 +52,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 const apiToHHMM = (t?: string | null) => (t ? t.slice(0, 5) : "")
 const hhmmToApi = (t: string) => (t?.length === 5 ? `${t}:00` : t || "")
@@ -103,6 +106,20 @@ type ServicioForm = {
 export const DominioPlanningSettingsRoute = createRoute({
   path: "/planning/settings",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+        const qc = context.queryClient
+        const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+        const role = mapRawRole(currentUser?.role_name)
+    
+        if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_ZONES_SETTINGS)) {
+          const to = getHomeRouteForRole(role)
+          throw redirect({
+            to,
+            params: { dominio: params.dominio },
+            replace: true,
+          })
+        }
+      },
   component: PlanningSettingsServicesPage,
 })
 

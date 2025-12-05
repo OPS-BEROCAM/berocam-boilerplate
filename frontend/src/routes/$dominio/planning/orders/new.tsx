@@ -3,7 +3,7 @@
 // Wizard: Usuario → Cuenta de facturación → Dirección → Servicios → Agenda (+ modal asignación)
 // =============================
 
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../../_layout"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -18,8 +18,10 @@ import {
   OrdenServicioService,
   type OrdenServicioCreate,
   ZonasGeograficasService,
-  OpenAPI
+  OpenAPI,
+  type UserPublic,
 } from "@/client"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 import { ClienteModal } from "@/components/Clientes/ClientesModal"
 import { Field } from "@/components/ui/field"
 import { useEffect, useMemo, useState } from "react"
@@ -319,6 +321,19 @@ function SearchableSelect({
 export const DominioPlanningOrdersNewRoute = createRoute({
   path: "/planning/orders/new",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_ORDERS_NEW)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: OrderWizardPage,
   // ✅ aceptar preloads desde Disponibilidad
   validateSearch: (search: Record<string, unknown>) => ({
@@ -659,7 +674,7 @@ function OrderWizardPage() {
         params.set("zona_id", zonaId)
         params.set("fecha", fecha)
         params.set("tipo_servicio_id", servicioBaseId)
-        params.set("limit", "10") 
+        params.set("limit", "10")
 
         // (opcional) si la línea base tiene opción, enviarla para más precisión
         const lineaBase = lineas.find(l => l.servicio_id === servicioBaseId)
@@ -1222,14 +1237,12 @@ function OrderWizardPage() {
                           {lineaBase.opcion_meta?.descripcion ??
                             String(lineaBase.opcion_servicio_id).slice(0, 6)}
                           {typeof lineaBase.opcion_meta?.duracion_minutos === "number" &&
-                          lineaBase.opcion_meta.duracion_minutos > 0
-                            ? ` · ${t("planningOrdersNew.agendaStep.baseServiceInfo.durationPrefix")} ${
-                              lineaBase.opcion_meta.duracion_minutos
+                            lineaBase.opcion_meta.duracion_minutos > 0
+                            ? ` · ${t("planningOrdersNew.agendaStep.baseServiceInfo.durationPrefix")} ${lineaBase.opcion_meta.duracion_minutos
                             } ${t("planningOrdersNew.agendaStep.baseServiceInfo.durationUnitMinutes")}`
                             : ""}
                           {typeof lineaBase.cantidad === "number" && lineaBase.cantidad > 1
-                            ? ` · ${t("planningOrdersNew.agendaStep.baseServiceInfo.quantityPrefixShort")} ${
-                              lineaBase.cantidad
+                            ? ` · ${t("planningOrdersNew.agendaStep.baseServiceInfo.quantityPrefixShort")} ${lineaBase.cantidad
                             }`
                             : ""}
                         </Text>

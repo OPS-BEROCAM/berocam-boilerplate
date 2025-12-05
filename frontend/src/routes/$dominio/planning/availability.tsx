@@ -17,7 +17,7 @@ import {
   Tag,
 } from "@chakra-ui/react"
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
-import { useQuery, QueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import {
   ServiciosService,
@@ -33,7 +33,7 @@ import { useDominio } from "@/hooks/useDominio"
 import moment from "moment"
 import "moment/locale/es"
 import { useTranslation } from "react-i18next"
-import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 
 
 type FiltroValues = {
@@ -59,22 +59,19 @@ export const DominioPlanningAvailabilityRoute = createRoute({
   path: "/planning/availability",
   getParentRoute: () => DominioLayoutRoute,
   beforeLoad: ({ context, params }) => {
-    const qc = (context as { queryClient: QueryClient }).queryClient
-    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-    const roleName = currentUser?.role_name
-
-    if (
-      roleName &&
-      !isRouteAllowedForRole(roleName, ROUTE_KEYS.PLANNING_AVAILABILITY)
-    ) {
-      const to = getHomePathForRole(roleName)
-      throw redirect({
-        to,
-        params: { dominio: params.dominio },
-        replace: true,
-      })
-    }
-  },
+      const qc = context.queryClient
+      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+      const role = mapRawRole(currentUser?.role_name)
+  
+      if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_AVAILABILITY)) {
+        const to = getHomeRouteForRole(role)
+        throw redirect({
+          to,
+          params: { dominio: params.dominio },
+          replace: true,
+        })
+      }
+    },
   component: PantallaDisponibilidad,
   validateSearch: (search: Record<string, unknown>) => ({
     zonaId: (search.zonaId as string) ?? "",

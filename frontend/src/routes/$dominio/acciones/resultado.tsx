@@ -1,11 +1,28 @@
 // src/routes/$dominio/acciones/resultado.tsx
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
+import { type UserPublic } from "@/client"
+
 import { DominioLayoutRoute } from "../_layout"
 import { Container, Heading, Text, Box, VStack } from "@chakra-ui/react"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 export const DominioAccionesResultadoRoute = createRoute({
   path: "/acciones/resultado",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+      const qc = context.queryClient
+      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+      const role = mapRawRole(currentUser?.role_name)
+      if (!isRouteAllowedForRole(role, RouteTemplate.ACTIONS_RESULT)) {
+        const to = getHomeRouteForRole(role)
+        throw redirect({
+          to,
+          params: { dominio: params.dominio },
+          replace: true,
+        })
+      }
+    },
   component: ResultadoAccionPage,
 })
 

@@ -10,7 +10,7 @@ import {
   HStack,
   NativeSelect,
 } from "@chakra-ui/react"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import { EmpresaGeneralBrandingForm } from "@/components/EmpresaSettings/GeneralEmpresa"
@@ -20,9 +20,11 @@ import EmpresaFunctionsTab from "@/components/EmpresaSettings/EmpresaFunctionTab
 
 import { useEmpresa } from "@/hooks/useEmpresa"
 import { DominioLayoutRoute } from "./_layout"
-import { EmpresasService } from "@/client"
+import { EmpresasService, type UserPublic } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 import { SUPPORTED_LANGS } from "@/i18n"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 type SupportedLang = (typeof SUPPORTED_LANGS)[number]
 
@@ -144,6 +146,19 @@ const buildTabsConfig = (t: (key: string) => string) => [
 export const DominioSettingsEmpresaRoute = createRoute({
   path: "/empresa/settings",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+        const qc = context.queryClient
+        const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+        const role = mapRawRole(currentUser?.role_name)
+        if (!isRouteAllowedForRole(role, RouteTemplate.COMPANY_SETTINGS)) {
+          const to = getHomeRouteForRole(role)
+          throw redirect({
+            to,
+            params: { dominio: params.dominio },
+            replace: true,
+          })
+        }
+      },
   component: EmpresaSettings,
 })
 

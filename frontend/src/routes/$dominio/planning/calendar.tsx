@@ -17,7 +17,7 @@ import {
 import useCustomToast from "@/hooks/useCustomToast"
 import { FiEdit2, FiTrash2 } from "react-icons/fi"
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient, QueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Calendar as RBCalendar,
   momentLocalizer,
@@ -41,7 +41,7 @@ import {
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
-import { isRouteAllowedForRole, ROUTE_KEYS, getHomePathForRole } from "@/utils/authz"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 
 
 type UUID = string
@@ -109,15 +109,12 @@ function colorsFor(ev: any) {
 export const DominioPlanningCalendarRoute = createRoute({
   path: "/planning/calendar",
   beforeLoad: ({ context, params }) => {
-    const qc = (context as { queryClient: QueryClient }).queryClient
+    const qc = context.queryClient
     const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-    const roleName = currentUser?.role_name
+    const role = mapRawRole(currentUser?.role_name)
 
-    if (
-      roleName &&
-      !isRouteAllowedForRole(roleName, ROUTE_KEYS.PLANNING_CALENDAR)
-    ) {
-      const to = getHomePathForRole(roleName)
+    if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_CALENDAR)) {
+      const to = getHomeRouteForRole(role)
       throw redirect({
         to,
         params: { dominio: params.dominio },
@@ -137,7 +134,6 @@ function PlanningCalendar() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
-  const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
   const { t, i18n } = useTranslation("$dominio")
 
   // --- Locale para moment según i18next (para cálculos y horas) ---
