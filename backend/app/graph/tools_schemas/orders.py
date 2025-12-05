@@ -128,8 +128,7 @@ class OrdenIn(BaseModel):
     resumen: str = Field(
         ...,
         description=(
-            "Resumen de confirmación que el asistente genera y lee al usuario "
-            "antes de crear la orden."
+            "Resumen de los servicios seolicitados en texto. Generado por el agente."
         ),
     )
     observaciones: str = Field(
@@ -143,7 +142,7 @@ class OrdenIn(BaseModel):
         ...,
         description=(
             "Cotización o razonamiento de precios generado por el asistente, "
-            "explicando cómo se calcula el importe."
+            "explicando cómo se calcula el importe, generada por el AGENTE"
         ),
     )
     # AHORA requeridos: fecha, hora_inicio y zona

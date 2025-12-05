@@ -1,4 +1,4 @@
-from typing import List,Dict,Callable,Any,List, Sequence
+from typing import List,Dict,Callable,Any,List, Sequence, Tuple
 
 from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -72,6 +72,80 @@ def _coerce_policies(raw: Any) -> List[List[str]]:
     # cualquier otra cosa -> vacío
     return []
 
+
+# --------------------------------------------------------------------------- #
+# Helper: describir esquemas Pydantic (soporta anidación y $ref)             #
+# --------------------------------------------------------------------------- #
+def _describe_schema_fields(schema_model: BaseModel) -> Dict[str, Any]:
+    """
+    Genera una descripción jerárquica:
+    - Recorre propiedades anidadas y arrays.
+    - Resuelve $ref usando $defs del schema.
+    - Evita bucles mediante lista de refs vistas.
+    - Devuelve fields con children (no aplanado).
+    """
+    try:
+        schema = schema_model.model_json_schema(ref_template="#/$defs/{model}")
+    except Exception:
+        return {"fields": []}
+
+    defs = schema.get("$defs", {}) or {}
+    root_props = schema.get("properties", {}) or {}
+    root_required = set(schema.get("required", []) or [])
+
+    def resolve_ref(node: Dict[str, Any]) -> Dict[str, Any]:
+        ref = node.get("$ref")
+        if not ref:
+            return node
+        ref_name = ref.split("/")[-1]
+        return defs.get(ref_name, {})
+
+    def walk(name: str, node: Dict[str, Any], required_set: set, seen: set):
+        node = resolve_ref(node)
+        ntype = node.get("type")
+        desc = node.get("description") or ""
+
+        field: Dict[str, Any] = {
+            "name": name,
+            "type": ntype or "any",
+            "required": name in required_set,
+            "description": desc,
+        }
+
+        ref_id = node.get("$ref") or node.get("title")
+        if ref_id:
+            if ref_id in seen:
+                field["description"] = desc or "(recursivo)"
+                return field
+            seen = set(seen)
+            seen.add(ref_id)
+
+        if ntype == "object":
+            child_props = node.get("properties", {}) or {}
+            child_req = set(node.get("required", []) or [])
+            children = [
+                walk(child_name, child_node, child_req, seen)
+                for child_name, child_node in child_props.items()
+            ]
+            children = [c for c in children if c]
+            if children:
+                field["children"] = children
+        elif ntype == "array":
+            items = node.get("items") or {}
+            child = walk("[]", items, set(), seen)
+            if child:
+                field["children"] = [child]
+
+        return field
+
+    fields: List[Dict[str, Any]] = []
+    for prop_name, prop_node in root_props.items():
+        f = walk(prop_name, prop_node, root_required, set())
+        if f:
+            fields.append(f)
+
+    return {"fields": fields}
+
 from langchain_core.messages import HumanMessage, BaseMessage
 from typing import List
 
@@ -92,34 +166,20 @@ def last_human_text(msgs: List[BaseMessage]) -> str:
 
 
 
-def skip_user_turn(state) -> str:
-    ctx = build_llm_ctx(state)
-    p = (ctx.get("pending_info") or {})
-    flags = state.get("flags") or []
-    skipv = ( state.get("refs") or {}).get("skip_user_turn") or ""
-
-    print (f"valor anterior: {skipv}")
-    if p and p.get("stage") == "collecting":
-        print("COLLECTING:  PASAMOS EOR EL USUARIO")
-        return False
-    # En stage=continue no debemos saltarnos al usuario (para evitar bucles)
-    if p and p.get("stage") == "continue":
-        print("CONTINUE:  PASAMOS POR EL USUARIO")
-        return False
-    
-    meta = state.get("meta") or {}
-    llm_last_tool_raw = meta.get("llm_last_tool")
-    if isinstance(llm_last_tool_raw, dict) and llm_last_tool_raw:
-        print("SIN ERROR: NO PASAMO EOR EL USUARIO", )
-        return (llm_last_tool_raw.get("status") !="error")
-
-    
-    if (p and p.get("stage") in {"ask_confirm","confirm_asked"}) or ("needs_confirmation" in flags):
-        print("CON: PASAMO EOR EL USUARIO")
-        return False
-
-    
-    return False
+def skip_user_turn(state, ai_message) -> Tuple[bool, str]:
+    """
+    Devuelve (skip_user, clean_message):
+    - skip_user es True si el mensaje del LLM termina con el sufijo [NEXT_MAIN_FLOW].
+    - clean_message es el contenido sin ese sufijo (ni espacios finales).
+    """
+    content = (ai_message.content or "") if ai_message else ""
+    suffix = "[NEXT_MAIN_FLOW]"
+    if content.rstrip().endswith(suffix):
+        # limpiamos la marca y espacios finales
+        cleaned = content.rstrip()
+        cleaned = cleaned[: -len(suffix)].rstrip()
+        return True, cleaned
+    return False, content
 
  
 def build_write_tool_catalog(allowed_tools,flags) -> str:
@@ -138,21 +198,11 @@ def build_write_tool_catalog(allowed_tools,flags) -> str:
         schema = {}
         try:
             schema_model: BaseModel = getattr(t, "args_schema", None)
-            if schema_model and hasattr(schema_model, "model_json_schema"):
-                s = schema_model.model_json_schema()
-                props = s.get("properties", {}) or {}
-                req = set(s.get("required", []) or [])
-                schema = {
-                    "fields": [
-                        {
-                            "name": k,
-                            "type": props.get(k, {}).get("type", "any"),
-                            "required": (k in req),
-                            "description": (props.get(k, {}).get("description") or ""),
-                        }
-                        for k in props.keys()
-                    ]
-                }
+            # Permite que el schema exponga una versión más descriptiva para catálogo
+            catalog_schema = getattr(schema_model, "__catalog_schema__", None)
+            use_schema = catalog_schema or schema_model
+            if use_schema and hasattr(use_schema, "model_json_schema"):
+                schema = _describe_schema_fields(use_schema)
         except Exception:
             pass
 
@@ -654,10 +704,13 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             if intent_obj:
                 new_refs["main_flow"] = intent_obj
 
-        if not allow_tools:
-            skip_user = skip_user_turn(state)
-        else: 
-            skip_user = False
+        skip_user = False     
+        if allow_tools:
+            skip_user, cleaned_content = skip_user_turn(state, clean_msg)
+            if cleaned_content != clean_msg.content:
+                clean_msg.content = cleaned_content
+     
+
         new_refs["skip_user_turn"]=skip_user
          
         

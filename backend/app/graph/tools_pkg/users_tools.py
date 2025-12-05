@@ -106,7 +106,7 @@ class UserTools:
         - y pasar kwargs a la función/método.
         """
         update_user_tool = StructuredTool.from_function(
-            name="tool_update_user",   # ← nombre visible para el LLM
+            name="actualizar_usuario_tool",   # ← nombre visible para el LLM
             description=(
                 "ENTITY=usuario. Crea o actualiza los datos de contacto del usuario "
                 "(nombre, apellidos, email). "
@@ -135,7 +135,7 @@ class UserTools:
                 "confirmation": "Runtime",
                 "level": 0,
                 "priority": 0,
-                "intent_object": "actualizar:user",
+                "intent_object": "actualizar:usuario",
                 "final_flags":""
 
             },

@@ -125,7 +125,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
     const {
       data: patternConfig,
       isLoading: isConfigLoading,
-      isError: isConfigError,
+
     } = usePromptPatternConfig()
 
   const selectedPattern = watch("pattern")

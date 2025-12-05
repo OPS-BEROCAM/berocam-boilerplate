@@ -71,6 +71,8 @@ class CreateOrdenArgsLoose(BaseModel):
     """
     # Aceptar claves extra sin fallar (StructuredTool puede pasar extras)
     model_config = ConfigDict(extra='allow')
+    # Usamos este esquema más estricto solo para describir el catálogo (no para validar la tool)
+    __catalog_schema__ = CreateOrdenArgs
     
     cliente: Optional[Union[str, Dict[str, Any]]] = None
     direccion: Optional[Union[str, Dict[str, Any]]] = None
@@ -1695,4 +1697,4 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         metadata= {**common_metadata, "intent_object": "enviar_acceso:orden"}
     )
     
-    return [main_tool, access_tool]
+    return [main_tool]

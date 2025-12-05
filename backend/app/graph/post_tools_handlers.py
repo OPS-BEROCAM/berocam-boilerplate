@@ -493,24 +493,24 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 
 POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any]], Dict[str, Dict[str, Any]]]] = {
     # Usuario
-    "tool_update_user": on_update_user,
+    "actualizar_usuario_toool": on_update_user,
 
     # Direcciones
-    "tool_list_user_addresses": on_address_list,
-    "tool_select_address": on_address_select,
-    "tool_create_address": on_address_create,
-    "tool_update_address": on_address_update,
+    "consultar_direccion_tool": on_address_list,
+    "seleccionar_direccion_tool": on_address_select,
+    "crear_direccion_tool": on_address_create,
+    "actualizar_direccion_tool": on_address_update,
 
     # Cliente
-    "tool_select_client": on_select_client,   # activa client_selected
-    "tool_update_client": on_update_client,   # activa client_selected
-    "tool_create_client": on_select_client,   # alta → marca seleccionado
-    "tool_validate_principal_client": on_validate_client,   # alta → marca seleccionado
+    "seleccionar_cuenta_tool": on_select_client,   # activa client_selected
+    "actualizar_cuenta_tool": on_update_client,   # activa client_selected
+    "crear_cuenta_tool": on_select_client,   # alta → marca seleccionado
+    
 
     # Órdenes (unificada)
-    "orden_upsert_tool": on_create_orden,
-    "update_orden_tool": on_create_orden,
-    "order_select_tool": on_orden_select,
+    "crear_orden_tool": on_create_orden,
+    "actualizar_orden_tool": on_create_orden,
+    "seleccionar_orden_tool": on_orden_select,
 
     # Si usas una tool de creación distinta, podrías registrar:
     # "tool_create_order": on_create_orden,  # <- solo si existe en tu catálogo

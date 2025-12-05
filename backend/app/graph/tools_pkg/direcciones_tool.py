@@ -381,7 +381,7 @@ class AddressTools:
                 "priority": 1,
                 "write": True,
                 "confirmation": "None",
-                "intent_object": "seleccionar:address",
+                "intent_object": "seleccionar:direccion",
                 "final_flags":f.ADDR_HAS_SELECTED
             },
         )
@@ -407,7 +407,7 @@ class AddressTools:
                 "level": 1,
                 "priority": 2,
                 "confirmation": "Runtime",
-                "intent_object": "crear:address",
+                "intent_object": "crear:direccion",
                 "final_flags":f.ADDR_HAS_SELECTED
 
             },
@@ -442,7 +442,7 @@ class AddressTools:
                 "level": 1,
                 "priority": 2,
                 "confirmation": "Runtime",
-                "intent_object": "actualizar:address",
+                "intent_object": "actualizar:direccion",
 "               final_flags":f.ADDR_HAS_SELECTED
             },
         )
