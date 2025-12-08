@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from typing import cast
+from app.graph.flags import VALID_FLAGS as f
 
 from app.graph.utils.messages import build_why_string
 
@@ -17,7 +18,7 @@ Nodo responsable de:
 Convenciones de estado:
 - state["pending_info"] puede ser:
   • None → no hay propuesta pendiente
-  • {"stage": "ask_confirm", "tool": <str>, "args": <dict>} → hay propuesta de WRITE lista para confirmar
+  • {"stage": "confirm_asked", "tool": <str>, "args": <dict>} → hay propuesta de WRITE lista para confirmar
    
 - flags relevantes:
   • "needs_confirmation" → el LLM debe pedir/gestionar confirmación de una propuesta WRITE en pending_info
@@ -85,9 +86,19 @@ def _inject_confirmed_tool(tool: str, args: Dict[str, Any],why) -> List[Dict[str
 
 def _clean_flags_after_confirm(flags: List[str]) -> List[str]:
     """Limpia flags de confirmación/parametrización tras confirmar o cancelar."""
-    return [f for f in flags if f not in ("confirmed", "needs_confirmation", "needs_params", "needs_proposal","decision_analysis")]
-
-
+    return [
+        flag
+        for flag in flags
+        if flag not in (
+            "confirmed",
+            f.NEEDS_CONFIRMATION.value,
+            "needs_params",
+            "needs_proposal",
+            "decision_analysis",
+        )
+    ]
+    
+ 
 def _capture_indication_from_payload(payload: Dict[str, Any],   tool_name: str):
     """Si el payload trae 'message', lo persistimos para el siguiente turno."""
     refs_n = {"last_turn_indication": None} 
@@ -163,7 +174,7 @@ def _extra_tool(
         pi: PendingInfo = cast(
             PendingInfo,
             {
-                "stage": "ask_confirm",
+                "stage": "confirm_asked",
                 "tool": tool,
                 "args": canon(args),
                 # campos recomendados aunque sean opcionales en el TypedDict:
@@ -177,8 +188,8 @@ def _extra_tool(
                 },
             )
         pending_delta = set_pending_info_delta(pi)
-        if "needs_confirmation" in flags:
-            flags.append("needs_confirmation")
+        if f.NEEDS_CONFIRMATION.value in flags:
+            flags.append(f.NEEDS_CONFIRMATION.value)
 
     try:
         refs_n = _capture_indication_from_payload(payload,  name)
@@ -219,15 +230,16 @@ def _pt_apply_write_tool(
     #logger.info("PT_apply_write_tool: payload=%s tool=%s args=%s",payload,tool,args)
     why =  (payload or {}).get("why") or p.get("why")
 
-    if st == "confirmed":
+    if (st == "confirmed_or_cancelled" and  p.get("stage") == "confirm_asked") : # Si venía del nodo de confirm_asked, es confirmed
         pending_tool_calls = _inject_confirmed_tool(tool, args,why)
         logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
         pending_delta = clear_pending_info_delta()
         flags_n = _clean_flags_after_confirm(flags_n)
             
-    elif st == "revised":
+    elif st == "revised" or (st == "cancelled_or_collecting " and  p.get("stage") == "cancel_asked") : 
 
         patch = {"stage": "collecting","tool":tool, "args": args, "why": why}   
+        logger.info("post_tools_update: REVISE  %s %s", tool, args)
         if ask_spec:
             patch["ask_spec"] = ask_spec
         if message:
@@ -236,43 +248,21 @@ def _pt_apply_write_tool(
          # Mantener tool si viene en payload o en pending_info
         pending_delta = update_pending_info_delta (state,**patch)
         
-    elif st == "cancelled":
-        pending_delta = clear_pending_info_delta()
+    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "cancel_asked") or (st == "cancelled_or_collecting " and p.get("stage") == "confirm_asked") :
+        logger.info("post_tools_update: CANCELLED")
         flags_n = _clean_flags_after_confirm(flags_n)
 
-    elif st == "continue":
-        patch = {"stage": "continue","tool":tool, "args": args, "why": why}   
-        if message:
-            patch["message"] = message
-
-         # Mantener tool si viene en payload o en pending_info
-        pending_delta = update_pending_info_delta(state,**patch)
         
-        if not "needs_confirmation" in flags_n:
-            flags_n.append("needs_confirmation")
-
-    elif st == "ask_confirm":
-        patch = {"stage": "ask_confirm","tool":tool, "args": args, "why": why}   
-        if message:
-            patch["message"] = message
-
-         # Mantener tool si viene en payload o en pending_info
-        pending_delta = update_pending_info_delta(state,**patch)
-        
-        if not "needs_confirmation" in flags_n:
-            flags_n.append("needs_confirmation")
-        logger.info("post_tools_update: pending_delta %s", pending_delta)
-    
     elif st == "error":
-        patch = {"stage": "ask_confirm","tool":tool, "args": args, "why": why}   
+        patch = {"stage": p.get("stage"),"tool":tool, "args": args, "why": why}   
         if message:
             patch["message"] = message
 
          # Mantener tool si viene en payload o en pending_info
         pending_delta = update_pending_info_delta(state,**patch)
         
-        if not "needs_confirmation" in flags_n:
-            flags_n.append("needs_confirmation")
+        if not f.NEEDS_CONFIRMATION.value in flags_n:
+            flags_n.append(f.NEEDS_CONFIRMATION.value)
 
     try:
         refs_n = _capture_indication_from_payload(payload,  name)

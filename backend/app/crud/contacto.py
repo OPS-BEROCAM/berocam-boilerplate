@@ -19,7 +19,11 @@ class CRUDContacto:
         return db.query(Contacto).filter(Contacto.user_id == user_id).all()
 
     def create_contacto(self, db: Session, contacto_in: ContactoCreate) -> Contacto:
-        contacto = Contacto(**contacto_in.model_dump())
+        data = contacto_in.model_dump()
+        # Si se pasa cliente_id, rellenar cuenta_id por defecto
+        if data.get("cliente_id") and not data.get("cuenta_id"):
+            data["cuenta_id"] = data["cliente_id"]
+        contacto = Contacto(**data)
         db.add(contacto)
         db.commit()
         db.refresh(contacto)

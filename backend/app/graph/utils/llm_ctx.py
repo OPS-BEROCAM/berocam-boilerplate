@@ -80,15 +80,15 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
          "caps":{}
     
     },
-    "order": {
-        "path": ["refs", "order_ctx"],
-         "keys": {
-            "order_list",
-             },
-         "caps":{}
-    
+    # Órdenes vivas (se llena en runners.py → refs.orders_ctx.orders)
+    "orders": {
+        "path": ["refs", "orders_ctx"],
+        "keys": {
+            "orders",
+        },
+        "caps": {},
     },
-    # Espera que state.refs.orders_ctx sea un dict con {"orders": [...]}
+    # Vista de selección de entidad (ids seleccionados)
     "selected": {
         "path": ["refs", "selected_ctx"],
         "keys": {
@@ -217,7 +217,7 @@ def _get_last_user_message(state: Dict[str, Any]) -> str:
     return ""
 
 
-def build_llm_ctx(state: Dict) -> Dict:
+def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
     """
     Devuelve un objeto compacto para el LLM con:
       - pending_info: snapshot del flujo de confirmación (o null)
@@ -289,6 +289,7 @@ def build_llm_ctx(state: Dict) -> Dict:
         "last_user_message": last_user_message,
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
         "main_flow": main_flow,
+        "skip_user_turn": str(skip_user), 
         "flags": list(state.get("flags") or []),
     }
 

@@ -40,6 +40,8 @@ class OrdenServicio(Base):
     # Relación con el cliente
     cliente_id: Mapped[UUID] = mapped_column(ForeignKey("cliente.id"), nullable=False)
     cliente: Mapped["Cliente"] = relationship(back_populates="ordenes")
+    cuenta_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("cuenta.id"), nullable=True)
+    cuenta = relationship("Cuenta")
 
     # Relación con la dirección de servicio
     direccion_id: Mapped[UUID] = mapped_column(ForeignKey("direccion_cliente.id"), nullable=False)

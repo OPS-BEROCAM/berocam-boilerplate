@@ -12,7 +12,7 @@ from app.api.deps import CurrentUser, SessionDep
 from sqlalchemy.orm import Session
 from app.crud import get_or_create_session_for_today, create_message
 from uuid import UUID
-from langchain_core.messages import HumanMessage, AIMessage 
+from langchain_core.messages import HumanMessage, AIMessage
 from app.services.servicio_catalog_readable import build_llm_catalog_readable 
 
 from datetime import datetime

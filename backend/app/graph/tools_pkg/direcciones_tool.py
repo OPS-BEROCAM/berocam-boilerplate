@@ -124,6 +124,8 @@ class AddressTools:
         etiqueta   = self._norm(getattr(d, "etiqueta", None))
         calle      = self._norm(getattr(d, "calle", getattr(d, "direccion", None)))
         numero     = self._norm(getattr(d, "numero_calle", None))
+        unidad     = self._norm(getattr(d, "unidad", None))
+        nombre_edificio = self._norm(getattr(d, "nombre_edificio", None))
         referencia = self._norm(getattr(d, "referencia", None))
         cp         = self._norm(getattr(d, "codigo_postal", None))
         ciudad     = self._norm(getattr(d, "ciudad", None))
@@ -139,6 +141,11 @@ class AddressTools:
                 via_parts.append(numero)
             if referencia:
                 via_parts.append("("+referencia+")")
+            if nombre_edificio:
+                via_parts.append(nombre_edificio)
+            if unidad:
+                via_parts.append(unidad)
+            
         if ciudad:
             via_parts.append(ciudad)
         if provincia:
@@ -337,21 +344,30 @@ class AddressTools:
         if not self.empresa_id:
             return {"status": "error", "kind": "address_create", "error_code": "empresa_id_missing", "error": "Falta empresa_id en el contexto"}
 
-        # Tomar el PRIMER cliente del usuario
-        cliente_id = self._get_first_cliente_id_for_user()
+        # Tomar el cliente indicado o el PRIMERO del usuario
+        if args.cliente_id:
+            if not self._cliente_belongs_to_user(args.cliente_id):
+                return {"status": "error", "kind": "address_create", "error_code": "client_not_owned_by_user", "error": "El cliente indicado no pertenece al usuario"}
+            cliente_id = args.cliente_id
+        else:
+            cliente_id = self._get_first_cliente_id_for_user()
         if not cliente_id:
             return {"status": "error", "kind": "address_create", "error_code": "no_client_for_user", "error": "El usuario no tiene clientes asociados"}
 
         obj_in = DireccionClienteCreate(
             cliente_id=cliente_id,
             etiqueta=args.etiqueta,
+            descripcion=args.descripcion,
             calle=args.calle,
             numero_calle=args.numero_calle,
+            unidad=args.unidad,
+            nombre_edificio=args.nombre_edificio,
             referencia=args.referencia,
             sector=args.sector,
             poblacion=args.poblacion,
             provincia=args.provincia,
             codigo_postal=args.codigo_postal,
+            zona_asignada=args.zona_asignada,
         )
 
         nueva = self._crud().create(self.db, obj_in=obj_in, empresa_id=self.empresa_id)
@@ -390,13 +406,17 @@ class AddressTools:
         # Payload parcial de campos editables
         upd = DireccionClienteUpdate(
             etiqueta=args.etiqueta,
+            descripcion=args.descripcion,
             calle=args.calle,
             numero_calle=args.numero_calle,
+            unidad=args.unidad,
+            nombre_edificio=args.nombre_edificio,
             referencia=args.referencia,
             sector=args.sector,
             poblacion=args.poblacion,
             provincia=args.provincia,
             codigo_postal=args.codigo_postal,
+            zona_asignada=args.zona_asignada,
         )
 
         # Calcular diferencias campo a campo
@@ -453,7 +473,7 @@ class AddressTools:
         select_tool = StructuredTool.from_function(
             name="seleccionar_direccion_tool",
             description=(
-                "ENTITY=dirección. Selecciona una dirección ya registrada del usuario para usarla en servicios "
+                "Selecciona una dirección ya registrada del usuario para usarla en servicios "
                 "(por ejemplo, contratación o cambios de una orden). "
                 "Debes buscar en llm_ctx.views.address.address_list el elemento al que se refiere el usuario "
                 "y pasar su 'direccion_id'. No crea ni modifica direcciones; no crees una nueva si ya existe "
@@ -472,15 +492,15 @@ class AddressTools:
                     "cooldown_seconds": 0,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT, f.ADDR_HAS_ANY]],
-                "forbid": [[f.USR_WITHOUT_DATA_CONTACT], [f.ADDR_NOT_ANY]],
+                "allow": [[f.USR_HAS_DATA_CONTACT.value, f.ADDR_HAS_ANY.value]],
+                "forbid": [[f.USR_WITHOUT_DATA_CONTACT.value], [f.ADDR_NOT_ANY.value]],
                 "policy": [],
                 "level": 1,
                 "priority": 1,
                 "write": True,
                 "confirmation": "None",
                 "intent_object": "seleccionar:direccion",
-                "final_flags":f.ADDR_HAS_SELECTED
+                "final_flags":f.ADDR_HAS_SELECTED.value
             },
         )
 
@@ -500,13 +520,13 @@ class AddressTools:
                 "write": True,
                 "domain": "address",
                 "dedupe": {"enabled": False},
-                "allow": [[f.USR_HAS_DATA_CONTACT]],
-                "forbid": [[f.USR_WITHOUT_DATA_CONTACT]],
+                "allow": [[f.USR_HAS_DATA_CONTACT.value]],
+                "forbid": [[f.USR_WITHOUT_DATA_CONTACT.value]],
                 "level": 1,
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "crear:direccion",
-                "final_flags":f.ADDR_HAS_SELECTED
+                "final_flags":f.ADDR_HAS_SELECTED.value
 
             },
         )
@@ -535,13 +555,13 @@ class AddressTools:
                     "cooldown_seconds": 30,
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT, f.ADDR_HAS_ANY], [f.USR_HAS_DATA_CONTACT, f.ADDR_HAS_SELECTED]],
+                "allow": [[f.USR_HAS_DATA_CONTACT.value, f.ADDR_HAS_ANY.value], [f.USR_HAS_DATA_CONTACT.value, f.ADDR_HAS_SELECTED.value]],
                 "forbid": [],
                 "level": 1,
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "actualizar:direccion",
-"               final_flags":f.ADDR_HAS_SELECTED
+"               final_flags":f.ADDR_HAS_SELECTED.value
             },
         )
 
@@ -553,5 +573,3 @@ class AddressTools:
 # Punto de entrada para autoload desde make_tools(...)
 def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     return AddressTools(ctx).as_tools()
-
-

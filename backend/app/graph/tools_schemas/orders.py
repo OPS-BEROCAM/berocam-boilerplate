@@ -9,81 +9,48 @@ from datetime import date, time, datetime
 # Así no acoplamos la tool a todos los modelos de negocio de golpe.
 
 class ClienteIn(BaseModel):
-    """Datos mínimos necesarios para asociar la orden a una cuenta ya seleccionada."""
-    id: Optional[UUID] = None
-    nombre: Optional[str] = None
-    apellido_1: Optional[str] = None
-    apellido_2: Optional[str] = None
-    email: Optional[str] = None
-    telefono: Optional[str] = None
-    tipo: Optional[str] = Field("persona", description="persona|empresa")
-    user_id: Optional[UUID] = None  # si existe un usuario autenticado vinculado
+    """Cliente ya seleccionado para asociar la orden (solo id)."""
+    model_config = ConfigDict(extra="ignore")
 
-    tipo_documento: Optional[str] = None     # "DNI", "PASAPORTE", ...
-    numero_documento: Optional[str] = None
-    nacionalidad: Optional[str] = None       # "Española", "RD", etc.
-    tipo_cliente: Optional[str] = None       # si no viene, derivamos de `tipo`
-    sexo: Optional[str] = None               # "Hombre"/"Mujer"/"M"/"F"
-    fecha_nacimiento: Optional[str] = None   # aceptamos "18/12/1994" o ISO
-
-    @field_validator("nombre", mode="before")
-    @classmethod
-    def strip_nombre(cls, v):
-        return v.strip() if isinstance(v, str) else v
-
-    @field_validator("id")
-    @classmethod
-    def id_obligatorio_para_orden(cls, v):
-        """
-        Para crear la orden, el cliente debe estar ya seleccionado con las tools
-        correspondientes. La orden no debe crearse sin cliente.id.
-        """
-        if v is None:
-            raise ValueError(
-                "cliente.id es obligatorio para crear la orden; "
-                "usa antes la tool de selección/validación de cliente."
-            )
-        return v
+    id: UUID = Field(
+        ...,
+        description="ID del cliente seleccionado previamente (obligatorio).",
+    )
 
 
 class DireccionIn(BaseModel):
-    id: Optional[UUID] = None
-    etiqueta: Optional[str] = None
-    calle: Optional[str] = None
-    numero_calle: Optional[int] = None
-    referencia: Optional[str] = None
-    sector: Optional[str] = None
-    poblacion: Optional[str] = None
-    provincia: Optional[str] = None
-    codigo_postal: Optional[str] = None
+    """Dirección ya seleccionada para asociar la orden (solo id)."""
+    model_config = ConfigDict(extra="ignore")
 
-    @field_validator("id")
-    @classmethod
-    def id_obligatorio_para_orden(cls, v):
-        """
-        Para crear la orden, la dirección debe estar ya seleccionada con las
-        tools de direcciones. La orden no debe crearse sin direccion.id.
-        """
-        if v is None:
-            raise ValueError(
-                "direccion.id es obligatorio para crear la orden; "
-                "usa antes la tool de selección/creación de dirección."
-            )
-        return v
+    id: UUID = Field(
+        ...,
+        description="ID de la dirección seleccionada previamente (obligatorio).",
+    )
 
 
 class DetalleServicioIn(BaseModel):
     # Requerido, pero lo rellenamos automáticamente si llega como id/servicio/nombre
     servicio_id: Union[UUID, str] = Field(
         ...,
-        description="UUID del servicio o nombre exacto del catálogo",
+        description="UUID del servicio obtenido del catálogo de servicios.",
     )
 
-    # El resto igual que antes, pero permitimos también str para no romper si llega 'RD$ 3,200'
-    cantidad: int = 1
-    descripcion: Optional[str] = None
-    precio_unitario: Optional[Union[float, str]] = 0.0
-    total: Optional[Union[float, str]] = 0.0
+    cantidad: int = Field(
+        ...,
+        description="Cantidad/unidades del servicio (entero, mínimo 1).",
+    )
+    precio_unitario: Union[float, str] = Field(
+        ...,
+        description="Precio unitario del servicio (numérico o string numérico).",
+    )
+    total: Optional[Union[float, str]] = Field(
+        default=None,
+        description="Importe total de la línea; si no se envía se calcula con cantidad*precio_unitario.",
+    )
+    descripcion: Optional[str] = Field(
+        default=None,
+        description="Descripción del de la opción de servicio seleccionado.",
+    )
 
     # Acepta claves extra (p. ej. 'id', 'servicio', 'nombre', 'precio', 'importe')
     model_config = ConfigDict(extra="allow")
@@ -103,6 +70,8 @@ class DetalleServicioIn(BaseModel):
                     if values.get(alias) not in (None, ""):
                         values["servicio_id"] = values[alias]
                         break
+            if "cantidad" not in values or values.get("cantidad") in (None, "", 0):
+                values["cantidad"] = values.get("habitaciones", 1) or 1
 
             # Normaliza importes si llegan con otros nombres
             if "precio_unitario" not in values and values.get("precio") is not None:
@@ -128,7 +97,7 @@ class OrdenIn(BaseModel):
     resumen: str = Field(
         ...,
         description=(
-            "Resumen de los servicios seolicitados en texto. Generado por el agente."
+            "Resumen generado por el agente de la orden, incluyendo cuenta, dirección, servicios, costes y fecha."
         ),
     )
     observaciones: str = Field(
@@ -141,13 +110,18 @@ class OrdenIn(BaseModel):
     cotizacion: str = Field(
         ...,
         description=(
-            "Cotización o razonamiento de precios generado por el asistente, "
-            "explicando cómo se calcula el importe, generada por el AGENTE"
+            "Explicación de lass cotizaciones de precios aprobadas por el usuario"
         ),
     )
     # AHORA requeridos: fecha, hora_inicio y zona
-    fecha: Union[date, str]
-    hora_inicio: Union[time, str]
+    fecha: Union[date, str] = Field(
+        ...,
+        description="Fecha programada del servicio (YYYY-MM-DD).",
+    )
+    hora_inicio: Union[time, str] = Field(
+        ...,
+        description="Hora de inicio deseada del servicio (HH:MM u HH:MM:SS).",
+    )
     zona: Union[UUID, str] = Field(
         ...,
         description="Zona geográfica donde se realizará el servicio (id o nombre exacto).",
@@ -209,12 +183,31 @@ class CreateOrdenArgs(BaseModel):
     - confirmado: el LLM debe pedir confirmación humana antes de ejecutar.
     - cliente, direccion, orden, servicios: datos recogidos durante el diálogo.
     """
-    confirmado: bool = False
-    cliente: ClienteIn
-    direccion: DireccionIn
-    orden: OrdenIn
-    servicios: List[DetalleServicioIn] = Field(default_factory=list)
-    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+    confirmado: bool = Field(
+        default=False,
+        description="True si ya hubo confirmación explícita del usuario; por defecto False.",
+    )
+    cliente: ClienteIn = Field(
+        ...,
+        description="Cliente seleccionado (solo id).",
+    )
+    direccion: DireccionIn = Field(
+        ...,
+        description="Dirección seleccionada (solo id).",
+    )
+    orden: OrdenIn = Field(
+        ...,
+        description="Datos de programación y resumen de la orden.",
+    )
+    servicios: List[DetalleServicioIn] = Field(
+        default_factory=list,
+        description="Listado de servicios con id, cantidad y precio unitario.",
+    )
+    refs: Optional[dict[str, Any]] = Field(
+        default=None,
+        exclude=True,
+        description="Metadata interna para el runtime (no enviada).",
+    )
 
     @field_validator("servicios")
     @classmethod
@@ -233,17 +226,39 @@ class UpdateOrdenArgs(BaseModel):
     - Observaciones opcional.
     No pide confirmación y no usa drafts/refs.
     """
-    orden_id: Optional[UUID] = None
+    orden_id: Optional[UUID] = Field(
+        default=None,
+        description="ID de la orden a actualizar. Si no se envía, se infiere del contexto.",
+    )
 
     # Servicios NUEVOS (reemplazan a los anteriores). Si no envías, se mantienen.
-    servicios: List[DetalleServicioIn] = Field(default_factory=list)
+    servicios: List[DetalleServicioIn] = Field(
+        default_factory=list,
+        description="Servicios nuevos que reemplazan a los anteriores.",
+    )
 
     # Reprogramación / zona (opcionales)
-    fecha: Optional[Union[date, str]] = None
-    hora_inicio: Optional[Union[time, str]] = None
-    zona: Optional[Union[UUID, str]] = None  # acepta nombre o UUID
-    observaciones: Optional[str] = None
-    refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
+    fecha: Optional[Union[date, str]] = Field(
+        default=None,
+        description="Nueva fecha (YYYY-MM-DD) si se reprograma.",
+    )
+    hora_inicio: Optional[Union[time, str]] = Field(
+        default=None,
+        description="Nueva hora de inicio (HH:MM u HH:MM:SS) si se reprograma.",
+    )
+    zona: Optional[Union[UUID, str]] = Field(
+        default=None,
+        description="Zona nueva por id o nombre; opcional.",
+    )
+    observaciones: Optional[str] = Field(
+        default=None,
+        description="Observaciones adicionales para la reprogramación.",
+    )
+    refs: Optional[dict[str, Any]] = Field(
+        default=None,
+        exclude=True,
+        description="Metadata interna para el runtime (no enviada).",
+    )
 
     @field_validator("orden_id", mode="before")
     @classmethod

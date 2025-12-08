@@ -4,6 +4,7 @@ import logging
 import unicodedata
 from uuid import uuid4
 from copy import deepcopy
+
 import re
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -11,6 +12,7 @@ from app.graph.state.state_types import  CLEAN_AND_ADD_KEY, CLEAN_AND_ADD_VAL
 
 from app.graph.state.state_types import LGState
 from app.graph.make_tools import is_confirmed
+from app.graph.flags import VALID_FLAGS as f
 from app.utils.logger import logger
 
 # ⬇️ helpers del flujo de confirmación
@@ -450,7 +452,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 logger.info(f"{log_prefix}: Inconsistencia en {wt_name} en tipo de confirmación:{req_conf}")
 
             st = list(state.get("flags", []) or [])
-            flag_conf_required = bool("confirmation_required" in st)
+            flag_conf_required = bool(f.NEEDS_CONFIRMATION    in st)
             logger.info(f"{log_prefix}: {wt_name} Ready:{ready}- Requires Confirm :{req_conf}, LLM decision={d}")
 
             if ready:
@@ -461,9 +463,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 else:
                     new_dec = "yes" if d in ("revise", "ask_confirm") else d
             else:
-                new_dec = "revise"
-
-            # [WHY-FIX] extrae why
+                new_dec = "revise" if d != "ask_cancel" else d 
             #reason = _extract_why( wt_args)
             
             payload_args = {
@@ -590,7 +590,20 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
         filtered_by_name = [tc for tc in tcalls if (tc.get("name") in allowed_names)]
         disallowed_by_name = [tc for tc in tcalls if (tc.get("name") not in allowed_names)]
-        
+
+        # Si es apply_write_tool pero la tool interna no está permitida, la tratamos como bloqueada
+        # para forzar supervisor y evitar que pase por el gating normal.
+        filtered_sanitized: List[Dict[str, Any]] = []
+        for tc in filtered_by_name:
+            if tc.get("name") == "apply_write_tool":
+                inner_tool = (tc.get("args") or {}).get("tool")
+                if inner_tool and inner_tool not in allowed_names:
+                    blocked_tools.append(inner_tool)
+                    # Se excluye de filtered_by_name para que pueda dispararse el supervisor
+                    continue
+            filtered_sanitized.append(tc)
+        filtered_by_name = filtered_sanitized
+
         filtered_by_name = _prefer_prereq_write(filtered_by_name)
         logger.info("%s: TOOL CALLS reordenadas :%s", log_prefix, filtered_by_name)
 
@@ -725,7 +738,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
         # Si si que hay tools filtradas por nombre, NOS queda tratar los apply_write_tools para anticipar su estado       
 
-        if pending.get("stage") in {"ask_confirm", "continue", "collecting", "confirm_asked"}:
+        if pending.get("stage") in {"confirm_asked", "cancel_asked", "collecting" }:
             write_seen = True
 
         gated: List[Dict] = []

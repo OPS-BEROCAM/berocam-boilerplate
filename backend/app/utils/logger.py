@@ -318,6 +318,7 @@ def _pretty_block(obj: Any) -> str:
     return _colorize_json_block(_json_str_block(obj))
 
 
+# Para errores, envolvemos el bloque entero en rojo brillante para máximo contraste.
 def _maybe_pretty_message(record: logging.LogRecord) -> Optional[str]:
     if not getattr(record, "pretty", False):
         return None
@@ -386,6 +387,13 @@ class HumanFormatter(logging.Formatter):
         if getattr(record, "force_multiline", False) and isinstance(record.msg, str):
             return f"{head}\n{record.getMessage()}"
 
+        if getattr(record, "pretty", False) and isinstance(record.msg, str) and record.args and "%s" in record.msg:
+            composed = _render_pretty_placeholders(
+                record.msg,
+                record.args if isinstance(record.args, tuple) else [record.args]
+            )
+            return f"{head}{composed}"
+
         if getattr(record, "pretty", False):
             # Dict/list → bloque pretty recursivo con indentación
             if isinstance(record.msg, (dict, list)):
@@ -403,13 +411,6 @@ class HumanFormatter(logging.Formatter):
             prettified = _maybe_pretty_message(record)
             if prettified:
                 return f"{head}\n{prettified}"
-
-        if getattr(record, "pretty", False) and isinstance(record.msg, str) and record.args and "%s" in record.msg:
-            composed = _render_pretty_placeholders(
-                record.msg,
-                record.args if isinstance(record.args, tuple) else [record.args]
-            )
-            return f"{head}{composed}"
 
         prettified = _maybe_pretty_message(record)
         if prettified:
@@ -503,6 +504,14 @@ def _color_formatter() -> logging.Formatter:
                     head = base_header.format(record)
                     return f"{head}\n{record.getMessage()}"
 
+                if getattr(record, "pretty", False) and isinstance(record.msg, str) and record.args and "%s" in record.msg:
+                    head = base_header.format(record)
+                    composed = _render_pretty_placeholders(
+                        record.msg,
+                        record.args if isinstance(record.args, tuple) else [record.args]
+                    )
+                    return f"{head} {composed}"
+
                 if getattr(record, "pretty", False):
                     # Dict/list → bloque pretty recursivo con indentación
                     if isinstance(record.msg, (dict, list)):
@@ -521,16 +530,6 @@ def _color_formatter() -> logging.Formatter:
                     prettified = _maybe_pretty_message(record)
                     if prettified:
                         return f"{head}\n{prettified}"
-
-                has_pretty = bool(getattr(record, "pretty", False))
-
-                if has_pretty and isinstance(record.msg, str) and record.args and "%s" in record.msg:
-                    head = base_header.format(record)
-                    composed = _render_pretty_placeholders(
-                        record.msg,
-                        record.args if isinstance(record.args, tuple) else [record.args]
-                    )
-                    return f"{head} {composed}"
 
                 prettified = _maybe_pretty_message(record)
                 if prettified:

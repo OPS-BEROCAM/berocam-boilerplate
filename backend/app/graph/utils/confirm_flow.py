@@ -63,10 +63,10 @@ def set_pending_confirm_delta(
     reason: str = "INTENT=desconocida | OBJECT=- | REASON=-",
 ) -> Dict[str, Any]:
     """
-    Crea un delta de estado que pone pending_info en stage='ask_confirm'.
+    Crea un delta de estado que pone pending_info en stage='confirm_asked'.
     """
     pi: PendingInfo = {
-        "stage": "ask_confirm",
+        "stage": "confirm_asked",
         "tool": tool,
         "args": canon(args),
         "why": reason,
@@ -99,7 +99,7 @@ def clear_pending_delta() -> Dict[str, Any]:
 #                         summary: Optional[str] = None,reason="INTENT=desconocida | OBJECT=- | REASON=-") -> None:
 #     ensure_state_basics(state)
 #     state["refs"]["pending_info"] = {
-#         "stage": "ask_confirm",
+#         "stage": "confirm_asked",
 #         "tool": tool,
 #         "args": canon(args),
 #         "why": reason ,

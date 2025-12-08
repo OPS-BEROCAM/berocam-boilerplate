@@ -53,14 +53,24 @@ class CreateDireccionArgs(BaseModel):
         None,
         max_length=120,
         description=(
-            "Etiqueta visible para identificar la dirección (no vacía). La tiene que proporciona el usuario. Si la infieres debes pedir confimración."
-            "Úsala para torre, bloque, portal, apartamento, etc. Ej.: 'Casa', 'Torre B · Apto 3A'."
+            "Etiqueta visible para identificar la dirección (no vacía). La tiene que proporciona el usuario. Si la infieres debes pedir confimración.",
+            
         ),
     )
     calle: Optional[str] = Field(
         None,
         max_length=128,
         description="Nombre de la vía (no vacía). Ej.: 'Av. Winston Churchill', 'C/ Mayor'.",
+    )
+    unidad: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="Unidad dentro del edificio/bloque (apartamento, piso, etc.).",
+    )
+    nombre_edificio: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Nombre del edificio, torre, o bloque, si aplica.",
     )
     numero_calle: Optional[int] = Field(
         None,
@@ -94,6 +104,18 @@ class CreateDireccionArgs(BaseModel):
         None,
         max_length=20,
         description="Código postal (sin validación de formato específica). Ej.: '10148', '28013'.",
+    )
+    descripcion: Optional[str] = Field(
+        None,
+        description="Descripción libre de la dirección (notas adicionales).",
+    )
+    zona_asignada: Optional[UUID] = Field(
+        None,
+        description="Identificador de zona geográfica asignada (si aplica).",
+    )
+    cliente_id: Optional[UUID] = Field(
+        None,
+        description="ID de cliente para asociar la dirección. Si no se indica, se usará el primero del usuario.",
     )
 
     # --- Normalización de strings opcionales (trim + "" -> None) ---
@@ -160,6 +182,16 @@ class UpdateDireccionArgs(BaseModel):
         max_length=128,
         description="Nombre de la vía. Si se envía, no puede ser vacío. Ej.: 'Av. Winston Churchill', 'C/ Mayor'.",
     )
+    unidad: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="Unidad dentro del edificio/bloque (apartamento, piso, etc.).",
+    )
+    nombre_edificio: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Nombre del edificio o bloque, si aplica.",
+    )
     numero_calle: Optional[int] = Field(
         None,
         ge=1,
@@ -193,6 +225,14 @@ class UpdateDireccionArgs(BaseModel):
         max_length=20,
         description="Código postal. Sin validación de formato específica. Ej.: '10148', '28013'.",
     )
+    descripcion: Optional[str] = Field(
+        None,
+        description="Descripción libre de la dirección. Si se envía, no puede ser vacía tras trim.",
+    )
+    zona_asignada: Optional[UUID] = Field(
+        None,
+        description="Zona geográfica asignada (UUID) si aplica.",
+    )
 
     # Mover a otro cliente del usuario (opcional)
     new_cliente_id: Optional[UUID] = Field(
@@ -201,7 +241,7 @@ class UpdateDireccionArgs(BaseModel):
     )
 
     # --- Normalización: trim + "" -> None en strings opcionales ---
-    @field_validator("etiqueta", "calle", "referencia", "sector", "poblacion", "provincia", "codigo_postal", mode="before")
+    @field_validator("etiqueta", "calle", "referencia", "sector", "poblacion", "provincia", "codigo_postal", "descripcion", "unidad", "nombre_edificio", mode="before")
     @classmethod
     def _normalize_optional_str(cls, v):
         return _blank_to_none(v)
@@ -224,7 +264,8 @@ class UpdateDireccionArgs(BaseModel):
         # 1) Evitar no-ops: debe llegar algún campo a actualizar
         updatable = {
             "etiqueta", "calle", "numero_calle", "referencia",
-            "sector", "poblacion", "provincia", "codigo_postal", "new_cliente_id"
+            "sector", "poblacion", "provincia", "codigo_postal",
+            "descripcion", "zona_asignada", "unidad", "nombre_edificio", "new_cliente_id"
         }
         if not (fields_set & updatable):
             raise ValueError("No se ha proporcionado ningún cambio para actualizar.")

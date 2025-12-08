@@ -18,6 +18,8 @@ class Contacto(Base):
     # 🔗 Relación con Cliente
     cliente_id: Mapped[UUID] = mapped_column(ForeignKey("cliente.id"), nullable=False)
     cliente: Mapped["Cliente"] = relationship(back_populates="contactos")
+    cuenta_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("cuenta.id"), nullable=True)
+    cuenta = relationship("Cuenta")
 
     # 👤 Relación con Usuario
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id"), nullable=False)

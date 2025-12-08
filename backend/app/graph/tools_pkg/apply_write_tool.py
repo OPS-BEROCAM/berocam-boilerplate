@@ -48,7 +48,7 @@ class ApplyWriteToolArgs(BaseModel):
       - no      → cancela
       - revise  → actualiza tool/args y seguirá pidiendo confirmación
       - ask_confirm → solicita confirmación usuario
-      - continue→ continuar el flujo (mantiene/actualiza contexto si procede)
+      - ask_cancel -> solicita confirmación de cancelación
 
     tool: opcional; si se indica, sobrescribe/ajusta la tool pendiente
     args: opcional; si se indican, sobrescriben/ajustan los argumentos pendientes
@@ -65,7 +65,7 @@ class ApplyWriteToolArgs(BaseModel):
         validation_alias=AliasChoices("why", "_why"),
         description="Motivo humano breve. Formato: INTENT=<...> | OBJECT=<...> | REASON=<...>"
     )
-    decision: Literal["yes", "no", "revise", "ask_confirm", "continue"] = Field(..., description="Tu decisión siguiendo las normas")
+    decision: Literal["yes", "no", "revise", "ask_confirm", "ask_cancel"] = Field(..., description="Tu decisión siguiendo las normas")
     tool: Optional[str] = Field(None, description="Nombre de la tool gestionada")
     message: Optional[str] = Field(None, description="Mensaje aclaratorio para el usuario, que emitirá el agente auxiliar.")
     args: Optional[Dict[str, Any]] = Field(None, description="Argumentos actualizados para la tool")
@@ -88,7 +88,7 @@ from typing import Literal
 def _apply_write_tool_impl(
     *,
     why: str,
-    decision: Literal["yes", "no", "revise", "ask_confirm", "continue"],
+    decision: Literal["yes", "no", "revise", "ask_confirm", "ask_cancel"],
     tool: Optional[str] = None,
     message: Optional[str] = None,
     args: Optional[Dict[str, Any]] = None,
@@ -99,12 +99,11 @@ def _apply_write_tool_impl(
     Devuelve un payload estable que 'post_tools_update' sabrá interpretar.
 
     Convenciones de salida (status):
-      - "confirmed"  (cuando d == "yes")
-      - "cancelled"  (cuando d == "no")
+      - "confirmed"  (cuando desde confirm_asked d == "yes")
+      - "cancelled"  (cuando desde confirm_asked d == "no" o desde  canceel_asked d == "yes")
       - "revised"    (cuando d == "revise")
-      - "ask_confirm"    (cuando d == "ask_confirm")   → mantener/pedir confirmación
-      - "continue"   (cuando d == "continue")  → continuar flujo
-
+      - "confirm_asked"    (cuando d == "ask_confirm")   → mantener/pedir confirmación
+      - "cancel_asked"   (cuando d == "ask_cancel")  → pedir confirmación de cancelación
     Siempre devolvemos 'why' para trazabilidad/post-procesado.
     """
 
@@ -117,7 +116,7 @@ def _apply_write_tool_impl(
     # --- NO / cancelación ---
     if d == "no":
         return {
-            "status": "cancelled",
+            "status": "cancelled_or_collecting" ,  # se decidirá en post_tools_update si es cancelled o collecting  
             "why": why or "",
         }
 
@@ -158,7 +157,7 @@ def _apply_write_tool_impl(
     # --- YES: confirmado → tu lógica de siempre ---
     if d == "yes":
         out: Dict[str, Any] = {
-            "status": "confirmed",
+            "status": "confirmed_or_cancelled",  # se decidirá en post_tools_update si es confirmed o cancelled
             "why": why or "",
         }
         if isinstance(tool, str) and tool:
@@ -173,7 +172,7 @@ def _apply_write_tool_impl(
     # --- CONFIRM: seguir pidiendo confirmación explícita ---
     if d == "ask_confirm":
         out: Dict[str, Any] = {
-            "status": "ask_confirm",
+            "status": "confirm_asked",
             "why": why or "",
         }
         if isinstance(tool, str) and tool:
@@ -187,9 +186,9 @@ def _apply_write_tool_impl(
         return out
 
     # --- CONTINUE: seguir flujo sin más cambios de intención ---
-    if d == "continue":
+    if d == "ask_cancel":
         out = {
-            "status": "continue",
+            "status": "cancel_asked",
             "why": why or "",
         }
         if isinstance(tool, str) and tool:
@@ -223,10 +222,10 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         description=(
             "Uasala para gestionar el ciclo de vida de la orden de escritura en curso. Partiendoo del estado actual y la decisión que aportes,"
             "la herramienta define los pasos siguientes a realizar. Las decisiones posibles son:"
-            "yes'|'no' , que reflejan la decisión del usuario cuando se le pide confirmación para realizar la acción"
+            "yes'|'no' , que reflejan la decisión del usuario cuando se le pide confirmación para realizar la acción, o para cancelar la acción."
             "'revise': cuando aún no se dispone de toda la información requerida para realizar la acción"
             "'ask_confirm': cuando debe solicitarse al agente auxiliar que pida confirmación para ejecutar la acción"
-            "'continue' : cuando debe solicitarse al agente auxiliar que se preegunte al usuario si debe continuar la acción"
+            "'ask_cancel': cuando debe solicitarse al agente auxiliar que pida confirmación para cancelar la acción"
             "Debes incluir siempre los parámetros tool (tool gestionada) y arg (argumentos de invocación)"  
             "Cuando te lo indiquen las políticas debes generar incluir también el mensaje que el agente auxilliar debe comunicar, en message"
             "Incluye siempre why, siguiendo las normas generales"

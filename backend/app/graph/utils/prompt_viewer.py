@@ -31,10 +31,9 @@ def render_prompt_for_logging(
             # LangChain/LangGraph: [{"type":"text","text":"..."}]
             parts = []
             for ch in content:
-                if isinstance(ch, dict) and "text" in ch:
-                    parts.append(ch["text"] or "")
-                else:
-                    parts.append(str(ch))
+                # Solo mostramos segmentos de texto; ignoramos tool_calls y otros tipos
+                if isinstance(ch, dict) and ch.get("type") == "text":
+                    parts.append(ch.get("text") or "")
             return "\n".join(parts)
         text = content or ""
         # Algunas cadenas llegan con "\n" literal; las normalizamos a saltos de línea reales
@@ -54,7 +53,10 @@ def render_prompt_for_logging(
 
     chunks: list[str] = []
 
-    for idx, m in enumerate(msgs, start=1):
+    import copy
+    safe_msgs = [copy.deepcopy(x) for x in msgs]
+
+    for idx, m in enumerate(safe_msgs, start=1):
         role = getattr(m, "role", None) or getattr(m, "type", "unknown")
         role_l = str(role).lower()
         if role_l in hidden_roles:

@@ -4,9 +4,14 @@ from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMes
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.state.state_types import LGState
-from app.services.llm import llm
+from app.services.llm import llm,llm_summarizer
 from app.services.llm_usage_collector import UsageTokenCollector
-from typing import List
+from app.graph.utils.gran_hermano import detectar_problema_gran_hermano, construir_prompt_gran_hermano, crear_help_request_por_error
+from typing import List,Optional
+ 
+
+
+MAX_GRAN_HERMANO_ATTEMPTS = 2
 
 from app.core.enums.prompt_patterns import (
     PatronEnum,
@@ -31,8 +36,7 @@ from app.services.servicio_catalog_readable import build_llm_catalog_readable
 from app.services.cache_service import CacheCentral  
 from pprint import pprint
 from app.graph.state.pending_info_helpers import update_pending_info_delta
-
- 
+from app.core.settings_from_db import SettingsFromDB
 def _eval_policies(policies: list[list[str]] | None, flags: list[str] | None) -> tuple[bool, list[list[str]]]:
     """DNF: es obligatoria si existe una sublista cuyos flags ⊆ flags actuales."""
     flags = set(flags or [])
@@ -166,20 +170,34 @@ def last_human_text(msgs: List[BaseMessage]) -> str:
 
 
 
-def skip_user_turn(state, ai_message) -> Tuple[bool, str]:
-    """
-    Devuelve (skip_user, clean_message):
-    - skip_user es True si el mensaje del LLM termina con el sufijo [NEXT_MAIN_FLOW].
-    - clean_message es el contenido sin ese sufijo (ni espacios finales).
-    """
-    content = (ai_message.content or "") if ai_message else ""
-    suffix = "[NEXT_MAIN_FLOW]"
-    if content.rstrip().endswith(suffix):
-        # limpiamos la marca y espacios finales
-        cleaned = content.rstrip()
-        cleaned = cleaned[: -len(suffix)].rstrip()
-        return True, cleaned
-    return False, content
+def _intent_object_for_tool(name: str, tools: List[Any]) -> Optional[str]:
+    """Devuelve intent_object del catálogo de tools por nombre."""
+    for t in tools or []:
+        if getattr(t, "name", "") == name:
+            meta = getattr(t, "metadata", {}) or {}
+            io = meta.get("intent_object")
+            if isinstance(io, str):
+                return io.strip()
+    return None
+
+
+def skip_user_turn(state,  write_tools: List[Any]) -> bool:
+    
+    
+    # Sin sufijo: evaluar por intent_object de la última tool
+    ltd = state.get("meta", {}).get("last_tool", {})
+    ltdn =  (ltd.get("last_tool_name") or "")
+    ltds =  (ltd.get("last_tool_status") or "")
+    mainflow = (state.get("refs") or {}).get("main_flow") or ""
+    inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
+    if inetne_obj != mainflow and ltds != "error":
+        logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' exitosa.")
+        return True 
+    else:
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        return False
+
+
 
  
 def build_write_tool_catalog(allowed_tools,flags) -> str:
@@ -297,7 +315,7 @@ def post_invoke_handle_confirmation(
 
     # 1) Limpia etiqueta del contenido
     cleaned_text = CONFIRM_TAG_RE.sub("", text, count=1).strip()
-    new_content = _content_set_text(ai_msg.content, cleaned_text)
+    ai_msg.content = _content_set_text(ai_msg.content, cleaned_text)
     logger.info("LLM pidió confirmación; limpiando texto y actualizando estado.")
 
     
@@ -341,6 +359,7 @@ PROMPT_WITH_TOOLS = ChatPromptTemplate.from_messages([
 
 PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system",    "{system_core}"),
+    ("system", "{tools_catalog_block}"),
     ("system", "{style_block}"),
     ("system", "{tactical_block}"),
     ("user",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
@@ -429,7 +448,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # Catálogo de servicios cacheado para la empresa        
         prompt_servicios = cache.get_or_set(
             db=db,
-            key=f"Catalogo{empresa_id if empresa_id else 'anon'}",
+            key=f"Catalogo{empresa_id if empresa_id else SettingsFromDB.get_nestor_empresa_id(db)}",
             compute_fn=lambda uid=empresa_id: build_llm_catalog_readable(db, uid) if uid else "empresa anónimo",
             ttl=3600,  # Tiempo de vida en caché, opcional
             model=None  # Si no estás usando un modelo Pydantic, deja None
@@ -452,22 +471,22 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         
         
         # 1) SOLO exponer tools “invocables” al LLM (READ/SYSTEM). Excluye WRITE.
-        # Whitelist de tools "write" que SÍ queremos exponer al LLM
-        ALWAYS_BOUND = [] 
-        tools_for_llm = [] # Tools que se pasan al LLM (READ + algunas WRITE)
+        
+        tools_for_llm = [] # Tools que se pasan al LLM 
         write_tools = []
         for t in vals:
             meta = getattr(t, "metadata", {}) or {}
             name = getattr(t, "name", "") or type(t).__name__
             tags = getattr(t, "tags", []) or []
             is_write =is_write_tool(t)
-            if (not is_write) or (name in ALWAYS_BOUND):
+            if (not is_write) :
                 tools_for_llm.append(t)
             if is_write:
                 write_tools.append(t)
         
-        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]  
 
+        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]  
+        skip_user = False
         if allow_tools:
             logger.info("%s: BOUND TOOLS: %s",log_prefix, ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
             logger.info("%s: TOOLS IN CATALOG:%s",log_prefix, nombres_wt)
@@ -477,22 +496,50 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.info(f"{log_prefix} WRITE-CATALOG: {count_cat} elementos.\n{write_catalog_json}",extra ={"topic":"write_cat"})
 
         else:
-            # No construimos catálogo ni lo inyectamos cuando no se permiten tools
-            sys_catalog = ""
+            # En post-tools: inyectar solo el esquema de la última tool funcional ejecutada
+            skip_user = skip_user_turn(state, write_tools)
+            target_tool_name = None
+            # meta.llm_last_tool compacta
+            lt_meta = {}
 
+            pi = state.get("pending_info") or {}
+            if pi.get("tool"):
+                target_tool_name = pi.get("tool")
+            else:
+                lt_meta = (state.get("meta") or {}).get("last_tool") or {}
+                n = lt_meta.get("last_tool_name") or ""
+                target_tool_name = n
+            
+
+            logger.info(f"{log_prefix} WRITE-CATALOG POST: última tool funcional: {target_tool_name}, {pi}, {lt_meta}")
+            logger.info("%s: TOOLS IN CATALOG:%s",log_prefix, nombres_wt)            # Si encontramos la tool, construimos catálogo solo para ella
+            if target_tool_name:
+                chosen = [t for t in write_tools if getattr(t, "name", "") == target_tool_name]
+                if chosen:
+                    write_catalog_json, count_cat = build_write_tool_catalog(chosen, flags)
+                    sys_catalog = "<<WRITE_TOOLS_CATALOG>>\n" + write_catalog_json + "\n<</WRITE_TOOLS_CATALOG>>"
+                    logger.info(f"{log_prefix} WRITE-CATALOG POST: {count_cat} elemento {target_tool_name}", extra={"topic": "write_cat_post"})
+                else:
+                    sys_catalog = ""
+                    logger.info(f"{log_prefix} WRITE-CATALOG POST: tool {target_tool_name} no encontrada en write_tools")
+            else:
+                sys_catalog = ""
+
+        
 
         msgs_all: List[BaseMessage] = list (state["messages"])
         
- 
+        
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
         ctx_txt = _render_context(state.get("context", {}))
-        llm_ctx = build_llm_ctx(state)  
+        llm_ctx = build_llm_ctx(state, skip_user)  
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
      
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
-         
+       
+
         if allow_tools and tools_for_llm:
             model = llm.bind_tools(tools_for_llm) 
             logger.info(f"{log_prefix}: TOOLS BINDEADAS",extra={"topic": "bounded_tools", "pretty": False})
@@ -500,6 +547,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                         extra={"topic": "bounded_tools", "pretty": False})
         else:
             model = llm
+            
+
 
          
         if len(state["messages"]) == 0:
@@ -525,11 +574,14 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             
         else:
             prompt_tmpl = PROMPT_POST
-            # Auxiliar: solo ve el último mensaje humano para minimizar ruido
-            last_human = next(
-                (m for m in reversed(msgs_all) if isinstance(m, HumanMessage)), None
-            )
-            msgs_for_prompt = [last_human] if last_human else []
+            # Auxiliar: conserva los últimos 3 mensajes humanos (si existen)
+            last_humans: List[BaseMessage] = []
+            for m in reversed(msgs_all):
+                if isinstance(m, HumanMessage):
+                    last_humans.append(m)
+                    if len(last_humans) >= 3:
+                        break
+            msgs_for_prompt = list(reversed(last_humans))
            
         #runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
         vars = build_prompt_vars(
@@ -538,79 +590,107 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             agente = AgenteEnum.ORQUESTADOR_INTERLOCUTOR if allow_tools else AgenteEnum.AUX_EJECUCION,
             empresa_id=empresa_id,
             locale="",
-            tools_catalog_text= sys_catalog if allow_tools else "",
+            tools_catalog_text= sys_catalog, #f allow_tools else "",
             business_catalog_text=(prompt_servicios if allow_tools else ""),
             llm_ctx_text=sys_llmctx,
-            summary_text=((state.get("memory") or {}).get("rolling_summary")),
+            summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
             cache_ttl_seconds=3600,
             hints="",
             procedimiento= main_flow if allow_tools else ""
                  
         ) 
         
+         # 1) Primera invocación normal al LLM táctico
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
+        base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
         ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
 
+        logger.info("%s: FLAGS:%s", log_prefix, flags)
+        logger.info("%s: TOOLS: %s", log_prefix, ", ".join(nombres) if nombres else "<none>")
 
-        logger.info(f"{log_prefix}: FLAGS:{flags}")
-        logger.info("%s: TOOLS: %s",log_prefix,", ".join(nombres) if nombres else "<none>")
+        # 2) Normalizamos (asumo que normalize_ai_message devuelve: clean_msg, why_text, why_dict, extras)
+        clean_msg,  why_dict, why_text, _ = normalize_ai_message(ai_msg)
 
-        clean_msg, why,_,_ = normalize_ai_message(ai_msg)
+        # 3) Comprobamos si hay algún problema estructural
+        issue = detectar_problema_gran_hermano(
+            ai_msg=ai_msg,
+            why_text=why_text,
+            parsed_why=why_dict,
+        )
 
-        if not why:
+        attempts = 0
+        mini_model = llm_summarizer
 
-            logger.info("%s[GRAN HERMANO]:No has incluido WHY : %s (MAINFLOW: %s)",log_prefix, ai_msg.content, main_flow)
-            # 1) Construimos el prompt normal
-            prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
-
-            prompt_msgs.append(ai_msg)
-
-            # 2) Añadimos un mensaje system pidiendo repetición con WHY obligatorio
-            prompt_msgs.append(
-                SystemMessage(
-                    content=(
-                        "ATENCIÓN: Tu última respuesta no incluía el parámetro WHY. "
-                        "Repite la respuesta EXACTA que querías dar, pero esta vez asegurando "
-                        "que incluyes un bloque WHY en el mensaje  y/o en los parámetros de las tools invocadas." 
-                        "Solo vuelve a generarlo incluyendo el WHY obligatorio."
-                    )
-                )
+        # 4) Intentamos reparación con Gran Hermano (máx. N intentos)
+        while issue and attempts < MAX_GRAN_HERMANO_ATTEMPTS:
+            attempts += 1
+            logger.warning(
+                "%s[GRAN HERMANO]: intento %s por %s (MAINFLOW: %s)",
+                log_prefix,
+                attempts,
+                issue.reason,
+                main_flow,
             )
 
-            # 3) Volvemos a invocar al modelo con el message system añadido
+
+            # 4.1) Construimos el nuevo prompt de reparación
+            prompt_msgs = construir_prompt_gran_hermano(
+                issue,
+                prompt_msgs_base=base_prompt_msgs,
+                attempt=attempts,
+            )
+
+            # 4.2) Reinvocamos al MISMO modelo táctico
             ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
 
-            # 4) Normalizamos otra vez (ahora sí debe venir el WHY)
-            clean_msg, why, _, _ = normalize_ai_message(ai_msg)
+            # 4.3) Volvemos a normalizar y re-chequear
+            clean_msg, why_dict, why_text, _ = normalize_ai_message(ai_msg)
 
-            if why:
-                logger.info("%s[GRAN HERMANO]:Al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
-            else:
-                logger.info("%s[GRAN HERMANO]:No has dado WHY al segundo intento :(MAINFLOW: %s)",log_prefix, main_flow)
+            issue = detectar_problema_gran_hermano(
+                ai_msg=ai_msg,
+                why_text=why_text,
+                parsed_why=why_dict,
+            )
 
-      
+        # 5) Si todavía hay issue → escalamos a humano (help_request) y salimos
+        if issue:
+            logger.error(
+                "%s[GRAN HERMANO]: agotados intentos de reparación (%s). "
+                "Escalando a help_request humano. Motivo: %s",
+                log_prefix,
+                MAX_GRAN_HERMANO_ATTEMPTS,
+                issue.reason,
+            )
 
-            
+            fallback = crear_help_request_por_error(
+                state=state,          # LGState actual
+                issue=issue,
+                clean_msg=clean_msg,
+                mini_model=mini_model,
+            )
+            # En este punto YA hemos generado mensaje para el usuario + help_request.
+            # Lo normal es que devuelvas `fallback` directamente desde el nodo.
+            return fallback
+
+        # 6) Caso normal: no hay issue o se ha corregido bien
+        #    Aquí sigues con tu flujo normal usando `clean_msg`, `why_text`, `why_dict` y `ai_msg`.
+        logger.info("%s[GRAN HERMANO]: respuesta OK tras %s intentos", log_prefix, attempts)
+
+                  
         # 7. Post-proceso de confirmación (si aplica)           
-        new_pending = post_invoke_handle_confirmation(ai_msg, state,log_prefix)
+        new_pending = post_invoke_handle_confirmation(clean_msg, state,log_prefix)
 
 
         # --- RESULTADOS DEL LLM ------------------------------------------------------
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
-        
-
         logger.info("%s: TOOL CALLS  %s",log_prefix, json.dumps(tool_calls, ensure_ascii=False))
+        logger.info("%s: PENDING_INFO: %s",log_prefix, state.get("pending_info", "{}"),extra={"pretty":True})
         
-        if allow_tools:
-            logger.info("%s: PROCEDIMIENTO CARGADO: %s",log_prefix, main_flow)
-            logger.info("LLM: PENDING_INFO: %s", state.get("pending_info", "{}"),extra={"pretty":True})
-        else:
-            logger.info("LLM PT: PENDING_INFO: %s", state.get("pending_info", "{}"),extra={"pretty":True})
 
         # --- ALERTAS DE FLUJO --------------------------------------------------------
         # 1) Estamos pidiendo confirmación pero el LLM NO pidió confirmación ni llamó apply_write_tool
-        if (pi and pi.get("stage") == "ask_confirm") and not tool_calls and not (ai_msg.content or "").strip():
-            logger.warning("%s: ALERTA: pending_info.stage=ask_confirm pero el LLM respondió vacío (no pidió confirmación).",log_prefix)
+        if (pi and pi.get("stage") == "confirm_asked") and not tool_calls and not (ai_msg.content or "").strip():
+            logger.warning("%s: ALERTA: pending_info.stage=confirm_asked pero el LLM respondió vacío (no pidió confirmación).",log_prefix)
 
         # 2) Si no hay pending_info y el LLM ha emitido >1 write: (dependerá de tu strip posterior)
         w_names = [c.get("name") for c in tool_calls if c.get("type") == "tool_call"]
@@ -634,94 +714,70 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         loc_time =get_local_datetime_string("UTC")
 
-        logger.info( "[%s] [WHY ANTES DE CAMBIOS] %s", log_prefix,  why_old,
-            extra={"pretty": True, "topic": "why"})
-        # POST-TOOLS (agente auxiliar) NO debe cambiar el WHY de flujo principal:
-        # reutilizamos el WHY previo solo para logging/cálculos locales.
+                  
         if not allow_tools:
-            why = (why_old or {}).copy()
-
-        why_dict = (why or {}).copy()
-
-        intent = why_dict.get("intent")
-        obj = why_dict.get("object")
-        if not intent or not obj: 
-            intent_obj = ""
+            #viewer = render_prompt_for_logging(prompt_msgs,hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"}, )
+            logger.info("%s PROMPT AGENTE AUXILIAR\n%s",log_prefix,prompt_msgs,extra={"pretty": True, "topic": "full_prompt_aux"},)
         else:
-            intent_obj = f"{intent}:{obj}"
-
-        logger.info( "[%s] [WHY] %s", log_prefix,  why,
-            extra={"pretty": True, "topic": "why"})
-        
-        if not allow_tools:
             viewer = render_prompt_for_logging(
-                prompt_msgs,
-                hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},
-            )
+            prompt_msgs,hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},)
+            logger.info( "%s PROMPT COMPLETO\n%s",log_prefix,prompt_msgs,extra={"pretty": True,"topic": "full_prompt","force_multiline": True}) ,
             
-            logger.info(
-                "%s PROMPT AGENTE AUXILIAR\n%s",
-                log_prefix,
-                viewer,
-                extra={"pretty": True, "topic": "full_prompt_aux"},
-            )
-        else:
-            if why_old != why:
-                viewer = render_prompt_for_logging(
-                    prompt_msgs,
-                    hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},
-                )
-                logger.info(
-                    "%s PROMPT COMPLETO\n%s",
-                    log_prefix,
-                    viewer,
-                    extra={
-                        "pretty": True,
-                        "topic": "full_prompt",
-                        "force_multiline": True,
-                    },
-                )
-            else:
-                logger.info("%s PROMPT  SIN CAMBIOS\n", log_prefix)
-
-        # Construcción de refs sin pisar claves previas
-        old_refs = (state.get("refs") or {}).copy()
-        new_refs = dict(old_refs)
+        # Construcción de refs sin pisar claves previas, solo actualizando las necesarias
+        
+        new_refs = {}
 
         # Siempre actualizamos la marca de tiempo del último turno de usuario
         new_refs["last_user_turn"] = loc_time
-
+        new_refs["skip_user_turn"]= skip_user
+        
         # Limpiamos runtime_message (siempre puede rellenarse luego por otros nodos)
         new_refs["runtime_message"] = ""
 
-        # Solo el supervisor (allow_tools=True) puede actualizar WHY y MAIN_FLOW
+        # Solo el supervisor (allow_tools=True) puede actualizar WHY, MAINFLOW  
         if allow_tools:
             # WHY: diccionario con intent/object/reason/stage...
-            if why is not None:
-                new_refs["why"] = why
+            if why_dict is not None:
+                new_refs["why"] = why_dict
 
+            intent = why_dict.get("intent")
+            obj = why_dict.get("object")
+            if not intent or not obj: 
+                intent_obj = ""
+            else:
+                intent_obj = f"{intent}:{obj}"
+
+            if main_flow == intent_obj:
+                logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
+            else:
+                logger.info("%s: MAINFLOW actualizado: %s -> %s",log_prefix, main_flow, intent_obj)
+            
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
             if intent_obj:
                 new_refs["main_flow"] = intent_obj
 
-        skip_user = False     
-        if allow_tools:
-            skip_user, cleaned_content = skip_user_turn(state, clean_msg)
-            if cleaned_content != clean_msg.content:
-                clean_msg.content = cleaned_content
-     
+            new_refs["why"] = why_dict
 
-        new_refs["skip_user_turn"]=skip_user
-         
-        
- 
+        else:
+            # Auxiliar: no puede cambiar main_flow ni why, solo skip_user_turn, cuando aplique
+            logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
+            logger.info("%s: SKIP_USER: %s ",log_prefix,skip_user)
+
+
+        # Añade mensaje de sistema para indicar al LLM principal que continúe
+        if skip_user:
+            sys_msg = SystemMessage(content="Operación realizada correctamente. Continua con el procedimiento si procede o ofrece ayuda en caso contrario.")
+            messages_out = [clean_msg,sys_msg]
+        else:
+            messages_out = [clean_msg]
+
         result = {
-            "messages": [clean_msg],
+            "messages": messages_out if not allow_tools else [clean_msg],
             "usage": usage,
             "model_name": model_name,
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
             "refs": new_refs,
-                  }
+        }
 
 
         if new_pending:

@@ -6,22 +6,25 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 from app.crud.user import has_valid_contact
 from fastapi.encoders import jsonable_encoder 
+from enum import StrEnum
 
-
-class VALID_FLAGS (enumerate):
+class VALID_FLAGS (StrEnum):
     USR_HAS_DATA_CONTACT = "with_user_contact"
     USR_WITHOUT_DATA_CONTACT = "without_user_contact"
     ADDR_HAS_SELECTED = "address_selected"
-    ADDR_NOT_SELECTED = "without_address"
+    ADDR_NOT_SELECTED = "without_address_selected"
     ADDR_HAS_ANY = "with_address"
     ADDR_NOT_ANY = "without_address"
     CLIENT_SELECTED = "client_selected"
     CLIENT_NOT_SELECTED = "client_not_selected"
     ORDER_SELECTED = "order_selected"
+    ORDER_NOT_SELECTED = "without_order_selected"
     ORDER_HAS_ANY = "with_orders"
     ORDER_NOT_ANY = "without_orders"
     PRINCIPAL_NOT_VALIDATED="principal_not_validated"
     PRINCIPAL_VALIDATED="principal_validated"
+    NEEDS_CONFIRMATION="needs_confirmation"
+    
    
 
 

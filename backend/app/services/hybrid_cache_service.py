@@ -6,6 +6,8 @@ from cachetools import TTLCache
 from sqlalchemy.orm import Session
 from typing import Any, Callable, Optional, Type
 
+from sqlalchemy.exc import IntegrityError
+
 from app.models.cache_store import CacheStore
 
 class HybridCacheService:
@@ -75,15 +77,30 @@ class HybridCacheService:
         # Guardar en memoria
         self.memory_cache[key] = value
 
-        # Guardar en base de datos
-        cache_entry = db.query(CacheStore).filter(CacheStore.key == key).first()
-        if cache_entry:
-            cache_entry.value = value_str
-            cache_entry.expires_at = expires
-        else:
-            cache_entry = CacheStore(key=key, value=value_str, expires_at=expires)
-            db.add(cache_entry)
-        db.commit()
+        # Guardar en base de datos (upsert básico, resistente a carreras)
+        try:
+            cache_entry = db.query(CacheStore).filter(CacheStore.key == key).first()
+            if cache_entry:
+                cache_entry.value = value_str
+                cache_entry.expires_at = expires
+            else:
+                cache_entry = CacheStore(key=key, value=value_str, expires_at=expires)
+                db.add(cache_entry)
+            db.commit()
+        except IntegrityError:
+            # Otra transacción insertó la misma clave entre nuestro check y el commit.
+            # Reintentamos como update.
+            db.rollback()
+            cache_entry = db.query(CacheStore).filter(CacheStore.key == key).first()
+            if cache_entry:
+                cache_entry.value = value_str
+                cache_entry.expires_at = expires
+                db.commit()
+            else:
+                # Si sigue sin existir, último intento de insert para evitar perder el valor.
+                cache_entry = CacheStore(key=key, value=value_str, expires_at=expires)
+                db.add(cache_entry)
+                db.commit()
 
     def invalidate(self, db: Session, key: str):
         """

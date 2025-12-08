@@ -152,17 +152,17 @@ def _resolve_kind(
     base_txt = base.content if base else None
     comp_txt = company.content if company else None
 
-    if kind == BloqueEnum.STYLE:
+    if kind == BloqueEnum.STYLE.value:
         if merge_style == "concat":
             return _merge_concat(base_txt, comp_txt)
         return comp_txt or base_txt
 
-    if kind == BloqueEnum.SYSTEM_CORE:
+    if kind == BloqueEnum.SYSTEM_CORE.value:
         if merge_system == "concat":
             return _merge_concat(base_txt, comp_txt)
         return comp_txt or base_txt
     
-    if kind == BloqueEnum.TACTICAL:
+    if kind == BloqueEnum.TACTICAL.value:
         if merge_tactical == "concat":
             return _merge_concat(base_txt, comp_txt)
         return comp_txt or base_txt

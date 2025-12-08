@@ -218,12 +218,12 @@ def _simplify_tool_calls(tool_calls: List[Any]) -> List[Dict[str, Any]]:
 
 def normalize_ai_message(
     ai_msg: AIMessage,
-) -> Tuple[AIMessage, Optional[Dict[str, str]], List[Dict[str, Any]], Dict[str, Any]]:
+) -> Tuple[AIMessage, Optional[Dict[str, str]], Optional[str], Dict[str, Any]]:
     """
     Normaliza un AIMessage usando los criterios de tu runtime:
 
     - Extrae el WHY (preferencia: tool_calls → content).
-    - Devuelve la lista de tool_calls simplificados.
+    - Devuelve el WHY en texto (si existe) además del dict.
     - NO toca ni elimina los tool_calls del mensaje.
     - Limpia SIEMPRE el content de bloques WHY.
     - Devuelve también un dict chat-style para persistencia/UI.
@@ -231,7 +231,7 @@ def normalize_ai_message(
     Retorna:
         clean_ai_msg:  mensaje AI con content limpio de WHY y tool_calls intactos
         why:           dict con intent/object/reason/stage, o None
-        tools:         lista simplificada [{"name","args"}]
+        why_text:      WHY en texto plano (formato [why]...[/] o interior), o None
         clean_msg_dict dict {"role": "assistant", "content": "..."}
     """
     if not isinstance(ai_msg, AIMessage):
@@ -263,15 +263,26 @@ def normalize_ai_message(
 
     # 3.a) Intentamos WHY desde las tool_calls primero
     why = _extract_why_from_tool_calls(raw_tools)
+    why_text: Optional[str] = None
 
     # -- 4) SIEMPRE limpiamos el content de WHY --
     clean_content_str, why_from_content = _extract_why_from_content(raw_content_str)
     # Solo usamos el WHY del content si no lo habíamos encontrado ya en tools
     if why is None and why_from_content:
         why = why_from_content
-
-    # -- 5) Lista simplificada de tool calls (solo lectura, no se tocan) --
-    tools = _simplify_tool_calls(raw_tools)
+    if why is not None:
+        # Reconstruye un texto canónico a partir del dict (o el bruto si ya venía de content)
+        if why_from_content:
+            why_text = why_from_content.get("raw") if isinstance(why_from_content, dict) else None
+        if not why_text:
+            # Ensambla texto tipo "INTENT=... | OBJECT=... | REASON=... | STAGE=..."
+            parts = []
+            for key in ("INTENT", "OBJECT", "REASON", "STAGE", "DECISION"):
+                val = why.get(key) or why.get(key.lower()) if isinstance(why, dict) else None
+                if val:
+                    parts.append(f"{key}={val}")
+            if parts:
+                why_text = " | ".join(parts)
 
     # ❗ No se eliminan ni alteran los tool_calls:
     # nada de data.pop("tool_calls", None)
@@ -289,7 +300,7 @@ def normalize_ai_message(
     if clean_content_str:
         clean_msg_dict["content"] = clean_content_str
 
-    return clean_ai_msg, why, tools, clean_msg_dict
+    return clean_ai_msg, why, why_text, clean_msg_dict
 
 
 

@@ -65,6 +65,13 @@ class CuotaComunidad(Base):
         nullable=False,
         index=True,
     )
+    cuenta_id = Column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("cuenta.id"),
+        nullable=True,
+        index=True,
+    )
+    cuenta = relationship("Cuenta", back_populates="cuotas_cuenta")
 
     # periodo de la cuota: año + mes
     anio = Column(Integer, nullable=False)
