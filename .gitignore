@@ -6,3 +6,5 @@ node_modules/
 /playwright/.cache/
 /venv 
 /backend/logs/
+backend/app/graph/base_graph.py
+backend/app/graph/runners.py

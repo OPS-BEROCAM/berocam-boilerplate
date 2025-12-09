@@ -6,7 +6,7 @@ import {
   Table,
 } from "@chakra-ui/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { searchSchema } from "@/hooks/usePaginatedNavigate" 
 import { UsersService, type UserPublic } from "@/client"
 
@@ -23,6 +23,8 @@ import {
 import { DominioLayoutRoute } from "./_layout" // ✅ layout padre
 import { usePaginatedNavigate } from "@/hooks/usePaginatedNavigate"
 import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 const PER_PAGE = 10
 
@@ -40,7 +42,7 @@ function UsersTable() {
   const isPlatformAdmin = currentUser?.role_name === "platform_admin"
    
    
-  const { page } = DominioAdminRoute.useSearch()
+  const { page } = DominioAdminRoute.useSearch() as { page: number }
 
   const { data, isLoading, isPlaceholderData } = useQuery({
     ...getUsersQueryOptions({ page }),
@@ -148,5 +150,18 @@ export const DominioAdminRoute = createRoute({
   path: "/admin", 
   component: Admin,
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+          const qc = context.queryClient
+          const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+          const role = mapRawRole(currentUser?.role_name)
+          if (!isRouteAllowedForRole(role, RouteTemplate.ADMIN_USERS)) {
+            const to = getHomeRouteForRole(role)
+            throw redirect({
+              to,
+              params: { dominio: params.dominio },
+              replace: true,
+            })
+          }
+        },
   validateSearch: (search) => searchSchema.parse(search),
 })

@@ -6,7 +6,7 @@ export const Route = createFileRoute("/$dominio/cuotas")({
 })
 
 import React, { useMemo, useState } from "react"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 
 import {
@@ -45,13 +45,29 @@ import {
   type CuentaOut,
   EstadoCuota,
   TipoPagoCuota,
+  type UserPublic,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 export const DominioCuotasRoute = createRoute({
   path: "/cuotas",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+      const qc = context.queryClient
+      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+      const role = mapRawRole(currentUser?.role_name)
+      if (!isRouteAllowedForRole(role, RouteTemplate.CUOTAS)) {
+        const to = getHomeRouteForRole(role)
+        throw redirect({
+          to,
+          params: { dominio: params.dominio },
+          replace: true,
+        })
+      }
+    },
   component: CuotasPage,
 })
 

@@ -1,15 +1,35 @@
 // src/routes/$dominio/acceso/$asignacionId.tsx
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../_layout"
 import { Box, Button, Heading, Text } from "@chakra-ui/react"
 import { useState } from "react"
 import { Scanner as QrScanner } from "@yudiel/react-qr-scanner"
-import { AsignacionesService } from "@/client"
+import { AsignacionesService, type UserPublic } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 export const DominioAccesoAsignacionRoute = createRoute({
   path: "/acceso/$asignacionId",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const appRole = mapRawRole(currentUser?.role_name)
+
+    // Si no hay rol o no tiene permiso → redirigimos a su home
+    if (
+      !appRole ||
+      !isRouteAllowedForRole(appRole, RouteTemplate.ACCESOS_ASSIGNMENT_ID)
+    ) {
+      const homeTemplate = getHomeRouteForRole(appRole)
+      throw redirect({
+        to: homeTemplate,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: AccesoAsignacionPage,
 })
 

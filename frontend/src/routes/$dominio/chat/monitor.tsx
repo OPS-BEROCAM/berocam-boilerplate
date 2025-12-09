@@ -15,13 +15,15 @@ import {
   IconButton,
   Icon,
 } from "@chakra-ui/react"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { FiRefreshCw, FiSearch, FiChevronLeft, FiChevronRight } from "react-icons/fi"
 import { DominioLayoutRoute } from "../_layout"
-import { OpenAPI } from "@/client"
+import { OpenAPI, type UserPublic } from "@/client"
 import { obtenerDominio } from "../../../utils"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 /* ---------- helpers base ---------- */
 const HtmlSelect = chakra("select")
@@ -928,6 +930,19 @@ function ChatMonitorPage() {
 export const DominioChatMonitorRoute = createRoute({
   path: "/chat/monitor",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.CHAT_MONITOR)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: ChatMonitorPage,
 })
 

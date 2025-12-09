@@ -38,6 +38,12 @@ import { useTranslation } from "react-i18next"
 import { useEmpresaFunctionCodes } from "@/hooks/useEmpresaFunctions"
 import { useDominio } from "@/hooks/useDominio"
 import type { UserPublic } from "@/client"
+import {
+  AppRole,
+  RouteTemplate,
+  mapRawRole,
+  isRouteAllowedForRole,
+} from "@/security/rolePermissions"
 
 export interface SidebarItemsProps {
   /** Modo colapsado: oculta títulos y textos; muestra iconos con tooltip */
@@ -49,7 +55,7 @@ export interface SidebarItemsProps {
 interface Item {
   icon: IconType
   titleKey: string
-  to: string
+  to: RouteTemplate
 }
 
 const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose }) => {
@@ -80,43 +86,47 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
     )
   }
 
-  const role = currentUser?.role_name?.toLowerCase()
+  const rawRole = currentUser?.role_name
+  const appRole = mapRawRole(rawRole)
+
   const isOperatorOrAdmin =
-    role === "operador" || role === "admin" || role === "platform_admin"
+    appRole === AppRole.OPERADOR ||
+    appRole === AppRole.ADMIN ||
+    appRole === AppRole.PLATFORM_ADMIN
 
   // Siempre visibles (solo cliente)
   const baseItems: Item[] =
-    role === "cliente"
-      ? [{ icon: FiMessageSquare, titleKey: "items.agent", to: "/$dominio" }]
+    appRole === AppRole.CLIENTE
+      ? [{ icon: FiMessageSquare, titleKey: "items.agent", to: RouteTemplate.AGENT_HOME }]
       : []
 
-  // Items de planning que SIEMPRE están para operador/admin (no dependen de funciones)
+  // Items de planning que NO dependen de funcionalidades (pero sí de rol)
   const planningBaseItems: Item[] = isOperatorOrAdmin
     ? [
         {
           icon: FiBarChart2,
           titleKey: "items.dashboard",
-          to: "/$dominio/planning/dashboard",
+          to: RouteTemplate.PLANNING_DASHBOARD,
         },
         {
           icon: FiMessageSquare,
           titleKey: "items.helpRequests",
-          to: "/$dominio/help_request",
+          to: RouteTemplate.HELP_REQUESTS,
         },
         {
           icon: FiActivity,
           titleKey: "items.chatMonitor",
-          to: "/$dominio/chat/monitor",
+          to: RouteTemplate.CHAT_MONITOR,
         },
         {
           icon: FiCalendar,
           titleKey: "items.calendar",
-          to: "/$dominio/planning/calendar",
+          to: RouteTemplate.PLANNING_CALENDAR,
         },
         {
           icon: FiClock,
           titleKey: "items.availability",
-          to: "/$dominio/planning/availability",
+          to: RouteTemplate.PLANNING_AVAILABILITY,
         },
       ]
     : []
@@ -131,7 +141,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
                 {
                   icon: FiShoppingCart,
                   titleKey: "items.orders",
-                  to: "/$dominio/planning/orders",
+                  to: RouteTemplate.PLANNING_ORDERS,
                 },
               ] as Item[])
             : []),
@@ -140,7 +150,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
                 {
                   icon: FiFilePlus,
                   titleKey: "items.newOrder",
-                  to: "/$dominio/planning/orders/new",
+                  to: RouteTemplate.PLANNING_ORDERS_NEW,
                 },
               ] as Item[])
             : []),
@@ -151,7 +161,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
                 {
                   icon: FiShield,
                   titleKey: "items.accesses",
-                  to: "/$dominio/accesos",
+                  to: RouteTemplate.ACCESOS,
                 },
               ] as Item[])
             : []),
@@ -162,7 +172,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
                 {
                   icon: FiCreditCard,
                   titleKey: "items.fees",
-                  to: "/$dominio/cuotas",
+                  to: RouteTemplate.CUOTAS,
                 },
               ] as Item[])
             : []),
@@ -176,40 +186,40 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
         {
           icon: FiTool,
           titleKey: "items.resources",
-          to: "/$dominio/planning/resources",
+          to: RouteTemplate.PLANNING_RESOURCES,
         },
         {
           icon: FiMap,
           titleKey: "items.zonesSettings",
-          to: "/$dominio/planning/settings",
+          to: RouteTemplate.PLANNING_ZONES_SETTINGS,
         },
       ]
     : []
 
   // ADMIN y PLATFORM_ADMIN comparten items de admin; platform_admin añade Global Settings
-  const isAdmin = role === "admin" || role === "platform_admin"
+  const isAdmin = appRole === AppRole.ADMIN || appRole === AppRole.PLATFORM_ADMIN
   const adminItems: Item[] = isAdmin
     ? [
-        { icon: FiUsers, titleKey: "items.users", to: "/$dominio/admin" },
-        { icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" },
+        { icon: FiUsers, titleKey: "items.users", to: RouteTemplate.ADMIN_USERS },
+        { icon: FiUser, titleKey: "items.profile", to: RouteTemplate.PROFILE },
         {
           icon: FiSettings,
           titleKey: "items.companySettings",
-          to: "/$dominio/empresa/settings",
+          to: RouteTemplate.COMPANY_SETTINGS,
         },
-        ...(role === "platform_admin"
+        ...(appRole === AppRole.PLATFORM_ADMIN
           ? [
               {
                 icon: FiSliders,
                 titleKey: "items.globalSettings",
-                to: "/$dominio/global/settings",
+                to: RouteTemplate.GLOBAL_SETTINGS,
               },
             ]
           : []),
       ]
-    : [{ icon: FiUser, titleKey: "items.profile", to: "/$dominio/settings" }]
+    : [{ icon: FiUser, titleKey: "items.profile", to: RouteTemplate.PROFILE }]
 
-  const ItemRow: React.FC<{ icon: IconType; title: string; to: string }> = ({
+  const ItemRow: React.FC<{ icon: IconType; title: string; to: RouteTemplate }> = ({
     icon,
     title,
     to,
@@ -268,7 +278,7 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
   return (
     <>
       {/* Sección: Opciones (oculta título si colapsado) */}
-      {!collapsed && role === "cliente" && (
+      {!collapsed && appRole === AppRole.CLIENTE && (
         <Text
           fontSize="xs"
           px={3}
@@ -282,17 +292,19 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
         </Text>
       )}
       <Box>
-        {baseItems.map((it) => {
-          const title = t(it.titleKey)
-          return (
-            <ItemRow
-              key={`${it.to}-${it.titleKey}`}
-              icon={it.icon}
-              title={title}
-              to={it.to}
-            />
-          )
-        })}
+        {baseItems
+          .filter((it) => isRouteAllowedForRole(appRole, it.to))
+          .map((it) => {
+            const title = t(it.titleKey)
+            return (
+              <ItemRow
+                key={`${it.to}-${it.titleKey}`}
+                icon={it.icon}
+                title={title}
+                to={it.to}
+              />
+            )
+          })}
       </Box>
 
       {planningItems.length > 0 && (
@@ -311,17 +323,19 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
             </Text>
           )}
           <Box>
-            {planningItems.map((it) => {
-              const title = t(it.titleKey)
-              return (
-                <ItemRow
-                  key={`${it.to}-${it.titleKey}`}
-                  icon={it.icon}
-                  title={title}
-                  to={it.to}
-                />
-              )
-            })}
+            {planningItems
+              .filter((it) => isRouteAllowedForRole(appRole, it.to))
+              .map((it) => {
+                const title = t(it.titleKey)
+                return (
+                  <ItemRow
+                    key={`${it.to}-${it.titleKey}`}
+                    icon={it.icon}
+                    title={title}
+                    to={it.to}
+                  />
+                )
+              })}
           </Box>
         </>
       )}
@@ -341,28 +355,32 @@ const SidebarItems: React.FC<SidebarItemsProps> = ({ collapsed = false, onClose 
           </Text>
         )}
         <Box>
-          {service_items.map((it) => {
-            const title = t(it.titleKey)
-            return (
-              <ItemRow
-                key={`${it.to}-${it.titleKey}`}
-                icon={it.icon}
-                title={title}
-                to={it.to}
-              />
-            )
-          })}
-          {adminItems.map((it) => {
-            const title = t(it.titleKey)
-            return (
-              <ItemRow
-                key={`${it.to}-${it.titleKey}`}
-                icon={it.icon}
-                title={title}
-                to={it.to}
-              />
-            )
-          })}
+          {service_items
+            .filter((it) => isRouteAllowedForRole(appRole, it.to))
+            .map((it) => {
+              const title = t(it.titleKey)
+              return (
+                <ItemRow
+                  key={`${it.to}-${it.titleKey}`}
+                  icon={it.icon}
+                  title={title}
+                  to={it.to}
+                />
+              )
+            })}
+          {adminItems
+            .filter((it) => isRouteAllowedForRole(appRole, it.to))
+            .map((it) => {
+              const title = t(it.titleKey)
+              return (
+                <ItemRow
+                  key={`${it.to}-${it.titleKey}`}
+                  icon={it.icon}
+                  title={title}
+                  to={it.to}
+                />
+              )
+            })}
         </Box>
       </>
     </>

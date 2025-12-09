@@ -16,7 +16,7 @@ import {
   useBreakpointValue,
   Tag,
 } from "@chakra-ui/react"
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import {
@@ -25,6 +25,7 @@ import {
   OpenAPI,
   OrdenServicioService,
   OpcionesServicioService,
+  type UserPublic,
 } from "@/client"
 import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
@@ -32,6 +33,8 @@ import { useDominio } from "@/hooks/useDominio"
 import moment from "moment"
 import "moment/locale/es"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 type FiltroValues = {
   zona_id: string
@@ -55,6 +58,20 @@ moment.locale("es")
 export const DominioPlanningAvailabilityRoute = createRoute({
   path: "/planning/availability",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+      const qc = context.queryClient
+      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+      const role = mapRawRole(currentUser?.role_name)
+  
+      if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_AVAILABILITY)) {
+        const to = getHomeRouteForRole(role)
+        throw redirect({
+          to,
+          params: { dominio: params.dominio },
+          replace: true,
+        })
+      }
+    },
   component: PantallaDisponibilidad,
   validateSearch: (search: Record<string, unknown>) => ({
     zonaId: (search.zonaId as string) ?? "",

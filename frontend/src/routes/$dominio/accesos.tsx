@@ -1,6 +1,6 @@
 // src/routes/$dominio/accesos.tsx
 import React, { useMemo, useState } from "react"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { PhoneField } from "@/components/ui/PhoneField"
 import {
@@ -42,13 +42,29 @@ import {
   EstadoAcceso,
   type DireccionRead,
   type CuentaOut,
+  type UserPublic,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 export const DominioAccesosRoute = createRoute({
   path: "/accesos",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.ACCESOS)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: AccesosPage,
 })
 
@@ -1075,11 +1091,10 @@ function AccesosPage() {
                         <Text>
                           <strong>{t("accesos.form.ownerContactLabel")} </strong>
                           {propietarioSeleccionado
-                            ? `${propietarioSeleccionado.email || "—"}${
-                                (propietarioSeleccionado as any).telefono
-                                  ? ` · ${(propietarioSeleccionado as any).telefono}`
-                                  : ""
-                              }`
+                            ? `${propietarioSeleccionado.email || "—"}${(propietarioSeleccionado as any).telefono
+                              ? ` · ${(propietarioSeleccionado as any).telefono}`
+                              : ""
+                            }`
                             : "—"}
                         </Text>
                         <Text mt={1} fontSize="xs" color="gray.500">
@@ -1146,8 +1161,8 @@ function AccesosPage() {
                           {t("accesos.form.authorizedEmailLabel")}
                           {form.enviar_autorizado
                             ? t(
-                                "accesos.form.authorizedContactRequiredSuffix"
-                              )
+                              "accesos.form.authorizedContactRequiredSuffix"
+                            )
                             : ""}
                         </Text>
                         <Input
@@ -1398,11 +1413,10 @@ function AccesosPage() {
                       </Text>
                       <Text>
                         {propietarioDetalle
-                          ? `${propietarioDetalle.email || "—"}${
-                              (propietarioDetalle as any).telefono
-                                ? ` · ${(propietarioDetalle as any).telefono}`
-                                : ""
-                            }`
+                          ? `${propietarioDetalle.email || "—"}${(propietarioDetalle as any).telefono
+                            ? ` · ${(propietarioDetalle as any).telefono}`
+                            : ""
+                          }`
                           : "—"}
                       </Text>
 

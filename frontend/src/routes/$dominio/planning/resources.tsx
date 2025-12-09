@@ -15,7 +15,7 @@ import {
   chakra,
   VStack,
 } from "@chakra-ui/react"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import {
@@ -24,6 +24,7 @@ import {
   ZonasGeograficasService,
   type RecursoRead,
   type ZonaGeograficaRead,
+  type UserPublic,
   OpenAPI,
 } from "@/client"
 import { Field } from "@/components/ui/field"
@@ -65,6 +66,7 @@ import { PhoneInput } from "react-international-phone"
 import { parsePhoneNumberFromString } from "libphonenumber-js"
 import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 
 moment.locale("es")
 const localizer = momentLocalizer(moment)
@@ -74,6 +76,20 @@ const Select = chakra("select")
 export const DominioPlanningResourcesRoute = createRoute({
   path: "/planning/resources",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+
+    if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_RESOURCES)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: PlanningResourcesPage,
 })
 
@@ -756,7 +772,7 @@ function PlanningResourcesPage() {
   // label zona/empresa
   const zoneLabel = useMemo(() => {
     const map = new Map<string, string>()
-    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
+      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id) : "")
   }, [zonas])
 
@@ -785,7 +801,7 @@ function PlanningResourcesPage() {
 
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
-    ;(recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
+      ; (recursos ?? []).forEach((r) => r?.tipo_recurso && set.add(r.tipo_recurso))
     const arr = Array.from(set)
     arr.sort()
     return ["__all__", ...arr]
@@ -1168,7 +1184,7 @@ function PlanningResourcesPage() {
         onClose={() => setIsOpen(false)}
         zonas={(zonas ?? []) as ZonaGeograficaRead[]}
         recurso={selected}
-        onSaved={() => {}}
+        onSaved={() => { }}
         apiRoot={apiRoot}
       />
     </Container>

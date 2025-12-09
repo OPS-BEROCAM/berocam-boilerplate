@@ -15,7 +15,7 @@ import {
   chakra,
   Separator,
 } from "@chakra-ui/react"
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import {
@@ -23,16 +23,37 @@ import {
   ServiciosService,
   ZonasGeograficasService,
   type ServicioAsignadoRead,
-  OpenAPI
+  OpenAPI,
+  type UserPublic,
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 const Select = chakra("select")
 
 export const DominioPlanningDashboardRoute = createRoute({
   path: "/planning/dashboard",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+
+    // ⬇️ Si aún no tenemos user/rol, no decidimos permisos aquí.
+    // El layout o el flujo de login ya se encargarán.
+    if (!currentUser || !role) return
+    
+    if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_DASHBOARD)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: PlanningDashboardPage,
 })
 
@@ -120,7 +141,7 @@ function PlanningDashboardPage() {
 
   const servicioName = useMemo(() => {
     const m = new Map<string, string>()
-    ;(servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
+      ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
 

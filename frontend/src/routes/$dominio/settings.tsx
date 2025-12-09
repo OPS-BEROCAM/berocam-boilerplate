@@ -1,5 +1,5 @@
 import { Box, Container, Heading, Tabs } from "@chakra-ui/react"
-import { createRoute } from "@tanstack/react-router"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import ChangePassword from "@/components/UserSettings/ChangePassword"
@@ -8,6 +8,9 @@ import { ClientesPage } from "@/components/UserSettings/ClientePage"
 import LanguageSelector from "@/components/UserSettings/LanguageSelector"
 import useAuth from "@/hooks/useAuth"
 import { DominioLayoutRoute } from "../$dominio/_layout"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+import type { UserPublic } from "@/client"
+
 
 // Tab solo para el selector de idioma
 const LanguageTab = () => {
@@ -48,6 +51,19 @@ const tabsConfig = [
 export const DominioSettingsRoute = createRoute({
   path: "/settings",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+          const qc = context.queryClient
+          const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+          const role = mapRawRole(currentUser?.role_name)
+          if (!isRouteAllowedForRole(role, RouteTemplate.PROFILE)) {
+            const to = getHomeRouteForRole(role)
+            throw redirect({
+              to,
+              params: { dominio: params.dominio },
+              replace: true,
+            })
+          }
+        },
   component: UserSettings,
 })
 

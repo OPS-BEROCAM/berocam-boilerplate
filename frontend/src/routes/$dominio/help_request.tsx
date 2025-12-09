@@ -17,7 +17,7 @@ import {
 } from "@chakra-ui/react"
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { z } from "zod"
 import { useTranslation } from "react-i18next"
 
@@ -34,6 +34,8 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { DominioLayoutRoute } from "./_layout"
 import { FiChevronDown, FiSearch } from "react-icons/fi"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+import type { UserPublic } from "@/client"
 
 /* Paginación en querystring */
 const itemsSearchSchema = z.object({
@@ -78,6 +80,19 @@ export const DominioHelpRequestsRoute = createRoute({
   path: "/help_request",
   component: HelpRequest,
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+        const qc = context.queryClient
+        const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+        const role = mapRawRole(currentUser?.role_name)
+        if (!isRouteAllowedForRole(role, RouteTemplate.HELP_REQUESTS)) {
+          const to = getHomeRouteForRole(role)
+          throw redirect({
+            to,
+            params: { dominio: params.dominio },
+            replace: true,
+          })
+        }
+      },
   validateSearch: (search) => itemsSearchSchema.parse(search),
 })
 
@@ -539,10 +554,12 @@ function ItemsTable() {
   }
 
   const navigate = useNavigate({ from: DominioHelpRequestsRoute.fullPath })
-  const { page } = DominioHelpRequestsRoute.useSearch()
+  const { page } = DominioHelpRequestsRoute.useSearch() as ItemsSearch
   type ItemsSearch = z.infer<typeof itemsSearchSchema>
   const setPage = (nextPage: number) =>
-    navigate({ search: (prev: ItemsSearch) => ({ ...prev, page: nextPage }) })
+    navigate({ 
+      search: {page: nextPage } as ItemsSearch
+     })
 
   const { data, isLoading, isPlaceholderData } = useQuery(
     getHRQueryOptions({ page, filters: fApplied })

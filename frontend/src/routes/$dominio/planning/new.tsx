@@ -1,23 +1,32 @@
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import {
   useDisclosure,
-  Container,
-  Heading,
-  Text,
-  Button,
 } from "@chakra-ui/react"
 import { useEffect, useRef } from "react"
 import AssignmentModal from "./AssignmentModal"
 import { DominioLayoutRoute } from "../_layout"
-import { isOperator } from "@/utils/authz"
-import { useQueryClient } from "@tanstack/react-query"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 import type { UserPublic } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useTranslation } from "react-i18next"
 
+
 export const DominioPlanningNewRoute = createRoute({
   path: "planning/new",
   getParentRoute: () => DominioLayoutRoute,
+   beforeLoad: ({ context, params }) => {
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_NEW_ASSIGNMENT)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: NewAssignmentEntry,
 })
 
@@ -32,35 +41,6 @@ function NewAssignmentEntry() {
     zonaId?: string
     tipoServicioId?: string
     orderId?: string
-  }
-
-  // Soft-guard de rol
-  const qc = useQueryClient()
-  const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-  if (!currentUser) return null
-
-  if (!isOperator(currentUser)) {
-    return (
-      <Container maxW="full" py={10}>
-        <Heading size="md" mb={2}>
-          {t("planningNewAssignment.restrictedTitle")}
-        </Heading>
-        <Text mb={4}>
-          {t("planningNewAssignment.restrictedMessage")}
-        </Text>
-        <Button
-          onClick={() =>
-            navigate({
-              to: "/$dominio/",
-              params: { dominio },
-              replace: true,
-            })
-          }
-        >
-          {t("planningNewAssignment.backToHome")}
-        </Button>
-      </Container>
-    )
   }
 
   const modal = useDisclosure()
@@ -81,8 +61,7 @@ function NewAssignmentEntry() {
       return
     }
     modal.onOpen()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [search.asignacionId, search.orderId, showErrorToast, navigate, dominio, modal])
 
   useEffect(() => {
     if (modal.open) {

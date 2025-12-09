@@ -4,7 +4,7 @@
 // AUTO: al confirmar la orden, confirmar la PRIMERA asignación vinculada
 // =============================
 
-import { createRoute, useNavigate } from "@tanstack/react-router"
+import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../../_layout"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -21,12 +21,15 @@ import {
   EstadoConfirmacion,
   OpcionesServicioService,
   RecursosService,
+  type UserPublic,
 } from "@/client"
 import type { ReactNode } from "react"
 import { useState, useMemo, useEffect } from "react"
 import { useDominio } from "@/hooks/useDominio"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useTranslation } from "react-i18next"
+import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+
 
 const CSelect = chakra("select")
 type UUID = string
@@ -35,6 +38,19 @@ type TFn = (key: string, vars?: Record<string, any>) => string
 export const DominioPlanningOrderDetailRoute = createRoute({
   path: "/planning/orders/$id",
   getParentRoute: () => DominioLayoutRoute,
+  beforeLoad: ({ context, params }) => {
+      const qc = context.queryClient
+      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+      const role = mapRawRole(currentUser?.role_name)
+      if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_ORDERS_ID)) {
+        const to = getHomeRouteForRole(role)
+        throw redirect({
+          to,
+          params: { dominio: params.dominio },
+          replace: true,
+        })
+      }
+    },
   component: OrderDetailPage,
 })
 
