@@ -11,29 +11,34 @@ from langchain_core.tools import StructuredTool
 from app.graph.flags import VALID_FLAGS as f  # si no lo usas, lo puedes quitar
 
 from app.pricing_ast_v2.pricing_params_tool import (
-        get_pricing_params_tool as _get_pricing_params,  
-        PricingParamsResponse,                            
-    )
+    get_pricing_params_tool as _get_pricing_params,
+    PricingParamsResponse,
+)
 from app.pricing_ast_v2.crear_cotizacion_tool import (
-        crear_cotizacion_tool as _crear_cotizacion,      
-        CrearCotizacionRequest,                            
-        CrearCotizacionLineaInput,                       
-        CrearCotizacionResponse,                         
-        PricingRuleCache,                                
-    )
+    crear_cotizacion_tool as _crear_cotizacion,
+    CrearCotizacionRequest,
+    CrearCotizacionLineaInput,
+    CrearCotizacionResponse,
+    PricingRuleCache,
+)
 
 # -------------------------------------------------------------------
 # SCHEMAS QUE VERÁ EL LLM (wrapper "bonito" para LangGraph)
 # -------------------------------------------------------------------
+
 
 class GetPricingParamsArgs(BaseModel):
     """
     Argumentos que el LLM pasa a la tool de lectura de parámetros de pricing.
     Incluye 'why' porque el runtime lo exige, aunque internamente no se use.
     """
+
     servicio_id: str = Field(
         ...,
-        description="ID del servicio (svc_id en el catálogo) para el que quieres los parámetros de pricing.",
+        description=(
+            "ID del servicio (svc_id en el catálogo) para el que quieres "
+            "los parámetros de pricing."
+        ),
     )
     why: Optional[str] = Field(
         default=None,
@@ -51,11 +56,11 @@ class GetPricingParamsArgs(BaseModel):
     )
 
 
-
 class CrearCotizacionLineaArgs(BaseModel):
     """
     Línea de cotización (una opción de servicio a valorar).
     """
+
     opcion_servicio_id: str = Field(
         ...,
         description="ID de la opción de servicio (opt_id) que quieres cotizar.",
@@ -69,8 +74,8 @@ class CrearCotizacionLineaArgs(BaseModel):
         default_factory=dict,
         description=(
             "Valores de las variables de pricing necesarias para esta línea. "
-            "Las claves deben coincidir con los nombres devueltos por get_pricing_params_tool "
-            "(por ejemplo: metros_cuadrados, num_banos, frecuencia, etc.)."
+            "Las claves deben coincidir con los nombres devueltos por "
+            "get_pricing_params_tool (p.ej.: metros_cuadrados, num_banos, frecuencia, etc.)."
         ),
     )
 
@@ -81,6 +86,7 @@ class CrearCotizacionArgs(BaseModel):
     El LLM ve este modelo (simplificado) y por debajo lo traducimos al
     CrearCotizacionRequest de la librería de pricing.
     """
+
     servicio_id: str = Field(
         ...,
         description="ID del servicio (svc_id) para el que se crea la cotización.",
@@ -112,11 +118,21 @@ class CrearCotizacionArgs(BaseModel):
             "Normalmente habrá una sola línea para un servicio simple."
         ),
     )
+    # Estos dos campos *no* los verá el LLM, pero los puede inyectar tu runtime
+    why: Optional[str] = Field(
+        default=None,
+        description="Motivo técnico de la operación (para logs / auditoría interna).",
+    )
+    refs: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Contexto interno del runtime (user_ctx, address_ctx, etc.).",
+    )
 
 
 # -------------------------------------------------------------------
 # CLASE DE TOOLS (INTEGRACIÓN CON EL CONTEXTO DEL GRAFO)
 # -------------------------------------------------------------------
+
 
 class PricingASTTools:
     """
@@ -139,17 +155,28 @@ class PricingASTTools:
 
     # ------------- Tool 1: lectura de parámetros de pricing -------------
 
-    def get_pricing_params(self, args: GetPricingParamsArgs) -> Dict[str, Any]:
+    def get_pricing_params(
+        self,
+        servicio_id: str,
+        refs: Optional[Dict[str, Any]] = None,
+        why: Optional[str] = None,
+        **_: Any,
+    ) -> Dict[str, Any]:
         """
         Tool de LECTURA: devuelve la definición de variables y especificaciones
         de parámetros de pricing para un servicio concreto.
 
-        Internamente llama a app.pricing_ast_v2.pricing_params_tool.get_pricing_params_tool
-        pasando empresa_id + servicio_id + db.
         """
+        if self.logger:
+            self.logger.info(
+                "[pricing_ast_tools] get_pricing_params servicio_id=%s why=%s",
+                servicio_id,
+                why,
+            )
+
         resp: PricingParamsResponse = _get_pricing_params(
             empresa_id=str(self.empresa_id),
-            servicio_id=args.servicio_id,
+            servicio_id=servicio_id,
             db=self.db,
         )
         # .dict() para que sea serializable como JSON en el estado del grafo
@@ -157,17 +184,42 @@ class PricingASTTools:
 
     # ------------- Tool 2: creación de cotización (eval AST + BD) -------------
 
-    def crear_cotizacion(self, args: CrearCotizacionArgs) -> Dict[str, Any]:
+    def crear_cotizacion(
+        self,
+        servicio_id: str,
+        cliente_id: str,
+        direccion_id: Optional[str] = None,
+        canal: Optional[str] = None,
+        observaciones: Optional[str] = None,
+        currency: str = "EUR",
+        lineas: List[CrearCotizacionLineaArgs] = None,
+        refs: Optional[Dict[str, Any]] = None,
+        why: Optional[str] = None,
+        **_: Any,
+    ) -> Dict[str, Any]:
         """
         Tool de ESCRITURA: evalúa las fórmulas de pricing AST (por opción de servicio)
         y crea una Cotizacion + líneas en BD.
 
-        Internamente construye un CrearCotizacionRequest a partir de los argumentos
-        simplificados que maneja el LLM.
+        LangGraph llama con kwargs:
+          crear_cotizacion(servicio_id=..., cliente_id=..., lineas=[...], ...)
+
+        Por eso la firma está desglosada en campos simples en lugar de un único objeto.
         """
+        if self.logger:
+            self.logger.info(
+                "[pricing_ast_tools] crear_cotizacion servicio_id=%s cliente_id=%s why=%s",
+                servicio_id,
+                cliente_id,
+                why,
+            )
+
+        if lineas is None:
+            lineas = []
+
         # Adaptar de CrearCotizacionLineaArgs (wrapper) a CrearCotizacionLineaInput (lib)
         lineas_payload: List[CrearCotizacionLineaInput] = []
-        for linea in args.lineas:
+        for linea in lineas:
             lineas_payload.append(
                 CrearCotizacionLineaInput(
                     opcion_servicio_id=linea.opcion_servicio_id,
@@ -178,12 +230,12 @@ class PricingASTTools:
 
         payload = CrearCotizacionRequest(
             empresa_id=str(self.empresa_id),
-            servicio_id=args.servicio_id,
-            currency=args.currency,
-            cliente_id=args.cliente_id,
-            direccion_id=args.direccion_id,
-            canal=args.canal,
-            observaciones=args.observaciones,
+            servicio_id=servicio_id,
+            currency=currency,
+            cliente_id=cliente_id,
+            direccion_id=direccion_id,
+            canal=canal,
+            observaciones=observaciones,
             lineas=lineas_payload,
         )
 
