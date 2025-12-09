@@ -35,7 +35,7 @@ from .item import(
 
 from .role import RoleRead
 
-from .cliente import ClienteCreate,ClienteUpdate,ClienteOut
+from .cuenta import CuentaCreate, CuentaUpdate, CuentaOut, CuentaConContactoCreate
 from .contacto import ContactoCreate, ContactoRead, ContactoUpdate
 from .empresa import EmpresaUpdate, EmpresaOut,EmpresaCreate
 from .zona_geografica import ZonaGeograficaCreate, ZonaGeograficaRead, ZonaGeograficaUpdate
@@ -48,7 +48,7 @@ from .role import(
  RoleRead,
  )
 from .contacto import(ContactoCreate, ContactoRead, ContactoUpdate,)
-from .cliente import (ClienteCreate,ClienteUpdate,ClienteOut,ClienteConContactoCreate)
+from .cuenta import (CuentaCreate, CuentaUpdate, CuentaOut, CuentaConContactoCreate)
 
 from .empresa import (EmpresaUpdate, EmpresaOut,EmpresaCreate, EmpresaPublicaRead)
 from .session_state import (SessionStateCreate, SessionStateUpdate, SessionStateOut) 
@@ -114,9 +114,9 @@ __all__ = [
     "ContactoCreate",
     "ContactoRead",
     "ContactoUpdate",
-    "ClienteOut",
-    "ClienteUpdate",
-    "ClienteCreate",
+    "CuentaOut",
+    "CuentaUpdate",
+    "CuentaCreate",
     "EmpresaUpdate",
     "EmpresaCreate",
     "EmpresaOut",
@@ -141,7 +141,7 @@ __all__ = [
     "EstadoValidacion",
     "EstadoConfirmacion",
     "EmpresaOut", 
-    "ClienteConContactoCreate",
+    "CuentaConContactoCreate",
     "EmpresaPublicaRead",
     "SessionStateCreate",
     "SessionStateUpdate",

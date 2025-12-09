@@ -103,7 +103,7 @@ export class PromptBlocksService {
     /**
      * Lista PromptBlocks de Nestor (helper backend, empresa fija)
      * Igual que list_prompt_blocks pero fijando empresa_id=Nestor
-     * sin exponer el UUID al cliente.
+     * sin exponer el UUID a la cuenta/usuario.
      * @param kind
      * @param agent
      * @param pattern

@@ -55,7 +55,7 @@ function QrOperadorPage() {
         w="full"
       >
         <Heading size="md" mb={4}>
-          Muestra este QR al cliente
+          Muestra este QR a la cuenta/usuario
         </Heading>
 
         <Box

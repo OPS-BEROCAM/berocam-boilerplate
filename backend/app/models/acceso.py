@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Enum,
+    Index,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,7 +22,7 @@ from app.models.base import Base
 if TYPE_CHECKING:
     from .empresa import Empresa
     from .edificio import Edificio
-    from .direccion_cliente import DireccionCliente
+    from .direccion import Direccion
     from .user import User
 
 
@@ -35,13 +36,18 @@ class EstadoAcceso(str, enum.Enum):
 
 class Acceso(Base):
     __tablename__ = "acceso"
+    __table_args__ = (
+        Index("ix_acceso_direccion_id", "direccion_id"),
+        Index("ix_acceso_created_by", "created_by"),
+        Index("ix_acceso_managed_by", "managed_by"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     edificio_id: Mapped[UUID] = mapped_column(ForeignKey("edificio.id"), nullable=False)
     direccion_id: Mapped[Optional[UUID]] = mapped_column(
-        ForeignKey("direccion_cliente.id"), nullable=True
+        ForeignKey("direccion.id"), nullable=True
     )
 
     nombre_completo: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -86,7 +92,7 @@ class Acceso(Base):
     # relaciones
     empresa: Mapped["Empresa"] = relationship(back_populates="accesos")
     edificio: Mapped["Edificio"] = relationship(back_populates="accesos")
-    direccion: Mapped[Optional["DireccionCliente"]] = relationship()
+    direccion: Mapped[Optional["Direccion"]] = relationship()
 
     created_by: Mapped[Optional["User"]] = relationship(
         foreign_keys=[created_by_id],

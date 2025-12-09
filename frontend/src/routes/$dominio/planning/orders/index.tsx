@@ -225,7 +225,7 @@ function cuentaFacturacionNodeYTexto(
   c: any,
   t: (key: string) => string,
 ) {
-  const tipoRaw = c?.tipo_cliente
+  const tipoRaw = c?.tipo_cuenta
   const tipoFmt = tipoBonito(tipoRaw, t)
   const nombre = String(c?.nombre ?? "").trim() || "—"
   const ap1 = String(c?.apellido_1 ?? "").trim()
@@ -509,7 +509,7 @@ function OrdersListPage() {
       ? t(`planningOrdersIndex.status.${estado}`, capitalize(estado))
       : ""
 
-  // ====== Filtrado cliente-side ======
+  // ====== Filtrado cuenta-side ======
   const ordenesFiltradas = useMemo(() => {
     const list = ((ordenes ?? []) as any[]).slice()
 
@@ -529,7 +529,7 @@ function OrdersListPage() {
         const codigoText = String(o.codigo ?? "").toLowerCase()
         const dirText = formatDireccion(o?.direccion).toLowerCase()
         const { texto: cuentaText } = cuentaFacturacionNodeYTexto(
-          o?.cliente ?? {},
+          o?.cuenta ?? {},
           t,
         )
         const hay =
@@ -686,7 +686,7 @@ function OrdersListPage() {
                   String(d.servicio_id),
                 )
                 const { node: cuentaNode } = cuentaFacturacionNodeYTexto(
-                  o?.cliente ?? {},
+                  o?.cuenta ?? {},
                   t,
                 )
 

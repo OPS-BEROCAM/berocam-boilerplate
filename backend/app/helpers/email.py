@@ -71,19 +71,19 @@ def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optio
         if echo:
             logger.log("ECHO CONTENIDO: {}", echo)
             ord_info = echo.get("orden", {}) or {}
-            cli_info = echo.get("cliente", {}) or {}
+            cuenta_info = echo.get("cuenta", {}) or {}
             dir_info = echo.get("direccion", {}) or {}
             asig_info = echo.get("asignacion", {}) or {}
 
-            nombre_cliente = " ".join(
+            nombre_cuenta = " ".join(
                 x
                 for x in [
-                    cli_info.get("nombre") or "",
-                    cli_info.get("apellido_1") or "",
-                    cli_info.get("apellido_2") or "",
+                    cuenta_info.get("nombre") or "",
+                    cuenta_info.get("apellido_1") or "",
+                    cuenta_info.get("apellido_2") or "",
                 ]
                 if x
-            ).strip() or "cliente sin nombre"
+            ).strip() or "cuenta sin nombre"
 
             direccion_str = (
                 dir_info.get("etiqueta")
@@ -99,7 +99,7 @@ def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optio
             )
 
             texto_servicio = (
-                f"Orden {order_number} registrada para {nombre_cliente}. "
+                f"Orden {order_number} registrada para {nombre_cuenta}. "
                 f"Programado: {asig_info.get('fecha', '')} {asig_info.get('hora_inicio', '')}. "
                 f"Dirección: {direccion_str}."
             ).strip()

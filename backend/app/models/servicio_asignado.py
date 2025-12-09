@@ -49,6 +49,8 @@ class ServicioAsignado(Base):
             "fecha",
             "hora_inicio",
         ),
+        Index("ix_servicio_asignado_tipo_servicio_id", "tipo_servicio_id"),
+        Index("ix_servicio_asignado_orden_id", "orden_id"),
     )
 
     zona: Mapped["ZonaGeografica"] = relationship(back_populates="servicios_asignados")

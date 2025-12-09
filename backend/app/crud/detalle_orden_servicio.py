@@ -251,7 +251,7 @@ class CRUDDetalleOrdenServicio:
                 # limpiar opción si viene ""/null
                 db_obj.opcion_servicio_id = None
 
-        # Recalcular total si el cliente no lo envió explícitamente
+        # Recalcular total si la cuenta no lo envió explícitamente
         if obj_in.total is None and (obj_in.cantidad is not None or obj_in.precio_unitario is not None):
             db_obj.total = round((db_obj.cantidad or 1) * float(db_obj.precio_unitario or 0.0), 2)
 

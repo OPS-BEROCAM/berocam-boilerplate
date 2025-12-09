@@ -2,12 +2,12 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { TipoCliente } from './TipoCliente';
-export type ClienteOut = {
+import type { TipoCuenta } from './TipoCuenta';
+export type CuentaConContactoCreate = {
     tipo_documento?: (string | null);
     numero_documento?: (string | null);
     nacionalidad?: (string | null);
-    tipo_cliente?: (TipoCliente | null);
+    tipo_cuenta?: (TipoCuenta | null);
     nombre?: (string | null);
     apellido_1?: (string | null);
     apellido_2?: (string | null);
@@ -18,8 +18,6 @@ export type ClienteOut = {
     fecha_baja?: (string | null);
     factura_oficial?: (boolean | null);
     is_principal?: (boolean | null);
-    id: string;
-    fecha_alta: string;
-    empresa_id: string;
+    user_id?: (string | null);
 };
 

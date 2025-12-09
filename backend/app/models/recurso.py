@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import ForeignKey, String, Date, Boolean
+from sqlalchemy import ForeignKey, String, Date, Boolean, Index
 from datetime import date
 from uuid import UUID, uuid4
 from app.models.base import Base
@@ -10,6 +10,10 @@ from typing import List
 
 class Recurso(Base):
     __tablename__ = "recurso"
+    __table_args__ = (
+        Index("ix_recurso_empresa_id", "empresa_id"),
+        Index("ix_recurso_zona_id", "zona_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)

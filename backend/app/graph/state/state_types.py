@@ -34,7 +34,7 @@ DEFAULT_REPLACE_PATHS: Set[Tuple[str, ...]] = {
     ("address_ctx",),
     ("user_ctx",),
     ("order_ctx",),
-    ("client_ctx",),
+    ("account_ctx",),
     # añade aquí otras vistas volátiles si quieres:
     # ("views", "orders"),
     # ("views", "accounts"),

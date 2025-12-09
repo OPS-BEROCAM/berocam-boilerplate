@@ -12,7 +12,7 @@ import type { TipoPagoCuota } from './TipoPagoCuota';
  */
 export type CuotaUpdate = {
     direccion_id?: (string | null);
-    cliente_id?: (string | null);
+    cuenta_id?: (string | null);
     anio?: (number | null);
     mes?: (number | null);
     fecha_vencimiento?: (string | null);

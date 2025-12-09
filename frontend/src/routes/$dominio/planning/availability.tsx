@@ -436,7 +436,7 @@ function PantallaDisponibilidad() {
                 </Heading>
                 <Text color="fg.muted">
                   {t("planningAvailability.order.clientAndAddress", {
-                    client: (orden as any)?.cliente?.nombre ?? "—",
+                    client: (orden as any)?.cuenta?.nombre ?? "—",
                     address: (orden as any)?.direccion?.etiqueta ?? "—",
                   })}
                 </Text>

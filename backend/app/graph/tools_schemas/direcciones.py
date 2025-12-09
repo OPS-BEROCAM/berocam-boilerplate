@@ -7,11 +7,11 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 # Modelos (OK importar aquí)
-from app.models import Contacto, DireccionCliente
-from app.schemas.direccion_cliente import (
-    DireccionClienteCreate,
-    DireccionClienteUpdate,
-    DireccionClienteRead,
+from app.models import Contacto, Direccion
+from app.schemas.direccion import (
+    DireccionCreate,
+    DireccionUpdate,
+    DireccionRead,
 )
 from app.graph.flags import VALID_FLAGS as f
 
@@ -21,13 +21,13 @@ from app.graph.flags import VALID_FLAGS as f
 # =========================
 
 class ListDireccionesArgs(BaseModel):
-    """Lista las direcciones de TODOS los clientes asociados al usuario."""
+    """Lista las direcciones de TODAS las cuentas asociadas al usuario."""
     model_config = ConfigDict(extra="ignore")
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
 class SelectDireccionArgs(BaseModel):
-    """Selecciona (valida y devuelve) una dirección del usuario (cualquiera de sus clientes)."""
+    """Selecciona (valida y devuelve) una dirección del usuario (cualquiera de sus cuentas)."""
     direccion_id: UUID = Field(..., description="campo id del item de llm_ctx.views.address.address_list que selecciona el susuario")
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
@@ -113,9 +113,9 @@ class CreateDireccionArgs(BaseModel):
         None,
         description="Identificador de zona geográfica asignada (si aplica).",
     )
-    cliente_id: Optional[UUID] = Field(
+    cuenta_id: Optional[UUID] = Field(
         None,
-        description="ID de cliente para asociar la dirección. Si no se indica, se usará el primero del usuario.",
+        description="ID de cuenta para asociar la dirección. Si no se indica, se usará la primera del usuario.",
     )
 
     # --- Normalización de strings opcionales (trim + "" -> None) ---
@@ -148,7 +148,7 @@ class CreateDireccionArgs(BaseModel):
 
 class UpdateDireccionArgs(BaseModel):
     """
-    Actualiza parcialmente una dirección; puede moverla a otro cliente del usuario.
+    Actualiza parcialmente una dirección; puede moverla a otra cuenta del usuario.
 
     Reglas:
       - Si 'etiqueta', 'calle' o 'poblacion' se proporcionan, no pueden ser vacías.
@@ -234,10 +234,10 @@ class UpdateDireccionArgs(BaseModel):
         description="Zona geográfica asignada (UUID) si aplica.",
     )
 
-    # Mover a otro cliente del usuario (opcional)
-    new_cliente_id: Optional[UUID] = Field(
+    # Mover a otra cuenta del usuario (opcional)
+    new_cuenta_id: Optional[UUID] = Field(
         None,
-        description="Si se indica, la dirección pasará a este cliente (debe pertenecer al usuario).",
+        description="Si se indica, la dirección pasará a esta cuenta (debe pertenecer al usuario).",
     )
 
     # --- Normalización: trim + "" -> None en strings opcionales ---
@@ -265,7 +265,7 @@ class UpdateDireccionArgs(BaseModel):
         updatable = {
             "etiqueta", "calle", "numero_calle", "referencia",
             "sector", "poblacion", "provincia", "codigo_postal",
-            "descripcion", "zona_asignada", "unidad", "nombre_edificio", "new_cliente_id"
+            "descripcion", "zona_asignada", "unidad", "nombre_edificio", "new_cuenta_id"
         }
         if not (fields_set & updatable):
             raise ValueError("No se ha proporcionado ningún cambio para actualizar.")

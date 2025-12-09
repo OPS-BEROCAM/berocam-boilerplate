@@ -11,7 +11,7 @@ import type { TipoPagoCuota } from './TipoPagoCuota';
  */
 export type CuotaCreate = {
     direccion_id: string;
-    cliente_id: string;
+    cuenta_id: string;
     anio: number;
     mes: number;
     fecha_vencimiento?: (string | null);

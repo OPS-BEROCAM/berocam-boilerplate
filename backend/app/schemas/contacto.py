@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, AliasChoices
 from uuid import UUID
 from typing import Optional
 
@@ -10,7 +10,7 @@ class ContactoBase(BaseModel):
 
     rol: Optional[str] = None
     """
-    Rol funcional del contacto dentro del cliente (por ejemplo: "administrador", "técnico", "facturación").
+    Rol funcional del contacto dentro de la cuenta (por ejemplo: "administrador", "técnico", "facturación").
     Puede usarse para asignar tareas, responsabilidades o notificaciones específicas.
     """
 
@@ -28,8 +28,8 @@ class ContactoBase(BaseModel):
 
     principal: bool = False
     """
-    Indica si este contacto es el principal dentro del cliente.
-    Útil para priorizar comunicaciones, facturación o soporte. Solo debería haber uno por cliente, pero no se fuerza desde el modelo.
+    Indica si este contacto es el principal dentro de la cuenta.
+    Útil para priorizar comunicaciones, facturación o soporte. Solo debería haber uno por cuenta, pero no se fuerza desde el modelo.
     """
 
 
@@ -38,9 +38,9 @@ class ContactoCreate(ContactoBase):
     Esquema para la creación de un nuevo contacto.
     """
 
-    cliente_id: UUID
+    cuenta_id: UUID = Field(...)
     """
-    Identificador del cliente al que se asocia el contacto.
+    Identificador de la cuenta a la que se asocia el contacto.
     """
 
     user_id: UUID
@@ -55,6 +55,7 @@ class ContactoUpdate(ContactoBase):
     Esquema para actualizar parcialmente un contacto.
     Hereda de `ContactoBase` sin campos adicionales, lo que permite modificar rol, email, teléfono y principal.
     """
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class ContactoRead(ContactoBase):
@@ -68,12 +69,14 @@ class ContactoRead(ContactoBase):
     Identificador único del contacto.
     """
 
-    cliente_id: UUID
+    cuenta_id: UUID
     """
-    Identificador del cliente asociado.
+    Identificador de la cuenta asociada.
     """
 
     user_id: UUID
     """
     Identificador del usuario asociado al contacto.
     """
+
+    model_config = ConfigDict(from_attributes=True)

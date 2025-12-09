@@ -2,7 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-export enum TipoCliente {
+export enum TipoCuenta {
     PERSONA = 'persona',
     EMPRESA = 'empresa',
 }

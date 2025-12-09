@@ -158,7 +158,7 @@ class CrearAccesoToolFactory:
         Implementación real del tool.
         Contempla:
           - Validación de que, si enviar_autorizado es True, haya email y/o teléfono del autorizado.
-          - Envío de email + QR y WhatsApp al cliente asociado a la dirección (si tiene contacto).
+          - Envío de email + QR y WhatsApp a la cuenta asociada a la dirección (si tiene contacto).
           - Envío opcional de email + QR y WhatsApp al autorizado, si enviar_autorizado es True.
         """
         args = CrearAccesoArgs(**raw_kwargs)
@@ -264,28 +264,28 @@ class CrearAccesoToolFactory:
         )
 
         # ==========================
-        # Notificaciones al CLIENTE
+        # Notificaciones a la CUENTA asociada a la dirección
         # ==========================
         try:
-            cliente_email: Optional[str] = None
-            cliente_nombre: str = ""
-            cliente_telefono: Optional[str] = None
+            cuenta_email: Optional[str] = None
+            cuenta_nombre: str = ""
+            cuenta_telefono: Optional[str] = None
 
-            # acceso.direccion -> DireccionCliente; direccion.cliente -> Cliente
-            if getattr(acceso, "direccion", None) and getattr(acceso.direccion, "cliente", None):
-                cliente = acceso.direccion.cliente
-                cliente_email = getattr(cliente, "email", None)
-                cliente_telefono = getattr(cliente, "telefono", None)
-                cliente_nombre = (
-                    getattr(cliente, "nombre", None)
-                    or getattr(cliente, "razon_social", None)
+            # acceso.direccion -> Direccion; direccion.cuenta -> Cuenta
+            if getattr(acceso, "direccion", None) and getattr(acceso.direccion, "cuenta", None):
+                cuenta = acceso.direccion.cuenta
+                cuenta_email = getattr(cuenta, "email", None)
+                cuenta_telefono = getattr(cuenta, "telefono", None)
+                cuenta_nombre = (
+                    getattr(cuenta, "nombre", None)
+                    or getattr(cuenta, "razon_social", None)
                     or ""
                 )
 
-            # Email al cliente (si tiene)
-            if cliente_email:
-                html_cliente = f"""
-                <p>Hola {cliente_nombre or ''},</p>
+            # Email a la cuenta (si tiene)
+            if cuenta_email:
+                html_cuenta = f"""
+                <p>Hola {cuenta_nombre or ''},</p>
 
                 <p>Se ha creado una nueva gestión de acceso asociada a una de sus direcciones.</p>
 
@@ -312,9 +312,9 @@ class CrearAccesoToolFactory:
 
                 try:
                     send_email(
-                        email_to=cliente_email,
+                        email_to=cuenta_email,
                         subject=f"Nueva gestión de acceso en {edificio_label}",
-                        html_content=html_cliente,
+                        html_content=html_cuenta,
                         inline_images=[
                             {
                                 "cid": qr_cid,
@@ -328,14 +328,14 @@ class CrearAccesoToolFactory:
                     # No rompemos la creación por fallo externo
                     pass
 
-            # WhatsApp al cliente (si tiene teléfono)
-            if cliente_telefono:
+            # WhatsApp a la cuenta (si tiene teléfono)
+            if cuenta_telefono:
                 try:
-                    telefono_cliente_norm = _normalize_phone_or_none(cliente_telefono)
-                    if telefono_cliente_norm:
+                    telefono_cuenta_norm = _normalize_phone_or_none(cuenta_telefono)
+                    if telefono_cuenta_norm:
                         send_access_qr_whatsapp(
                             empresa=empresa,
-                            to=telefono_cliente_norm,
+                            to=telefono_cuenta_norm,
                             message=resumen,
                             image_bytes=qr_png,
                             template_params={
@@ -355,7 +355,7 @@ class CrearAccesoToolFactory:
                     pass
 
         except Exception:
-            # Nunca rompemos la creación del acceso por errores de notificación al cliente
+            # Nunca rompemos la creación del acceso por errores de notificación a la cuenta
             pass
 
         # =================================
@@ -453,7 +453,7 @@ class CrearAccesoToolFactory:
             "si no se pasan, se usará el primer edificio de la empresa.\n\n"
             "ANTES de llamar a esta herramienta debes ENTREVISTAR al usuario paso a paso, "
             "pidiendo de forma explícita todos los datos posibles del acceso, en este orden:\n"
-            "1) Dirección asociada (si hay varias, que elija una de la lista de direcciones del cliente).\n"
+            "1) Dirección asociada (si hay varias, que elija una de la lista de direcciones de la cuenta).\n"
             "2) Nombre completo de la persona autorizada.\n"
             "3) Número de documento de identidad (si lo tiene).\n"
             "4) Email de la persona autorizada (si quiere facilitarlo).\n"
@@ -465,7 +465,7 @@ class CrearAccesoToolFactory:
             "10) Margen de entrada (minutos) y margen de salida (minutos).\n"
             "11) Si desea que enviemos el QR directamente al autorizado por email/WhatsApp "
             "(campo enviar_autorizado: sí/no).\n\n"
-            "Cuando se cree el acceso, se notificará SIEMPRE al cliente asociado a la dirección (si existe) "
+            "Cuando se cree el acceso, se notificará SIEMPRE a la cuenta asociada a la dirección (si existe) "
             "por email (y WhatsApp si tiene teléfono) con el QR y el resumen del acceso. "
             "Al autorizado solo se le notificará si enviar_autorizado=True.\n\n"
             "Haz preguntas CONCRETAS, pidiendo una o dos cosas por mensaje como máximo, y si falta algo vuelve a preguntar. "

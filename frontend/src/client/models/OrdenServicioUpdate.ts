@@ -5,7 +5,7 @@
 import type { DetalleOrdenServicioCreate } from './DetalleOrdenServicioCreate';
 import type { EstadoOrden } from './EstadoOrden';
 export type OrdenServicioUpdate = {
-    cliente_id?: (string | null);
+    cuenta_id?: (string | null);
     direccion_id?: (string | null);
     observaciones?: (string | null);
     metodo_pago?: (string | null);

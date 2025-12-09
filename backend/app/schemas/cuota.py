@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, AliasChoices, ConfigDict
 
 from app.models.cuota import EstadoCuota, TipoPagoCuota
 
@@ -41,7 +41,7 @@ class CuotaBase(BaseModel):
     Campos comunes de una cuota de comunidad.
     """
     direccion_id: UUID
-    cliente_id: UUID
+    cuenta_id: UUID = Field(...)
 
     anio: int
     mes: int  # 1..12
@@ -69,7 +69,7 @@ class CuotaUpdate(BaseModel):
     - opcionalmente, reemplazar las líneas
     """
     direccion_id: Optional[UUID] = None
-    cliente_id: Optional[UUID] = None
+    cuenta_id: Optional[UUID] = None
 
     anio: Optional[int] = None
     mes: Optional[int] = None
@@ -84,6 +84,8 @@ class CuotaUpdate(BaseModel):
 
     # si se envía, el backend puede decidir si sustituye todas las líneas por estas
     lineas: Optional[List[CuotaLineaCreate]] = None
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class CuotaRead(CuotaBase):
@@ -109,5 +111,4 @@ class CuotaRead(CuotaBase):
 
     lineas: List[CuotaLineaRead] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

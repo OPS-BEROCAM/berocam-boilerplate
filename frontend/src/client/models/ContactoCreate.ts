@@ -10,7 +10,7 @@ export type ContactoCreate = {
     telefono?: (string | null);
     email?: (string | null);
     principal?: boolean;
-    cliente_id: string;
+    cuenta_id: string;
     user_id: string;
 };
 

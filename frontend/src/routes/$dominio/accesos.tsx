@@ -34,14 +34,14 @@ import { DominioLayoutRoute } from "./_layout"
 import {
   AccesosService,
   EdificiosService,
-  DireccionClienteService,
-  ClientesService,
+  DireccionService,
+  CuentasService,
   type AccesoCreate,
   type AccesoRead,
   type EdificioRead,
   EstadoAcceso,
-  type DireccionClienteRead,
-  type ClienteOut,
+  type DireccionRead,
+  type CuentaOut,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
 import { useTranslation } from "react-i18next"
@@ -55,7 +55,7 @@ export const DominioAccesosRoute = createRoute({
 // ===== Helpers =====
 
 // formato completo de dirección
-function formatDireccion(d?: DireccionClienteRead | null): string {
+function formatDireccion(d?: DireccionRead | null): string {
   if (!d) return "—"
   const calleNum = [
     d.calle,
@@ -85,11 +85,11 @@ const isValidEmail = (email: string): boolean => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
 }
 
-// nombre + apellido_1 del cliente
-const formatClienteNombre = (cliente?: ClienteOut | null): string => {
-  if (!cliente) return ""
-  const nombre = (cliente.nombre ?? "").trim()
-  const apellido1 = (cliente.apellido_1 ?? "").trim()
+// nombre + apellido_1 de la cuenta
+const formatCuentaNombre = (cuenta?: CuentaOut | null): string => {
+  if (!cuenta) return ""
+  const nombre = (cuenta.nombre ?? "").trim()
+  const apellido1 = (cuenta.apellido_1 ?? "").trim()
   const full = [nombre, apellido1].filter(Boolean).join(" ")
   return full || nombre || apellido1 || ""
 }
@@ -499,12 +499,12 @@ function AccesosPage() {
 
   const { data: direcciones, isLoading: loadingDirecciones } = useQuery({
     queryKey: ["direcciones"],
-    queryFn: () => DireccionClienteService.direccionClienteListarDirecciones(),
+    queryFn: () => DireccionService.direccionListarDirecciones(),
   })
 
-  const { data: clientes } = useQuery({
-    queryKey: ["clientes"],
-    queryFn: () => ClientesService.clientesListarClientes(),
+  const { data: cuentas } = useQuery({
+    queryKey: ["cuentas"],
+    queryFn: () => CuentasService.cuentasListarCuentas(),
   })
 
   const { data: accesos, isLoading, error, refetch, isFetching } = useQuery({
@@ -551,33 +551,33 @@ function AccesosPage() {
   )
 
   const direccionById = useMemo(() => {
-    const map = new Map<string, DireccionClienteRead>()
-    ;(direcciones ?? []).forEach((d: DireccionClienteRead) => {
+    const map = new Map<string, DireccionRead>()
+    ;(direcciones ?? []).forEach((d: DireccionRead) => {
       map.set(String(d.id), d)
     })
     return map
   }, [direcciones])
 
-  const clienteById = useMemo(() => {
-    const map = new Map<string, ClienteOut>()
-    ;(clientes ?? []).forEach((c: ClienteOut) => {
+  const cuentaById = useMemo(() => {
+    const map = new Map<string, CuentaOut>()
+    ;(cuentas ?? []).forEach((c: CuentaOut) => {
       map.set(String(c.id), c)
     })
     return map
-  }, [clientes])
+  }, [cuentas])
 
   const direccionesOptions: Opt[] = useMemo(() => {
-    return (direcciones ?? []).map((d: DireccionClienteRead) => {
+    return (direcciones ?? []).map((d: DireccionRead) => {
       const direccionLabel = formatDireccion(d)
-      const cliente = clienteById.get(String(d.cliente_id))
-      const clienteNombre = formatClienteNombre(cliente)
-      const clienteEmail = cliente?.email ?? ""
-      const clienteTelefono = (cliente as any)?.telefono ?? ""
+      const cuenta = cuentaById.get(String((d as any).cuenta_id))
+      const cuentaNombre = formatCuentaNombre(cuenta)
+      const cuentaEmail = cuenta?.email ?? ""
+      const cuentaTelefono = (cuenta as any)?.telefono ?? ""
       const searchableText = [
         direccionLabel,
-        clienteNombre,
-        clienteEmail,
-        clienteTelefono,
+        cuentaNombre,
+        cuentaEmail,
+        cuentaTelefono,
       ]
         .filter(Boolean)
         .join(" ")
@@ -588,7 +588,7 @@ function AccesosPage() {
         searchableText,
       }
     })
-  }, [direcciones, clienteById])
+  }, [direcciones, cuentaById])
 
   const direccionSeleccionada = useMemo(() => {
     if (!form.direccion_id) return null
@@ -597,9 +597,9 @@ function AccesosPage() {
 
   const propietarioSeleccionado = useMemo(() => {
     if (!direccionSeleccionada) return null
-    const cli = clienteById.get(String(direccionSeleccionada.cliente_id))
-    return cli ?? null
-  }, [direccionSeleccionada, clienteById])
+    const cta = cuentaById.get(String((direccionSeleccionada as any).cuenta_id))
+    return cta ?? null
+  }, [direccionSeleccionada, cuentaById])
 
   const filteredAccesos: AccesoRead[] = useMemo(() => {
     if (!accesos) return []
@@ -611,7 +611,7 @@ function AccesosPage() {
         ? direccionById.get(String(a.direccion_id))
         : undefined
       const propietario = direccion
-        ? clienteById.get(String(direccion.cliente_id))
+        ? cuentaById.get(String((direccion as any).cuenta_id))
         : undefined
 
       const texto = [
@@ -620,7 +620,7 @@ function AccesosPage() {
         a.telefono,
         a.numero_documento,
         a.matricula_vehiculo,
-        formatClienteNombre(propietario),
+        formatCuentaNombre(propietario),
         propietario?.email,
         (propietario as any)?.telefono,
       ]
@@ -630,7 +630,7 @@ function AccesosPage() {
 
       return texto.includes(q)
     })
-  }, [accesos, applied.q, direccionById, clienteById])
+  }, [accesos, applied.q, direccionById, cuentaById])
 
   const onChangeForm = (field: keyof AccesoCreate, value: any) => {
     setForm((f) => ({ ...f, [field]: value }))
@@ -851,7 +851,7 @@ function AccesosPage() {
                   ? direccionById.get(String(a.direccion_id))
                   : undefined
                 const propietario = direccion
-                  ? clienteById.get(String(direccion.cliente_id))
+                  ? cuentaById.get(String((direccion as any).cuenta_id))
                   : undefined
 
                 const canCancel = CANCELABLE_ESTADOS.has(estadoLower)
@@ -864,7 +864,7 @@ function AccesosPage() {
                       {propietario ? (
                         <Box>
                           <Text fontSize="sm" fontWeight="medium">
-                            {formatClienteNombre(propietario)}
+                            {formatCuentaNombre(propietario)}
                           </Text>
                           <Text fontSize="xs" color="gray.600">
                             {(propietario.email || "—") +
@@ -1070,7 +1070,7 @@ function AccesosPage() {
                       <Box mt={2} fontSize="sm" color="gray.600">
                         <Text>
                           <strong>{t("accesos.form.ownerLabel")} </strong>
-                          {formatClienteNombre(propietarioSeleccionado) || "—"}
+                          {formatCuentaNombre(propietarioSeleccionado) || "—"}
                         </Text>
                         <Text>
                           <strong>{t("accesos.form.ownerContactLabel")} </strong>
@@ -1337,11 +1337,11 @@ function AccesosPage() {
               {detalleAcceso ? (
                 (() => {
                   const direccionDetalle = (direcciones ?? []).find(
-                    (d: DireccionClienteRead) =>
+                    (d: DireccionRead) =>
                       String(d.id) === String(detalleAcceso.direccion_id)
                   )
                   const propietarioDetalle = direccionDetalle
-                    ? clienteById.get(String(direccionDetalle.cliente_id))
+                    ? cuentaById.get(String(direccionDetalle.cuenta_id))
                     : undefined
 
                   return (
@@ -1390,7 +1390,7 @@ function AccesosPage() {
                         {t("accesos.detail.fields.owner")}
                       </Text>
                       <Text>
-                        {formatClienteNombre(propietarioDetalle) || "—"}
+                        {formatCuentaNombre(propietarioDetalle) || "—"}
                       </Text>
 
                       <Text fontWeight="medium">

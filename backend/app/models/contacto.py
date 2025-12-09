@@ -1,25 +1,27 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Boolean, ForeignKey
+from sqlalchemy import String, Boolean, ForeignKey, Index
 from uuid import UUID, uuid4
 
 from app.models.base import Base
 
 if TYPE_CHECKING:
-    from .cliente import Cliente
+    from .cuenta import Cuenta
     from .user import User
 
 class Contacto(Base):
     __tablename__ = "contacto"
+    __table_args__ = (Index("ix_contacto_user_id", "user_id"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
-    # 🔗 Relación con Cliente
-    cliente_id: Mapped[UUID] = mapped_column(ForeignKey("cliente.id"), nullable=False)
-    cliente: Mapped["Cliente"] = relationship(back_populates="contactos")
-    cuenta_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("cuenta.id"), nullable=True)
-    cuenta = relationship("Cuenta")
+    # 🔗 Relación con Cuenta
+    cuenta_id: Mapped[UUID] = mapped_column("cuenta_id", ForeignKey("cuenta.id"), nullable=False)
+    cuenta: Mapped["Cuenta"] = relationship(
+        back_populates="contactos",
+        foreign_keys="Contacto.cuenta_id",
+    )
 
     # 👤 Relación con Usuario
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id"), nullable=False)

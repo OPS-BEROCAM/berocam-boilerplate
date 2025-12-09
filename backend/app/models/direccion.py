@@ -3,26 +3,32 @@ from typing import Optional, List, TYPE_CHECKING
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from uuid import UUID   # para evitar confusión
 
-from sqlalchemy import String, SmallInteger, ForeignKey, Text
+from sqlalchemy import String, SmallInteger, ForeignKey, Text, Index
 from uuid import uuid4
 from app.models import Base
 
 if TYPE_CHECKING:
-    from .cliente import Cliente
+    from .cuenta import Cuenta
     from .empresa import Empresa
     from .orden_servicio import OrdenServicio
     from .zona_geografica import ZonaGeografica
 
-class DireccionCliente(Base):
-    __tablename__ = "direccion_cliente"
+class Direccion(Base):
+    __tablename__ = "direccion"
+    __table_args__ = (
+        Index("ix_direccion_zona_asignada", "zona_asignada"),
+        Index("ix_direccion_empresa_id", "empresa_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
-    # Relación con Cliente
-    cliente_id: Mapped[UUID] = mapped_column(ForeignKey("cliente.id"), nullable=False)
-    cliente: Mapped["Cliente"] = relationship(back_populates="direcciones")
-    cuenta_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("cuenta.id"), nullable=True)
-    cuenta = relationship("Cuenta")
+    # Relación con Cuenta
+    cuenta_id: Mapped[UUID] = mapped_column("cuenta_id", ForeignKey("cuenta.id"), nullable=False)
+    cuenta: Mapped["Cuenta"] = relationship(
+        back_populates="direcciones",
+        foreign_keys="Direccion.cuenta_id",
+    )
+
 
     # Relación con Empresa
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)

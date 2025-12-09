@@ -55,19 +55,19 @@ export class OrdenServicioService {
         });
     }
     /**
-     * Listar Ordenes Por Cliente
-     * @param clienteId
+     * Listar Ordenes Por Cuenta
+     * @param cuentaId
      * @returns OrdenServicioRead Successful Response
      * @throws ApiError
      */
-    public static ordenServicioListarOrdenesPorCliente(
-        clienteId: string,
+    public static ordenServicioListarOrdenesPorCuenta(
+        cuentaId: string,
     ): CancelablePromise<Array<OrdenServicioRead>> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/ordenes-servicio/cliente/{cliente_id}',
+            url: '/ordenes-servicio/cuenta/{cuenta_id}',
             path: {
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
             },
             errors: {
                 404: `Not found`,

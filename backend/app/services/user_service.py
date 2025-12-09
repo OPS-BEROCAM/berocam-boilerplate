@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from app.models import User, UsuarioCanal, Cliente, Contacto, DireccionCliente
+from app.models import User, UsuarioCanal, Cuenta, Contacto, Direccion
 from typing import Optional
 
 # ----------------------------
@@ -26,13 +26,13 @@ NOMBRES_CAMPOS_USUARIO_CANAL = {
     "empresa_id": "ID de la empresa",
 }
 
-NOMBRES_CAMPOS_CLIENTE = {
-    "id": "ID del cliente",
+NOMBRES_CAMPOS_CUENTA = {
+    "id": "ID de la cuenta",
     "tipo_documento": "Tipo de documento",
     "numero_documento": "Número de documento",
     "nacionalidad": "Nacionalidad",
-    "tipo_cliente": "Tipo de cliente",
-    "nombre": "Nombre del cliente",
+    "tipo_cuenta": "Tipo de cuenta",
+    "nombre": "Nombre de la cuenta",
     "apellido_1": "Primer apellido",
     "apellido_2": "Segundo apellido",
     "sexo": "Sexo",
@@ -46,7 +46,7 @@ NOMBRES_CAMPOS_CLIENTE = {
 
 NOMBRES_CAMPOS_CONTACTO = {
     "id": "ID de contacto",
-    "cliente_id": "ID del cliente",
+    "cuenta_id": "ID de la cuenta",
     "user_id": "ID de usuario",
     "rol": "Rol",
     "telefono": "Teléfono",
@@ -56,7 +56,7 @@ NOMBRES_CAMPOS_CONTACTO = {
 
 NOMBRES_CAMPOS_DIRECCION = {
     "id": "ID de dirección",
-    "cliente_id": "ID del cliente",
+    "cuenta_id": "ID de la cuenta",
     "empresa_id": "ID de la empresa",
     "etiqueta": "Etiqueta",
     "descripcion": "Descripción",
@@ -85,11 +85,11 @@ def _detalle_modelo_amigable(obj) -> str:
         dicc = NOMBRES_CAMPOS_USER
     elif isinstance(obj, UsuarioCanal):
         dicc = NOMBRES_CAMPOS_USUARIO_CANAL
-    elif isinstance(obj, Cliente):
-        dicc = NOMBRES_CAMPOS_CLIENTE
+    elif isinstance(obj, Cuenta):
+        dicc = NOMBRES_CAMPOS_CUENTA
     elif isinstance(obj, Contacto):
         dicc = NOMBRES_CAMPOS_CONTACTO
-    elif isinstance(obj, DireccionCliente):
+    elif isinstance(obj, Direccion):
         dicc = NOMBRES_CAMPOS_DIRECCION
     else:
         dicc = {}
@@ -107,7 +107,7 @@ def _detalle_modelo_amigable(obj) -> str:
 def obtener_informe_usuario_completo(db: Session, user_id: str) -> str:
     """
     Devuelve un informe textual completo de un usuario (User),
-    con todos sus campos, canales, clientes y direcciones.
+    con todos sus campos, canales, cuentas y direcciones.
     """
     user: Optional[User] = db.query(User).filter(User.id == user_id).first()
     if not user:
@@ -133,26 +133,26 @@ def obtener_informe_usuario_completo(db: Session, user_id: str) -> str:
         informe.append("No hay canales registrados.")
 
     # --------------------------
-    # Sección Clientes y Contactos
+    # Sección Cuentas y Contactos
     # --------------------------
-    informe.append("\n--- Clientes asociados ---")
+    informe.append("\n--- Cuentas asociadas ---")
     if user.contactos:
         for idx, contacto in enumerate(user.contactos, start=1):
-            informe.append(f"\n[Cliente {idx}]")
+            informe.append(f"\n[Cuenta {idx}]")
             informe.append(">> Datos del contacto:")
             informe.append(_detalle_modelo_amigable(contacto))
 
-            cliente: Cliente = contacto.cliente
-            informe.append("\n>> Datos del cliente:")
-            informe.append(_detalle_modelo_amigable(cliente))
+            cuenta: Cuenta = contacto.cuenta
+            informe.append("\n>> Datos de la cuenta:")
+            informe.append(_detalle_modelo_amigable(cuenta))
 
-            if cliente.direcciones:
-                for j, direccion in enumerate(cliente.direcciones, start=1):
+            if cuenta.direcciones:
+                for j, direccion in enumerate(cuenta.direcciones, start=1):
                     informe.append(f"\n   [Dirección {j}]")
                     informe.append(_detalle_modelo_amigable(direccion))
             else:
-                informe.append("\n   No hay direcciones para este cliente.")
+                informe.append("\n   No hay direcciones para esta cuenta.")
     else:
-        informe.append("No hay clientes asociados.")
+        informe.append("No hay cuentas asociadas.")
 
     return "\n".join(informe)

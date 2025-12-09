@@ -22,7 +22,7 @@ class CrearAccesoArgs(BaseModel):
     )
     direccion_id: Optional[str] = Field(
         default=None,
-        description="UUID de la dirección del cliente (si aplica)."
+        description="UUID de la dirección de la cuenta (si aplica)."
     )
     nombre_completo: str = Field(
         description="Nombre completo de la persona autorizada."

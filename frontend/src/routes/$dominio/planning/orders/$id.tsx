@@ -116,11 +116,11 @@ function Panel({
 }
 
 /** Partes para "Cuenta de facturación" (tipo en negrita)
- * Formato: tipo_cliente/nombre + (Persona -> apellido_1 apellido_2) | (Empresa -> numero_documento)
+ * Formato: tipo_cuenta/nombre + (Persona -> apellido_1 apellido_2) | (Empresa -> numero_documento)
  */
 const cuentaFacturacionParts = (c?: any) => {
   if (!c) return { tipo: "", nombre: "—", extra: "" }
-  const tipo = String(c?.tipo_cliente ?? "").trim()
+  const tipo = String(c?.tipo_cuenta ?? "").trim()
   const nombre = (String(c?.nombre ?? "").trim() || "-")
   const ap1 = String(c?.apellido_1 ?? "").trim()
   const ap2 = String(c?.apellido_2 ?? "").trim()
@@ -690,7 +690,7 @@ function OrderDetailPage() {
     )
   }
 
-  const cf = cuentaFacturacionParts((orden as any)?.cliente)
+  const cf = cuentaFacturacionParts((orden as any)?.cuenta)
 
   const estadoOrdenKey = orden.estado
     ? `planningOrdersId.status.${orden.estado}`

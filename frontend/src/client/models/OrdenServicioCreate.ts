@@ -4,14 +4,14 @@
 /* eslint-disable */
 import type { DetalleOrdenServicioCreate } from './DetalleOrdenServicioCreate';
 export type OrdenServicioCreate = {
-    cliente_id: string;
+    cuenta_id: string;
     direccion_id: string;
     /**
      * Indicaciones del usuario para el servicio. Puede ser una cadena vacía si el usuario no añadió nada.
      */
     observaciones?: (string | null);
     /**
-     * Método de pago elegido por el cliente (ej. efectivo, tarjeta, transferencia, bizum, etc.).
+     * Método de pago elegido por la cuenta (ej. efectivo, tarjeta, transferencia, bizum, etc.).
      */
     metodo_pago?: (string | null);
     /**
@@ -28,4 +28,3 @@ export type OrdenServicioCreate = {
     zona_id: string;
     detalles: Array<DetalleOrdenServicioCreate>;
 };
-

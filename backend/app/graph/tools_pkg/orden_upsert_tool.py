@@ -20,22 +20,22 @@ from zoneinfo import ZoneInfo
 
 # CRUD / Schemas (create)
 from sqlalchemy.exc import IntegrityError
-from app.schemas.cliente import ClienteConContactoCreate
-from app.schemas.direccion_cliente import DireccionClienteCreate
+from app.schemas.cuenta import CuentaConContactoCreate
+from app.schemas.direccion import DireccionCreate
 from app.schemas.detalle_orden_servicio import DetalleOrdenServicioCreate
 from app.schemas.orden_servicio import OrdenServicioCreate
 from app.schemas.contacto import ContactoCreate
 from app.schemas.servicio_asignado import ServicioAsignadoCreate, EstadoValidacion
 from app.crud.contacto import crud_contacto
-from app.crud.cliente import crud_cliente
-from app.crud.direccion_cliente import crud_direccion_cliente
+from app.crud.cuenta import crud_cuenta
+from app.crud.direccion import crud_direccion
 from app.crud.orden_servicio import crud_orden_servicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
 from app.models.zona_geografica import ZonaGeografica
 from app.models.servicio import Servicio
-from app.models.cliente import Cliente
-from app.models.direccion_cliente import DireccionCliente
+from app.models.cuenta import Cuenta
+from app.models.direccion import Direccion
 from app.models.empresa import Empresa
 from app.services.qr_utils import build_access_qr_value, build_reader_url
 from app.services.meta_service import send_meta_message
@@ -60,13 +60,13 @@ def _jsonable(o):
 # --------------------------------------
 
 
-# ===== args_schema permisivo para aceptar str o dict en cliente/dirección =====
+# ===== args_schema permisivo para aceptar str o dict en cuenta/dirección =====
 class CreateOrdenArgsLoose(BaseModel):
     """Args ‘loose’ para facilitar al LLM.
     IMPORTANTE (para el LLM):
       - Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM/HH:MM:SS).
       - NO pongas fecha/hora dentro de `servicios`.
-      - `cliente` y `direccion` DEBEN incluir `id` (UUID) cuando estén disponibles.
+      - `cuenta` y `direccion` DEBEN incluir `id` (UUID) cuando estén disponibles.
       - Debe haber ≥1 servicio con `servicio_id` y `cantidad`.
     """
     # Aceptar claves extra sin fallar (StructuredTool puede pasar extras)
@@ -74,14 +74,26 @@ class CreateOrdenArgsLoose(BaseModel):
     # Usamos este esquema más estricto solo para describir el catálogo (no para validar la tool)
     __catalog_schema__ = CreateOrdenArgs
     
-    cliente: Optional[Union[str, Dict[str, Any]]] = None
-    direccion: Optional[Union[str, Dict[str, Any]]] = None
+    cuenta: Union[str, Dict[str, Any]] = Field(
+        ...,
+        description="Cuenta de facturación seleccionada (incluye `id`).",
+    )
+    direccion: Union[str, Dict[str, Any]] = Field(
+        ...,
+        description="Dirección seleccionada (incluye `id`).",
+    )
     # aceptar también str además de dict
-    orden: Optional[Union[Dict[str, Any], str]] = None
+    orden: Union[Dict[str, Any], str] = Field(
+        ...,
+        description="Bloque orden (fecha/hora/observaciones).",
+    )
     # aceptar lista de dicts/strings, un dict suelto o un string suelto
-    servicios: Optional[
-        Union[List[Union[Dict[str, Any], str]], Dict[str, Any], str]
-    ] = None
+    servicios: Union[
+        List[Union[Dict[str, Any], str]], Dict[str, Any], str
+    ] = Field(
+        ...,
+        description="Servicios (≥1) con id/nombre y cantidad/precio.",
+    )
     #confirmado: bool = Field(False,  description="Obligatorio incluirlo siempre en el payload.") 
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
  
@@ -95,11 +107,11 @@ class CreateOrdenArgsLoose(BaseModel):
             return v
         data = dict(v)
 
-        # === ALIAS top-level comunes (client_id/address_id/service_id/area_m2/price/payment_condition) ===
-        client_id = data.pop("client_id", None) or data.get("cliente_id")
+        # === ALIAS top-level comunes (account_id/address_id/service_id/area_m2/price/payment_condition) ===
+        account_id = data.pop("account_id", None) or data.pop("cuenta_id", None)
         address_id = data.pop("address_id", None) or data.get("direccion_id")
-        if client_id and not data.get("cliente"):
-            data["cliente"] = {"id": str(client_id)}
+        if account_id and not data.get("cuenta"):
+            data["cuenta"] = {"id": str(account_id)}
         if address_id and not data.get("direccion"):
             data["direccion"] = {"id": str(address_id)}
 
@@ -201,11 +213,36 @@ class CreateOrdenArgsLoose(BaseModel):
         if servs_norm:
             data["servicios"] = servs_norm
 
+        # Validaciones mínimas: obligar a tener cuenta/dirección/orden/servicios con id
+        if not data.get("cuenta"):
+            raise ValueError("Falta cuenta con id.")
+        if isinstance(data.get("cuenta"), dict) and not data["cuenta"].get("id"):
+            raise ValueError("Falta cuenta.id en la entrada.")
+
+        if not data.get("direccion"):
+            raise ValueError("Falta dirección con id.")
+        if isinstance(data.get("direccion"), dict) and not data["direccion"].get("id"):
+            raise ValueError("Falta direccion.id en la entrada.")
+
+        if not data.get("orden"):
+            raise ValueError("Falta bloque orden con fecha/hora/observaciones.")
+
+        if not data.get("servicios"):
+            raise ValueError("Debes indicar al menos un servicio.")
+
+        # Validar que cada servicio traiga descripcion y total
+        for s in data.get("servicios") or []:
+            if isinstance(s, dict):
+                if not s.get("descripcion"):
+                    raise ValueError("Cada servicio debe incluir descripcion.")
+                if s.get("total") in (None, ""):
+                    raise ValueError("Cada servicio debe incluir total.")
+
         return data
 
 class SendAccessReaderArgs(BaseModel):
     """
-    Argumentos para enviar al cliente el enlace al lector de QR de acceso.
+    Argumentos para enviar a la cuenta el enlace al lector de QR de acceso.
     Debes pasar la orden ya creada (orden_id).
     """
     orden_id: UUID = Field(..., description="ID de la orden de servicio ya creada.")
@@ -407,21 +444,18 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
         data["direccion"] = {"id": data["direccion_id"]}
         data.pop("direccion_id", None)
 
-    # cliente: permitir client_id / cliente_id, uuid o nombre
-    if "client_id" in data and data.get("client_id") and not data.get("cliente"):
-        data["cliente"] = {"id": data["client_id"]}
-        data.pop("client_id", None)
-    if "cliente_id" in data and data.get("cliente_id") and not data.get("cliente"):
-        data["cliente"] = {"id": data["cliente_id"]}
-        data.pop("cliente_id", None)
+    # cuenta: permitir cuenta_id uuid o nombre
+    if "cuenta_id" in data and data.get("cuenta_id") and not data.get("cuenta"):
+        data["cuenta"] = {"id": data["cuenta_id"]}
+        data.pop("cuenta_id", None)
 
-    c = data.get("cliente")
+    c = data.get("cuenta")
     if isinstance(c, str) and c.strip():
         if _is_uuid_like(c):
-            data["cliente"] = {"id": c.strip()}
+            data["cuenta"] = {"id": c.strip()}
         else:
             # Si llega un texto, lo dejamos como objeto mínimo para preview; no generamos draft
-            data["cliente"] = {"nombre": c.strip()}
+            data["cuenta"] = {"nombre": c.strip()}
 
     # direccion: permitir uuid directo o heurística por texto
     d = data.get("direccion")
@@ -969,7 +1003,7 @@ class _CreateOrdenTools_Original:
                 ),
                 
             })
-        if f.CLIENT_SELECTED not in flags:
+        if f.ACCOUNT_SELECTED not in flags:
             return _jsonable({
                 "status": "error",
                 "message": (
@@ -1062,66 +1096,65 @@ class _CreateOrdenTools_Original:
         has_services = bool(kw.get("servicios"))
         is_confirmed = True 
 
-        if not is_confirmed:
-            db = self.ctx["db"]
-            empresa_id = self.ctx["empresa_id"]
-            ctx_email, ctx_tel = _ctx_email_phone(self.ctx)
+        db = self.ctx["db"]
+        empresa_id = self.ctx["empresa_id"]
+        ctx_email, ctx_tel = _ctx_email_phone(self.ctx)
 
-            c_in = (kw.get("cliente") or {}) or {}
-            if not has_services:
-                rows = (
-                    db.query(Servicio.nombre)
-                    .filter(Servicio.empresa_id == empresa_id, Servicio.activo == True)
-                    .order_by(Servicio.nombre.asc())
-                    .limit(20)
-                    .all()
-                )
-                service_options = [r[0] for r in rows]
-            else:
-                service_options = []
-
-            refs = self.ctx.get("refs", {}) or {}
-            d_orden_any = (refs.get("draft_orden") or {})
-            raw_orden = (kw.get("orden") or {})
-            _fecha_in = raw_orden.get("fecha") or d_orden_any.get("fecha")
-            _hora_in = (
-                raw_orden.get("hora_inicio")
-                or raw_orden.get("hora")
-                or d_orden_any.get("hora_inicio")
-                or d_orden_any.get("hora")
+        c_in = (kw.get("cuenta") or {}) or {}
+        if not has_services:
+            rows = (
+                db.query(Servicio.nombre)
+                .filter(Servicio.empresa_id == empresa_id, Servicio.activo == True)
+                .order_by(Servicio.nombre.asc())
+                .limit(20)
+                .all()
             )
-            fecha_prog = _coerce_date(_fecha_in)
-            hora_prog = _coerce_time(_hora_in)
-            missing_fields = []
-            if not fecha_prog:
-                missing_fields.append("orden.fecha")
-            if not hora_prog:
-                missing_fields.append("orden.hora_inicio")
-            if not has_services:
-                missing_fields.append("orden.servicios")
-            if missing_fields:
-                return _jsonable({
-                    "status": "need_more_data",
-                    "missing": missing_fields,
-                    "message": "Faltan: "
-                    + " y ".join(
-                        [
-                            "la fecha y la hora de inicio"
-                            if f in {"orden.fecha", "orden.hora_inicio"}
-                            else "al menos un servicio (id o nombre) y su precio/cantidad"
-                            for f in missing_fields
-                        ]
-                    )
-                    + ".",
-                    "options": service_options if "orden.servicios" in missing_fields else [],
-                })
+            service_options = [r[0] for r in rows]
+        else:
+            service_options = []
+
+        refs = self.ctx.get("refs", {}) or {}
+        d_orden_any = (refs.get("draft_orden") or {})
+        raw_orden = (kw.get("orden") or {})
+        _fecha_in = raw_orden.get("fecha") or d_orden_any.get("fecha")
+        _hora_in = (
+            raw_orden.get("hora_inicio")
+            or raw_orden.get("hora")
+            or d_orden_any.get("hora_inicio")
+            or d_orden_any.get("hora")
+        )
+        fecha_prog = _coerce_date(_fecha_in)
+        hora_prog = _coerce_time(_hora_in)
+        missing_fields = []
+        if not fecha_prog:
+            missing_fields.append("orden.fecha")
+        if not hora_prog:
+            missing_fields.append("orden.hora_inicio")
+        if not has_services:
+            missing_fields.append("orden.servicios")
+        if missing_fields:
+            return _jsonable({
+                "status": "need_more_data",
+                "missing": missing_fields,
+                "message": "Faltan: "
+                + " y ".join(
+                    [
+                        "la fecha y la hora de inicio"
+                        if f in {"orden.fecha", "orden.hora_inicio"}
+                        else "al menos un servicio (id o nombre) y su precio/cantidad"
+                        for f in missing_fields
+                    ]
+                )
+                + ".",
+                "options": service_options if "orden.servicios" in missing_fields else [],
+            })
 
             servicios_preview = [dict(s) for s in (kw.get("servicios") or [])]
             return _jsonable({
                 "status": "require_confirmation",
                 "message": "¿Confirmas crear la orden con los datos indicados?",
                 "preview": {
-                    "cliente": c_in,
+                    "cuenta": c_in,
                     "direccion": kw.get("direccion") or {},
                     "orden": {
                         "fecha": str(fecha_prog),
@@ -1185,26 +1218,26 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         if not user_id:
             return {"status": "error", "message": "Falta user_id en el contexto."}
 
-        c_in = _as_dict(kw.get("cliente") or {})
+        c_in = _as_dict(kw.get("cuenta") or {})
         d_in = _as_dict(kw.get("direccion") or {})
-        provided_cliente_id = c_in.get("id")  
+        provided_cuenta_id = c_in.get("id")  
         provided_direccion_id = d_in.get("id") 
 
         mm = []
-        if not provided_cliente_id:
-            mm.append("cliente.id")
+        if not provided_cuenta_id:
+            mm.append("cuenta.id")
         if not provided_direccion_id:
             mm.append("direccion.id")
         if mm:
-            return {"status": "need_more_data", "missing": mm, "message": "Faltan identificadores de cliente y/o dirección."}
+            return {"status": "need_more_data", "missing": mm, "message": "Faltan identificadores de cuenta y/o dirección."}
 
-        cliente = db.get(Cliente, _to_uuid(provided_cliente_id))
-        #if not cliente or cliente.empresa_id != empresa_id:
-        #   return {"status": "error", "message": "El cliente indicado no existe o no pertenece a la empresa."}
+        cuenta = db.get(Cuenta, _to_uuid(provided_cuenta_id))
+        if not cuenta or cuenta.empresa_id != empresa_id:
+            return {"status": "error", "message": "La cuenta indicada no existe o no pertenece a la empresa."}
 
-        direccion = db.get(DireccionCliente, _to_uuid(provided_direccion_id))
-        #f not direccion or direccion.empresa_id != empresa_id or direccion.cliente_id != cliente.id:
-        #   return {"status": "error", "message": "La dirección indicada no existe o no pertenece al cliente."}
+        direccion = db.get(Direccion, _to_uuid(provided_direccion_id))
+        if not direccion or direccion.empresa_id != empresa_id or direccion.cuenta_id != cuenta.id:
+            return {"status": "error", "message": "La dirección indicada no existe o no pertenece a la cuenta."}
 
         zona_raw = (
             ord_in.get("zona")
@@ -1248,7 +1281,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         hora_inicio_orden = now.time().replace(second=0, microsecond=0)
 
         ord_payload = OrdenServicioCreate(
-            cliente_id=cliente.id,
+            cuenta_id=cuenta.id,
             direccion_id=direccion.id,
             fecha=fecha_orden,
             hora_inicio=hora_inicio_orden,
@@ -1341,12 +1374,12 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 pass
 
         echo = {
-            "cliente": {
-                "id": str(getattr(cliente, "id", "")),
-                "nombre": c_in.get("nombre") or getattr(cliente, "nombre", None),
-                "apellido_1": c_in.get("apellido_1") or getattr(cliente, "apellido_1", None),
-                "apellido_2": c_in.get("apellido_2") or getattr(cliente, "apellido_2", None),
-                "email": c_in.get("email") or getattr(cliente, "email", None),
+            "cuenta": {
+                "id": str(getattr(cuenta, "id", "")),
+                "nombre": c_in.get("nombre") or getattr(cuenta, "nombre", None),
+                "apellido_1": c_in.get("apellido_1") or getattr(cuenta, "apellido_1", None),
+                "apellido_2": c_in.get("apellido_2") or getattr(cuenta, "apellido_2", None),
+                "email": c_in.get("email") or getattr(cuenta, "email", None),
                 "user_id": str(user_id or ""),
             },
             "direccion": {
@@ -1396,7 +1429,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         except Exception:
             logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
 
-        # === enviar enlace del lector de QR al cliente ===
+        # === enviar enlace del lector de QR a la cuenta ===
         access_send_result = None
         try:
             access_impl = _SendAccessReaderImpl(self.ctx)
@@ -1414,7 +1447,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
 
         return _jsonable({
             "status": "ok",
-            "cliente_id": str(cliente.id),
+            "cuenta_id": str(cuenta.id),
             "contacto_id": "",
             "direccion_id": str(direccion.id),
             "orden_id": str(orden.id),
@@ -1425,7 +1458,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
 
 class _SendAccessReaderImpl:
     """
-    Implementación de la tool que envía al cliente el enlace del lector de QR
+    Implementación de la tool que envía a la cuenta el enlace del lector de QR
     usando el mismo canal de contratación (si es posible).
     """
 
@@ -1460,7 +1493,7 @@ class _SendAccessReaderImpl:
                 "message": "La orden no tiene asignación de servicio programada.",
             }
 
-        # 3) Valor del QR y URL del lector para el cliente
+        # 3) Valor del QR y URL del lector para la cuenta
         try:
             qr_value = build_access_qr_value(empresa, orden)
         except Exception as e:
@@ -1483,7 +1516,7 @@ class _SendAccessReaderImpl:
         if not email and not telefono:
             return {
                 "status": "error",
-                "message": "No tengo email ni teléfono del cliente para enviar el enlace.",
+                "message": "No tengo email ni teléfono de la cuenta para enviar el enlace.",
             }
 
         sent_via = None
@@ -1539,7 +1572,7 @@ class _SendAccessReaderImpl:
                 self.log.exception("Error enviando lector de acceso: %s", e)
             return {
                 "status": "error",
-                "message": "Error al enviar el enlace del lector de QR al cliente.",
+                "message": "Error al enviar el enlace del lector de QR a la cuenta.",
             }
 
         if not sent_via:
@@ -1564,7 +1597,7 @@ class OrdenUpsertTool:
     Tool unificada para Órdenes:
       - Modo borrador: valida/normaliza SOLO la orden (fecha/hora/servicios) y devuelve draft_orden + set_flags.
       - Modo confirmado (confirmado=True o heurística): ejecuta la creación y asignación.
-    NOTA: Cliente y Dirección se gestionan con sus tools específicas (no se generan drafts aquí).
+    NOTA: Cuenta y Dirección se gestionan con sus tools específicas (no se generan drafts aquí).
     """
 
     def __init__(self, ctx: Dict[str, Any]):
@@ -1583,7 +1616,7 @@ class OrdenUpsertTool:
           - (None, strict_args) si todo está ok y se puede persistir.
         """
         raw = {
-            "cliente": kw.get("cliente") or {},
+            "cuenta": kw.get("cuenta") or {},
             "direccion": kw.get("direccion") or {},
             "orden": kw.get("orden") or {},
             "servicios": kw.get("servicios") or [],
@@ -1642,7 +1675,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
 
     common_metadata = {
-        "allow": [[f.CLIENT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT]],
+        "allow": [[f.ACCOUNT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT]],
             
         "forbid": [],
         "policies": [],
@@ -1675,7 +1708,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "2) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
         "NUNCA pongas fecha/hora dentro de `servicios`. Si tienes un datetime ISO, "
         "SEPÁRALO en fecha + hora_inicio.\n"
-        "3) Identidades: `cliente` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; "
+        "3) Identidades: `cuenta` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; "
         "si no los tienes, pide seleccionarlos.\n"
         "4) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
         "`precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando proceda.\n"
@@ -1683,7 +1716,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "NO afirmes éxito hasta recibir `status=ok`.\n"
         "6) Cuando la orden se crea correctamente, la tool devuelve también `order_number` con el código legible "
         "(ej. NNN--000001). Debes leerlo al usuario explícitamente."
-        "7) Cuando la orden se crea, la herramienta envía AUTOMÁTICAMENTE al cliente el "
+        "7) Cuando la orden se crea, la herramienta envía AUTOMÁTICAMENTE a la cuenta el "
         "enlace al lector de QR de acceso por el mismo canal de contratación disponible "
         "(WhatsApp o email). No intentes usar ninguna otra herramienta para esto."
     )
@@ -1693,7 +1726,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         name="crear_orden_tool",
         description=edu_description,
         func=impl.run,
-        args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cliente/dirección
+        args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cuenta/dirección
         metadata={**common_metadata,  "intent_object": "crear:orden"}
     )
         

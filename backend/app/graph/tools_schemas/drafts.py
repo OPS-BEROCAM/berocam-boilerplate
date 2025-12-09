@@ -5,18 +5,18 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from datetime import date, time, datetime
 
     
-class ClienteDraft(BaseModel):
+class CuentaDraft(BaseModel):
 
      # Discriminador: obliga a que esta tool se use para 'billing_account'
     entity: Literal["billing_account"] = Field(
         description="Discriminador obligatorio. Debe ser 'billing_account'."
     )
     nombre: str = Field(..., description="Nombre  en la cuenta de facturación (obligatorio). ")
-    apellido_1: Optional[str] = Field(default=None, description="Primer apellido del cliente en la cuenta de facturación.")
-    apellido_2: Optional[str] = Field(default=None, description="Segundo apellido del cliente en la cuenta de facturación.")
+    apellido_1: Optional[str] = Field(default=None, description="Primer apellido asociado a la cuenta de facturación.")
+    apellido_2: Optional[str] = Field(default=None, description="Segundo apellido asociado a la cuenta de facturación.")
     email: Optional[str] = Field(default=None, description="Correo electrónico de contacto de la cuenta de facturación (formato libre, valida tu lógica).")
     telefono: Optional[str] = Field(default=None, description="Teléfono de contacto de la cuenta de facturación (puede incluir prefijo internacional).")
-    tipo: Optional[str] = Field(default="persona", description="Tipo de cliente: 'persona' o 'empresa'. Por defecto 'persona'.")
+    tipo: Optional[str] = Field(default="persona", description="Tipo de cuenta: 'persona' o 'empresa'. Por defecto 'persona'.")
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
     @field_validator("nombre", mode="before")

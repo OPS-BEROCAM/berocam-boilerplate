@@ -2,19 +2,19 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { DireccionClienteCreate } from '../models/DireccionClienteCreate';
-import type { DireccionClienteRead } from '../models/DireccionClienteRead';
-import type { DireccionClienteUpdate } from '../models/DireccionClienteUpdate';
+import type { DireccionCreate } from '../models/DireccionCreate';
+import type { DireccionRead } from '../models/DireccionRead';
+import type { DireccionUpdate } from '../models/DireccionUpdate';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
-export class DireccionClienteService {
+export class DireccionService {
     /**
      * Listar Direcciones
-     * @returns DireccionClienteRead Successful Response
+     * @returns DireccionRead Successful Response
      * @throws ApiError
      */
-    public static direccionClienteListarDirecciones(): CancelablePromise<Array<DireccionClienteRead>> {
+    public static direccionListarDirecciones(): CancelablePromise<Array<DireccionRead>> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/direcciones/',
@@ -27,12 +27,12 @@ export class DireccionClienteService {
     /**
      * Crear Direccion
      * @param requestBody
-     * @returns DireccionClienteRead Successful Response
+     * @returns DireccionRead Successful Response
      * @throws ApiError
      */
-    public static direccionClienteCrearDireccion(
-        requestBody: DireccionClienteCreate,
-    ): CancelablePromise<DireccionClienteRead> {
+    public static direccionCrearDireccion(
+        requestBody: DireccionCreate,
+    ): CancelablePromise<DireccionRead> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/direcciones/',
@@ -47,12 +47,12 @@ export class DireccionClienteService {
     /**
      * Obtener Direccion
      * @param id
-     * @returns DireccionClienteRead Successful Response
+     * @returns DireccionRead Successful Response
      * @throws ApiError
      */
-    public static direccionClienteObtenerDireccion(
+    public static direccionObtenerDireccion(
         id: string,
-    ): CancelablePromise<DireccionClienteRead> {
+    ): CancelablePromise<DireccionRead> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/direcciones/{id}',
@@ -69,13 +69,13 @@ export class DireccionClienteService {
      * Actualizar Direccion
      * @param id
      * @param requestBody
-     * @returns DireccionClienteRead Successful Response
+     * @returns DireccionRead Successful Response
      * @throws ApiError
      */
-    public static direccionClienteActualizarDireccion(
+    public static direccionActualizarDireccion(
         id: string,
-        requestBody: DireccionClienteUpdate,
-    ): CancelablePromise<DireccionClienteRead> {
+        requestBody: DireccionUpdate,
+    ): CancelablePromise<DireccionRead> {
         return __request(OpenAPI, {
             method: 'PUT',
             url: '/direcciones/{id}',
@@ -93,12 +93,12 @@ export class DireccionClienteService {
     /**
      * Eliminar Direccion
      * @param id
-     * @returns DireccionClienteRead Successful Response
+     * @returns DireccionRead Successful Response
      * @throws ApiError
      */
-    public static direccionClienteEliminarDireccion(
+    public static direccionEliminarDireccion(
         id: string,
-    ): CancelablePromise<DireccionClienteRead> {
+    ): CancelablePromise<DireccionRead> {
         return __request(OpenAPI, {
             method: 'DELETE',
             url: '/direcciones/{id}',
@@ -112,19 +112,19 @@ export class DireccionClienteService {
         });
     }
     /**
-     * Listar Direcciones Por Cliente
-     * @param clienteId
-     * @returns DireccionClienteRead Successful Response
+     * Listar Direcciones Por Cuenta
+     * @param cuentaId
+     * @returns DireccionRead Successful Response
      * @throws ApiError
      */
-    public static direccionClienteListarDireccionesPorCliente(
-        clienteId: string,
-    ): CancelablePromise<Array<DireccionClienteRead>> {
+    public static direccionListarDireccionesPorCuenta(
+        cuentaId: string,
+    ): CancelablePromise<Array<DireccionRead>> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/direcciones/cliente/{cliente_id}',
+            url: '/direcciones/cuenta/{cuenta_id}',
             path: {
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
             },
             errors: {
                 404: `Not found`,

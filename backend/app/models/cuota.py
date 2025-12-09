@@ -53,25 +53,22 @@ class CuotaComunidad(Base):
     # a qué dirección / propiedad aplica
     direccion_id = Column(
         PG_UUID(as_uuid=True),
-        ForeignKey("direccion_cliente.id"),  # ⬅ coincide con __tablename__ = "direccion_cliente"
+        ForeignKey("direccion.id"),  # ⬅ coincide con __tablename__ = "direccion"
         nullable=False,
         index=True,
     )
 
-    # propietario de esa dirección en el momento de la cuota
-    cliente_id = Column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("cliente.id"),  # ⬅ coincide con __tablename__ = "cliente"
-        nullable=False,
-        index=True,
-    )
     cuenta_id = Column(
         PG_UUID(as_uuid=True),
         ForeignKey("cuenta.id"),
-        nullable=True,
+        nullable=False,
         index=True,
     )
-    cuenta = relationship("Cuenta", back_populates="cuotas_cuenta")
+    cuenta = relationship(
+        "Cuenta",
+        back_populates="cuotas_cuenta",
+        foreign_keys="CuotaComunidad.cuenta_id",
+    )
 
     # periodo de la cuota: año + mes
     anio = Column(Integer, nullable=False)
@@ -101,8 +98,7 @@ class CuotaComunidad(Base):
     notas = Column(Text, nullable=True)
 
     # relaciones
-    direccion = relationship("DireccionCliente", back_populates="cuotas")
-    cliente = relationship("Cliente", back_populates="cuotas")
+    direccion = relationship("Direccion", back_populates="cuotas")
     lineas = relationship(
         "CuotaComunidadLinea",
         back_populates="cuota",

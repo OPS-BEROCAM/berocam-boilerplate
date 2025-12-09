@@ -7,17 +7,17 @@ if TYPE_CHECKING:
     from app.schemas.contacto import ContactoCreate  # Importar ContactoCreate solo si es necesario
  
 # 🧩 Enum igual que en el modelo
-class TipoCliente(str, Enum):
+class TipoCuenta(str, Enum):
     persona = "persona"
     empresa = "empresa"
 
 
 # 🧱 Base común (sin empresa_id aquí)
-class ClienteBase(BaseModel):
+class CuentaBase(BaseModel):
     tipo_documento: Optional[str] = None
     numero_documento: Optional[str] = None
     nacionalidad: Optional[str] = None
-    tipo_cliente: Optional[TipoCliente] = None
+    tipo_cuenta: Optional[TipoCuenta] = None
 
     nombre: Optional[str] = None
     apellido_1: Optional[str] = None
@@ -33,12 +33,12 @@ class ClienteBase(BaseModel):
     is_principal: Optional[bool] = False
 
 
-class ClienteUpdate(BaseModel):
+class CuentaUpdate(BaseModel):
     id: UUID
     tipo_documento: Optional[str] = None
     numero_documento: Optional[str] = None
     nacionalidad: Optional[str] = None
-    tipo_cliente: Optional[TipoCliente] = None
+    tipo_cuenta: Optional[TipoCuenta] = None
 
     nombre: Optional[str] = None
     apellido_1: Optional[str] = None
@@ -56,12 +56,12 @@ class ClienteUpdate(BaseModel):
     
 
 # 📥 Para creación (POST)
-class ClienteCreate(ClienteBase):
+class CuentaCreate(CuentaBase):
     pass  # no incluimos empresa_id, se inyecta desde la ruta
 
 
 # 📤 Para respuesta
-class ClienteOut(ClienteBase):
+class CuentaOut(CuentaBase):
     id: UUID
     fecha_alta: date
     empresa_id: UUID
@@ -69,5 +69,5 @@ class ClienteOut(ClienteBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ClienteConContactoCreate(ClienteBase):
+class CuentaConContactoCreate(CuentaBase):
     user_id: Optional[UUID] = None

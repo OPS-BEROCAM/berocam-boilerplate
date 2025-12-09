@@ -44,7 +44,7 @@ def _pick(d: Dict[str, Any], keys: List[str]) -> Dict[str, Any]:
     return {k: d.get(k) for k in keys if k in d}
 
 # ---- ESPEC: define qué vistas del estado (refs) se exponen al LLM ----
-# Puedes ampliar con otros dominios (agenda_ctx, cliente_ctx, etc.)
+# Puedes ampliar con otros dominios (agenda_ctx, account_ctx, etc.)
 LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
     "address": {
         "path": ["refs", "address_ctx"],           # de dónde leer en state
@@ -59,11 +59,11 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
          },
 
     },
-    "client":  {
-        "path": ["refs", "client_ctx"],           # de dónde leer en state
+    "account":  {
+        "path": ["refs", "account_ctx"],          # de dónde leer en state
         "keys": [            
-            "client_list",
-            "client_list_raw",
+            "account_list",
+            "account_list_raw",
         ],
         "caps": {                                   # límites por campo (opcional)
           },
@@ -92,7 +92,7 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
     "selected": {
         "path": ["refs", "selected_ctx"],
         "keys": {
-            "selected_order_id", "selected_client_id","selected_address_id"   # lista de órdenes no vencidas (cada una con sus asignaciones futuras)
+            "selected_order_id", "selected_account_id","selected_address_id"   # lista de órdenes no vencidas (cada una con sus asignaciones futuras)
         },
         "caps": { },
     },

@@ -16,7 +16,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from app.schemas.cliente import TipoCliente  # Enum: persona | empresa
+from app.schemas.cuenta import TipoCuenta  # Enum: persona | empresa
 
 EmailStrAdapter = TypeAdapter(EmailStr)
 
@@ -39,22 +39,22 @@ def _to_bool(v: Any) -> bool:
 
 
 # ---------- Listar ----------
-class ListClientesArgs(BaseModel):
-    """Lista las cuentas de facturación (clientes) del usuario actual."""
+class ListCuentasArgs(BaseModel):
+    """Lista las cuentas de facturación del usuario actual."""
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
     refs: Optional[dict[str, Any]] = None
 
 
 # ---------- Seleccionar ----------
-class SelectClienteArgs(BaseModel):
+class SelectCuentaArgs(BaseModel):
     """
     Selecciona una cuenta de facturación del usuario.
 
     Reglas:
-      - Usa refs.client_ctx.client_list_raw para localizar la cuenta.
+      - Usa refs.account_ctx.account_list_raw para localizar la cuenta.
       - La cuenta solo puede ser seleccionada si cumple las mismas reglas
         de datos obligatorios que exigimos para la cuenta principal:
-          * tipo_cliente persona/empresa
+          * tipo_cuenta persona/empresa
           * nombre (+ apellido_1 si persona)
           * email válido
           * teléfono
@@ -63,7 +63,7 @@ class SelectClienteArgs(BaseModel):
     """
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
-    cliente_id: UUID = Field(..., description="ID de cliente a seleccionar.")
+    cuenta_id: UUID = Field(..., description="ID de cuenta a seleccionar.")
     refs: Optional[dict[str, Any]] = None
 
     @model_validator(mode="before")
@@ -94,51 +94,51 @@ class SelectClienteArgs(BaseModel):
             )
 
         refs = data.get("refs") or {}
-        client_ctx = refs.get("client_ctx") if isinstance(refs, dict) else None
-        ctx_list = client_ctx.get("client_list_raw") if isinstance(client_ctx, dict) else None
-        cliente_id = data.get("cliente_id")
-        if not cliente_id:
-            # el propio pydantic ya marcará cliente_id como requerido,
+        account_ctx = refs.get("account_ctx") if isinstance(refs, dict) else None
+        ctx_list = account_ctx.get("account_list_raw") if isinstance(account_ctx, dict) else None
+        cuenta_id = data.get("cuenta_id")
+        if not cuenta_id:
+            # el propio pydantic ya marcará cuenta_id como requerido,
             # no añadimos nada más aquí
             return data
 
-        cliente_en_ctx = None
+        cuenta_en_ctx = None
         if isinstance(ctx_list, list):
-            cliente_en_ctx = next(
-                (c for c in ctx_list if str(c.get("id")) == str(cliente_id)),
+            cuenta_en_ctx = next(
+                (c for c in ctx_list if str(c.get("id")) == str(cuenta_id)),
                 None,
             )
 
-        if not cliente_en_ctx:
-            add_err("cliente_id", "La cuenta seleccionada no existe en el contexto disponible")
+        if not cuenta_en_ctx:
+            add_err("cuenta_id", "La cuenta seleccionada no existe en el contexto disponible")
         else:
             # Aplicamos las mismas reglas que para una cuenta principal válida,
-            # pero SOLO leyendo el snapshot que viene en client_list_raw.
-            tipo_cliente_raw = cliente_en_ctx.get("tipo_cliente")
-            tipo_cliente = (
-                tipo_cliente_raw.value if isinstance(tipo_cliente_raw, TipoCliente) else tipo_cliente_raw
+            # pero SOLO leyendo el snapshot que viene en account_list_raw.
+            tipo_cuenta_raw = cuenta_en_ctx.get("tipo_cuenta")
+            tipo_cuenta = (
+                tipo_cuenta_raw.value if isinstance(tipo_cuenta_raw, TipoCuenta) else tipo_cuenta_raw
             )
-            tipo_cliente = (tipo_cliente or "").strip().lower() if isinstance(tipo_cliente, str) else ""
+            tipo_cuenta = (tipo_cuenta or "").strip().lower() if isinstance(tipo_cuenta, str) else ""
 
-            nombre = (cliente_en_ctx.get("nombre") or "").strip()
-            apellido_1 = (cliente_en_ctx.get("apellido_1") or "").strip()
-            telefono = (cliente_en_ctx.get("telefono") or "").strip()
-            email = (cliente_en_ctx.get("email") or "").strip()
-            factura_oficial = _to_bool(cliente_en_ctx.get("factura_oficial"))
-            tipo_documento = (cliente_en_ctx.get("tipo_documento") or "").strip()
-            numero_documento = (cliente_en_ctx.get("numero_documento") or "").strip()
+            nombre = (cuenta_en_ctx.get("nombre") or "").strip()
+            apellido_1 = (cuenta_en_ctx.get("apellido_1") or "").strip()
+            telefono = (cuenta_en_ctx.get("telefono") or "").strip()
+            email = (cuenta_en_ctx.get("email") or "").strip()
+            factura_oficial = _to_bool(cuenta_en_ctx.get("factura_oficial"))
+            tipo_documento = (cuenta_en_ctx.get("tipo_documento") or "").strip()
+            numero_documento = (cuenta_en_ctx.get("numero_documento") or "").strip()
 
-            # Tipo cliente
-            if tipo_cliente not in ("persona", "empresa"):
-                add_err("tipo_cliente", "El tipo de cliente debe ser 'persona' o 'empresa' para poder seleccionarse")
+            # Tipo de cuenta
+            if tipo_cuenta not in ("persona", "empresa"):
+                add_err("tipo_cuenta", "El tipo de cuenta debe ser 'persona' o 'empresa' para poder seleccionarse")
 
             # Reglas por tipo
-            if tipo_cliente == "persona":
+            if tipo_cuenta == "persona":
                 if not nombre:
                     add_err("nombre", "El nombre es obligatorio para personas")
                 if not apellido_1:
                     add_err("apellido_1", "El primer apellido es obligatorio para personas")
-            elif tipo_cliente == "empresa":
+            elif tipo_cuenta == "empresa":
                 if not nombre:
                     add_err("nombre", "El nombre es obligatorio para empresas")
 
@@ -176,18 +176,18 @@ class SelectClienteArgs(BaseModel):
 
 
 # ---------- Crear ----------
-class CreateClienteArgs(BaseModel):
+class CreateCuentaArgs(BaseModel):
     """
     Crea una cuenta de facturación para el usuario actual.
     Reglas:
-      - tipo_cliente=persona  => nombre y apellido_1 obligatorios (no vacíos)
-      - tipo_cliente=empresa  => nombre obligatorio (no vacío)
+      - tipo_cuenta=persona  => nombre y apellido_1 obligatorios (no vacíos)
+      - tipo_cuenta=empresa  => nombre obligatorio (no vacío)
       - email obligatorio (formato válido)
       - factura_oficial=True  => numero_documento (NIF) obligatorio; teléfono recomendado (no obligatorio)
     """
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
-    tipo_cliente: TipoCliente = Field(..., description="persona | empresa. obligatorio")
+    tipo_cuenta: TipoCuenta = Field(..., description="persona | empresa. obligatorio")
     nombre: Optional[str] = Field(None, max_length=120, description="Nombre o razón social.")
     apellido_1: Optional[str] = Field(None, max_length=128, description="Primer apellido (obligatorio si persona).")
     apellido_2: Optional[str] = Field(None, max_length=128, description="Segundo apellido (opcional, solo en persona).")
@@ -239,12 +239,12 @@ class CreateClienteArgs(BaseModel):
 
     @model_validator(mode="after")
     def _rules(self):
-        if self.tipo_cliente == TipoCliente.persona:
+        if self.tipo_cuenta == TipoCuenta.persona:
             if _blank_to_none(self.nombre) is None:
                 raise ValueError("Para persona, 'nombre' es obligatorio.")
             if _blank_to_none(self.apellido_1) is None:
                 raise ValueError("Para persona, 'apellido_1' es obligatorio.")
-        elif self.tipo_cliente == TipoCliente.empresa:
+        elif self.tipo_cuenta == TipoCuenta.empresa:
             if _blank_to_none(self.nombre) is None:
                 raise ValueError("Para empresa, 'nombre' es obligatorio.")
 
@@ -262,18 +262,18 @@ class CreateClienteArgs(BaseModel):
 
 
 # ---------- Update ----------
-class UpdateClienteInput(BaseModel):
+class UpdateCuentaInput(BaseModel):
     """
     Entrada para actualizar una cuenta de facturación.
 
     La validación se hace combinando:
       - los datos del payload
-      - con los datos existentes del cliente en `refs.client_ctx.client_list_raw`
+      - con los datos existentes de la cuenta en `refs.account_ctx.account_list_raw`
 
     Reglas:
-      - Para clientes NO principales: solo se valida tipo_cliente si viene mal.
-      - Para el cliente PRINCIPAL: se consideran "obligatorios" (payload + BD):
-          * tipo_cliente (persona/empresa)
+      - Para cuentas NO principales: solo se valida tipo_cuenta si viene mal.
+      - Para la cuenta PRINCIPAL: se consideran "obligatorios" (payload + BD):
+          * tipo_cuenta (persona/empresa)
           * nombre (+ apellido_1 si persona)
           * email válido
           * teléfono
@@ -284,10 +284,10 @@ class UpdateClienteInput(BaseModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     # --- Identificador ---
-    cliente_id: UUID = Field(..., description="ID del cliente a actualizar.")
+    cuenta_id: UUID = Field(..., description="ID de la cuenta a actualizar.")
 
     # --- Valores finales (opcionales, se fusionan con lo de BD) ---
-    tipo_cliente: Optional[str] = Field(None, description="Tipo de cliente: persona | empresa")
+    tipo_cuenta: Optional[str] = Field(None, description="Tipo de cuenta: persona | empresa")
     nombre: Optional[str] = Field(None, max_length=120, description="Nombre o razón social")
     apellido_1: Optional[str] = Field(None, max_length=128, description="Primer apellido")
     apellido_2: Optional[str] = Field(None, max_length=128, description="Segundo apellido")
@@ -359,20 +359,20 @@ class UpdateClienteInput(BaseModel):
             )
 
         refs = data.get("refs") or {}
-        client_ctx = refs.get("client_ctx") if isinstance(refs, dict) else None
-        ctx_list = client_ctx.get("client_list_raw") if isinstance(client_ctx, dict) else None
+        account_ctx = refs.get("account_ctx") if isinstance(refs, dict) else None
+        ctx_list = account_ctx.get("account_list_raw") if isinstance(account_ctx, dict) else None
 
         # 1) Completar desde contexto (snapshot de BD)
-        cliente_id = data.get("cliente_id")
-        cliente_en_ctx = None
-        if isinstance(ctx_list, list) and cliente_id is not None:
-            cliente_en_ctx = next(
-                (c for c in ctx_list if str(c.get("id")) == str(cliente_id)),
+        cuenta_id = data.get("cuenta_id")
+        cuenta_en_ctx = None
+        if isinstance(ctx_list, list) and cuenta_id is not None:
+            cuenta_en_ctx = next(
+                (c for c in ctx_list if str(c.get("id")) == str(cuenta_id)),
                 None,
             )
-            if cliente_en_ctx:
+            if cuenta_en_ctx:
                 for campo in (
-                    "tipo_cliente",
+                    "tipo_cuenta",
                     "nombre",
                     "apellido_1",
                     "apellido_2",
@@ -386,27 +386,27 @@ class UpdateClienteInput(BaseModel):
                     "fecha_nacimiento",
                     "is_principal",
                 ):
-                    if data.get(campo) is None and cliente_en_ctx.get(campo) is not None:
-                        data[campo] = cliente_en_ctx.get(campo)
+                    if data.get(campo) is None and cuenta_en_ctx.get(campo) is not None:
+                        data[campo] = cuenta_en_ctx.get(campo)
 
         # 2) Calcular is_principal desde contexto
         is_principal = False
-        if cliente_en_ctx and isinstance(cliente_en_ctx, dict):
-            is_principal = bool(cliente_en_ctx.get("is_principal", False))
+        if cuenta_en_ctx and isinstance(cuenta_en_ctx, dict):
+            is_principal = bool(cuenta_en_ctx.get("is_principal", False))
         data["is_principal"] = is_principal
 
         # 3) Validaciones de negocio
-        tipo_cliente_raw = data.get("tipo_cliente")
-        tipo_cliente = (tipo_cliente_raw or "").strip().lower() if isinstance(tipo_cliente_raw, str) else ""
+        tipo_cuenta_raw = data.get("tipo_cuenta")
+        tipo_cuenta = (tipo_cuenta_raw or "").strip().lower() if isinstance(tipo_cuenta_raw, str) else ""
 
-        # Validación ligera común (tipo_cliente mal formado)
-        if tipo_cliente not in ("", "persona", "empresa"):
-            add_err("tipo_cliente", "El tipo de cliente debe ser 'persona' o 'empresa'")
+        # Validación ligera común (tipo_cuenta mal formado)
+        if tipo_cuenta not in ("", "persona", "empresa"):
+            add_err("tipo_cuenta", "El tipo de cuenta debe ser 'persona' o 'empresa'")
 
-        # Validación fuerte SOLO para el cliente principal
+        # Validación fuerte SOLO para la cuenta principal
         if is_principal:
-            if not tipo_cliente:
-                add_err("tipo_cliente", "El tipo de cliente es obligatorio para la cuenta principal")
+            if not tipo_cuenta:
+                add_err("tipo_cuenta", "El tipo de cuenta es obligatorio para la cuenta principal")
 
             nombre = (data.get("nombre") or "").strip()
             apellido_1 = (data.get("apellido_1") or "").strip()
@@ -416,12 +416,12 @@ class UpdateClienteInput(BaseModel):
             numero_documento = (data.get("numero_documento") or "").strip()
             factura_oficial = _to_bool(data.get("factura_oficial"))
 
-            if tipo_cliente == "persona":
+            if tipo_cuenta == "persona":
                 if not nombre:
                     add_err("nombre", "El nombre es obligatorio para personas (principal)")
                 if not apellido_1:
                     add_err("apellido_1", "El primer apellido es obligatorio para personas (principal)")
-            elif tipo_cliente == "empresa":
+            elif tipo_cuenta == "empresa":
                 if not nombre:
                     add_err("nombre", "El nombre es obligatorio para empresas (principal)")
 
@@ -445,7 +445,7 @@ class UpdateClienteInput(BaseModel):
                 if numero_documento and not tipo_documento:
                     add_err("tipo_documento", "Indica 'tipo_documento' si informas numero_documento (principal)")
 
-            if tipo_cliente == "persona":
+            if tipo_cuenta == "persona":
                 fn = data.get("fecha_nacimiento")
                 if isinstance(fn, date) and fn > date.today():
                     add_err("fecha_nacimiento", "La fecha de nacimiento no puede ser futura")

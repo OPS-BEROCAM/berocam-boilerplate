@@ -2,11 +2,13 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-export type DireccionClienteRead = {
+export type DireccionRead = {
     etiqueta?: (string | null);
     descripcion?: (string | null);
     calle?: (string | null);
     numero_calle: (number | null);
+    unidad?: (string | null);
+    nombre_edificio?: (string | null);
     referencia?: (string | null);
     sector?: (string | null);
     poblacion?: (string | null);
@@ -14,7 +16,7 @@ export type DireccionClienteRead = {
     codigo_postal?: (string | null);
     zona_asignada?: (string | null);
     id: string;
-    cliente_id: string;
+    cuenta_id: string;
     empresa_id: string;
 };
 

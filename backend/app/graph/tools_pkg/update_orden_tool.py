@@ -14,8 +14,8 @@ from app.graph.flags import VALID_FLAGS as f
 
 # modelos / crud ya usados en create
 from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
-from app.models.cliente import Cliente
-from app.models.direccion_cliente import DireccionCliente
+from app.models.cuenta import Cuenta
+from app.models.direccion import Direccion
 from app.models.servicio_asignado import ServicioAsignado as ServicioAsignadoModel
 from app.models.detalle_orden_servicio import DetalleOrdenServicio as DetalleOrdenModel
 from app.models.servicio import Servicio
@@ -146,7 +146,7 @@ def _normalize_estado(s: Optional[str]) -> Optional[str]:
 class UpdateOrdenArgsLoose(BaseModel):
     """
     Actualiza:
-      - OrdenServicio: cliente_id, direccion_id, zona_id, observaciones
+      - OrdenServicio: cuenta_id, direccion_id, zona_id, observaciones
       - ServicioAsignado (si existe): fecha, hora_inicio, zona_id, estado_confirmacion
       - Detalle (único) de la orden: servicio_id/cantidad/precio_unitario
     """
@@ -156,7 +156,7 @@ class UpdateOrdenArgsLoose(BaseModel):
     )
 
     # Cambios simples (OrdenServicio)
-    cliente: Optional[str] = Field(None, description="Id del cliente (si se reasigna)")
+    cuenta: Optional[str] = Field(None, description="Id de la cuenta (si se reasigna)")
     direccion: Optional[str] = Field(None, description="Id de la dirección (si se reasigna)")
     notas: Optional[str] = Field(None, description="Notas/observaciones de la orden")
 
@@ -234,7 +234,7 @@ class UpdateOrdenToolImpl:
         Devuelve:
           - (error_payload, None) si hay errores → status=need_more_data.
           - (None, strict_args) si todo está ok.
-          - (None, None) si solo se están cambiando cliente/direccion/estado
+          - (None, None) si solo se están cambiando cuenta/direccion/estado
             y no aplicamos validación estricta.
         """
         # ¿Hay cambios "estructurados" que afecten a agenda/servicios/zona/observaciones?
@@ -243,7 +243,7 @@ class UpdateOrdenToolImpl:
             for field in ("servicios", "fecha", "hora", "zona", "notas", "observaciones")
         )
         if not has_structured_change:
-            # p.ej. solo cambia cliente/direccion/estado → dejamos pasar sin schema estricto
+            # p.ej. solo cambia cuenta/direccion/estado → dejamos pasar sin schema estricto
             return None, None
 
         raw = {
@@ -394,7 +394,7 @@ class UpdateOrdenToolImpl:
     def run(
         self,
         orden_id: Optional[str] = None,
-        cliente: Optional[str] = None,
+        cuenta: Optional[str] = None,
         direccion: Optional[str] = None,
         estado: Optional[str] = None,
         notas: Optional[str] = None,
@@ -415,7 +415,7 @@ class UpdateOrdenToolImpl:
         # Empaquetamos todo en un dict para validación
         kw = {
             "orden_id": orden_id,
-            "cliente": cliente,
+            "cuenta": cuenta,
             "direccion": direccion,
             "estado": estado,
             "notas": notas,
@@ -506,21 +506,21 @@ class UpdateOrdenToolImpl:
         updated_fields: List[str] = []
 
         # ---- Cambios en OrdenServicio
-        if cliente is not None:
-            cid = _to_uuid(cliente)
+        if cuenta is not None:
+            cid = _to_uuid(cuenta)
             if not cid:
-                return {"status": "need_more_data", "message": "cliente inválido", "missing": ["cliente.id"]}
-            cli = self.db.get(Cliente, cid)
+                return {"status": "need_more_data", "message": "cuenta inválida", "missing": ["cuenta.id"]}
+            cli = self.db.get(Cuenta, cid)
             if not cli or cli.empresa_id != self.empresa_id:
-                return {"status": "error", "message": "El cliente no existe o no pertenece a la empresa."}
-            orden.cliente_id = cid
-            updated_fields.append("cliente_id")
+                return {"status": "error", "message": "La cuenta no existe o no pertenece a la empresa."}
+            orden.cuenta_id = cid
+            updated_fields.append("cuenta_id")
 
         if direccion is not None:
             did = _to_uuid(direccion)
             if not did:
                 return {"status": "need_more_data", "message": "direccion inválida", "missing": ["direccion.id"]}
-            dc = self.db.get(DireccionCliente, did)
+            dc = self.db.get(Direccion, did)
             if not dc or dc.empresa_id != self.empresa_id:
                 return {"status": "error", "message": "La dirección no existe o no pertenece a la empresa."}
             orden.direccion_id = did
@@ -703,7 +703,7 @@ class UpdateOrdenToolImpl:
         out["updated_fields"] = updated_fields
         out["orden_ctx"] = {
             "orden_id": str(orden.id),
-            "cliente_id": str(getattr(orden, "cliente_id", "")),
+            "cuenta_id": str(getattr(orden, "cuenta_id", "")),
             "direccion_id": str(getattr(orden, "direccion_id", "")),
             "zona_id": str(getattr(orden, "zona_id", "") or ""),
             "observaciones": getattr(orden, "observaciones", None),
@@ -747,7 +747,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "\n"
         "CAMPOS QUE PUEDES MODIFICAR:\n"
         "1) Datos básicos de la orden (OrdenServicio):\n"
-        "   - `cliente`: UUID del nuevo cliente (si se reasigna).\n"
+        "   - `cuenta`: UUID de la nueva cuenta (si se reasigna).\n"
         "   - `direccion`: UUID de la nueva dirección (si se reasigna).\n"
         "   - `notas`: observaciones/nota interna de la orden.\n"
         "   - `zona`: id de zona o nombre exacto de la zona.\n"
@@ -770,7 +770,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "\n"
         "REGLAS IMPORTANTES:\n"
         "A) Siempre debes pasar `orden_id`. Si falta, la tool devolverá `status=need_more_data` con `missing=['orden_id']`.\n"
-        "B) Si solo quieres cambiar cliente, dirección o estado, puedes enviar únicamente esos campos; la tool NO exigirá\n"
+        "B) Si solo quieres cambiar cuenta, dirección o estado, puedes enviar únicamente esos campos; la tool NO exigirá\n"
         "   fecha/servicios/zona.\n"
         "C) Si quieres reprogramar (fecha/hora), cambiar la zona o modificar servicios mediante la lista `servicios`, entonces\n"
         "   la tool validará internamente los datos con un esquema estricto. Si algo es inválido o falta, devolverá\n"
@@ -800,7 +800,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {
             "status": "ok|already_current|need_more_data|error",
-            "updated_fields": "list de campos modificados (cliente_id, direccion_id, asignacion.fecha, etc.)",
+            "updated_fields": "list de campos modificados (cuenta_id, direccion_id, asignacion.fecha, etc.)",
             "orden_ctx": "resumen de la orden y asignación tras aplicar los cambios",
         },
         "intent_object": "actualizar:orden",

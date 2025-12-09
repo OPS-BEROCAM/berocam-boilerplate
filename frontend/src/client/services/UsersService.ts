@@ -2,7 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { ClienteOut } from '../models/ClienteOut';
+import type { CuentaOut } from '../models/CuentaOut';
 import type { Message } from '../models/Message';
 import type { UpdatePassword } from '../models/UpdatePassword';
 import type { UserCreate } from '../models/UserCreate';
@@ -236,17 +236,17 @@ export class UsersService {
         });
     }
     /**
-     * Get Clientes Por Usuario
+     * Get Cuentas Por Usuario
      * @param userId
-     * @returns ClienteOut Successful Response
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static usersGetClientesPorUsuario(
+    public static usersGetCuentasPorUsuario(
         userId: string,
-    ): CancelablePromise<Array<ClienteOut>> {
+    ): CancelablePromise<Array<CuentaOut>> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/users/{user_id}/clientes',
+            url: '/users/{user_id}/cuentas',
             path: {
                 'user_id': userId,
             },

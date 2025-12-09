@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from uuid import UUID  # para evitar confusión
 
-from sqlalchemy import Float, Integer, ForeignKey,String
+from sqlalchemy import Float, Integer, ForeignKey,String, Index
 from uuid import uuid4
 from app.models.base import Base
 
@@ -15,6 +15,12 @@ if TYPE_CHECKING:
 
 class DetalleOrdenServicio(Base):
     __tablename__ = "detalle_orden_servicio"
+    __table_args__ = (
+        Index("ix_detalle_orden_servicio_empresa_id", "empresa_id"),
+        Index("ix_detalle_orden_servicio_orden_id", "orden_id"),
+        Index("ix_detalle_orden_servicio_servicio_id", "servicio_id"),
+        Index("ix_detalle_orden_servicio_opcion_servicio_id", "opcion_servicio_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 

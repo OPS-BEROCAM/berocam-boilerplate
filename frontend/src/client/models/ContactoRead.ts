@@ -12,7 +12,7 @@ export type ContactoRead = {
     email?: (string | null);
     principal?: boolean;
     id: string;
-    cliente_id: string;
+    cuenta_id: string;
     user_id: string;
 };
 

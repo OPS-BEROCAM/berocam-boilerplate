@@ -5,7 +5,7 @@ import uuid
 from uuid import UUID
 import enum
 
-from sqlalchemy import String, Enum, ForeignKey, UniqueConstraint, DateTime
+from sqlalchemy import String, Enum, ForeignKey, UniqueConstraint, DateTime, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime
 
@@ -40,6 +40,7 @@ class UsuarioCanal(Base):
 
     __table_args__ = (
         UniqueConstraint("canal", "canal_id", "empresa_id", name="uq_user_canal_id"),
+        Index("ix_usuario_canal_user_id", "user_id"),
     )
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)
     empresa: Mapped["Empresa"] = relationship()

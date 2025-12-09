@@ -75,39 +75,39 @@ def _resolve_target_user_id(db: Session, orden) -> Optional[str]:
     """
     user_id destinatario (prioridad):
       0) orden.user_id / usuario_id / created_by_user_id / created_by / owner_user_id
-      1) orden.cliente.user_id
+      1) orden.cuenta.user_id
       2) UsuarioCanal por canal de origen (whatsapp → teléfono; web/email → email)
       3) Como último intento, probar el otro canal por si hay mapeo previo.
     """
     # 0) user_id directamente en la orden
     direct_uid = _first_attr(orden, [
         "user_id", "usuario_id", "created_by_user_id", "created_by", "owner_user_id",
-        "cliente_user_id",
+        "cuenta_user_id",
     ])
     if direct_uid:
         return str(direct_uid)
 
-    # 1) user_id en el cliente asociado
+    # 1) user_id en la cuenta asociada
     try:
-        cliente = getattr(orden, "cliente", None)
-        if cliente and getattr(cliente, "user_id", None):
-            return str(cliente.user_id)
+        cuenta = getattr(orden, "cuenta", None)
+        if cuenta and getattr(cuenta, "user_id", None):
+            return str(cuenta.user_id)
     except Exception:
-        cliente = None  # continuamos con fallbacks
+        cuenta = None  # continuamos con fallbacks
 
     empresa_id = getattr(orden, "empresa_id", None)
     if not empresa_id:
         return None
 
-    # Datos de contacto posibles (en orden o cliente)
+    # Datos de contacto posibles (en orden o cuenta)
     email = (
         _first_attr(orden, ["email_contacto", "email"])
-        or (getattr(cliente, "email", None) if cliente else None)
+        or (getattr(cuenta, "email", None) if cuenta else None)
     )
     telefono = (
         _first_attr(orden, ["telefono_contacto", "telefono", "movil"])
-        or (getattr(cliente, "telefono", None) if cliente else None)
-        or (getattr(cliente, "movil", None) if cliente else None)
+        or (getattr(cuenta, "telefono", None) if cuenta else None)
+        or (getattr(cuenta, "movil", None) if cuenta else None)
     )
 
     # 2) Buscar por el canal de origen preferido
@@ -196,7 +196,7 @@ def _detect_origin_channel(orden) -> str:
 
 def schedule_pre_confirmation_on_create(db: Session, orden, order_number) -> Optional[str]:
     """
-    Programa un ScheduledEvent para solicitar confirmación al cliente en la mayor de:
+    Programa un ScheduledEvent para solicitar confirmación a la cuenta en la mayor de:
       - ahora (momento de creación de la orden), y
       - (servicio_asignado.fecha + hora_inicio) - 24 horas.
     Canal preferido: 'whatsapp' si origen fue WhatsApp; 'email' si fue web/correo.

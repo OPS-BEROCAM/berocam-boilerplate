@@ -153,7 +153,7 @@ def crear_acceso(
         f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n\n"
     )
 
-    # link público al QR para WhatsApp (autorizado y/o cliente); se genera lazy
+    # link público al QR para WhatsApp (autorizado y/o cuenta asociada); se genera lazy
     qr_public_link: Optional[str] = None
 
     def ensure_qr_public_link() -> Optional[str]:
@@ -188,27 +188,27 @@ def crear_acceso(
 
         return qr_public_link
 
-    # enviar email (y whatsapp) al cliente asociado a la dirección (si tiene email/teléfono)
+    # enviar email (y whatsapp) a la cuenta asociada a la dirección (si tiene email/teléfono)
     try:
-        cliente_email: Optional[str] = None
-        cliente_nombre: str = ""
-        cliente_telefono: Optional[str] = None
+        cuenta_email: Optional[str] = None
+        cuenta_nombre: str = ""
+        cuenta_telefono: Optional[str] = None
 
-        # acceso.direccion -> DireccionCliente; direccion.cliente -> Cliente
-        if acceso.direccion and acceso.direccion.cliente:
-            cliente = acceso.direccion.cliente
-            cliente_email = getattr(cliente, "email", None)
-            cliente_telefono = getattr(cliente, "telefono", None)
-            cliente_nombre = (
-                getattr(cliente, "nombre", None)
-                or getattr(cliente, "razon_social", None)
+        # acceso.direccion -> Direccion; direccion.cuenta -> Cuenta
+        if acceso.direccion and acceso.direccion.cuenta:
+            cuenta = acceso.direccion.cuenta
+            cuenta_email = getattr(cuenta, "email", None)
+            cuenta_telefono = getattr(cuenta, "telefono", None)
+            cuenta_nombre = (
+                getattr(cuenta, "nombre", None)
+                or getattr(cuenta, "razon_social", None)
                 or ""
             )
 
-        # EMAIL AL CLIENTE
-        if cliente_email:
-            html_cliente = f"""
-            <p>Hola {cliente_nombre or ''},</p>
+        # EMAIL A LA CUENTA
+        if cuenta_email:
+            html_cuenta = f"""
+            <p>Hola {cuenta_nombre or ''},</p>
 
             <p>Se ha creado una nueva gestión de acceso asociada a una de sus direcciones.</p>
 
@@ -234,9 +234,9 @@ def crear_acceso(
             """
 
             send_email(
-                email_to=cliente_email,
+                email_to=cuenta_email,
                 subject=f"Nueva gestión de acceso en {edificio_label}",
-                html_content=html_cliente,
+                html_content=html_cuenta,
                 inline_images=[
                     {
                         "cid": qr_cid,
@@ -247,27 +247,27 @@ def crear_acceso(
                 ],
             )
 
-        # WHATSAPP AL CLIENTE (si tiene teléfono)
-        if cliente_telefono:
+        # WHATSAPP A LA CUENTA (si tiene teléfono)
+        if cuenta_telefono:
             try:
-                # si el teléfono del cliente no está normalizado, intentamos normalizarlo
+                # si el teléfono de la cuenta no está normalizado, intentamos normalizarlo
                 try:
-                    cliente_telefono_envio = normalize_phone_for_storage(
-                        cliente_telefono, default_region="DO"
+                    cuenta_telefono_envio = normalize_phone_for_storage(
+                        cuenta_telefono, default_region="DO"
                     )
                 except PhoneNumberError:
                     logger.warning(
-                        "[ACCESOS] Teléfono de cliente inválido para WhatsApp: %r",
-                        cliente_telefono,
+                        "[ACCESOS] Teléfono de cuenta inválido para WhatsApp: %r",
+                        cuenta_telefono,
                     )
-                    cliente_telefono_envio = None
+                    cuenta_telefono_envio = None
 
-                if cliente_telefono_envio:
+                if cuenta_telefono_envio:
                     qr_link = ensure_qr_public_link()
                     if qr_link:
                         send_access_qr_whatsapp(
                             empresa=empresa,
-                            to=cliente_telefono_envio,
+                            to=cuenta_telefono_envio,
                             message=resumen,
                             image_link=qr_link,
                             template_params={
@@ -283,13 +283,13 @@ def crear_acceso(
                             },
                         )
             except Exception as e:
-                # no rompemos el flujo si falla el whatsapp al cliente
-                logger.error("[ACCESOS] Error enviando WhatsApp al cliente: %s", e)
+                # no rompemos el flujo si falla el whatsapp a la cuenta
+                logger.error("[ACCESOS] Error enviando WhatsApp a la cuenta: %s", e)
 
     except Exception as e:
-        # No romper la creación del acceso si el email/whatsapp al cliente falla
+        # No romper la creación del acceso si el email/whatsapp a la cuenta falla
         logger.warning(
-            "[ACCESOS] Error en notificación al cliente de la dirección: %r",
+            "[ACCESOS] Error en notificación a la cuenta de la dirección: %r",
             e,
         )
 

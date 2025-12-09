@@ -80,7 +80,7 @@ def _local_download(blob_name: str) -> Tuple[bytes, str]:
 
 def _azure_client() -> BlobServiceClient:
     """
-    Construye el cliente de Azure Blob con credenciales por clave de cuenta.
+    Construye la instancia de Azure Blob con credenciales por clave de cuenta.
     Si prefieres Managed Identity, aquí es donde lo cambiarías.
     """
     logging.getLogger("azure.storage").setLevel(logging.WARNING)
@@ -189,5 +189,4 @@ def delete_blob(blob_name: str) -> None:
     if _is_local():
         return _local_delete(blob_name)
     return _azure_delete(blob_name)
-
 

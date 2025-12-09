@@ -15,8 +15,8 @@ class VALID_FLAGS (StrEnum):
     ADDR_NOT_SELECTED = "without_address_selected"
     ADDR_HAS_ANY = "with_address"
     ADDR_NOT_ANY = "without_address"
-    CLIENT_SELECTED = "client_selected"
-    CLIENT_NOT_SELECTED = "client_not_selected"
+    ACCOUNT_SELECTED = "account_selected"
+    ACCOUNT_NOT_SELECTED = "account_not_selected"
     ORDER_SELECTED = "order_selected"
     ORDER_NOT_SELECTED = "without_order_selected"
     ORDER_HAS_ANY = "with_orders"
@@ -99,5 +99,4 @@ def del_flag(state: Dict, flag: str) -> None:
 
  
  
-
 

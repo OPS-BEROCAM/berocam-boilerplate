@@ -2,23 +2,23 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { ClienteConContactoCreate } from '../models/ClienteConContactoCreate';
-import type { ClienteCreate } from '../models/ClienteCreate';
-import type { ClienteOut } from '../models/ClienteOut';
-import type { ClienteUpdate } from '../models/ClienteUpdate';
+import type { CuentaConContactoCreate } from '../models/CuentaConContactoCreate';
+import type { CuentaCreate } from '../models/CuentaCreate';
+import type { CuentaOut } from '../models/CuentaOut';
+import type { CuentaUpdate } from '../models/CuentaUpdate';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
-export class ClientesService {
+export class CuentasService {
     /**
-     * Listar Clientes
-     * @returns ClienteOut Successful Response
+     * Listar Cuentas
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesListarClientes(): CancelablePromise<Array<ClienteOut>> {
+    public static cuentasListarCuentas(): CancelablePromise<Array<CuentaOut>> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/clientes/',
+            url: '/cuentas/',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
@@ -26,17 +26,17 @@ export class ClientesService {
         });
     }
     /**
-     * Crear Cliente
+     * Crear Cuenta
      * @param requestBody
-     * @returns ClienteOut Successful Response
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesCrearCliente(
-        requestBody: ClienteCreate,
-    ): CancelablePromise<ClienteOut> {
+    public static cuentasCrearCuenta(
+        requestBody: CuentaCreate,
+    ): CancelablePromise<CuentaOut> {
         return __request(OpenAPI, {
             method: 'POST',
-            url: '/clientes/',
+            url: '/cuentas/',
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -46,17 +46,17 @@ export class ClientesService {
         });
     }
     /**
-     * Obtener Cliente By Doc
+     * Obtener Cuenta By Doc
      * @param numeroDocumento
-     * @returns ClienteOut Successful Response
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesObtenerClienteByDoc(
+    public static cuentasObtenerCuentaByDoc(
         numeroDocumento: string,
-    ): CancelablePromise<ClienteOut> {
+    ): CancelablePromise<CuentaOut> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/clientes/documento/{numero_documento}',
+            url: '/cuentas/documento/{numero_documento}',
             path: {
                 'numero_documento': numeroDocumento,
             },
@@ -67,19 +67,19 @@ export class ClientesService {
         });
     }
     /**
-     * Obtener Cliente
-     * @param clienteId
-     * @returns ClienteOut Successful Response
+     * Obtener Cuenta
+     * @param cuentaId
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesObtenerCliente(
-        clienteId: string,
-    ): CancelablePromise<ClienteOut> {
+    public static cuentasObtenerCuenta(
+        cuentaId: string,
+    ): CancelablePromise<CuentaOut> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/clientes/{cliente_id}',
+            url: '/cuentas/{cuenta_id}',
             path: {
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
             },
             errors: {
                 404: `Not found`,
@@ -88,21 +88,21 @@ export class ClientesService {
         });
     }
     /**
-     * Actualizar Cliente
-     * @param clienteId
+     * Actualizar Cuenta
+     * @param cuentaId
      * @param requestBody
-     * @returns ClienteOut Successful Response
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesActualizarCliente(
-        clienteId: string,
-        requestBody: ClienteUpdate,
-    ): CancelablePromise<ClienteOut> {
+    public static cuentasActualizarCuenta(
+        cuentaId: string,
+        requestBody: CuentaUpdate,
+    ): CancelablePromise<CuentaOut> {
         return __request(OpenAPI, {
             method: 'PUT',
-            url: '/clientes/{cliente_id}',
+            url: '/cuentas/{cuenta_id}',
             path: {
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
             },
             body: requestBody,
             mediaType: 'application/json',
@@ -113,19 +113,19 @@ export class ClientesService {
         });
     }
     /**
-     * Eliminar Cliente
-     * @param clienteId
+     * Eliminar Cuenta
+     * @param cuentaId
      * @returns void
      * @throws ApiError
      */
-    public static clientesEliminarCliente(
-        clienteId: string,
+    public static cuentasEliminarCuenta(
+        cuentaId: string,
     ): CancelablePromise<void> {
         return __request(OpenAPI, {
             method: 'DELETE',
-            url: '/clientes/{cliente_id}',
+            url: '/cuentas/{cuenta_id}',
             path: {
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
             },
             errors: {
                 404: `Not found`,
@@ -134,17 +134,17 @@ export class ClientesService {
         });
     }
     /**
-     * Obtener Clientes Por Usuario
+     * Obtener Cuentas Por Usuario
      * @param userId
-     * @returns ClienteOut Successful Response
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesObtenerClientesPorUsuario(
+    public static cuentasObtenerCuentasPorUsuario(
         userId: string,
-    ): CancelablePromise<Array<ClienteOut>> {
+    ): CancelablePromise<Array<CuentaOut>> {
         return __request(OpenAPI, {
             method: 'GET',
-            url: '/clientes/usuario/{user_id}',
+            url: '/cuentas/usuario/{user_id}',
             path: {
                 'user_id': userId,
             },
@@ -155,17 +155,17 @@ export class ClientesService {
         });
     }
     /**
-     * Crear Cliente Con Contacto
+     * Crear Cuenta Con Contacto
      * @param requestBody
-     * @returns ClienteOut Successful Response
+     * @returns CuentaOut Successful Response
      * @throws ApiError
      */
-    public static clientesCrearClienteConContacto(
-        requestBody: ClienteConContactoCreate,
-    ): CancelablePromise<ClienteOut> {
+    public static cuentasCrearCuentaConContacto(
+        requestBody: CuentaConContactoCreate,
+    ): CancelablePromise<CuentaOut> {
         return __request(OpenAPI, {
             method: 'POST',
-            url: '/clientes/crear_con_contacto',
+            url: '/cuentas/crear_con_contacto',
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -175,21 +175,21 @@ export class ClientesService {
         });
     }
     /**
-     * Quitar Contacto De Cliente
-     * @param clienteId
+     * Quitar Contacto De Cuenta
+     * @param cuentaId
      * @param contactoId
      * @returns void
      * @throws ApiError
      */
-    public static clientesQuitarContactoDeCliente(
-        clienteId: string,
+    public static cuentasQuitarContactoDeCuenta(
+        cuentaId: string,
         contactoId: string,
     ): CancelablePromise<void> {
         return __request(OpenAPI, {
             method: 'DELETE',
-            url: '/clientes/{cliente_id}/contacto/{contacto_id}',
+            url: '/cuentas/{cuenta_id}/contacto/{contacto_id}',
             path: {
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
                 'contacto_id': contactoId,
             },
             errors: {

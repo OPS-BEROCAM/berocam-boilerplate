@@ -15,7 +15,7 @@ from app.api.deps import (
 from app.core.config import settings
 from app.core.security import get_password_hash, verify_password, is_admin
 from app.models import Item, User
-from app.models.cliente import Cliente
+from app.models.cuenta import Cuenta
 from app.models.contacto import Contacto
 from app.schemas import (
     Message,
@@ -26,11 +26,13 @@ from app.schemas import (
     UsersPublic,
     UserUpdate,
     UserUpdateMe,
-    ClienteOut,
     UserLanguageUpdate,
 )
+from app.schemas.cuenta import CuentaOut as ClienteOut
 from app.utils.utils import generate_new_account_email, send_email
 from app.crud import get_default_role, create_user as crud_create_user
+
+Cliente = Cuenta
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -94,11 +96,11 @@ def read_users(
             .all()
         )
 
-    # OPERADOR: usuarios ligados a clientes de su empresa (contacto -> cliente)
+# OPERADOR: usuarios ligados a cuentas de su empresa (contacto -> cuenta)
     elif (current_user.role and (current_user.role.name or "").lower() == "operador"):
         subq = (
             select(Contacto.user_id)
-            .join(Cliente, Cliente.id == Contacto.cliente_id)
+            .join(Cliente, Cliente.id == Contacto.cuenta_id)
             .where(Cliente.empresa_id == empresa.id)
             .distinct()
             .subquery()
@@ -368,21 +370,21 @@ def delete_user(
     return Message(message="EL usuario ha sido eliminado correctamente")
 
 
-@router.get("/{user_id}/clientes", response_model=List[ClienteOut])
-def get_clientes_por_usuario(
+@router.get("/{user_id}/cuentas", response_model=List[ClienteOut])
+def get_cuentas_por_usuario(
     user_id: uuid.UUID,
     db: Session = Depends(get_db),
     empresa=Depends(get_empresa_actual),
 ):
-    # Clientes del usuario, restringidos a la empresa actual
+    # Cuentas del usuario, restringidas a la empresa actual
     contactos = (
         db.query(Contacto)
-        .join(Cliente, Cliente.id == Contacto.cliente_id)
+        .join(Cliente, Cliente.id == Contacto.cuenta_id)
         .filter(Contacto.user_id == user_id, Cliente.empresa_id == empresa.id)
         .all()
     )
-    cliente_ids = list({c.cliente_id for c in contactos})
-    if not cliente_ids:
+    cuenta_ids = list({c.cuenta_id for c in contactos})
+    if not cuenta_ids:
         return []
-    clientes = db.query(Cliente).filter(Cliente.id.in_(cliente_ids)).all()
-    return clientes
+    cuentas = db.query(Cliente).filter(Cliente.id.in_(cuenta_ids)).all()
+    return cuentas

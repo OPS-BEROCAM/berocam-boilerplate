@@ -1,6 +1,6 @@
 # app/schemas/orden_servicio.py
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, AliasChoices
 from uuid import UUID
 from datetime import datetime, date, time
 from typing import Optional, List
@@ -10,8 +10,8 @@ from app.schemas.detalle_orden_servicio import (
     DetalleOrdenServicioCreate,
     DetalleOrdenServicioRead,
 )
-from app.schemas.cliente import ClienteOut
-from app.schemas.direccion_cliente import DireccionClienteRead
+from app.schemas.cuenta import CuentaOut as CuentaOut
+from app.schemas.direccion import DireccionRead
 
 class EstadoOrden(str, Enum):
     pendiente = "pendiente"
@@ -23,7 +23,7 @@ class EstadoOrden(str, Enum):
 
 # ---------- Base ----------
 class OrdenServicioBase(BaseModel):
-    cliente_id: UUID
+    cuenta_id: UUID = Field(...)
     direccion_id: UUID
 
     observaciones: Optional[str] = Field(
@@ -36,7 +36,7 @@ class OrdenServicioBase(BaseModel):
     metodo_pago: Optional[str] = Field(
         default=None,
         description=(
-            "Método de pago elegido por el cliente (ej. efectivo, tarjeta, transferencia, bizum, etc.)."
+            "Método de pago elegido por la cuenta/usuario (ej. efectivo, tarjeta, transferencia, bizum, etc.)."
         ),
     )
     resumen: Optional[str] = Field(
@@ -76,14 +76,14 @@ class OrdenServicioRead(OrdenServicioBase):
     fecha_creacion: datetime
 
     # Relaciones
-    cliente: Optional[ClienteOut] = None
-    direccion: Optional[DireccionClienteRead] = None
+    cuenta: Optional[CuentaOut] = None
+    direccion: Optional[DireccionRead] = None
     detalles: List[DetalleOrdenServicioRead] = []
 
 
 # ---------- Update ----------
 class OrdenServicioUpdate(BaseModel):
-    cliente_id: Optional[UUID] = None
+    cuenta_id: Optional[UUID] = None
     direccion_id: Optional[UUID] = None
     observaciones: Optional[str] = None
     metodo_pago: Optional[str] = None
@@ -93,6 +93,8 @@ class OrdenServicioUpdate(BaseModel):
     estado: Optional[EstadoOrden] = None
     # Permitir reemplazar detalles (entero)
     detalles: Optional[List[DetalleOrdenServicioCreate]] = None
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 # ---------- Cambio de estado ----------

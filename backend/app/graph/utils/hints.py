@@ -15,9 +15,9 @@ HINT_BY_INTENT_AND_FLAG: dict[tuple[str, str], str] = {
         "Antes de crear orden, se debe seleccionar una dirección."
         "Solicita al usuario que escoja una de las existentes en llm_ctx.views.address y usa tool_select_address o pídele que creee una nueva y usa tool_create_address."
     ),
-    ("crear:orden", f.CLIENT_SELECTED): (
-        "Antes de crear la orden, se debe seleccionar unaa cuenta de facturación."
-        "Solicita al usuario que escoja una de las existentes en llm_ctx.views.address.client y usa tool_select_client, o que cree una nueva (tool_create_client))."
+    ("crear:orden", f.ACCOUNT_SELECTED): (
+        "Antes de crear la orden, se debe seleccionar una cuenta de facturación."
+        "Solicita al usuario que escoja una de las existentes en llm_ctx.views.account y usa seleccionar_cuenta_tool, o que cree una nueva (crear_cuenta_tool))."
     ),
 
     # Añade aquí más combinaciones intent_object + flag según tu diseño
@@ -62,5 +62,3 @@ def build_hint_for_intent_and_flag(intent_object: str, flag: str) -> Optional[st
     return HINT_BY_FLAG.get(key[1])
 
 # app/graph/utils/strip_get_hint.py, por ejemplo
-
-

@@ -62,7 +62,7 @@ function fmtDateOrFallback(s?: string | null, fallback = "—") {
     : `${d.toLocaleDateString()} ${d.toLocaleTimeString()}`
 }
 
-// YYYY-MM-DD en zona local del cliente
+// YYYY-MM-DD en zona local del usuario/cuenta
 function todayLocalYMD(): string {
   const now = new Date()
   const y = now.getFullYear()
@@ -631,7 +631,7 @@ function ChatMonitorPage() {
   const { isMobileLike } = useViewportFlags()
   const { t } = useTranslation("$dominio")
 
-  // inicializar HOY (zona local cliente)
+  // inicializar HOY (zona local de usuario)
   const HOY = todayLocalYMD()
 
   // filtros

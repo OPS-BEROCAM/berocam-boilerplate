@@ -4,7 +4,7 @@
 /* eslint-disable */
 /**
  * Esquema de lectura de mensaje.
- * - Nuevos campos se marcan como opcionales para no romper clientes antiguos.
+ * - Nuevos campos se marcan como opcionales para no romper versiones antiguas.
  */
 export type ChatMessageRead = {
     id: string;
@@ -24,4 +24,3 @@ export type ChatMessageRead = {
     latency_ms?: (number | null);
     meta_json?: (Record<string, any> | null);
 };
-

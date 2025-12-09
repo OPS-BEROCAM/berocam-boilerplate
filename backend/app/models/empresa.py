@@ -17,9 +17,9 @@ if TYPE_CHECKING:
     from .help_request import HelpRequest
     from .contacto import Contacto
     from .user import User
-    from .cliente import Cliente
+    from .cuenta import Cuenta
     from .servicio import Servicio
-    from .direccion_cliente import DireccionCliente
+    from .direccion import Direccion
     from .detalle_orden_servicio import DetalleOrdenServicio   
     from .prompt_blocks import PromptBlock
     from .edificio import Edificio
@@ -49,9 +49,9 @@ class Empresa(Base):
     
     # Relaciones con otras entidades
     usuarios: Mapped[List["User"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
-    clientes: Mapped[List["Cliente"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
+    cuentas: Mapped[List["Cuenta"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     servicios: Mapped[List["Servicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
-    direcciones: Mapped[List["DireccionCliente"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
+    direcciones: Mapped[List["Direccion"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     ordenes: Mapped[List["OrdenServicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")
     help_requests: Mapped[list["HelpRequest"]] = relationship(back_populates="empresa")

@@ -98,7 +98,7 @@ def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
 
     try:
         if hasattr(tool, "invoke"):
-            # LangChain hará la validación con args_schema sobre ESTE dict (cliente_id + refs)
+            # LangChain hará la validación con args_schema sobre ESTE dict (cuenta_id + refs)
             return tool.invoke(args)
 
         if hasattr(tool, "run"):

@@ -107,7 +107,7 @@ class SettingsFromDB:
         una empresa concreta, cacheando el resultado.
 
         Los códigos son típicamente cosas como 'accesos.crear_acceso',
-        'cuentas_facturacion.listar_clientes', etc.
+        'cuentas_facturacion.listar_cuentas', etc.
         """
         cache = cls._state.empresa_id_to_function_codes
 

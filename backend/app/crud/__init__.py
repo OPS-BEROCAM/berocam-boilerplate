@@ -21,22 +21,20 @@ from .chat import (
     get_session_messages
 )  
 
-from .empresa  import crud_empresa
-from .cliente import crud_cliente
-from .direccion_cliente import crud_direccion_cliente
-from  .usuario_canal import crud_usuario_canal
-from .servicio import crud_servicio 
+from .empresa import crud_empresa
+from .cuenta import crud_cuenta
+from .direccion import crud_direccion
+from .usuario_canal import crud_usuario_canal
+from .servicio import crud_servicio
 from .tipo_servicio_recurso import crud_tipo_servicio_recurso
 from .opcion_servicio import crud_opcion_servicio
-from .orden_servicio import crud_orden_servicio 
-from .detalle_orden_servicio import crud_detalle_orden_servicio 
+from .orden_servicio import crud_orden_servicio
+from .detalle_orden_servicio import crud_detalle_orden_servicio
 from .contacto import crud_contacto
 from .servicio_asignado import crud_servicio_asignado
-from .tipo_servicio_recurso import crud_tipo_servicio_recurso
-from .zona_geografica import crud_zona_geografica  
+from .zona_geografica import crud_zona_geografica
 from .recurso import crud_recurso
 from .recurso_disponibilidad import crud_recurso_disponibilidad
-from .direccion_cliente import crud_direccion_cliente
 from .cuota import crud_cuota
 from .session_state import crud_session_state
 from .tool_execution import crud_tool_execution
@@ -61,8 +59,8 @@ __all__ = [
     "get_session_messages",
     "get_default_role",
     "crud_empresa",
-    "crud_cliente",
-    "crud_direccion_cliente",
+    "crud_cuenta",
+    "crud_direccion",
     "crud_cuota",
     "crud_usuario_canal", 
     "crud_servicio",

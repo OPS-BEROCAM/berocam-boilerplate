@@ -52,7 +52,7 @@ def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: L
         del_flag(state_view, f.NEEDS_CONFIRMATION.value)
         del_flag(state_view, "needs_params")
         del_flag(state_view,f.ADDR_HAS_SELECTED.value)
-        del_flag(state_view,f.CLIENT_SELECTED.value)
+        del_flag(state_view,f.ACCOUNT_SELECTED.value)
        
 
 
@@ -215,10 +215,10 @@ def on_address_update(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
 
 
 
-def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+def on_select_account(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Espera: {"status":"ok","kind":"client_select","client_ctx":{...}}
-    Activa únicamente client_selected (selección explícita/alta).
+    Espera: {"status":"ok","kind":"account_select","account_ctx":{...}}
+    Activa únicamente account_selected (selección explícita/alta).
     """
     flags_n = list(flags)
     #refs_n = copy.deepcopy(refs)
@@ -231,18 +231,18 @@ def on_select_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     if status != "already_current":
         if status == "ok":
             refs_n["selected_ctx"] = add_ctx
-            _add_flag(flags_n, f.CLIENT_SELECTED.value)
-            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED.value)
+            _add_flag(flags_n, f.ACCOUNT_SELECTED.value)
+            _remove_flag(flags_n, f.ACCOUNT_NOT_SELECTED.value)
         elif status == "error":
-            logger.error("on_select_client error payload:%s",payload,extra={"pretty":True})
+            logger.error("on_select_account error payload:%s",payload,extra={"pretty":True})
             
     return _ret(flags_n, refs_n)
 
 
-def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+def on_update_account(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Espera: {"status":"ok","kind":"client_update","client_ctx":{...},"is_principal":bool?}
-    Activa únicamente client_selected tras update correcto.
+    Espera: {"status":"ok","kind":"account_update","account_ctx":{...},"is_principal":bool?}
+    Activa únicamente account_selected tras update correcto.
     """
     flags_n = list(flags)
     #refs_n = copy.deepcopy(refs)
@@ -255,11 +255,11 @@ def on_update_client(payload: Dict[str, Any], flags: List[str], refs: Dict[str, 
     if status != "already_current":
         if status == "ok":
             refs_n["selected_ctx"] = add_ctx
-            _add_flag(flags_n, f.CLIENT_SELECTED.value)
-            _remove_flag(flags_n, f.CLIENT_NOT_SELECTED.value)
+            _add_flag(flags_n, f.ACCOUNT_SELECTED.value)
+            _remove_flag(flags_n, f.ACCOUNT_NOT_SELECTED.value)
             
         elif status == "error":
-            logger.error("on_update_client error payload:%s",payload,extra={"pretty":True})
+            logger.error("on_update_account error payload:%s",payload,extra={"pretty":True})
     
     return _ret(flags_n, refs_n)
 
@@ -289,13 +289,13 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         #_set_ref(refs_n, "ask_create_orden_message", payload.get("message"))
 
     elif status in {"ok", "already_current"}:
-        has_ids = payload.get("orden_id") and payload.get("cliente_id") and payload.get("direccion_id")
+        has_ids = payload.get("orden_id") and payload.get("cuenta_id") and payload.get("direccion_id")
         if has_ids:
             _remove_flag(flags_n, "pending_confirmation")
             _remove_flag(flags_n, "awaiting_user_input")
-            _add_flag(flags_n, f.CLIENT_NOT_SELECTED.value)
+            _add_flag(flags_n, f.ACCOUNT_NOT_SELECTED.value)
             _add_flag(flags_n, f.ADDR_NOT_SELECTED.value)
-            _remove_flag(flags_n, f.CLIENT_SELECTED.value)
+            _remove_flag(flags_n, f.ACCOUNT_SELECTED.value)
             _remove_flag(flags_n, f.ADDR_HAS_SELECTED.value)
             _add_flag(flags_n, f.ORDER_HAS_ANY.value)
             _add_flag(flags_n, f.ORDER_SELECTED.value)
@@ -304,7 +304,7 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             refs_n["main_flow"]=   ""
             refs_n["selected_ctx"] = {}
                       
-        #    _set_ref(refs_n, "cliente_id", payload.get("cliente_id"))
+        #    _set_ref(refs_n, "cuenta_id", payload.get("cuenta_id"))
         #    _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))
         #    _set_ref(refs_n, "orden_id", payload.get("orden_id"))
         #    _set_ref(refs_n, "contacto_id", payload.get("contacto_id"))
@@ -355,7 +355,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     """
     Handler unificado para orden_upsert_tool:
     Solo absorbe campos del payload de ORDEN y actualiza flags/refs. No inyecta args.
-    (Sin drafts de cliente/dirección; esas views las gestionan sus tools propias.)
+    (Sin drafts de cuenta/dirección; esas views las gestionan sus tools propias.)
     """
     status = (payload.get("status") or "").lower()
     flags_n = list(flags)
@@ -366,9 +366,9 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         if not isinstance(container, dict):
             return
 
-        if container.get("draft_cliente"):
-                    refs_n["draft_cliente"] = container["draft_cliente"]
-                    _add_flag(flags_n, "client_available")
+        if container.get("draft_cuenta"):
+            refs_n["draft_cuenta"] = container["draft_cuenta"]
+            _add_flag(flags_n, "account_available")
         if container.get("draft_direccion"):
             refs_n["draft_direccion"] = container["draft_direccion"]
             _add_flag(flags_n, "address_available")
@@ -420,11 +420,11 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         return {"flags": flags_n, "refs": refs_n}
 
     if status in {"ok", "already_current"}:
-        has_ids = payload.get("orden_id") and payload.get("cliente_id") and payload.get("direccion_id")
+        has_ids = payload.get("orden_id") and payload.get("cuenta_id") and payload.get("direccion_id")
         if has_ids:
             _add_flag(flags_n, f.ORDER_HAS_ANY)
             del_flag(flags_n,f.ADDR_HAS_SELECTED.value)
-            del_flag(flags_n,f.CLIENT_SELECTED.value)
+            del_flag(flags_n,f.ACCOUNT_SELECTED.value)
 
             if payload.get("echo"):
                 refs_n["create_orden_echo"] = payload["echo"]
@@ -434,7 +434,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         logger.error("on_create_orden error payload:%s",payload,extra={"pretty":True})
         #lear_pending({flags_n,refs_n})
         del_flag(flags_n,f.ADDR_HAS_SELECTED.value)
-        del_flag(flags_n,f.CLIENT_SELECTED.value)
+        del_flag(flags_n,f.ACCOUNT_SELECTED.value)
 
 
     #after_status(flags_n, refs_n, status)
@@ -454,10 +454,10 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "crear_direccion_tool": on_address_create,
     "actualizar_direccion_tool": on_address_update,
 
-    # Cliente
-    "seleccionar_cuenta_tool": on_select_client,   # activa client_selected
-    "actualizar_cuenta_tool": on_update_client,   # activa client_selected
-    "crear_cuenta_tool": on_select_client,   # alta → marca seleccionado
+    # Cuenta
+    "seleccionar_cuenta_tool": on_select_account,   # activa account_selected
+    "actualizar_cuenta_tool": on_update_account,   # activa account_selected
+    "crear_cuenta_tool": on_select_account,   # alta → marca seleccionado
     
 
     # Órdenes (unificada)

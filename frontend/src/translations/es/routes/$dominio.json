@@ -503,7 +503,7 @@
       },
       "sendOperatorQr": {
         "title": "Enviar QR al operador",
-        "intro": "Introduce el número de teléfono del operador de campo. Se le enviará por WhatsApp un enlace para que pueda mostrar el código QR de acceso al cliente.",
+        "intro": "Introduce el número de teléfono del operador de campo. Se le enviará por WhatsApp un enlace para que pueda mostrar el código QR de acceso a la cuenta.",
         "phonePlaceholder": "Teléfono del operador",
         "cancel": "Cancelar",
         "send": "Enviar QR operador"
@@ -574,7 +574,7 @@
       "emptyText": "Este usuario aún no tiene cuentas de facturación asociadas."
     },
     "stepAddress": {
-      "requiresClient": "Selecciona un cliente primero.",
+      "requiresClient": "Selecciona una cuenta primero.",
       "titleSelect": "Seleccionar dirección",
       "placeholder": "— Seleccionar —",
       "clear": "Limpiar",

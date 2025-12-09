@@ -107,7 +107,7 @@ DESCONOCIDO
 DNI
 DO
 DetalleOrdenServicio
-DireccionCliente
+Direccion
 Dominio
 ERROR
 ES
@@ -626,11 +626,11 @@ created_by_user_id
 created_on
 cron
 crud_acceso
-crud_cliente
+crud_cuenta
 crud_contacto
 crud_cuota
 crud_detalle_orden_servicio
-crud_direccion_cliente
+crud_direccion
 crud_edificio
 crud_empresa
 crud_help_request
@@ -687,7 +687,7 @@ dia
 dia_semana
 dict
 direccion
-direccion_cliente
+direccion
 direccion_id
 direcciones
 direct
@@ -806,7 +806,7 @@ final_flags
 finalizada
 fingerprint
 fk_detalle_opcion
-fk_direccion_cliente_zona_asignada
+fk_direccion_zona_asignada
 fk_orden_servicio_responsable_recurso
 fk_scheduled_event_empresa
 fk_scheduled_event_user
@@ -1432,7 +1432,7 @@ thread
 threadName
 timestamp
 timezone
-tipo_cliente
+tipo_cuenta
 tipo_documento
 tipo_pago
 tipo_pago_cuota_enum

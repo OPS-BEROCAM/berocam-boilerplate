@@ -38,11 +38,11 @@ import {
 import { DominioLayoutRoute } from "./_layout"
 import {
   CuotasService,
-  DireccionClienteService,
-  ClientesService,
+  DireccionService,
+  CuentasService,
   type CuotaRead,
-  type DireccionClienteRead,
-  type ClienteOut,
+  type DireccionRead,
+  type CuentaOut,
   EstadoCuota,
   TipoPagoCuota,
 } from "@/client"
@@ -58,7 +58,7 @@ export const DominioCuotasRoute = createRoute({
 // ===== Helpers =====
 
 // formato completo de dirección (similar a accesos)
-function formatDireccion(d?: DireccionClienteRead | null): string {
+function formatDireccion(d?: DireccionRead | null): string {
   if (!d) return "—"
   const calleNum = [
     d.calle,
@@ -462,7 +462,7 @@ type LineaForm = {
 
 type CuotaForm = {
   direccion_id: string
-  cliente_id: string
+  cuenta_id: string
   anio: string
   mes: string
   fecha_vencimiento: string
@@ -475,7 +475,7 @@ type CuotaForm = {
 const today = new Date()
 const DEFAULT_FORM: CuotaForm = {
   direccion_id: "",
-  cliente_id: "",
+  cuenta_id: "",
   anio: String(today.getFullYear()),
   mes: String(today.getMonth() + 1),
   fecha_vencimiento: "",
@@ -511,12 +511,12 @@ function CuotasPage() {
 
   const { data: direcciones, isLoading: loadingDirecciones } = useQuery({
     queryKey: ["direcciones"],
-    queryFn: () => DireccionClienteService.direccionClienteListarDirecciones(),
+    queryFn: () => DireccionService.direccionListarDirecciones(),
   })
 
-  const { data: clientes, isLoading: loadingClientes } = useQuery({
-    queryKey: ["clientes"],
-    queryFn: () => ClientesService.clientesListarClientes(),
+  const { data: cuentas, isLoading: loadingClientes } = useQuery({
+    queryKey: ["cuentas"],
+    queryFn: () => CuentasService.cuentasListarCuentas(),
   })
 
   const { data: cuotas, isLoading, error, refetch, isFetching } = useQuery({
@@ -524,7 +524,7 @@ function CuotasPage() {
     queryFn: () =>
       CuotasService.cuotasBuscarCuotas(
         applied.direccion_id || undefined,
-        undefined, // cliente_id (de momento filtro por q + direccion)
+        undefined, // cuenta_id (de momento filtro por q + direccion)
         applied.anio ? Number(applied.anio) : undefined,
         applied.mes ? Number(applied.mes) : undefined,
         (applied.estado_pago || undefined) as EstadoCuota | undefined,
@@ -533,35 +533,35 @@ function CuotasPage() {
   })
 
   const direccionById = useMemo(() => {
-    const map = new Map<string, DireccionClienteRead>()
-    ;(direcciones ?? []).forEach((d: DireccionClienteRead) => {
+    const map = new Map<string, DireccionRead>()
+    ;(direcciones ?? []).forEach((d: DireccionRead) => {
       map.set(String(d.id), d)
     })
     return map
   }, [direcciones])
 
-  const clienteById = useMemo(() => {
-    const map = new Map<string, ClienteOut>()
-    ;(clientes ?? []).forEach((c: ClienteOut) => {
+  const cuentaById = useMemo(() => {
+    const map = new Map<string, CuentaOut>()
+    ;(cuentas ?? []).forEach((c: CuentaOut) => {
       map.set(String(c.id), c)
     })
     return map
-  }, [clientes])
+  }, [cuentas])
 
   const direccionesOptions: Opt[] = useMemo(() => {
-    return (direcciones ?? []).map((d: DireccionClienteRead) => {
+    return (direcciones ?? []).map((d: DireccionRead) => {
       const direccionLabel = formatDireccion(d)
-      const cli = clienteById.get(String(d.cliente_id))
-      const nombreCli = cli ? `${cli.nombre ?? ""} ${cli.apellido_1 ?? ""}`.trim() : ""
-      const emailCli = cli?.email ?? ""
-      const searchableText = [direccionLabel, nombreCli, emailCli].filter(Boolean).join(" ")
+      const cuenta = cuentaById.get(String((d as any).cuenta_id))
+      const nombreCuenta = cuenta ? `${cuenta.nombre ?? ""} ${cuenta.apellido_1 ?? ""}`.trim() : ""
+      const emailCuenta = cuenta?.email ?? ""
+      const searchableText = [direccionLabel, nombreCuenta, emailCuenta].filter(Boolean).join(" ")
       return {
         id: String(d.id),
         descripcion: direccionLabel,
         searchableText,
       }
     })
-  }, [direcciones, clienteById])
+  }, [direcciones, cuentaById])
 
   const estadosOptions: Opt[] = useMemo(
     () => [
@@ -581,9 +581,9 @@ function CuotasPage() {
 
   const propietarioSeleccionado = useMemo(() => {
     if (!direccionSeleccionada) return null
-    const cli = clienteById.get(String(direccionSeleccionada.cliente_id))
-    return cli ?? null
-  }, [direccionSeleccionada, clienteById])
+    const cuenta = cuentaById.get(String((direccionSeleccionada as any).cuenta_id))
+    return cuenta ?? null
+  }, [direccionSeleccionada, cuentaById])
 
   const onChangeForm = (field: keyof CuotaForm, value: any) => {
     setForm((f) => ({ ...f, [field]: value }))
@@ -622,7 +622,7 @@ function CuotasPage() {
       if (!form.direccion_id) {
         throw new Error(t("cuotas.validation.missingAddress"))
       }
-      if (!form.cliente_id) {
+      if (!form.cuenta_id) {
         throw new Error(t("cuotas.validation.missingOwner"))
       }
       const anioNum = Number(form.anio)
@@ -646,7 +646,7 @@ function CuotasPage() {
 
       const payload = {
         direccion_id: form.direccion_id,
-        cliente_id: form.cliente_id,
+        cuenta_id: form.cuenta_id,
         anio: anioNum,
         mes: mesNum,
         fecha_vencimiento: form.fecha_vencimiento || undefined,
@@ -973,9 +973,9 @@ function CuotasPage() {
                           onChangeForm("direccion_id", id)
                           const d = id ? direccionById.get(id) : undefined
                           if (d) {
-                            onChangeForm("cliente_id", String(d.cliente_id))
+                            onChangeForm("cuenta_id", String((d as any).cuenta_id))
                           } else {
-                            onChangeForm("cliente_id", "")
+                            onChangeForm("cuenta_id", "")
                           }
                         }}
                         minW="100%"

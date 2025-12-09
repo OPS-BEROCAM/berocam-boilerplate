@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, List
 from datetime import date
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Boolean, ForeignKey, Text, Date, Integer
+from sqlalchemy import String, Boolean, ForeignKey, Text, Date, Integer, Index
 from uuid import UUID, uuid4
 from app.models.base import Base
 
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 class Servicio(Base):
     __tablename__ = "servicio"
+    __table_args__ = (Index("ix_servicio_empresa_id", "empresa_id"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
@@ -44,4 +45,3 @@ class Servicio(Base):
     opciones: Mapped[List["OpcionServicio"]] = relationship(
         back_populates="servicio", cascade="all, delete-orphan", passive_deletes=True
     )
-

@@ -9,23 +9,23 @@ import { useTranslation } from "react-i18next"
 import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
 import { FaEdit as EditIcon, FaTrash as DeleteIcon } from "react-icons/fa"
 
-import { useClientesUsuario } from "@/hooks/useClientesUsuario"
-import type { ClienteOut } from "@/client"
+import { useCuentasUsuario } from "@/hooks/useCuentasUsuario"
+import type { CuentaOut } from "@/client"
 
 type ClientesTableProps = {
-  onEditarCliente: (cliente: ClienteOut) => void
+  onEditarCuenta: (cuenta: CuentaOut) => void
 }
 
-export function ClientesTable({ onEditarCliente }: ClientesTableProps) {
+export function ClientesTable({ onEditarCuenta }: ClientesTableProps) {
   const { t } = useTranslation("userSettings")
-  const { data: cliente, isLoading, isError } = useClientesUsuario()
+  const { data: cuentas, isLoading, isError } = useCuentasUsuario()
 
   if (isLoading) return <Spinner />
 
   if (isError)
     return <p>{t("clientsTable.messages.loadingError")}</p>
 
-  if (!cliente || cliente.length === 0)
+  if (!cuentas || cuentas.length === 0)
     return <p>{t("clientsTable.messages.empty")}</p>
 
   return (
@@ -50,7 +50,7 @@ export function ClientesTable({ onEditarCliente }: ClientesTableProps) {
         </Table.Row>
       </Table.Header>
       <Table.Body>
-        {cliente.map((c) => (
+        {cuentas.map((c) => (
           <Table.Row key={c.id}>
             <Table.Cell>
               {[c.nombre, c.apellido_1, c.apellido_2]
@@ -66,7 +66,7 @@ export function ClientesTable({ onEditarCliente }: ClientesTableProps) {
               <Flex gap={2}>
                 <IconButton
                   aria-label={t("clientsTable.aria.edit")}
-                  onClick={() => onEditarCliente(c)}
+                  onClick={() => onEditarCuenta(c)}
                 >
                   <EditIcon style={{ width: "1em", height: "1em" }} />
                 </IconButton>

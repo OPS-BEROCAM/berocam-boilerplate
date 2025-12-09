@@ -1,10 +1,10 @@
 from typing import Optional
 from uuid import UUID
-from pydantic import BaseModel, Field,ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, AliasChoices
 
 
 
-class DireccionClienteBase(BaseModel):
+class DireccionBase(BaseModel):
     etiqueta: Optional[str] = Field(None, max_length=120)
     descripcion: Optional[str] = Field(None)
     calle: Optional[str] = Field(None, max_length=128)
@@ -19,12 +19,12 @@ class DireccionClienteBase(BaseModel):
     zona_asignada: Optional[UUID] = None
 
 
-class DireccionClienteCreate(DireccionClienteBase):
-    cliente_id: UUID
-    
+class DireccionCreate(DireccionBase):
+    cuenta_id: UUID = Field(...)
+    model_config = ConfigDict(populate_by_name=True)
 
 
-class DireccionClienteUpdate(DireccionClienteBase):
+class DireccionUpdate(DireccionBase):
     etiqueta: Optional[str] = None
     descripcion: Optional[str] = None
     calle: Optional[str] = None
@@ -37,14 +37,13 @@ class DireccionClienteUpdate(DireccionClienteBase):
     provincia: Optional[str] = None
     codigo_postal: Optional[str] = None
     zona_asignada: Optional[UUID] = None
+    cuenta_id: Optional[UUID] = None
+    model_config = ConfigDict(populate_by_name=True)
 
 
-class DireccionClienteRead(DireccionClienteBase):
+class DireccionRead(DireccionBase):
     id: UUID
-    cliente_id: UUID
+    cuenta_id: UUID
     empresa_id: UUID
 
-    model_config = ConfigDict(
-        from_attributes=True
-    )
     model_config = ConfigDict(from_attributes=True)

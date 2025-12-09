@@ -117,12 +117,12 @@ def run_turn(
     refs_n.setdefault("user_ctx", {}).update(user_ctx)
     
     adt = ADT.AddressTools(ctx)
-    ctf = CTF.ClienteTools(ctx)
-    payload_ctf = ctf._list_clients( ) or []
+    ctf = CTF.CuentaTools(ctx)
+    payload_ctf = ctf._list_accounts( ) or []
     payload = adt._list_addresses() or {}
     refs_n["address_ctx"]=payload.get("address_ctx",{})
     refs_n["user_ctx"]=user_ctx
-    refs_n["client_ctx"]=payload_ctf.get("client_ctx",{})
+    refs_n["account_ctx"]=payload_ctf.get("account_ctx",{})
 
     #PENDING ORDERS CTX     
 
@@ -176,7 +176,7 @@ def run_turn(
     dirs = len(addr_ctx.get("address_list") or [])
     sel_ctx = refs_n.get("selected_ctx") or {}
     # --- Validación de principal (facturación) ---
-    client_selx = f.CLIENT_SELECTED.value if sel_ctx.get("selected_client_id") else f.CLIENT_NOT_SELECTED.value
+    account_selx = f.ACCOUNT_SELECTED.value if sel_ctx.get("selected_account_id") else f.ACCOUNT_NOT_SELECTED.value
     addr_sel = f.ADDR_HAS_SELECTED.value if sel_ctx.get("selected_address_id") else f.ADDR_NOT_SELECTED.value
     order_sel = f.ORDER_SELECTED.value if sel_ctx.get("selected_order_id") else f.ORDER_NOT_SELECTED.value
 
@@ -193,7 +193,7 @@ def run_turn(
 
     user_flag = f.USR_HAS_DATA_CONTACT.value     if (nombre_ok and apellido_ok) else f.USR_WITHOUT_DATA_CONTACT.value
     address_flag = f.ADDR_HAS_ANY.value if (dirs > 0) else f.ADDR_NOT_ANY.value
-    derived = [user_flag, address_flag,client_selx,addr_sel,order_sel] 
+    derived = [user_flag, address_flag,account_selx,addr_sel,order_sel] 
     #if principal_validation:
     #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)

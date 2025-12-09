@@ -91,7 +91,8 @@ class User(Base):
         # Accesos y búsquedas filtrando por empresa.
         Index("ix_user_empresa", "empresa_id"),
         # Opcional: acelerar listados de usuarios activos por empresa.
-        Index("ix_user_empresa_active", "empresa_id", "is_active")
+        Index("ix_user_empresa_active", "empresa_id", "is_active"),
+        Index("ix_user_role_id", "role_id"),
         # Opcional: si se busca por nombre/apellidos dentro de empresa con frecuencia.
         # Index("ix_user_empresa_nombre_apellidos", "empresa_id", "nombre", "apellido_1", "apellido_2"),
     )

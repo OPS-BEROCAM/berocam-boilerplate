@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Time, ForeignKey, Boolean, CheckConstraint, Text
+from sqlalchemy import String, Time, ForeignKey, Boolean, CheckConstraint, Text, Index
 from datetime import time
 from uuid import UUID, uuid4
 from app.models.base import Base
@@ -41,6 +41,7 @@ class ZonaGeografica(Base):
         CheckConstraint("(sabado_habil = false) OR (sabado_inicio IS NOT NULL AND sabado_fin IS NOT NULL AND sabado_inicio < sabado_fin)", name="chk_sabado_rango"),
         CheckConstraint("(domingo_habil = false) OR (domingo_inicio IS NOT NULL AND domingo_fin IS NOT NULL AND domingo_inicio < domingo_fin)", name="chk_domingo_rango"),
         CheckConstraint("(festivo_habil = false) OR (festivo_inicio IS NOT NULL AND festivo_fin IS NOT NULL AND festivo_inicio < festivo_fin)", name="chk_festivo_rango"),
+        Index("ix_zona_geografica_empresa_id", "empresa_id"),
     )
 
 

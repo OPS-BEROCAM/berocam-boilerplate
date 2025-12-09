@@ -13,73 +13,74 @@ from app.utils.phone import (
 
 from app.api.deps import get_empresa_actual, get_db
 from app.models.empresa import Empresa
-from app.schemas.cliente import (
-    ClienteCreate,
-    ClienteOut,
-    ClienteUpdate,
-    ClienteConContactoCreate,
+from app.schemas.cuenta import (
+    CuentaCreate,
+    CuentaOut,
+    CuentaUpdate,
+    CuentaConContactoCreate,
 )
 from app.schemas.contacto import ContactoCreate
-from app.crud.cliente import crud_cliente
+from app.crud.cuenta import crud_cuenta
 from app.crud.contacto import crud_contacto
 
-router = APIRouter(prefix="/clientes", tags=["clientes"])
+# Rutas principales de cuentas de facturación
+router = APIRouter(prefix="/cuentas", tags=["cuentas"])
 
 
-@router.get("/", response_model=List[ClienteOut])
-def listar_clientes(
+@router.get("/", response_model=List[CuentaOut])
+def listar_cuentas(
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    return crud_cliente.get_all(db, empresa.id)
+    return crud_cuenta.get_all(db, empresa.id)
 
 
-@router.get("/documento/{numero_documento}", response_model=ClienteOut)
-def obtener_cliente_by_doc(
+@router.get("/documento/{numero_documento}", response_model=CuentaOut)
+def obtener_cuenta_by_doc(
     numero_documento: str,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    cliente = crud_cliente.get_by_doc(db, numero_documento, empresa.id)
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente no encontrado")
-    return cliente
+    cuenta = crud_cuenta.get_by_doc(db, numero_documento, empresa.id)
+    if not cuenta:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    return cuenta
 
 
-@router.get("/{cliente_id}", response_model=ClienteOut)
-def obtener_cliente(
-    cliente_id: UUID,
+@router.get("/{cuenta_id}", response_model=CuentaOut)
+def obtener_cuenta(
+    cuenta_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    cliente = crud_cliente.get(db, cliente_id, empresa.id)
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente no encontrado")
-    return cliente
+    cuenta = crud_cuenta.get(db, cuenta_id, empresa.id)
+    if not cuenta:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    return cuenta
 
 
-@router.post("/", response_model=ClienteOut)
-def crear_cliente(
-    cliente_in: ClienteCreate,
+@router.post("/", response_model=CuentaOut)
+def crear_cuenta(
+    cuenta_in: CuentaCreate,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
     # Verificación por documento
-    existente = crud_cliente.get_by_doc(db, cliente_in.numero_documento, empresa.id)
+    existente = crud_cuenta.get_by_doc(db, cuenta_in.numero_documento, empresa.id)
     if existente:
         raise HTTPException(
             status_code=409,
-            detail="Ya existe un cliente con ese documento",
+            detail="Ya existe una cuenta con ese documento",
         )
 
     if not empresa:
         raise HTTPException(status_code=404, detail="Empresa no encontrada")
 
     # --- TELÉFONO: normalizar / validar con tus helpers ---
-    if cliente_in.telefono is not None:
+    if cuenta_in.telefono is not None:
         try:
-            cliente_in.telefono = normalize_phone_for_storage(
-                cliente_in.telefono,
+            cuenta_in.telefono = normalize_phone_for_storage(
+                cuenta_in.telefono,
                 default_region="DO",  # o empresa.pais si algún día lo tienes
             )
         except PhoneNumberError:
@@ -95,19 +96,19 @@ def crear_cliente(
                 ],
             )
 
-    return crud_cliente.create(db, cliente_in, empresa.id)
+    return crud_cuenta.create(db, cuenta_in, empresa.id)
 
  
-@router.put("/{cliente_id}", response_model=ClienteOut)
-def actualizar_cliente(
-    cliente_id: UUID,
-    cliente_in: ClienteUpdate,
+@router.put("/{cuenta_id}", response_model=CuentaOut)
+def actualizar_cuenta(
+    cuenta_id: UUID,
+    cuenta_in: CuentaUpdate,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    cliente = crud_cliente.get(db, cliente_id, empresa.id)
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    cuenta = crud_cuenta.get(db, cuenta_id, empresa.id)
+    if not cuenta:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
 
     # --- NORMALIZACIÓN LIGERA: TRIM y "" -> None, PERO **NO** BORRAR POR factura_oficial ---
     def _none_if_blank(v):
@@ -118,21 +119,21 @@ def actualizar_cliente(
             return v or None
         return v
 
-    incoming = cliente_in.model_dump(exclude_unset=True)
+    incoming = cuenta_in.model_dump(exclude_unset=True)
     for campo, valor in incoming.items():
         if isinstance(valor, str) or valor is None:
-            setattr(cliente_in, campo, _none_if_blank(valor))
+            setattr(cuenta_in, campo, _none_if_blank(valor))
 
     # >>> OJO: ya NO hacemos:
-    # if not cliente_in.factura_oficial:
-    #     cliente_in.tipo_documento = None
-    #     cliente_in.numero_documento = None
+    # if not cuenta_in.factura_oficial:
+    #     cuenta_in.tipo_documento = None
+    #     cuenta_in.numero_documento = None
     # Queremos permitir guardar identificadores aunque no facture.
         # --- TELÉFONO: solo si viene en el payload ---
     if "telefono" in incoming:
         try:
-            cliente_in.telefono = normalize_phone_for_storage(
-                cliente_in.telefono,
+            cuenta_in.telefono = normalize_phone_for_storage(
+                cuenta_in.telefono,
                 default_region="DO",
             )
         except PhoneNumberError:
@@ -148,68 +149,68 @@ def actualizar_cliente(
             )
         
     # --- DUPLICADOS: solo si viene numero_documento (no nulo/ vacío) ---
-    if cliente_in.numero_documento:
-        existente = crud_cliente.get_by_doc(
+    if cuenta_in.numero_documento:
+        existente = crud_cuenta.get_by_doc(
             db,
-            cliente_in.numero_documento,
+            cuenta_in.numero_documento,
             empresa.id,
-            getattr(cliente_in, "tipo_documento", None),
+            getattr(cuenta_in, "tipo_documento", None),
         )
-        if existente and existente.id != cliente.id:
+        if existente and existente.id != cuenta.id:
             raise HTTPException(
                 status_code=409,
-                detail="Ya existe un cliente con ese documento",
+                detail="Ya existe una cuenta con ese documento",
             )
 
     # --- Persistir usando tu CRUD ---
     try:
-        actualizado = crud_cliente.update(db, db_obj=cliente, cliente_in=cliente_in)
+        actualizado = crud_cuenta.update(db, db_obj=cuenta, cuenta_in=cuenta_in)
     except IntegrityError as e:
         db.rollback()
         s = str(getattr(e, "orig", e))
         if "2627" in s or "2601" in s or "UNIQUE KEY" in s.upper():
-            raise HTTPException(status_code=409, detail="Ya existe un cliente con ese documento")
+            raise HTTPException(status_code=409, detail="Ya existe una cuenta con ese documento")
         raise
 
     return actualizado
 
-@router.delete("/{cliente_id}", status_code=204)
-def eliminar_cliente(
-    cliente_id: UUID,
+@router.delete("/{cuenta_id}", status_code=204)
+def eliminar_cuenta(
+    cuenta_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    cliente = crud_cliente.get(db, cliente_id, empresa.id)
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente no encontrado")
-    crud_cliente.remove(db, cliente)
+    cuenta = crud_cuenta.get(db, cuenta_id, empresa.id)
+    if not cuenta:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    crud_cuenta.remove(db, cuenta)
     # FastAPI devolverá 204 por el decorador
     return None
 
 
-@router.get("/usuario/{user_id}", response_model=List[ClienteOut])
-def obtener_clientes_por_usuario(
+@router.get("/usuario/{user_id}", response_model=List[CuentaOut])
+def obtener_cuentas_por_usuario(
     user_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
     # Compatibilidad con ambos nombres de método en el CRUD
-    if hasattr(crud_cliente, "get_multi_by_user_id"):
-        return crud_cliente.get_multi_by_user_id(db, user_id, empresa.id)
-    return crud_cliente.get_by_user_id(db, user_id, empresa.id)
+    if hasattr(crud_cuenta, "get_multi_by_user_id"):
+        return crud_cuenta.get_multi_by_user_id(db, user_id, empresa.id)
+    return crud_cuenta.get_by_user_id(db, user_id, empresa.id)
 
 
-@router.post("/crear_con_contacto", response_model=ClienteOut, status_code=status.HTTP_201_CREATED)
-def crear_cliente_con_contacto(
-    datos: ClienteConContactoCreate,
+@router.post("/crear_con_contacto", response_model=CuentaOut, status_code=status.HTTP_201_CREATED)
+def crear_cuenta_con_contacto(
+    datos: CuentaConContactoCreate,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
     try:
         # Verificación por documento
-        existente = crud_cliente.get_by_doc(db, datos.numero_documento, empresa.id)
+        existente = crud_cuenta.get_by_doc(db, datos.numero_documento, empresa.id)
         if existente:
-            raise HTTPException(status_code=409, detail="Ya existe un cliente con ese documento")
+            raise HTTPException(status_code=409, detail="Ya existe una cuenta con ese documento")
 
 
                 # --- TELÉFONO: normalizar antes de crear ClienteCreate ---
@@ -229,50 +230,50 @@ def crear_cliente_con_contacto(
                     ],
                 )
 
-        # Crear cliente
+        # Crear cuenta
         datos_sin_user = datos.model_dump(exclude={"user_id"})
         
         if "telefono" in datos_sin_user:
             datos_sin_user["telefono"] = telefono_normalizado
 
-        cliente_in = ClienteCreate(**datos_sin_user)
-        cliente = crud_cliente.create(db, cliente_in, empresa.id)
+        cuenta_in = CuentaCreate(**datos_sin_user)
+        cuenta = crud_cuenta.create(db, cuenta_in, empresa.id)
 
         # Crear contacto principal a partir de user_id
         contacto_data = ContactoCreate(
-            cliente_id=cliente.id,
+            cuenta_id=cuenta.id,
             user_id=datos.user_id,
             principal=True,
         )
         crud_contacto.create_contacto(db, contacto_data)
 
         db.commit()
-        return cliente
+        return cuenta
 
     except SQLAlchemyError as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Error al crear cliente y contacto: " + str(e))
+        raise HTTPException(status_code=500, detail="Error al crear cuenta y contacto: " + str(e))
 
 
-@router.delete("/{cliente_id}/contacto/{contacto_id}", status_code=204)
-def quitar_contacto_de_cliente(
-    cliente_id: UUID,
+@router.delete("/{cuenta_id}/contacto/{contacto_id}", status_code=204)
+def quitar_contacto_de_cuenta(
+    cuenta_id: UUID,
     contacto_id: UUID,
     empresa: Empresa = Depends(get_empresa_actual),
     db: Session = Depends(get_db),
 ):
-    cliente = crud_cliente.get(db, cliente_id, empresa.id)
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente no encontrado")
+    cuenta = crud_cuenta.get(db, cuenta_id, empresa.id)
+    if not cuenta:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
 
     contacto = crud_contacto.get_contacto(db, contacto_id)
-    if not contacto or contacto.cliente_id != cliente_id:
-        raise HTTPException(status_code=404, detail="Contacto no asociado a este cliente")
+    if not contacto or contacto.cuenta_id != cuenta_id:
+        raise HTTPException(status_code=404, detail="Contacto no asociado a esta cuenta")
 
     crud_contacto.delete_contacto(db, contacto)
     if getattr(contacto, "principal", False):
-        # Baja lógica del cliente si tu CRUD lo implementa
-        crud_cliente.dar_de_baja(db, cliente)
+        # Baja lógica de la cuenta si tu CRUD lo implementa
+        crud_cuenta.dar_de_baja(db, cuenta)
 
     db.commit()
     return None

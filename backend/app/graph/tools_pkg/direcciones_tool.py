@@ -15,12 +15,12 @@ from app.graph.tools_schemas.direcciones import (ListDireccionesArgs,
                                                  )
 
 # Modelos (OK importar aquí)
-from app.models import Contacto, DireccionCliente
+from app.models import Contacto, Direccion
 from app.models.cuota import CuotaComunidad, EstadoCuota
-from app.schemas.direccion_cliente import (
-    DireccionClienteCreate,
-    DireccionClienteUpdate,
-    DireccionClienteRead,
+from app.schemas.direccion import (
+    DireccionCreate,
+    DireccionUpdate,
+    DireccionRead,
 )
 from app.crud.cuota import crud_cuota
 from app.graph.flags import VALID_FLAGS as f
@@ -34,9 +34,9 @@ from app.graph.flags import VALID_FLAGS as f
 class AddressTools:
     """
     Herramientas del dominio 'direcciones':
-    - Lista direcciones de TODOS los clientes vinculados al usuario (vía Contacto).
-    - Crea en el PRIMER cliente del usuario (prioriza principal) usando tu CRUD.
-    - Actualiza y puede mover la dirección a otro cliente del usuario.
+    - Lista direcciones de TODAS las cuentas vinculadas al usuario (vía Contacto).
+    - Crea en la PRIMERA cuenta del usuario (prioriza principal) usando tu CRUD.
+    - Actualiza y puede mover la dirección a otra cuenta del usuario.
     - El CRUD de direcciones hace commit internamente (según tu implementación actual).
     """
 
@@ -49,64 +49,64 @@ class AddressTools:
 
     # ---------- Import perezoso del CRUD para evitar el ciclo ----------
     def _crud(self):
-        from app.crud.direccion_cliente import crud_direccion_cliente
-        return crud_direccion_cliente
+        from app.crud.direccion import crud_direccion
+        return crud_direccion
 
     # ---------- Helpers ----------
 
-    def _get_cliente_ids_for_user(self) -> List[UUID]:
-        """Devuelve TODOS los cliente_id asociados al user por Contacto."""
+    def _get_cuenta_ids_for_user(self) -> List[UUID]:
+        """Devuelve TODOS los cuenta_id asociados al user por Contacto."""
         if not self.user_id:
             return []
         rows = (
-            self.db.query(Contacto.cliente_id)
+            self.db.query(Contacto.cuenta_id)
             .filter(Contacto.user_id == self.user_id)
             .all()
         )
-        return [r[0] for r in rows]  # [(cliente_id,), ...] -> [cliente_id, ...]
+        return [r[0] for r in rows]  # [(cuenta_id,), ...] -> [cuenta_id, ...]
 
-    def _get_first_cliente_id_for_user(self) -> Optional[UUID]:
+    def _get_first_cuenta_id_for_user(self) -> Optional[UUID]:
         """
-        Devuelve el primer cliente del usuario.
-        Prioriza contacto principal si existe; si no, el primero por cliente_id asc.
+        Devuelve la primera cuenta del usuario.
+        Prioriza contacto principal si existe; si no, la primera por cuenta_id asc.
         """
         if not self.user_id:
             return None
         q = self.db.query(Contacto).filter(Contacto.user_id == self.user_id)
         if hasattr(Contacto, "principal"):
-            q = q.order_by(Contacto.principal.desc(), Contacto.cliente_id.asc())
+            q = q.order_by(Contacto.principal.desc(), Contacto.cuenta_id.asc())
         else:
-            q = q.order_by(Contacto.cliente_id.asc())
+            q = q.order_by(Contacto.cuenta_id.asc())
         cto = q.first()
-        return cto.cliente_id if cto else None
+        return cto.cuenta_id if cto else None
 
-    def _direccion_belongs_to_user(self, direccion_id: UUID) -> Optional[DireccionCliente]:
+    def _direccion_belongs_to_user(self, direccion_id: UUID) -> Optional[Direccion]:
         """
-        Dirección válida si pertenece a cualquiera de los clientes del usuario
+        Dirección válida si pertenece a cualquiera de las cuentas del usuario
         y a la empresa actual.
         """
         if not self.empresa_id or not self.user_id:
             return None
-        cliente_ids = self._get_cliente_ids_for_user()
-        if not cliente_ids:
+        cuenta_ids = self._get_cuenta_ids_for_user()
+        if not cuenta_ids:
             return None
         return (
-            self.db.query(DireccionCliente)
+            self.db.query(Direccion)
             .filter(
-                DireccionCliente.id == direccion_id,
-                DireccionCliente.empresa_id == self.empresa_id,
-                DireccionCliente.cliente_id.in_(cliente_ids),
+                Direccion.id == direccion_id,
+                Direccion.empresa_id == self.empresa_id,
+                Direccion.cuenta_id.in_(cuenta_ids),
             )
             .first()
         )
 
-    def _cliente_belongs_to_user(self, cliente_id: UUID) -> bool:
-        """True si el cliente_id está entre los clientes del usuario."""
-        return cliente_id in set(self._get_cliente_ids_for_user())
+    def _cuenta_belongs_to_user(self, cuenta_id: UUID) -> bool:
+        """True si el cuenta_id está entre las cuentas del usuario."""
+        return cuenta_id in set(self._get_cuenta_ids_for_user())
 
-    def _to_read(self, d: DireccionCliente) -> Dict[str, Any]:
+    def _to_read(self, d: Direccion) -> Dict[str, Any]:
         """Serializa usando tu esquema de lectura (Dirección → dict)."""
-        return DireccionClienteRead.model_validate(d).model_dump()
+        return DireccionRead.model_validate(d).model_dump()
 
     def _norm(self, v) -> Optional[str]:
         """Normaliza strings: quita espacios y convierte vacío/None en None."""
@@ -257,24 +257,24 @@ class AddressTools:
         if not self.empresa_id:
             return {"status": "error", "kind": "address_list", "error_code": "empresa_id_missing", "error": "Falta empresa_id en el contexto"}
 
-        cliente_ids = self._get_cliente_ids_for_user()
-        if not cliente_ids:
+        cuenta_ids = self._get_cuenta_ids_for_user()
+        if not cuenta_ids:
             return {
                 "status": "ok",
                 "kind": "address_list",
                 "address_ctx":{
-                    "cliente_ids": [],
+                    "cuenta_ids": [],
                     "address_list": [],
                     "address_list_raw": [] },
             }
 
         direcciones = (
-            self.db.query(DireccionCliente)
+            self.db.query(Direccion)
             .filter(
-                DireccionCliente.empresa_id == self.empresa_id,
-                DireccionCliente.cliente_id.in_(cliente_ids),
+                Direccion.empresa_id == self.empresa_id,
+                Direccion.cuenta_id.in_(cuenta_ids),
             )
-            .order_by(DireccionCliente.id.desc())
+            .order_by(Direccion.id.desc())
             .all()
         )
 
@@ -294,7 +294,7 @@ class AddressTools:
             )
 
             for d in direcciones:
-                raw = self._to_read(d)  # dict base de DireccionClienteRead
+                raw = self._to_read(d)  # dict base de DireccionRead
                 cuotas = cuotas_por_dir.get(str(d.id), [])
 
                 if cuotas:
@@ -309,7 +309,7 @@ class AddressTools:
             "status": "ok",
             "kind": "address_list",
             "address_ctx": {
-                "clients_list": [str(cid) for cid in cliente_ids],
+                "accounts_list": [str(cid) for cid in cuenta_ids],
                 "address_list": items,   
                 "address_list_raw": address_list_raw,
             }                 
@@ -344,18 +344,18 @@ class AddressTools:
         if not self.empresa_id:
             return {"status": "error", "kind": "address_create", "error_code": "empresa_id_missing", "error": "Falta empresa_id en el contexto"}
 
-        # Tomar el cliente indicado o el PRIMERO del usuario
-        if args.cliente_id:
-            if not self._cliente_belongs_to_user(args.cliente_id):
-                return {"status": "error", "kind": "address_create", "error_code": "client_not_owned_by_user", "error": "El cliente indicado no pertenece al usuario"}
-            cliente_id = args.cliente_id
+        # Tomar la cuenta indicada o la PRIMERA del usuario
+        if args.cuenta_id:
+            if not self._cuenta_belongs_to_user(args.cuenta_id):
+                return {"status": "error", "kind": "address_create", "error_code": "account_not_owned_by_user", "error": "La cuenta indicada no pertenece al usuario"}
+            cuenta_id = args.cuenta_id
         else:
-            cliente_id = self._get_first_cliente_id_for_user()
-        if not cliente_id:
-            return {"status": "error", "kind": "address_create", "error_code": "no_client_for_user", "error": "El usuario no tiene clientes asociados"}
+            cuenta_id = self._get_first_cuenta_id_for_user()
+        if not cuenta_id:
+            return {"status": "error", "kind": "address_create", "error_code": "no_account_for_user", "error": "El usuario no tiene cuentas asociadas"}
 
-        obj_in = DireccionClienteCreate(
-            cliente_id=cliente_id,
+        obj_in = DireccionCreate(
+            cuenta_id=cuenta_id,
             etiqueta=args.etiqueta,
             descripcion=args.descripcion,
             calle=args.calle,
@@ -395,16 +395,16 @@ class AddressTools:
 
         # Calcular cambios antes de aplicar
         changes: List[str] = []
-        # Cambio de cliente (si se solicita)
-        if args.new_cliente_id is not None:
-            if not self._cliente_belongs_to_user(args.new_cliente_id):
-                return {"status": "error", "kind": "address_update", "error_code": "new_client_not_owned_by_user", "error": "El nuevo cliente no pertenece al usuario"}
-            if args.new_cliente_id != direccion.cliente_id:
-                changes.append("cliente_id")
-                direccion.cliente_id = args.new_cliente_id  # mover
+        # Cambio de cuenta (si se solicita)
+        if args.new_cuenta_id is not None:
+            if not self._cuenta_belongs_to_user(args.new_cuenta_id):
+                return {"status": "error", "kind": "address_update", "error_code": "new_account_not_owned_by_user", "error": "La nueva cuenta no pertenece al usuario"}
+            if args.new_cuenta_id != direccion.cuenta_id:
+                changes.append("cuenta_id")
+                direccion.cuenta_id = args.new_cuenta_id  # mover
 
         # Payload parcial de campos editables
-        upd = DireccionClienteUpdate(
+        upd = DireccionUpdate(
             etiqueta=args.etiqueta,
             descripcion=args.descripcion,
             calle=args.calle,
@@ -445,7 +445,7 @@ class AddressTools:
         #     name="tool_list_user_addresses",
         #     description=(
         #         "ENTITY=dirección. Obtiene las direcciones registradas para el usuario actual. "
-        #         "Usar sólo por demanda explícita del cliente (cuando pida ver o revisar sus direcciones). "
+        #         "Usar sólo por demanda explícita de la cuenta (cuando pida ver o revisar sus direcciones). "
         #         "No crea ni modifica direcciones."
         #     ),
         #     func=self._list_addresses,
@@ -536,9 +536,9 @@ class AddressTools:
             description=(
                 "ENTITY=dirección. Actualiza los datos de una dirección previamente registrada del usuario. "
                 "Debes pasar 'direccion_id' tomando el valor del campo id del elemento de "
-                "llm_ctx.views.address.address_list que el cliente haya seleccionado. "
-                "No crea nuevas direcciones; solo modifica una existente."
-                "Esta tool no debe utilizarse cuando el cliente quiera cambiar de dirección de servicio, sino para actualizar los datos de una dirección. "
+                "llm_ctx.views.address.address_list que la cuenta haya seleccionado. "
+                "No crea nuevas direcciones; solo modifica una existente. "
+                "Esta tool no debe utilizarse cuando la cuenta quiera cambiar de dirección de servicio, sino para actualizar los datos de una dirección. "
             ),
             func=self._update_address,
             args_schema=UpdateDireccionArgs,

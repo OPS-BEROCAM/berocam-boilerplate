@@ -14,8 +14,8 @@ from app.models.cuota import (
     EstadoCuota,
     TipoPagoCuota,
 )
-from app.models.cliente import Cliente
-from app.models.direccion_cliente import DireccionCliente
+from app.models.cuenta import Cuenta
+from app.models.direccion import Direccion
 from app.schemas.cuota import CuotaCreate, CuotaUpdate
 
 
@@ -67,7 +67,7 @@ class CRUDCuota:
         cuota = CuotaComunidad(
             empresa_id=empresa_id,
             direccion_id=obj_in.direccion_id,
-            cliente_id=obj_in.cliente_id,
+            cuenta_id=obj_in.cuenta_id,
             anio=obj_in.anio,
             mes=obj_in.mes,
             fecha_vencimiento=obj_in.fecha_vencimiento,
@@ -106,7 +106,7 @@ class CRUDCuota:
     ) -> CuotaComunidad:
         """
         Actualiza una cuota:
-        - puede cambiar dirección, cliente, periodo, estado, tipo de pago, notas...
+        - puede cambiar dirección, cuenta, periodo, estado, tipo de pago, notas...
         - si se envían nuevas líneas, sustituye las existentes.
         - recalcula importe_total cuando cambian las líneas.
         """
@@ -115,7 +115,7 @@ class CRUDCuota:
         # Campos simples
         for field in [
             "direccion_id",
-            "cliente_id",
+            "cuenta_id",
             "anio",
             "mes",
             "fecha_vencimiento",
@@ -177,7 +177,7 @@ class CRUDCuota:
         *,
         empresa_id: UUID,
         direccion_id: Optional[UUID] = None,
-        cliente_id: Optional[UUID] = None,
+        cuenta_id: Optional[UUID] = None,
         anio: Optional[int] = None,
         mes: Optional[int] = None,
         estado_pago: Optional[EstadoCuota] = None,
@@ -189,7 +189,7 @@ class CRUDCuota:
         Búsqueda de cuotas con varios filtros:
         - empresa (obligatorio)
         - dirección
-        - cliente
+        - cuenta
         - año / mes
         - estado de pago
         - q: texto libre que busca en propietario y dirección
@@ -202,8 +202,8 @@ class CRUDCuota:
         if direccion_id:
             query = query.filter(CuotaComunidad.direccion_id == direccion_id)
 
-        if cliente_id:
-            query = query.filter(CuotaComunidad.cliente_id == cliente_id)
+        if cuenta_id:
+            query = query.filter(CuotaComunidad.cuenta_id == cuenta_id)
 
         if anio:
             query = query.filter(CuotaComunidad.anio == anio)
@@ -218,22 +218,22 @@ class CRUDCuota:
             q_clean = q.strip()
             if q_clean:
                 pattern = f"%{q_clean}%"
-                # join con cliente y dirección para buscar por propietario/dirección
+                # join con cuenta y dirección para buscar por propietario/dirección
                 query = (
-                    query.join(Cliente, CuotaComunidad.cliente)
-                         .join(DireccionCliente, CuotaComunidad.direccion)
+                    query.join(Cuenta, CuotaComunidad.cuenta)
+                         .join(Direccion, CuotaComunidad.direccion)
                          .filter(
                              or_(
-                                 Cliente.nombre.ilike(pattern),
-                                 Cliente.apellido_1.ilike(pattern),
-                                 Cliente.apellido_2.ilike(pattern),
-                                 Cliente.email.ilike(pattern),
-                                 Cliente.telefono.ilike(pattern),
-                                 DireccionCliente.calle.ilike(pattern),
-                                 DireccionCliente.etiqueta.ilike(pattern),
-                                 DireccionCliente.referencia.ilike(pattern),
-                                 DireccionCliente.poblacion.ilike(pattern),
-                                 DireccionCliente.provincia.ilike(pattern),
+                                 Cuenta.nombre.ilike(pattern),
+                                 Cuenta.apellido_1.ilike(pattern),
+                                 Cuenta.apellido_2.ilike(pattern),
+                                 Cuenta.email.ilike(pattern),
+                                 Cuenta.telefono.ilike(pattern),
+                                 Direccion.calle.ilike(pattern),
+                                 Direccion.etiqueta.ilike(pattern),
+                                 Direccion.referencia.ilike(pattern),
+                                 Direccion.poblacion.ilike(pattern),
+                                 Direccion.provincia.ilike(pattern),
                              )
                          )
                 )

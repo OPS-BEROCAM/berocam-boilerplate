@@ -57,7 +57,7 @@ class ChatMessageCreate(BaseModel):
 class ChatMessageRead(BaseModel):
     """
     Esquema de lectura de mensaje.
-    - Nuevos campos se marcan como opcionales para no romper clientes antiguos.
+    - Nuevos campos se marcan como opcionales para no romper versiones antiguas.
     """
     model_config = ConfigDict(from_attributes=True)  # Pydantic v2
 

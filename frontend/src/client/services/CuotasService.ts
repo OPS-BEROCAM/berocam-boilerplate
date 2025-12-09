@@ -15,12 +15,12 @@ export class CuotasService {
      * Buscar Cuotas
      * Lista cuotas de comunidad con filtros:
      * - dirección
-     * - cliente
+     * - cuenta
      * - año/mes
      * - estado de pago
      * - búsqueda por texto (propietario, dirección, etc.)
      * @param direccionId
-     * @param clienteId
+     * @param cuentaId
      * @param anio
      * @param mes
      * @param estadoPago
@@ -32,7 +32,7 @@ export class CuotasService {
      */
     public static cuotasBuscarCuotas(
         direccionId?: (string | null),
-        clienteId?: (string | null),
+        cuentaId?: (string | null),
         anio?: (number | null),
         mes?: (number | null),
         estadoPago?: (EstadoCuota | null),
@@ -45,7 +45,7 @@ export class CuotasService {
             url: '/cuotas/',
             query: {
                 'direccion_id': direccionId,
-                'cliente_id': clienteId,
+                'cuenta_id': cuentaId,
                 'anio': anio,
                 'mes': mes,
                 'estado_pago': estadoPago,

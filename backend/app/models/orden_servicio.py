@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 import enum
 
-from sqlalchemy import ForeignKey, DateTime, Text, Enum
+from sqlalchemy import ForeignKey, DateTime, Text, Enum, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -13,9 +13,9 @@ from app.models.recurso import Recurso
 
 if TYPE_CHECKING:
     from .user import User
-    from .cliente import Cliente
+    from .cuenta import Cuenta
     from .empresa import Empresa
-    from .direccion_cliente import DireccionCliente
+    from .direccion import Direccion
     from .detalle_orden_servicio import DetalleOrdenServicio
     from .servicio_asignado import ServicioAsignado
 
@@ -30,6 +30,12 @@ class EstadoOrden(str, enum.Enum):
 
 class OrdenServicio(Base):
     __tablename__ = "orden_servicio"
+    __table_args__ = (
+        Index("ix_orden_servicio_responsable_recurso_id", "responsable_recurso_id"),
+        Index("ix_orden_servicio_direccion_id", "direccion_id"),
+        Index("ix_orden_servicio_empresa_id", "empresa_id"),
+        Index("ix_orden_servicio_user_id", "user_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
@@ -37,15 +43,16 @@ class OrdenServicio(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user.id"), nullable=False)
     user: Mapped["User"] = relationship(back_populates="ordenes")
 
-    # Relación con el cliente
-    cliente_id: Mapped[UUID] = mapped_column(ForeignKey("cliente.id"), nullable=False)
-    cliente: Mapped["Cliente"] = relationship(back_populates="ordenes")
-    cuenta_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("cuenta.id"), nullable=True)
-    cuenta = relationship("Cuenta")
+    # Relación con la cuenta
+    cuenta_id: Mapped[UUID] = mapped_column("cuenta_id", ForeignKey("cuenta.id"), nullable=False)
+    cuenta: Mapped["Cuenta"] = relationship(
+        back_populates="ordenes",
+        foreign_keys="OrdenServicio.cuenta_id",
+    )
 
     # Relación con la dirección de servicio
-    direccion_id: Mapped[UUID] = mapped_column(ForeignKey("direccion_cliente.id"), nullable=False)
-    direccion: Mapped["DireccionCliente"] = relationship(back_populates="ordenes")
+    direccion_id: Mapped[UUID] = mapped_column(ForeignKey("direccion.id"), nullable=False)
+    direccion: Mapped["Direccion"] = relationship(back_populates="ordenes")
 
     # Relación con la empresa
     empresa_id: Mapped[UUID] = mapped_column(ForeignKey("empresa.id"), nullable=False)

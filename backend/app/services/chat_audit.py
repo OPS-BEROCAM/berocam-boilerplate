@@ -16,7 +16,7 @@ from app.models.help_request import HelpRequest
 from app.models.orden_servicio import OrdenServicio
 from app.models.cache_store import CacheStore
 
-# Reutilizamos el mismo cliente LLM que usa LangGraph
+# Reutilizamos el mismo LLM que usa LangGraph
 from app.services.llm import llm
 
 logger = logging.getLogger(__name__)

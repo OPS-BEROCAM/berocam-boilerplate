@@ -15,11 +15,11 @@ import { Controller, SubmitHandler, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import {
-  ClientesService,
-  TipoCliente,
+  CuentasService,
+  TipoCuenta,
   ContactosService,
 } from "@/client"
-import type { ClienteCreate, ClienteUpdate, ClienteOut } from "@/client"
+import type { CuentaCreate, CuentaUpdate, CuentaOut } from "@/client"
 import { useQueryClient } from "@tanstack/react-query"
 import { toaster } from "@/components/ui/toaster"
 import { parsePhoneNumberFromString } from "libphonenumber-js"
@@ -41,7 +41,7 @@ function getDefaultDocument(tipo: "persona" | "empresa") {
 
 type FormValues = {
   factura_oficial?: boolean
-  tipo_cliente: "persona" | "empresa"
+  tipo_cuenta: "persona" | "empresa"
   tipo_documento?: string
   numero_documento?: string
   nacionalidad?: string
@@ -54,21 +54,21 @@ type FormValues = {
   email: string
 }
 
-type ClienteModalProps = {
+type CuentaModalProps = {
   isOpen: boolean
   onClose: () => void
-  initialData?: ClienteOut
+  initialData?: CuentaOut
   linkWithUserId?: string
-  onSaved?: (cliente: ClienteOut) => void
+  onSaved?: (cuenta: CuentaOut) => void
 }
 
-export function ClienteModal({
+export function CuentaModal({
   isOpen,
   onClose,
   initialData,
   linkWithUserId,
   onSaved,
-}: ClienteModalProps) {
+}: CuentaModalProps) {
   const { t } = useTranslation("userSettings")
   const queryClient = useQueryClient()
 
@@ -80,7 +80,7 @@ export function ClienteModal({
       z
         .object({
           factura_oficial: z.boolean().optional(),
-          tipo_cliente: z.enum(["persona", "empresa"]),
+          tipo_cuenta: z.enum(["persona", "empresa"]),
           tipo_documento: z.string().optional(),
           numero_documento: z.string().optional(),
           nacionalidad: z.string().optional(),
@@ -118,7 +118,7 @@ export function ClienteModal({
               })
             }
             if (
-              val.tipo_cliente === "empresa" &&
+              val.tipo_cuenta === "empresa" &&
               (val.tipo_documento ?? "").toLowerCase() !== "rnc"
             ) {
               ctx.addIssue({
@@ -155,7 +155,7 @@ export function ClienteModal({
     [t],
   )
 
-  const tipoClienteOptions = useMemo(
+  const tipoCuentaOptions = useMemo(
     () =>
       createListCollection({
         items: [
@@ -211,11 +211,11 @@ export function ClienteModal({
     defaultValues: initialData
       ? {
           factura_oficial: (initialData as any).factura_oficial ?? false,
-          tipo_cliente: (initialData.tipo_cliente as any) ?? "persona",
+          tipo_cuenta: (initialData.tipo_cuenta as any) ?? "persona",
           tipo_documento:
             initialData.tipo_documento ??
             getDefaultDocument(
-              (initialData.tipo_cliente as any) ?? "persona",
+              (initialData.tipo_cuenta as any) ?? "persona",
             ),
           numero_documento: initialData.numero_documento ?? "",
           nombre: initialData.nombre ?? "",
@@ -233,7 +233,7 @@ export function ClienteModal({
         }
       : {
           factura_oficial: false,
-          tipo_cliente: "persona",
+          tipo_cuenta: "persona",
           tipo_documento: "cédula",
           numero_documento: "",
           nombre: "",
@@ -258,13 +258,13 @@ export function ClienteModal({
     formState: { errors, isSubmitting },
   } = form
 
-  const tipoCliente = watch("tipo_cliente")
+  const tipoCuenta = watch("tipo_cuenta")
   const facturaObligatoria = watch("factura_oficial")
 
-  // Cambia documento por defecto al cambiar tipo_cliente
+  // Cambia documento por defecto al cambiar tipo_cuenta
   useEffect(() => {
     const current = getValues("tipo_documento")
-    if (tipoCliente === "empresa") {
+    if (tipoCuenta === "empresa") {
       if ((current ?? "").toLowerCase() !== "rnc") {
         setValue("tipo_documento", "rnc")
       }
@@ -273,14 +273,14 @@ export function ClienteModal({
         setValue("tipo_documento", "cédula")
       }
     }
-  }, [tipoCliente, setValue, getValues])
+  }, [tipoCuenta, setValue, getValues])
 
   // Si se activa factura y es empresa, forzar RNC
   useEffect(() => {
-    if (facturaObligatoria && tipoCliente === "empresa") {
+    if (facturaObligatoria && tipoCuenta === "empresa") {
       setValue("tipo_documento", "rnc")
     }
-  }, [facturaObligatoria, tipoCliente, setValue])
+  }, [facturaObligatoria, tipoCuenta, setValue])
 
   // Rehidratar cuando se abre/cambian props
   useEffect(() => {
@@ -288,11 +288,11 @@ export function ClienteModal({
     if (initialData) {
       reset({
         factura_oficial: (initialData as any).factura_oficial ?? false,
-        tipo_cliente: (initialData.tipo_cliente as any) ?? "persona",
+        tipo_cuenta: (initialData.tipo_cuenta as any) ?? "persona",
         tipo_documento:
           initialData.tipo_documento ??
           getDefaultDocument(
-            (initialData.tipo_cliente as any) ?? "persona",
+            (initialData.tipo_cuenta as any) ?? "persona",
           ),
         numero_documento: initialData.numero_documento ?? "",
         nombre: initialData.nombre ?? "",
@@ -311,7 +311,7 @@ export function ClienteModal({
     } else {
       reset({
         factura_oficial: false,
-        tipo_cliente: "persona",
+        tipo_cuenta: "persona",
         tipo_documento: "cédula",
         numero_documento: "",
         nombre: "",
@@ -330,9 +330,9 @@ export function ClienteModal({
     try {
       if (initialData?.id) {
         // UPDATE
-        const updatePayload: ClienteUpdate = {
+        const updatePayload: CuentaUpdate = {
           ...data,
-          tipo_cliente: data.tipo_cliente as TipoCliente,
+          tipo_cuenta: data.tipo_cuenta as TipoCuenta,
           id: initialData.id,
           fecha_alta: initialData.fecha_alta,
           empresa_id: initialData.empresa_id,
@@ -347,7 +347,7 @@ export function ClienteModal({
           numero_documento: toStrOrNull(data.numero_documento),
         }
 
-        const updated = await ClientesService.clientesActualizarCliente(
+        const updated = await CuentasService.cuentasActualizarCuenta(
           initialData.id,
           updatePayload,
         )
@@ -355,16 +355,16 @@ export function ClienteModal({
           type: "success",
           title: t("clientModal.messages.successUpdate"),
         })
-        await queryClient.invalidateQueries({ queryKey: ["clientes"] })
+        await queryClient.invalidateQueries({ queryKey: ["cuentas"] })
         onSaved?.(updated as any)
         onClose()
         return
       }
 
       // CREATE
-      const createPayload: ClienteCreate = {
+      const createPayload: CuentaCreate = {
         ...data,
-        tipo_cliente: data.tipo_cliente as TipoCliente,
+        tipo_cuenta: data.tipo_cuenta as TipoCuenta,
         nacionalidad: toStrOrNull(data.nacionalidad),
         apellido_1: toStrOrNull(data.apellido_1),
         apellido_2: toStrOrNull(data.apellido_2),
@@ -376,13 +376,13 @@ export function ClienteModal({
         numero_documento: toStrOrNull(data.numero_documento),
       }
 
-      const created = await ClientesService.clientesCrearCliente(createPayload)
+      const created = await CuentasService.cuentasCrearCuenta(createPayload)
 
       if (linkWithUserId) {
         try {
           await ContactosService.contactosCrearContacto({
             user_id: linkWithUserId,
-            cliente_id: String((created as any).id),
+            cuenta_id: String((created as any).id),
             principal: true,
           } as any)
         } catch (e: any) {
@@ -394,7 +394,7 @@ export function ClienteModal({
         type: "success",
         title: t("clientModal.messages.successCreate"),
       })
-      await queryClient.invalidateQueries({ queryKey: ["clientes"] })
+      await queryClient.invalidateQueries({ queryKey: ["cuentas"] })
       onSaved?.(created as any)
       onClose()
     } catch (error: any) {
@@ -415,7 +415,7 @@ export function ClienteModal({
           const msg = err?.msg ?? err?.message ?? "Valor no válido"
 
           if (Array.isArray(loc)) {
-            // Ej: ["body", "numero_telefono"] o ["body", "cliente", "numero_telefono"]
+            // Ej: ["body", "numero_telefono"] o ["body", "cuenta", "numero_telefono"]
             const fieldName =
               (loc.includes("body")
                 ? loc[loc.length - 1]
@@ -491,7 +491,7 @@ export function ClienteModal({
             </Text>
           ) : (
             <form
-              id="cliente-form"
+              id="cuenta-form"
               onSubmit={form.handleSubmit(onSubmit)}
             >
               <Dialog.Body>
@@ -506,14 +506,14 @@ export function ClienteModal({
                     }}
                     gap={4}
                   >
-                    {/* Tipo cliente */}
-                    <Field.Root invalid={!!errors.tipo_cliente}>
+                    {/* Tipo de cuenta */}
+                    <Field.Root invalid={!!errors.tipo_cuenta}>
                       <Field.Label>
                         {t("clientModal.fields.clientType")}
                       </Field.Label>
                       <Controller
                         control={control}
-                        name="tipo_cliente"
+                        name="tipo_cuenta"
                         render={({ field }) => (
                           <Select.Root
                             value={field.value ? [field.value] : []}
@@ -521,7 +521,7 @@ export function ClienteModal({
                               field.onChange(value[0] || "")
                             }
                             onInteractOutside={() => field.onBlur()}
-                            collection={tipoClienteOptions}
+                            collection={tipoCuentaOptions}
                           >
                             <Select.HiddenSelect />
                             <Select.Control>
@@ -538,7 +538,7 @@ export function ClienteModal({
                             </Select.Control>
                             <Select.Positioner>
                               <Select.Content>
-                                {tipoClienteOptions.items.map(
+                                {tipoCuentaOptions.items.map(
                                   (item) => (
                                     <Select.Item
                                       key={item.value}
@@ -555,7 +555,7 @@ export function ClienteModal({
                         )}
                       />
                       <Field.ErrorText>
-                        {errors.tipo_cliente?.message}
+                        {errors.tipo_cuenta?.message}
                       </Field.ErrorText>
                     </Field.Root>
 
@@ -569,7 +569,7 @@ export function ClienteModal({
                         control={control}
                         render={({ field }) => {
                           const docs =
-                            (watch("tipo_cliente") as any) ===
+                            (watch("tipo_cuenta") as any) ===
                             "empresa"
                               ? documentosEmpresa
                               : documentosPersona
@@ -703,7 +703,7 @@ export function ClienteModal({
                     </Field.Root>
 
                     {/* Campos solo para persona */}
-                    {(watch("tipo_cliente") as any) === "persona" && (
+                    {(watch("tipo_cuenta") as any) === "persona" && (
                       <>
                         <Field.Root>
                           <Field.Label>
@@ -800,7 +800,7 @@ export function ClienteModal({
                   </Button>
                   <Button
                     type="submit"
-                    form="cliente-form"
+                    form="cuenta-form"
                     colorScheme="teal"
                     disabled={isSubmitting}
                     aria-busy={isSubmitting}

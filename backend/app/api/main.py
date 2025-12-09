@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.core.config import settings
 
 from app.api.routes import (items, login, private, users, utils, chat, roles,empresa, empresapublica, media,
-                            cliente, direccion_cliente, usuario_canal, servicio, orden_servicio,detalle_orden_servicio,contacto,
+                            cuenta, direccion, usuario_canal, servicio, orden_servicio,detalle_orden_servicio,contacto,
                             disponibilidad, recurso, servicio_asignado, zona_geografica, festivos,help_request, opciones_servicio, requisitos_opcion,debug_log,prompt_block,
                             cron,actions, edificios, accesos, cuota, empresa_function,llm_function)
 
@@ -16,8 +16,8 @@ api_router.include_router(items.router)
 api_router.include_router(chat.router)
 api_router.include_router(roles.router)
 api_router.include_router(empresa.router)
-api_router.include_router(cliente.router)
-api_router.include_router(direccion_cliente.router)
+api_router.include_router(cuenta.router)
+api_router.include_router(direccion.router)
 api_router.include_router(usuario_canal.router)
 api_router.include_router(servicio.router)
 api_router.include_router(orden_servicio.router)

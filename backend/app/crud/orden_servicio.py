@@ -6,8 +6,8 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.cliente import Cliente
-from app.models.direccion_cliente import DireccionCliente
+from app.models.cuenta import Cuenta
+from app.models.direccion import Direccion
 from app.models.detalle_orden_servicio import DetalleOrdenServicio
 from app.models.orden_servicio import OrdenServicio
 from app.models.servicio import Servicio
@@ -28,21 +28,22 @@ class CRUDOrdenServicio:
         empresa_id: UUID,
     ) -> OrdenServicio:
 
-        # 1) Validar cliente
-        cliente = db.query(Cliente).filter(
-            Cliente.id == obj_in.cliente_id,
-            Cliente.empresa_id == empresa_id,
+        # 1) Validar cuenta
+        cuenta_id = getattr(obj_in, "cuenta_id", None)
+        cuenta = db.query(Cuenta).filter(
+            Cuenta.id == cuenta_id,
+            Cuenta.empresa_id == empresa_id,
         ).first()
-        if not cliente:
-            raise HTTPException(status_code=400, detail="Cliente no válido o no pertenece a la empresa.")
+        if not cuenta:
+            raise HTTPException(status_code=400, detail="Cuenta no válida o no pertenece a la empresa.")
 
         # 2) Validar dirección
-        direccion = db.query(DireccionCliente).filter(
-            DireccionCliente.id == obj_in.direccion_id,
-            DireccionCliente.empresa_id == empresa_id,
+        direccion = db.query(Direccion).filter(
+            Direccion.id == obj_in.direccion_id,
+            Direccion.empresa_id == empresa_id,
         ).first()
         if not direccion:
-            raise HTTPException(status_code=400, detail="Dirección no válida o no pertenece al cliente y empresa.")
+            raise HTTPException(status_code=400, detail="Dirección no válida o no pertenece a la cuenta y empresa.")
 
         # 3) Validar servicios de los detalles
         for d in (obj_in.detalles or []):
@@ -56,7 +57,7 @@ class CRUDOrdenServicio:
         # 4) Crear la orden (NO pasar fecha/hora/zona, no existen en el modelo)
         orden = OrdenServicio(
             user_id=user_id,
-            cliente_id=obj_in.cliente_id,
+            cuenta_id=cuenta_id,
             direccion_id=obj_in.direccion_id,
             empresa_id=empresa_id,
             observaciones=obj_in.observaciones,
@@ -88,7 +89,7 @@ class CRUDOrdenServicio:
 
     # ---------- Listar por empresa ----------
     def get_all_by_empresa(self, db: Session, empresa_id: UUID) -> List[OrdenServicio]:
-        return db.query(OrdenServicio).options(selectinload(OrdenServicio.cliente),    # cliente.nombre
+        return db.query(OrdenServicio).options(selectinload(OrdenServicio.cuenta),    # cuenta.nombre
                   selectinload(OrdenServicio.direccion),  # direccion.etiqueta
                   selectinload(OrdenServicio.detalles),   # si lo muestras en dashboard
                   # selectinload(OrdenServicio.asignacion), # opcional)
@@ -97,7 +98,7 @@ class CRUDOrdenServicio:
     # ---------- Obtener por id+empresa ----------
     def get_by_id(self, db: Session, orden_id: UUID, empresa_id: UUID) -> Optional[OrdenServicio]:
         return db.query(OrdenServicio).options(
-                  selectinload(OrdenServicio.cliente),
+                  selectinload(OrdenServicio.cuenta),
                   selectinload(OrdenServicio.direccion),
                   selectinload(OrdenServicio.detalles),
                   # selectinload(OrdenServicio.asignacion), # opcional
@@ -123,25 +124,25 @@ class CRUDOrdenServicio:
 
         payload = obj_in.model_dump(exclude_unset=True)
 
-        # Validar cliente si cambia
-        if "cliente_id" in payload and payload["cliente_id"] is not None:
-            cliente = db.query(Cliente).filter(
-                Cliente.id == payload["cliente_id"],
-                Cliente.empresa_id == empresa_id,
+        # Validar cuenta si cambia
+        if "cuenta_id" in payload and payload["cuenta_id"] is not None:
+            cuenta = db.query(Cuenta).filter(
+                Cuenta.id == payload["cuenta_id"],
+                Cuenta.empresa_id == empresa_id,
             ).first()
-            if not cliente:
-                raise HTTPException(status_code=400, detail="Cliente no válido para esta empresa")
+            if not cuenta:
+                raise HTTPException(status_code=400, detail="Cuenta no válida para esta empresa")
 
         # Validar dirección si cambia
         if "direccion_id" in payload and payload["direccion_id"] is not None:
-            cliente_id_ref = payload.get("cliente_id", orden.cliente_id)
-            direccion_q = db.query(DireccionCliente).filter(
-                DireccionCliente.id == payload["direccion_id"],
-                DireccionCliente.empresa_id == empresa_id,
-                DireccionCliente.cliente_id == cliente_id_ref,
+            cuenta_id_ref = payload.get("cuenta_id", orden.cuenta_id)
+            direccion_q = db.query(Direccion).filter(
+                Direccion.id == payload["direccion_id"],
+                Direccion.empresa_id == empresa_id,
+                Direccion.cuenta_id == cuenta_id_ref,
             )
             if not direccion_q.first():
-                raise HTTPException(status_code=400, detail="Dirección no válida para el cliente y empresa")
+                raise HTTPException(status_code=400, detail="Dirección no válida para la cuenta y empresa")
 
         # Reemplazo completo de detalles si viene `detalles`
         if "detalles" in payload and payload["detalles"] is not None:
@@ -199,10 +200,10 @@ class CRUDOrdenServicio:
             db.delete(orden)
             db.commit()
 
-    # ---------- Listar por cliente ----------
-    def get_all_by_cliente(self, db: Session, cliente_id: UUID, empresa_id: UUID) -> List[OrdenServicio]:
+    # ---------- Listar por cuenta ----------
+    def get_all_by_cuenta(self, db: Session, cuenta_id: UUID, empresa_id: UUID) -> List[OrdenServicio]:
         return db.query(OrdenServicio).filter(
-            OrdenServicio.cliente_id == cliente_id,
+            OrdenServicio.cuenta_id == cuenta_id,
             OrdenServicio.empresa_id == empresa_id,
         ).all()
 

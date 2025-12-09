@@ -10,7 +10,7 @@ class SolicitudDisponibilidad(BaseModel):
     opcion_servicio_id: Optional[UUID] = None
     duracion_minutos: int | None = Field(default=None, ge=1)
     # Contexto opcional
-    orden_id: UUID | None = None              # reagendar / reglas cliente
+    orden_id: UUID | None = None              # reagendar / reglas cuenta
     prefer_hora: time | None = None           # para “mejor alternativa”
     ignore_asignacion_id: UUID | None = None  # no contar su propia reserva
 

@@ -12,17 +12,14 @@ class CRUDContacto:
     def get_contactos(self, db: Session, skip: int = 0, limit: int = 100) -> list[Contacto]:
         return db.query(Contacto).offset(skip).limit(limit).all()
 
-    def get_contactos_by_cliente(self, db: Session, cliente_id: UUID) -> list[Contacto]:
-        return db.query(Contacto).filter(Contacto.cliente_id == cliente_id).all()
+    def get_contactos_by_cuenta(self, db: Session, cuenta_id: UUID) -> list[Contacto]:
+        return db.query(Contacto).filter(Contacto.cuenta_id == cuenta_id).all()
 
     def get_contactos_by_user(self, db: Session, user_id: UUID) -> list[Contacto]:
         return db.query(Contacto).filter(Contacto.user_id == user_id).all()
 
     def create_contacto(self, db: Session, contacto_in: ContactoCreate) -> Contacto:
         data = contacto_in.model_dump()
-        # Si se pasa cliente_id, rellenar cuenta_id por defecto
-        if data.get("cliente_id") and not data.get("cuenta_id"):
-            data["cuenta_id"] = data["cliente_id"]
         contacto = Contacto(**data)
         db.add(contacto)
         db.commit()

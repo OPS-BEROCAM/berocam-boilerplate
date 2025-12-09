@@ -70,7 +70,7 @@
         },
         "loading": "Cargando…",
         "fields": {
-            "clientType": "Tipo de cliente",
+            "clientType": "Tipo de cuenta",
             "clientTypePlaceholder": "Selecciona tipo",
             "documentType": "Tipo de documento",
             "documentTypePlaceholder": "Selecciona documento",
@@ -105,9 +105,9 @@
             "saving": "Guardando..."
         },
         "messages": {
-            "successUpdate": "Cliente actualizado",
-            "successCreate": "Cliente creado",
-            "saveErrorTitle": "Error al guardar cliente"
+            "successUpdate": "Cuenta actualizada",
+            "successCreate": "Cuenta creada",
+            "saveErrorTitle": "Error al guardar la cuenta"
         },
         "validation": {
             "required": "Campo requerido",

@@ -198,7 +198,7 @@ def list_nestor_prompt_blocks(
 ):
     """
     Igual que list_prompt_blocks pero fijando empresa_id=Nestor
-    sin exponer el UUID al cliente.
+    sin exponer el UUID a la cuenta/usuario.
     """
     nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
     ensure_can_edit_empresa(nestor_id, current_user, db)

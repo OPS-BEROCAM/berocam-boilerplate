@@ -12,7 +12,7 @@ import {
 } from "@chakra-ui/react"
 import {
   UsersService,
-  DireccionClienteService,
+  DireccionService,
   ServiciosService,
   OpcionesServicioService,
   OrdenServicioService,
@@ -20,7 +20,7 @@ import {
   ZonasGeograficasService,
   OpenAPI
 } from "@/client"
-import { ClienteModal } from "@/components/Clientes/ClientesModal"
+import { CuentaModal } from "@/components/Clientes/ClientesModal"
 import { Field } from "@/components/ui/field"
 import { useEffect, useMemo, useState } from "react"
 import useCustomToast from "@/hooks/useCustomToast"
@@ -376,16 +376,16 @@ function OrderWizardPage() {
     enabled: !!userId,
     queryFn: ({ queryKey }) => {
       const _userId = queryKey[1] as string
-      return UsersService.usersGetClientesPorUsuario(_userId)
+      return UsersService.usersGetCuentasPorUsuario(_userId)
     },
   })
 
-  const [clienteId, setClienteId] = useState<string>("")
-  const [clienteModalOpen, setClienteModalOpen] = useState(false)
+  const [cuentaId, setCuentaId] = useState<string>("")
+  const [cuentaModalOpen, setCuentaModalOpen] = useState(false)
 
   // Helper: mismo formato que en la lista/detalle
   const cuentaFacturacionLabel = (c: any) => {
-    const tipo = String(c?.tipo_cliente ?? "").trim()
+    const tipo = String(c?.tipo_cuenta ?? "").trim()
     const nombre = (String(c?.nombre ?? "").trim() || "-")
     const ap1 = String(c?.apellido_1 ?? "").trim()
     const ap2 = String(c?.apellido_2 ?? "").trim()
@@ -404,7 +404,7 @@ function OrderWizardPage() {
   }
 
   // -------------------
-  // PASO 3: DIRECCIÓN (por cliente)
+  // PASO 3: DIRECCIÓN (por cuenta)
   // -------------------
   // === helper: dirección en formato bonito (igual que lista/detalle) ===
   const formatDireccion = (d?: any) => {
@@ -425,9 +425,9 @@ function OrderWizardPage() {
     isFetching: fetchingDirs,
     refetch: refetchDirs,
   } = useQuery({
-    queryKey: ["direcciones", clienteId],
-    enabled: !!clienteId,
-    queryFn: () => DireccionClienteService.direccionClienteListarDireccionesPorCliente(clienteId),
+    queryKey: ["direcciones", cuentaId],
+    enabled: !!cuentaId,
+    queryFn: () => DireccionService.direccionListarDireccionesPorCuenta(cuentaId),
   })
 
   const [direccionId, setDireccionId] = useState<string>("")
@@ -445,8 +445,8 @@ function OrderWizardPage() {
         throw new Error(t("planningOrdersNew.stepAddress.errors.numberNaN"))
       }
 
-      return DireccionClienteService.direccionClienteCrearDireccion({
-        cliente_id: clienteId,
+      return DireccionService.direccionCrearDireccion({
+        cuenta_id: cuentaId,
         etiqueta: (nuevaDireccionEtiqueta || "").trim() || null,
         calle: (nuevaCalle || "").trim() || null,
         numero_calle: numero,
@@ -753,7 +753,7 @@ function OrderWizardPage() {
     mutationFn: async () => {
       const horaISO = hora && hora.length === 5 ? `${hora}:00` : (hora || "08:00:00")
       const payload: OrdenServicioCreate = {
-        cliente_id: clienteId as UUID,
+        cuenta_id: cuentaId as UUID,
         direccion_id: direccionId as UUID,
         observaciones: null,
         fecha,
@@ -814,7 +814,7 @@ function OrderWizardPage() {
 
   const canCreate =
     !!userId &&
-    !!clienteId &&
+    !!cuentaId &&
     !!direccionId &&
     lineas.length > 0 &&
     !!zonaId &&
@@ -831,12 +831,12 @@ function OrderWizardPage() {
       <Tabs.Root defaultValue="usuario" variant="subtle">
         <Tabs.List>
           <Tabs.Trigger value="usuario">{t("planningOrdersNew.tabs.user")}</Tabs.Trigger>
-          <Tabs.Trigger value="cliente" disabled={!userId}>{t("planningOrdersNew.tabs.billing")}</Tabs.Trigger>
-          <Tabs.Trigger value="direccion" disabled={!clienteId}>{t("planningOrdersNew.tabs.address")}</Tabs.Trigger>
-          <Tabs.Trigger value="servicios" disabled={!clienteId || !direccionId}>{t("planningOrdersNew.tabs.services")}</Tabs.Trigger>
+          <Tabs.Trigger value="cuenta" disabled={!userId}>{t("planningOrdersNew.tabs.billing")}</Tabs.Trigger>
+          <Tabs.Trigger value="direccion" disabled={!cuentaId}>{t("planningOrdersNew.tabs.address")}</Tabs.Trigger>
+          <Tabs.Trigger value="servicios" disabled={!cuentaId || !direccionId}>{t("planningOrdersNew.tabs.services")}</Tabs.Trigger>
           <Tabs.Trigger
             value="agenda"
-            disabled={!userId || !clienteId || !direccionId || lineas.length === 0}
+            disabled={!userId || !cuentaId || !direccionId || lineas.length === 0}
           >
             {t("planningOrdersNew.tabs.agenda")}
           </Tabs.Trigger>
@@ -867,7 +867,7 @@ function OrderWizardPage() {
                     value={userId}
                     onChange={(id) => {
                       setUserId(id)
-                      setClienteId("")
+                      setCuentaId("")
                       setDireccionId("")
                     }}
                     minW="320px"
@@ -878,7 +878,7 @@ function OrderWizardPage() {
                     variant="subtle"
                     onClick={() => {
                       setUserId("")
-                      setClienteId("")
+                      setCuentaId("")
                       setDireccionId("")
                     }}
                   >
@@ -891,7 +891,7 @@ function OrderWizardPage() {
         </Tabs.Content>
 
         {/* Paso 2: Cuenta de Facturación */}
-        <Tabs.Content value="cliente">
+        <Tabs.Content value="cuenta">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
             {!userId ? (
               <Text>{t("planningOrdersNew.stepBilling.requiresUser")}</Text>
@@ -912,9 +912,9 @@ function OrderWizardPage() {
                           searchableText: search,
                         }
                       })}
-                      value={clienteId}
+                      value={cuentaId}
                       onChange={(id) => {
-                        setClienteId(id)
+                        setCuentaId(id)
                         setDireccionId("")
                       }}
                       minW="360px"
@@ -923,13 +923,13 @@ function OrderWizardPage() {
                     <Button
                       variant="subtle"
                       onClick={() => {
-                        setClienteId("")
+                        setCuentaId("")
                         setDireccionId("")
                       }}
                     >
                       {t("planningOrdersNew.stepBilling.clear")}
                     </Button>
-                    <Button onClick={() => setClienteModalOpen(true)}>
+                    <Button onClick={() => setCuentaModalOpen(true)}>
                       {t("planningOrdersNew.stepBilling.newBilling")}
                     </Button>
                   </HStack>
@@ -938,16 +938,16 @@ function OrderWizardPage() {
                     <Text color="fg.muted">
                       {t("planningOrdersNew.stepBilling.emptyText")}
                     </Text>
-                    <Button onClick={() => setClienteModalOpen(true)}>
+                    <Button onClick={() => setCuentaModalOpen(true)}>
                       {t("planningOrdersNew.stepBilling.newBilling")}
                     </Button>
                   </HStack>
                 )}
 
-                <ClienteModal
-                  isOpen={clienteModalOpen}
+                <CuentaModal
+                  isOpen={cuentaModalOpen}
                   onClose={() => {
-                    setClienteModalOpen(false)
+                    setCuentaModalOpen(false)
                     if (userId) {
                       qc.invalidateQueries({ queryKey: ["cuentasByUser", userId] })
                     }
@@ -961,7 +961,7 @@ function OrderWizardPage() {
         {/* Paso 3: Dirección */}
         <Tabs.Content value="direccion">
           <Box borderWidth="1px" borderRadius="lg" p={4} bg="white">
-            {!clienteId ? (
+            {!cuentaId ? (
               <Text>{t("planningOrdersNew.stepAddress.requiresClient")}</Text>
             ) : (
               <>
@@ -1026,7 +1026,7 @@ function OrderWizardPage() {
                     onChange={(e) => setNuevaProvincia(e.target.value)}
                     maxW="xs"
                   />
-                  <Button onClick={() => crearDireccion.mutate()} disabled={!clienteId || !nuevoNumero}>
+                  <Button onClick={() => crearDireccion.mutate()} disabled={!cuentaId || !nuevoNumero}>
                     {t("planningOrdersNew.stepAddress.createButton")}
                   </Button>
                 </HStack>

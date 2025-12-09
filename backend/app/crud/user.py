@@ -7,10 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from app.core.security import get_password_hash, verify_password
 from app.models import User
 from app.schemas import UserCreate, UserUpdate
-from app.schemas import ClienteConContactoCreate
-from app.schemas.cliente import ClienteCreate
+from app.schemas.cuenta import CuentaCreate
 from app.schemas.contacto import ContactoCreate
-from app.crud.cliente import crud_cliente
+from app.crud.cuenta import crud_cuenta
 from app.crud.contacto import  crud_contacto
 
 def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UUID) -> User:
@@ -32,15 +31,14 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
     session.add(db_user)
     session.flush()
     
-    #Añadimos la cuenta de facturación asociada
-
-    cliente_in = ClienteCreate(
-                    tipo_cliente="persona",          # según tu enumeración
+    # Añadimos la cuenta de facturación asociada
+    cuenta_in = CuentaCreate(
+                    tipo_cuenta="persona",          # según tu enumeración
                     nombre=db_user.nombre or "",
                     apellido_1=db_user.apellido_1 or None,
                     apellido_2=db_user.apellido_2 or None,
-                    email_contacto=db_user.email or None,
-                    telefono_contacto=db_user.telefono_contacto or None,
+                    email=db_user.email or None,
+                    telefono=db_user.telefono_contacto or None,
                     numero_documento=None,         # si tu modelo lo permite nulo
                     nacionalidad = None,
                     factura_oficial = False,
@@ -48,9 +46,9 @@ def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UU
 
 
                 )
-    cliente = crud_cliente.create(session, cliente_in, empresa_id)
+    cuenta = crud_cuenta.create(session, cuenta_in, empresa_id)
     contacto_in = ContactoCreate(
-                    cliente_id=cliente.id,
+                    cuenta_id=cuenta.id,
                     user_id=db_user.id,
                     principal=True,
                     nacionalidad = None,
@@ -107,4 +105,3 @@ def authenticate(*, session: Session, email: str, password: str, empresa_id : uu
     if not user or not verify_password(password, user.hashed_password):
         return None
     return user
-

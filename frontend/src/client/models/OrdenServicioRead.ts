@@ -2,19 +2,19 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { ClienteOut } from './ClienteOut';
+import type { CuentaOut } from './CuentaOut';
 import type { DetalleOrdenServicioRead } from './DetalleOrdenServicioRead';
-import type { DireccionClienteRead } from './DireccionClienteRead';
+import type { DireccionRead } from './DireccionRead';
 import type { EstadoOrden } from './EstadoOrden';
 export type OrdenServicioRead = {
-    cliente_id: string;
+    cuenta_id: string;
     direccion_id: string;
     /**
      * Indicaciones del usuario para el servicio. Puede ser una cadena vacía si el usuario no añadió nada.
      */
     observaciones?: (string | null);
     /**
-     * Método de pago elegido por el cliente (ej. efectivo, tarjeta, transferencia, bizum, etc.).
+     * Método de pago elegido por la cuenta (ej. efectivo, tarjeta, transferencia, bizum, etc.).
      */
     metodo_pago?: (string | null);
     /**
@@ -31,8 +31,7 @@ export type OrdenServicioRead = {
     user_id: string;
     empresa_id: string;
     fecha_creacion: string;
-    cliente?: (ClienteOut | null);
-    direccion?: (DireccionClienteRead | null);
+    cuenta?: (CuentaOut | null);
+    direccion?: (DireccionRead | null);
     detalles?: Array<DetalleOrdenServicioRead>;
 };
-

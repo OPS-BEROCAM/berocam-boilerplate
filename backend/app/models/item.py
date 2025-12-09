@@ -5,7 +5,7 @@ from typing import Optional
 from .base import Base
 from typing import TYPE_CHECKING, List
     
-from sqlalchemy import String, ForeignKey,DateTime
+from sqlalchemy import String, ForeignKey,DateTime, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
  
 
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 class Item(Base):
     __tablename__ = "item"
+    __table_args__ = (Index("ix_item_owner_id", "owner_id"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(String(255))

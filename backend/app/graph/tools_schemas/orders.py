@@ -4,20 +4,6 @@ from pydantic import BaseModel, Field, field_validator, ConfigDict, model_valida
 from uuid import UUID
 from datetime import date, time, datetime
 
-# Usamos los esquemas *reales* del dominio donde aporta valor (detalle orden),
-# pero definimos un contenedor de entrada específico para la tool.
-# Así no acoplamos la tool a todos los modelos de negocio de golpe.
-
-class ClienteIn(BaseModel):
-    """Cliente ya seleccionado para asociar la orden (solo id)."""
-    model_config = ConfigDict(extra="ignore")
-
-    id: UUID = Field(
-        ...,
-        description="ID del cliente seleccionado previamente (obligatorio).",
-    )
-
-
 class DireccionIn(BaseModel):
     """Dirección ya seleccionada para asociar la orden (solo id)."""
     model_config = ConfigDict(extra="ignore")
@@ -43,13 +29,13 @@ class DetalleServicioIn(BaseModel):
         ...,
         description="Precio unitario del servicio (numérico o string numérico).",
     )
-    total: Optional[Union[float, str]] = Field(
-        default=None,
-        description="Importe total de la línea; si no se envía se calcula con cantidad*precio_unitario.",
+    total: Union[float, str] = Field(
+        ...,
+        description="Importe total de la línea; debe venir informado.",
     )
-    descripcion: Optional[str] = Field(
-        default=None,
-        description="Descripción del de la opción de servicio seleccionado.",
+    descripcion: str = Field(
+        ...,
+        description="Descripción de la opción de servicio seleccionada.",
     )
 
     # Acepta claves extra (p. ej. 'id', 'servicio', 'nombre', 'precio', 'importe')
@@ -90,7 +76,7 @@ class OrdenIn(BaseModel):
     metodo_pago: str = Field(
         ...,
         description=(
-            "Método de pago elegido por el cliente "
+            "Método de pago elegido por el usuario "
             "(efectivo, tarjeta, transferencia, bizum, etc.)"
         ),
     )
@@ -177,23 +163,27 @@ class GuiaOrden(BaseModel):
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
+class CuentaRef(BaseModel):
+    id: UUID = Field(..., description="ID de la cuenta seleccionada.")
+
+
 class CreateOrdenArgs(BaseModel):
     """
     Argumentos de la tool `orden_upsert_tool` en modo creación.
     - confirmado: el LLM debe pedir confirmación humana antes de ejecutar.
-    - cliente, direccion, orden, servicios: datos recogidos durante el diálogo.
+    - cuenta (con id), direccion (con id), orden, servicios.
     """
     confirmado: bool = Field(
         default=False,
         description="True si ya hubo confirmación explícita del usuario; por defecto False.",
     )
-    cliente: ClienteIn = Field(
+    cuenta: CuentaRef = Field(
         ...,
-        description="Cliente seleccionado (solo id).",
+        description="Cuenta de facturación seleccionada (debe incluir `id`).",
     )
     direccion: DireccionIn = Field(
         ...,
-        description="Dirección seleccionada (solo id).",
+        description="Dirección seleccionada (debe incluir `id`).",
     )
     orden: OrdenIn = Field(
         ...,

@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_empresa_actual, get_current_user
 from app.models.empresa import Empresa
 from app.models.user import User
-from app.models.direccion_cliente import DireccionCliente
-from app.models.cliente import Cliente
+from app.models.direccion import Direccion
+from app.models.cuenta import Cuenta
 from app.schemas.cuota import (
     CuotaCreate,
     CuotaUpdate,
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/cuotas", tags=["cuotas"])
 
 # ===== Helpers internos =====
 
-def _format_direccion_label(d: Optional[DireccionCliente]) -> str:
+def _format_direccion_label(d: Optional[Direccion]) -> str:
     """
     Devuelve un texto similar al formatDireccion del front:
     "calle num, referencia, sector, poblacion, provincia, CP"
@@ -67,14 +67,14 @@ def _format_direccion_label(d: Optional[DireccionCliente]) -> str:
     return etiqueta or "—"
 
 
-def _format_cliente_nombre(cliente: Optional[Cliente]) -> str:
+def _format_cuenta_nombre(cuenta: Optional[Cuenta]) -> str:
     """
     Nombre + primer apellido (como en el front).
     """
-    if not cliente:
+    if not cuenta:
         return ""
-    nombre = (cliente.nombre or "").strip()
-    ap1 = (cliente.apellido_1 or "").strip()
+    nombre = (cuenta.nombre or "").strip()
+    ap1 = (cuenta.apellido_1 or "").strip()
     full = " ".join(p for p in [nombre, ap1] if p)
     return full or nombre or ap1 or ""
 
@@ -87,12 +87,12 @@ def _to_read_dto(cuota: CuotaComunidad) -> CuotaRead:
     out = CuotaRead.model_validate(cuota)
 
     d = cuota.direccion
-    c = cuota.cliente
+    c = cuota.cuenta
 
     out.direccion_label = _format_direccion_label(d) if d else None
 
     if c:
-        out.propietario_nombre = _format_cliente_nombre(c)
+        out.propietario_nombre = _format_cuenta_nombre(c)
         out.propietario_email = getattr(c, "email", None)
         out.propietario_telefono = getattr(c, "telefono", None)
 
@@ -113,7 +113,7 @@ def buscar_cuotas(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
     direccion_id: Optional[UUID] = Query(None),
-    cliente_id: Optional[UUID] = Query(None),
+    cuenta_id: Optional[UUID] = Query(None),
     anio: Optional[int] = Query(None),
     mes: Optional[int] = Query(None),
     estado_pago: Optional[EstadoCuota] = Query(None),
@@ -124,7 +124,7 @@ def buscar_cuotas(
     """
     Lista cuotas de comunidad con filtros:
     - dirección
-    - cliente
+    - cuenta
     - año/mes
     - estado de pago
     - búsqueda por texto (propietario, dirección, etc.)
@@ -133,7 +133,7 @@ def buscar_cuotas(
         db,
         empresa_id=empresa.id,
         direccion_id=direccion_id,
-        cliente_id=cliente_id,
+        cuenta_id=cuenta_id,
         anio=anio,
         mes=mes,
         estado_pago=estado_pago,
@@ -160,10 +160,10 @@ def crear_cuota(
     """
     # Validar que la dirección pertenece a la empresa
     direccion = (
-        db.query(DireccionCliente)
+        db.query(Direccion)
         .filter(
-            DireccionCliente.id == cuota_in.direccion_id,
-            DireccionCliente.empresa_id == empresa.id,
+            Direccion.id == cuota_in.direccion_id,
+            Direccion.empresa_id == empresa.id,
         )
         .first()
     )
@@ -177,28 +177,26 @@ def crear_cuota(
             }],
         )
 
-    # Validar que el cliente pertenece a la empresa
-    cliente = (
-        db.query(Cliente)
+    # Validar que la cuenta pertenece a la empresa
+    cuenta = (
+        db.query(Cuenta)
         .filter(
-            Cliente.id == cuota_in.cliente_id,
-            Cliente.empresa_id == empresa.id,
+            Cuenta.id == cuota_in.cuenta_id,
+            Cuenta.empresa_id == empresa.id,
         )
         .first()
     )
-    if not cliente:
+    if not cuenta:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=[{
-                "loc": ["body", "cliente_id"],
-                "msg": "El propietario/cliente no pertenece a la empresa actual o no existe.",
+                "loc": ["body", "cuenta_id"],
+                "msg": "El propietario no pertenece a la empresa actual o no existe.",
                 "type": "value_error",
             }],
         )
 
-    # (Opcional) podrías comprobar coherencia dirección-cliente:
-    # if direccion.cliente_id != cliente.id: ...
-
+    # (Opcional) podrías comprobar coherencia dirección-cuenta:
     cuota = crud.crud_cuota.create(
         db,
         empresa_id=empresa.id,
@@ -233,15 +231,15 @@ def actualizar_cuota(
     if not cuota:
         raise HTTPException(status_code=404, detail="Cuota no encontrada")
 
-    # Si se quiere cambiar direccion/cliente, validamos que pertenezcan a la empresa
+    # Si se quiere cambiar direccion/cuenta, validamos que pertenezcan a la empresa
     data = cuota_in.model_dump(exclude_unset=True)
 
     if "direccion_id" in data and data["direccion_id"] is not None:
         nueva_dir = (
-            db.query(DireccionCliente)
+            db.query(Direccion)
             .filter(
-                DireccionCliente.id == data["direccion_id"],
-                DireccionCliente.empresa_id == empresa.id,
+                Direccion.id == data["direccion_id"],
+                Direccion.empresa_id == empresa.id,
             )
             .first()
         )
@@ -255,21 +253,21 @@ def actualizar_cuota(
                 }],
             )
 
-    if "cliente_id" in data and data["cliente_id"] is not None:
-        nuevo_cli = (
-            db.query(Cliente)
+    if "cuenta_id" in data and data["cuenta_id"] is not None:
+        nueva_cuenta = (
+            db.query(Cuenta)
             .filter(
-                Cliente.id == data["cliente_id"],
-                Cliente.empresa_id == empresa.id,
+                Cuenta.id == data["cuenta_id"],
+                Cuenta.empresa_id == empresa.id,
             )
             .first()
         )
-        if not nuevo_cli:
+        if not nueva_cuenta:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=[{
-                    "loc": ["body", "cliente_id"],
-                    "msg": "El nuevo propietario/cliente no pertenece a la empresa actual o no existe.",
+                    "loc": ["body", "cuenta_id"],
+                    "msg": "El nuevo propietario no pertenece a la empresa actual o no existe.",
                     "type": "value_error",
                 }],
             )

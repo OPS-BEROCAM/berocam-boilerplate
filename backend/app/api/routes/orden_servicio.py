@@ -26,8 +26,8 @@ from app.models.empresa import Empresa
 from app.crud.orden_servicio import crud_orden_servicio
 from app.crud.recurso import crud_recurso
 from app.crud.servicio_asignado import crud_servicio_asignado
-from app.crud.cliente import crud_cliente
-from app.crud.direccion_cliente import crud_direccion_cliente
+from app.crud.cuenta import crud_cuenta
+from app.crud.direccion import crud_direccion
 from app.crud.servicio import crud_servicio
 from app.crud.opcion_servicio import crud_opcion_servicio
 from app.crud.tipo_servicio_recurso import crud_tipo_servicio_recurso
@@ -50,15 +50,15 @@ router = APIRouter(
 def _validar_contexto_orden(
     db: Session,
     empresa_id: UUID,
-    cliente_id: UUID,
+    cuenta_id: UUID,
     direccion_id: UUID,
     servicio_ids: List[UUID],
 ) -> None:
-    cliente = crud_cliente.get(db, cliente_id, empresa_id)
-    if not cliente:
-        raise HTTPException(status_code=400, detail="Cliente inválido para esta empresa")
+    cuenta = crud_cuenta.get(db, cuenta_id, empresa_id)
+    if not cuenta:
+        raise HTTPException(status_code=400, detail="Cuenta inválida para esta empresa")
 
-    direccion = crud_direccion_cliente.get(db, direccion_id)
+    direccion = crud_direccion.get(db, direccion_id)
     if not direccion or direccion.empresa_id != empresa_id:
         raise HTTPException(status_code=400, detail="Dirección inválida para esta empresa")
 
@@ -159,7 +159,7 @@ def crear_orden_servicio(
     _validar_contexto_orden(
         db=db,
         empresa_id=empresa.id,
-        cliente_id=orden_in.cliente_id,
+        cuenta_id=orden_in.cuenta_id,
         direccion_id=orden_in.direccion_id,
         servicio_ids=servicio_ids,
     )
@@ -234,13 +234,13 @@ def crear_orden_servicio(
     return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
 
 
-@router.get("/cliente/{cliente_id}", response_model=List[OrdenServicioRead])
-def listar_ordenes_por_cliente(
-    cliente_id: UUID = Path(...),
+@router.get("/cuenta/{cuenta_id}", response_model=List[OrdenServicioRead])
+def listar_ordenes_por_cuenta(
+    cuenta_id: UUID = Path(...),
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
 ):
-    return crud_orden_servicio.get_all_by_cliente(db, cliente_id=cliente_id, empresa_id=empresa.id)
+    return crud_orden_servicio.get_all_by_cuenta(db, cuenta_id=cuenta_id, empresa_id=empresa.id)
 
 
 @router.get("/", response_model=List[OrdenServicioRead])
@@ -274,11 +274,11 @@ def actualizar_orden_servicio(
     if not orden_existente:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
 
-    if orden_in.cliente_id or orden_in.direccion_id:
+    if orden_in.cuenta_id or orden_in.direccion_id:
         _validar_contexto_orden(
             db=db,
             empresa_id=empresa.id,
-            cliente_id=orden_in.cliente_id or orden_existente.cliente_id,
+            cuenta_id=orden_in.cuenta_id or orden_existente.cuenta_id,
             direccion_id=orden_in.direccion_id or orden_existente.direccion_id,
             servicio_ids=[d.servicio_id for d in orden_existente.detalles],
         )
@@ -312,7 +312,7 @@ def enviar_qr_operador(
     if not phone:
         raise HTTPException(status_code=400, detail="Teléfono inválido")
 
-    # Valor que debe llevar el QR (lo que espera el lector del cliente)
+    # Valor que debe llevar el QR (lo que espera el lector de la cuenta)
     try:
         qr_value = build_access_qr_value(empresa=empresa, orden=orden)
         qr_url = build_operator_qr_url(empresa=empresa, qr_value=qr_value)
@@ -322,10 +322,10 @@ def enviar_qr_operador(
 
     text = (
         "Código QR de acceso para el servicio de limpieza.\n\n"
-        "Cuando llegues a la ubicación del cliente, abre este enlace y muestra el QR "
-        "para que el cliente lo pueda escanear:\n"
+        "Cuando llegues a la ubicación de la cuenta, abre este enlace y muestra el QR "
+        "para que la persona en la cuenta lo pueda escanear:\n"
         f"{qr_url}\n\n"
-        "El QR identifica la orden para que el cliente verifique que eres el equipo correcto."
+        "El QR identifica la orden para que la cuenta verifique que eres el equipo correcto."
     )
 
     ok = True
@@ -397,8 +397,8 @@ def asignar_responsable_orden(
         f"Hola {recurso.nombre}, se te ha asignado una nueva orden de servicio.\n\n"
         f"Orden: {codigo}\n"
         f"{descripcion}\n\n"
-        "Cuando llegues a la ubicación del cliente, abre este enlace y muestra el QR "
-        "para que el cliente pueda escanearlo:\n"
+        "Cuando llegues a la ubicación de la cuenta, abre este enlace y muestra el QR "
+        "para que la persona de la cuenta pueda escanearlo:\n"
         f"{qr_url}\n"
     )
 
