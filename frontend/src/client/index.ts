@@ -151,6 +151,7 @@ export { LoginService } from './services/LoginService';
 export { MediaService } from './services/MediaService';
 export { OpcionesServicioService } from './services/OpcionesServicioService';
 export { OrdenServicioService } from './services/OrdenServicioService';
+export { PricingService } from './services/PricingService';
 export { PrivateService } from './services/PrivateService';
 export { PromptBlocksService } from './services/PromptBlocksService';
 export { RecursosService } from './services/RecursosService';

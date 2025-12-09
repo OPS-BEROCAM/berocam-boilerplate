@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional, List, TYPE_CHECKING
 from uuid import UUID, uuid4
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Boolean, ForeignKey, Text, UniqueConstraint, Integer
+from sqlalchemy import JSON, String, Boolean, ForeignKey, Text, UniqueConstraint, Integer
 from app.models.base import Base
 
 if TYPE_CHECKING:
@@ -23,6 +23,13 @@ class OpcionServicio(Base):
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
+    # 🧮 Fórmula AST compilada para pricing
+    pricing_formula_ast: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True
+    )
+    pricing_formula_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
 
     # Frecuencia en días (None o <=0 ⇒ sin recurrencia)
     repetir_cada: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -44,3 +51,4 @@ class OpcionServicio(Base):
     __table_args__ = (
         UniqueConstraint("servicio_id", "descripcion", name="uq_opcion_desc_por_servicio"),
     )
+    

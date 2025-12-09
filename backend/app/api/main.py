@@ -5,7 +5,7 @@ from app.core.config import settings
 from app.api.routes import (items, login, private, users, utils, chat, roles,empresa, empresapublica, media,
                             cuenta, direccion, usuario_canal, servicio, orden_servicio,detalle_orden_servicio,contacto,
                             disponibilidad, recurso, servicio_asignado, zona_geografica, festivos,help_request, opciones_servicio, requisitos_opcion,debug_log,prompt_block,
-                            cron,actions, edificios, accesos, cuota, empresa_function,llm_function)
+                            cron,actions, edificios, accesos, cuota, empresa_function,llm_function, pricing)
 
  
 api_router = APIRouter()
@@ -20,6 +20,7 @@ api_router.include_router(cuenta.router)
 api_router.include_router(direccion.router)
 api_router.include_router(usuario_canal.router)
 api_router.include_router(servicio.router)
+api_router.include_router(pricing.router)
 api_router.include_router(orden_servicio.router)
 api_router.include_router(detalle_orden_servicio.router)
 api_router.include_router(empresapublica.router)

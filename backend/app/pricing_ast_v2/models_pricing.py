@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Dict, List, Optional, Union
+
+from pydantic import BaseModel, Field, validator
+
+
+Number = Union[int, float]
+
+
+class VariableType(str, Enum):
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+    STRING = "string"
+
+
+class VariableDef(BaseModel):
+    """Definición de variable de tarificación (a nivel de Servicio)."""
+
+    name: str
+    type: VariableType
+    required: bool = True
+    source: str = Field(
+        "user",
+        description="user|backend|mixed; pista sobre quién aporta el valor.",
+    )
+    default_from: str = Field(
+        "none",
+        description="none|recurso|zona|otro; pista para lógica de backend.",
+    )
+
+
+class ParamSpec(BaseModel):
+    """Metadatos para que el LLM sepa cómo preguntar/validar un parámetro."""
+
+    name: str
+    ask_user: bool = True
+    question: Optional[str] = None
+    help_text: Optional[str] = None
+    allowed_values: Optional[List[Union[str, Number]]] = None
+    min_value: Optional[Number] = None
+    max_value: Optional[Number] = None
+    inferred_from: str = "none"  # none|fecha_servicio|zona|cliente|otro
+    group: Optional[str] = None
+    priority: int = 100
+
+
+class PricingMetadata(BaseModel):
+    """Metadatos generales de una fórmula de pricing de opción."""
+
+    description: Optional[str] = None
+    flags: List[str] = Field(default_factory=list)
+
+
+Node = Any  # Nodo del AST de fórmula
+
+
+class PricingParams(BaseModel):
+    """Especificación de parámetros de tarificación a nivel de Servicio.
+
+    Se guarda en Servicio.pricing_params.
+    """
+
+    servicio_id: str
+    currency: str = "EUR"
+    variables: List[VariableDef] = Field(default_factory=list)
+    param_specs: List[ParamSpec] = Field(default_factory=list)
+
+    @validator("param_specs", always=True)
+    def _check_param_specs_names(cls, v, values):
+        var_names = {var.name for var in values.get("variables", [])}
+        for ps in v or []:
+            if ps.name not in var_names:
+                raise ValueError(f"ParamSpec.name '{ps.name}' no está en variables")
+        return v
+
+
+class PricingFormulaAST(BaseModel):
+    """Fórmula de pricing determinista a nivel de OpcionServicio.
+
+    Se guarda en OpcionServicio.pricing_formula_ast.
+    """
+
+    opcion_servicio_id: str
+    currency: str = "EUR"
+    constants: Dict[str, Union[Number, bool, str]] = Field(default_factory=dict)
+    formula: Node
+    metadata: Optional[PricingMetadata] = None
+
+
+class CompiledPricingRule(BaseModel):
+    """Fórmula compilada en memoria para una opción concreta."""
+
+    empresa_id: str
+    servicio_id: str
+    opcion_servicio_id: str
+    currency: str
+
+    constants: Dict[str, Union[Number, bool, str]]
+    formula: Node
+    metadata: Optional[PricingMetadata] = None
+    version: int = 1
+
+    class Config:
+        arbitrary_types_allowed = True
+
+
+def load_compiled_pricing_rule(
+    ast_data: Dict[str, Any],
+    empresa_id: Union[str, int],
+    servicio_id: Union[str, int],
+    opcion_servicio_id: Union[str, int],
+    version: int = 1,
+) -> CompiledPricingRule:
+    """Convierte un dict (OpcionServicio.pricing_formula_ast) en un CompiledPricingRule."""
+    formula_ast = PricingFormulaAST.parse_obj(ast_data)
+    return CompiledPricingRule(
+        empresa_id=str(empresa_id),
+        servicio_id=str(servicio_id),
+        opcion_servicio_id=str(opcion_servicio_id),
+        currency=formula_ast.currency,
+        constants=formula_ast.constants,
+        formula=formula_ast.formula,
+        metadata=formula_ast.metadata,
+        version=version,
+    )

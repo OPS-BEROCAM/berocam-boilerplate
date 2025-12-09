@@ -24,3 +24,4 @@ export type ChatMessageRead = {
     latency_ms?: (number | null);
     meta_json?: (Record<string, any> | null);
 };
+

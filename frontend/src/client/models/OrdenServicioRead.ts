@@ -14,7 +14,7 @@ export type OrdenServicioRead = {
      */
     observaciones?: (string | null);
     /**
-     * Método de pago elegido por la cuenta (ej. efectivo, tarjeta, transferencia, bizum, etc.).
+     * Método de pago elegido por la cuenta/usuario (ej. efectivo, tarjeta, transferencia, bizum, etc.).
      */
     metodo_pago?: (string | null);
     /**
@@ -35,3 +35,4 @@ export type OrdenServicioRead = {
     direccion?: (DireccionRead | null);
     detalles?: Array<DetalleOrdenServicioRead>;
 };
+
