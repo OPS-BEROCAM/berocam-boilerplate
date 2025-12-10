@@ -1,6 +1,5 @@
 {
   "title": "Catálogo de funciones",
-
   "filters": {
     "search": "Buscar",
     "searchPlaceholder": "Buscar por código, nombre o descripción…",
@@ -9,11 +8,11 @@
     "allCategories": "Todas las categorías",
     "onlyActive": "Solo activas"
   },
-
   "actions": {
-    "add": "Nueva función"
+    "add": "Nueva función",
+    "delete": "Eliminar",
+    "rebuildPricing": "Recompilar pricing (cachear)"
   },
-
   "table": {
     "code": "Código",
     "name": "Nombre",
@@ -22,7 +21,6 @@
     "active": "Activa",
     "actions": "Acciones"
   },
-
   "form": {
     "code": "Código",
     "codePlaceholder": "Ej. calendar, reservas, pedidos",
@@ -34,17 +32,35 @@
     "descriptionPlaceholder": "Breve descripción de la función",
     "activeLabel": "Función activa"
   },
-
   "empty": {
     "title": "No hay funciones definidas",
     "description": "Crea una nueva función para comenzar a configurar la plataforma."
   },
-
   "messages": {
     "created": "Función creada correctamente.",
     "updated": "Función actualizada correctamente.",
-    "deleted": "Función eliminada correctamente."
+    "deleted": "Función eliminada correctamente.",
+    "pricingRebuilt": "Pricing recompilado correctamente.",
+    "rebuildPricingStarted": "Iniciando reconstrucción de pricing…",
+    "rebuildPricingFinished": "Reconstrucción de pricing finalizada.",
+    "rebuildPricingError": "Ha ocurrido un error al reconstruir el pricing."
   },
 
+  "pricingDialog": {
+    "title": "Reconstruir pricing del catálogo",
+    "loadingServicios": "Cargando servicios…",
+    "description": "Se han cargado {{total}} servicios. {{selected}} seleccionados para reconstruir el pricing.",
+    "selectAll": "Seleccionar todos",
+    "clearAll": "Quitar todos",
+    "noServicios": "No hay servicios activos disponibles para reconstruir el pricing.",
+    "progress": "Reconstruyendo pricing, esto puede tardar unos minutos…",
+    "helper": "Selecciona los servicios y pulsa «Iniciar reconstrucción» para recompilar las reglas de pricing.",
+    "runButton": "Iniciar reconstrucción",
+    "logRunning": "Reconstruyendo pricing para {{name}}…",
+    "logDone": "✔ Pricing recompilado para {{name}}."
+  },
+  "labels": {
+    "close": "Cerrar"
+  },
   "confirmDelete": "¿Seguro que quieres eliminar la función '{{code}}' ({{name}})?"
 }
