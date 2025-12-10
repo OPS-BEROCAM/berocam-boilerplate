@@ -1,6 +1,5 @@
 {
   "title": "Function catalog",
-
   "filters": {
     "search": "Search",
     "searchPlaceholder": "Search by code, name or description…",
@@ -9,11 +8,11 @@
     "allCategories": "All categories",
     "onlyActive": "Only active"
   },
-
   "actions": {
-    "add": "New function"
+    "add": "New function",
+    "delete": "Delete",
+    "rebuildPricing": "Rebuild pricing (cache)"
   },
-
   "table": {
     "code": "Code",
     "name": "Name",
@@ -22,7 +21,6 @@
     "active": "Active",
     "actions": "Actions"
   },
-
   "form": {
     "code": "Code",
     "codePlaceholder": "e.g. calendar, bookings, orders",
@@ -34,17 +32,34 @@
     "descriptionPlaceholder": "Short description",
     "activeLabel": "Function active"
   },
-
   "empty": {
     "title": "No functions defined",
     "description": "Create a new function to start configuring the platform."
   },
-
   "messages": {
     "created": "Function created successfully.",
     "updated": "Function updated successfully.",
-    "deleted": "Function deleted successfully."
+    "deleted": "Function deleted successfully.",
+    "pricingRebuilt": "Pricing rebuilt successfully.",
+    "rebuildPricingStarted": "Starting pricing rebuild…",
+    "rebuildPricingFinished": "Pricing rebuild finished.",
+    "rebuildPricingError": "An error occurred while rebuilding pricing."
   },
-
+  "pricingDialog": {
+    "title": "Rebuild catalog pricing",
+    "loadingServicios": "Loading services…",
+    "description": "{{total}} services loaded. {{selected}} selected to rebuild pricing.",
+    "selectAll": "Select all",
+    "clearAll": "Clear all",
+    "noServicios": "There are no active services available to rebuild pricing.",
+    "progress": "Rebuilding pricing, this may take a few minutes…",
+    "helper": "Select the services and click “Start rebuild” to recompile pricing rules.",
+    "runButton": "Start rebuild",
+    "logRunning": "Rebuilding pricing for {{name}}…",
+    "logDone": "✔ Pricing rebuilt for {{name}}."
+  },
+  "labels": {
+    "close": "Close"
+  },
   "confirmDelete": "Are you sure you want to delete function '{{code}}' ({{name}})?"
 }
