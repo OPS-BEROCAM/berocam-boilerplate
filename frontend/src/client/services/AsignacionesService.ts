@@ -53,6 +53,29 @@ export class AsignacionesService {
         });
     }
     /**
+     * Listar asignaciones de una orden
+     * Devuelve las asignaciones asociadas a una orden concreta.
+     * Se filtra por empresa para evitar fugas cross-tenant.
+     * @param ordenId
+     * @returns ServicioAsignadoRead Successful Response
+     * @throws ApiError
+     */
+    public static asignacionesListarPorOrden(
+        ordenId: string,
+    ): CancelablePromise<Array<ServicioAsignadoRead>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/asignaciones/orden/{orden_id}',
+            path: {
+                'orden_id': ordenId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Obtener Asignacion
      * @param asignacionId
      * @returns ServicioAsignadoRead Successful Response

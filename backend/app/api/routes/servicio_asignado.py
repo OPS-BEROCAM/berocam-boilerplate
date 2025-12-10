@@ -86,6 +86,25 @@ def listar_asignaciones(
 ):
     return crud.crud_servicio_asignado.get_multi_by_empresa(db, empresa.id)
 
+# GET /{dominio}/asignaciones/orden/{orden_id}
+@router.get(
+    "/orden/{orden_id}",
+    response_model=List[ServicioAsignadoRead],
+    summary="Listar asignaciones de una orden",
+    operation_id="asignaciones_listar_por_orden",
+)
+def listar_asignaciones_por_orden(
+    orden_id: UUID,
+    db: Session = Depends(get_db),
+    empresa = Depends(get_empresa_actual)
+):
+    """
+    Devuelve las asignaciones asociadas a una orden concreta.
+    Se filtra por empresa para evitar fugas cross-tenant.
+    """
+    asignaciones = crud.crud_servicio_asignado.get_all_by_orden(db, orden_id)
+    return [a for a in asignaciones if a.empresa_id == empresa.id]
+
 # POST /{dominio}/asignaciones
 @router.post("/", response_model=ServicioAsignadoRead)
 def crear_asignacion(

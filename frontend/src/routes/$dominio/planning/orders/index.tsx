@@ -20,6 +20,7 @@ import {
   Input,
   Popover,
   Icon,
+  Dialog,
 } from "@chakra-ui/react"
 import {
   FiSearch,
@@ -35,6 +36,7 @@ import { OrdenServicioService, ServiciosService, type UserPublic } from "@/clien
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
 import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
+import AssignmentModal from "../AssignmentModal"
 
 
 export const DominioPlanningOrdersListRoute = createRoute({
@@ -468,6 +470,8 @@ function OrdersListPage() {
   const [filtersOpen, setFiltersOpen] = useState(true)
   const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
   const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
+  const [assignModalOpen, setAssignModalOpen] = useState(false)
+  const [assignOrderId, setAssignOrderId] = useState<string>("")
 
   const estadosOptions: Opt[] = useMemo(
     () => [
@@ -789,13 +793,10 @@ function OrdersListPage() {
 
                         <Button
                           size="sm"
-                          onClick={() =>
-                            navigate({
-                              to: "/$dominio/planning/new",
-                              params: { dominio: dominio! },
-                              search: { orderId: String(o.id) },
-                            })
-                          }
+                          onClick={() => {
+                            setAssignOrderId(String(o.id))
+                            setAssignModalOpen(true)
+                          }}
                         >
                           <HStack gap={2}>
                             <Icon as={FiPlusCircle} />
@@ -822,6 +823,20 @@ function OrdersListPage() {
               </Text>
             </Box>
           )}
+
+          <AssignmentModal
+            isOpen={assignModalOpen}
+            onClose={() => {
+              setAssignModalOpen(false)
+              setAssignOrderId("")
+            }}
+            orderId={assignOrderId || undefined}
+            onSuccess={() => {
+              setAssignModalOpen(false)
+              setAssignOrderId("")
+              refetch()
+            }}
+          />
         </Box>
       )}
     </Container>
