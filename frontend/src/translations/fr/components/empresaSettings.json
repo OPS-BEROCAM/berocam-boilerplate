@@ -49,6 +49,25 @@
     "messages": {
       "updated": "Fonctions de l'entreprise mises à jour avec succès."
     },
+    "pricingDialog": {
+      "title": "Recompiler la tarification du catalogue",
+      "loadingServicios": "Chargement des services…",
+      "description": "{{total}} services chargés. {{selected}} sélectionnés pour recompiler la tarification.",
+      "selectAll": "Sélectionner tous",
+      "clearAll": "Tout désélectionner",
+      "noServicios": "Aucun service actif disponible pour recompiler la tarification.",
+      "progress": "Recompilation de la tarification, cela peut prendre quelques minutes…",
+      "helper": "Sélectionnez les services et cliquez sur « Démarrer la recompilation » pour recompiler les règles de tarification.",
+      "runButton": "Démarrer la recompilation",
+      "logRunning": "Recompilation de la tarification pour {{name}}…",
+      "logDone": "✔ Tarification recompilée pour {{name}}."
+    },
+    "labels": {
+      "close": "Fermer"
+    },
+    "actions": {
+      "rebuildPricing": "Recompiler la tarification (cache)"
+    },
     "summary": "{{enabled}} sur {{total}} fonctions activées.",
     "footerHint": "Ces fonctions contrôlent les capacités actives dans l'assistant et l'interface pour ce tenant."
   }

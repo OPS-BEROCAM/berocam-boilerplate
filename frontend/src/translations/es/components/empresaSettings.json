@@ -1,6 +1,4 @@
 {
-    
- 
   "empresaGeneralBranding": {
     "toastUpdated": "Empresa actualizada.",
     "labels": {
@@ -28,7 +26,7 @@
       "nameRequired": "Nombre obligatorio"
     }
   },
- "functionsTab": {
+  "functionsTab": {
     "title": "Funciones habilitadas",
     "helper": "Selecciona qué funciones del catálogo global están disponibles para esta empresa.",
     "empty": "No hay funciones en el catálogo global.",
@@ -47,6 +45,25 @@
       "category": "Categoría",
       "description": "Descripción",
       "enabled": "Habilitada"
+    },
+    "pricingDialog": {
+      "title": "Reconstruir pricing del catálogo",
+      "loadingServicios": "Cargando servicios…",
+      "description": "Se han cargado {{total}} servicios. {{selected}} seleccionados para reconstruir el pricing.",
+      "selectAll": "Seleccionar todos",
+      "clearAll": "Quitar todos",
+      "noServicios": "No hay servicios activos disponibles para reconstruir el pricing.",
+      "progress": "Reconstruyendo pricing, esto puede tardar unos minutos…",
+      "helper": "Selecciona los servicios y pulsa «Iniciar reconstrucción» para recompilar las reglas de pricing.",
+      "runButton": "Iniciar reconstrucción",
+      "logRunning": "Reconstruyendo pricing para {{name}}…",
+      "logDone": "✔ Pricing recompilado para {{name}}."
+    },
+    "labels": {
+      "close": "Cerrar"
+    },
+    "actions": {
+      "rebuildPricing": "Recompilar pricing (cachear)"
     },
     "messages": {
       "updated": "Funciones de la empresa actualizadas correctamente."

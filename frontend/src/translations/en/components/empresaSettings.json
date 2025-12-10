@@ -46,6 +46,25 @@
       "description": "Description",
       "enabled": "Enabled"
     },
+    "pricingDialog": {
+      "title": "Rebuild catalog pricing",
+      "loadingServicios": "Loading services…",
+      "description": "{{total}} services loaded. {{selected}} selected to rebuild pricing.",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "noServicios": "There are no active services available to rebuild pricing.",
+      "progress": "Rebuilding pricing, this may take a few minutes…",
+      "helper": "Select the services and click “Start rebuild” to recompile pricing rules.",
+      "runButton": "Start rebuild",
+      "logRunning": "Rebuilding pricing for {{name}}…",
+      "logDone": "✔ Pricing rebuilt for {{name}}."
+    },
+    "labels": {
+      "close": "Close"
+    },
+    "actions": {
+      "rebuildPricing": "Rebuild pricing (cache)"
+    },
     "messages": {
       "updated": "Company functions updated successfully."
     },
