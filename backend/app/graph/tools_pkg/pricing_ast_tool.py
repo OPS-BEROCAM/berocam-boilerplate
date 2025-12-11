@@ -179,6 +179,12 @@ class PricingASTTools:
             servicio_id=servicio_id,
             db=self.db,
         )
+        if self.logger:
+            self.logger.info(
+                "Pricing params servicio %s: %s",
+                servicio_id,
+                resp.dict()
+        )
         # .dict() para que sea serializable como JSON en el estado del grafo
         return resp.dict()
 
