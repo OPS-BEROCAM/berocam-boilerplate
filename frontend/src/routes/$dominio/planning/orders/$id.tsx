@@ -23,6 +23,7 @@ import {
   RecursosService,
   type UserPublic,
 } from "@/client"
+import AssignmentModal from "../AssignmentModal"
 import type { ReactNode } from "react"
 import { useState, useMemo, useEffect } from "react"
 import { useDominio } from "@/hooks/useDominio"
@@ -249,13 +250,12 @@ function OrderDetailPage() {
       const Svc: any = AsignacionesService as any
       const direct =
         Svc.asignacionesListarPorOrden ??
-        Svc.asignacionesListarAsignacionesPorOrden ??
         Svc.listarPorOrden ??
         null
-      if (direct) return (await direct(id)) ?? []
-      const list: any[] =
-        (await (Svc.asignacionesListarAsignaciones?.() ?? Svc.list?.())) ?? []
-      return list.filter((a) => String(a.orden_id) === String(id))
+      if (!direct) {
+        throw new Error("No existe endpoint para listar asignaciones por orden_id")
+      }
+      return (await direct(id)) ?? []
     },
     staleTime: 30_000,
   })
@@ -345,10 +345,17 @@ function OrderDetailPage() {
   }, [asignacionActual, orden])
 
   // --- Recursos tipo "persona" y responsable actual ---
-  const recursosPersona = useMemo(
-    () => (recursos ?? []).filter((r: any) => (r as any).es_persona),
-    [recursos]
-  )
+  const recursosPersona = useMemo(() => {
+    const zonaObjetivo =
+      (asignacionActual && asignacionActual.zona_id && String(asignacionActual.zona_id)) ||
+      (orden as any)?.detalles?.[0]?.zona_id ||
+      ""
+    return (recursos ?? []).filter((r: any) => {
+      if (!(r as any).es_persona) return false
+      if (zonaObjetivo && String((r as any).zona_id) !== zonaObjetivo) return false
+      return true
+    })
+  }, [recursos, asignacionActual, orden])
 
   const responsableRecursoId =
     (orden as any)?.responsable_recurso_id
@@ -438,6 +445,7 @@ function OrderDetailPage() {
   const [forceDialogOpen, setForceDialogOpen] = useState(false)
   const [forceAsignacion, setForceAsignacion] = useState<any | null>(null)
   const [forceMode, setForceMode] = useState<"confirmar" | "finalizar">("confirmar")
+  const [editAsignacionOpen, setEditAsignacionOpen] = useState(false)
 
   const confirmarPrimeraAsignacion = useMutation({
     mutationKey: ["confirmar-primera-asignacion", id],
@@ -467,7 +475,11 @@ function OrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["orden", id] })
       showSuccessToast(t("planningOrdersId.toasts.assignmentConfirmed"))
     },
-    onError: () => showErrorToast(t("planningOrdersId.toasts.assignmentConfirmError")),
+    onError: () => {
+      showErrorToast(t("planningOrdersId.toasts.assignmentConfirmError"))
+      qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+      qc.invalidateQueries({ queryKey: ["orden", id] })
+    },
   })
 
   // --- Modal: enviar QR al operador ---
@@ -543,7 +555,11 @@ function OrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["orden", id] })
       showSuccessToast(t("planningOrdersId.toasts.assignmentResolved"))
     },
-    onError: () => showErrorToast(t("planningOrdersId.toasts.assignmentResolveError")),
+    onError: () => {
+      showErrorToast(t("planningOrdersId.toasts.assignmentResolveError"))
+      qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+      qc.invalidateQueries({ queryKey: ["orden", id] })
+    },
   })
 
   const enviarQrOperador = useMutation({
@@ -794,19 +810,21 @@ function OrderDetailPage() {
                   size="sm"
                   onClick={() => {
                     const visible = asignacionActual
+                    if (!visible?.id) return
                     if (visible?.estado_validacion === "conflicto") {
                       setForceAsignacion(visible)
                       setForceMode("confirmar")
                       setForceDialogOpen(true)
                       return
                     }
-                    cambiarEstado.mutate("confirmada", {
-                      onSuccess: () => {
-                        if (visible?.id) {
-                          confirmarPrimeraAsignacion.mutate({ a: visible })
-                        }
+                    confirmarPrimeraAsignacion.mutate(
+                      { a: visible },
+                      {
+                        onSuccess: () => {
+                          cambiarEstado.mutate("confirmada")
+                        },
                       },
-                    })
+                    )
                   }}
                   disabled={cambiarEstado.isPending || confirmarPrimeraAsignacion.isPending}
                 >
@@ -816,19 +834,21 @@ function OrderDetailPage() {
                   size="sm"
                   onClick={() => {
                     const visible = asignacionActual
+                    if (!visible?.id) return
                     if (visible?.estado_validacion === "conflicto") {
                       setForceAsignacion(visible)
                       setForceMode("finalizar")
                       setForceDialogOpen(true)
                       return
                     }
-                    cambiarEstado.mutate("finalizada", {
-                      onSuccess: () => {
-                        if (visible?.id) {
-                          resolverAsignacionActual.mutate({ a: visible, force: false })
-                        }
+                    resolverAsignacionActual.mutate(
+                      { a: visible, force: false },
+                      {
+                        onSuccess: () => {
+                          cambiarEstado.mutate("finalizada")
+                        },
                       },
-                    })
+                    )
                   }}
                   disabled={cambiarEstado.isPending || resolverAsignacionActual.isPending}
                 >
@@ -978,13 +998,7 @@ function OrderDetailPage() {
                     <HStack gap={2} wrap="wrap" justify="flex-end">
                       <Button
                         variant="subtle"
-                        onClick={() =>
-                          navigate({
-                            to: "/$dominio/planning/new",
-                            params: { dominio: dominioVal! },
-                            search: { asignacionId: String(asignacionActual.id) },
-                          })
-                        }
+                        onClick={() => setEditAsignacionOpen(true)}
                       >
                         {t("planningOrdersId.assignmentPanel.actions.editCurrent")}
                       </Button>
@@ -1523,6 +1537,25 @@ function OrderDetailPage() {
         </Dialog.Positioner>
       </Dialog.Root>
 
+      {/* Modal: editar asignación actual */}
+      <AssignmentModal
+        isOpen={editAsignacionOpen}
+        onClose={() => setEditAsignacionOpen(false)}
+        asignacionId={asignacionActual ? String(asignacionActual.id) : undefined}
+        initialDate={asignacionActual?.fecha}
+        initialTime={String(asignacionActual?.hora_inicio ?? "").slice(0, 5)}
+        initialZonaId={asignacionActual?.zona_id ? String(asignacionActual.zona_id) : undefined}
+        initialTipoServicioId={
+          asignacionActual?.tipo_servicio_id ? String(asignacionActual.tipo_servicio_id) : undefined
+        }
+        orderId={orden?.id ? String(orden.id) : undefined}
+        onSuccess={() => {
+          qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
+          qc.invalidateQueries({ queryKey: ["orden", id] })
+          setEditAsignacionOpen(false)
+        }}
+      />
+
       {/* Modal: enviar QR al operador */}
       <Dialog.Root open={sendQrOpen} onOpenChange={(d: any) => setSendQrOpen(!!d.open)}>
         <Dialog.Backdrop />
@@ -1603,20 +1636,14 @@ function OrderDetailPage() {
                       setForceDialogOpen(false)
                       if (!a?.id) return
                       if (forceMode === "confirmar") {
-                        cambiarEstado.mutate(
-                          { nuevo_estado: "confirmada", forzar: true },
-                          {
-                            onSuccess: () =>
-                              confirmarPrimeraAsignacion.mutate({ a, force: true }),
-                          }
+                        confirmarPrimeraAsignacion.mutate(
+                          { a, force: true },
+                          { onSuccess: () => cambiarEstado.mutate("confirmada") }
                         )
                       } else {
-                        cambiarEstado.mutate(
-                          { nuevo_estado: "finalizada", forzar: true },
-                          {
-                            onSuccess: () =>
-                              resolverAsignacionActual.mutate({ a, force: true }),
-                          }
+                        resolverAsignacionActual.mutate(
+                          { a, force: true },
+                          { onSuccess: () => cambiarEstado.mutate("finalizada") }
                         )
                       }
                     }}

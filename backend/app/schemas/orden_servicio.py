@@ -73,6 +73,7 @@ class OrdenServicioRead(OrdenServicioBase):
     estado: EstadoOrden
     user_id: UUID
     empresa_id: UUID
+    responsable_recurso_id: Optional[UUID] = None
     fecha_creacion: datetime
 
     # Relaciones

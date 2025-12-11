@@ -1726,7 +1726,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         name="crear_orden_tool",
         description=edu_description,
         func=impl.run,
-        args_schema=CreateOrdenArgsLoose,  # <- relajado: acepta str/dict en cuenta/dirección
+        args_schema=CreateOrdenArgs,  # usar el esquema estricto como contrato visible al LLM
         metadata={**common_metadata,  "intent_object": "crear:orden"}
     )
         
