@@ -1,4 +1,4 @@
-# graph/tools_pkg/pricing_ast_tools.py
+# graph/tools_pkg/pricing_ast_tools.py 
 from __future__ import annotations
 from apps.utils.logger import logger
 from typing import Any, Dict, List, Optional
@@ -184,7 +184,7 @@ class PricingASTTools:
                 "Pricing params servicio %s: %s",
                 servicio_id,
                 resp.dict()
-        )
+            )
         # .dict() para que sea serializable como JSON en el estado del grafo
         return resp.dict()
 
@@ -205,20 +205,19 @@ class PricingASTTools:
     ) -> Dict[str, Any]:
         """
         Tool de ESCRITURA: evalúa las fórmulas de pricing AST (por opción de servicio)
-        y crea una Cotizacion + líneas en BD.
+        y crea una cotización en BD.
 
-        LangGraph llama con kwargs:
-          crear_cotizacion(servicio_id=..., cliente_id=..., lineas=[...], ...)
-
-        Por eso la firma está desglosada en campos simples en lugar de un único objeto.
+        Devuelve una COTIZACIÓN lista para:
+          - leer el precio al usuario,
+          - persistirla en el estado del grafo (last_quotation),
+          - y usarla más tarde al crear la orden.
         """
-        
         logger.info(
-                "[pricing_ast_tools] crear_cotizacion servicio_id=%s cliente_id=%s why=%s",
-                servicio_id,
-                cliente_id,
-                why,
-            )
+            "[pricing_ast_tools] crear_cotizacion servicio_id=%s cliente_id=%s why=%s",
+            servicio_id,
+            cliente_id,
+            why,
+        )
 
         if lineas is None:
             lineas = []
@@ -251,9 +250,48 @@ class PricingASTTools:
             cache=self._pricing_cache,
         )
 
-        return resp.dict()
+        data = resp.dict()
+
+        # Enriquecer líneas para que sean compatibles con _servicios_from_cotizacion:
+        #  - servicio_id (por línea)
+        #  - cantidad (a partir de quantity)
+        #  - total (a partir de total_line)
+        #  - mensaje / descripcion (a partir de descripcion_opcion)
+        servicio_id_local = data.get("servicio_id")
+        new_lines: List[Dict[str, Any]] = []
+
+        for linea in data.get("lineas", []) or []:
+            # linea ya es un dict gracias a .dict(), pero clonamos por si acaso
+            l = dict(linea)
+
+            # Añadir servicio_id por línea (el servicio padre de la cotización)
+            l.setdefault("servicio_id", servicio_id_local)
+
+            # cantidad ← quantity
+            if "cantidad" not in l:
+                l["cantidad"] = l.get("quantity", 1)
+
+            # total ← total_line
+            if "total" not in l:
+                l["total"] = l.get("total_line")
+
+            # mensaje / descripcion ← descripcion_opcion
+            desc = l.get("descripcion_opcion")
+            if desc:
+                l.setdefault("mensaje", desc)
+                l.setdefault("descripcion", desc)
+
+            new_lines.append(l)
+
+        data["lineas"] = new_lines
+
+        # Alias de estado → status, por coherencia con otras tools
+        data.setdefault("status", data.get("estado", "ok"))
+
+        return data
 
     # ------------- Exponer como StructuredTool -------------
+
 
     def as_tools(self):
         tools = []
@@ -293,8 +331,9 @@ class PricingASTTools:
             name="crear_cotizacion_tool",
             description=(
                 "Calcula el precio de uno o varios servicios usando fórmulas de pricing "
-                "compiladas (AST) y crea una cotización en la base de datos. "
-                "Devuelve subtotal, total, líneas y un mensaje-resumen para el usuario."
+                "compiladas (AST) y devuelve una COTIZACIÓN estructurada (no persiste nada). "
+                "La cotización incluye currency, total, líneas con opcion_servicio_id y un "
+                "mensaje_resumen listo para mostrar al usuario."
             ),
             func=self.crear_cotizacion,
             args_schema=CrearCotizacionArgs,
@@ -304,19 +343,21 @@ class PricingASTTools:
             "version": "v1",
             "domain": "pricing",
             "entity": "cotizacion",
-            "write": True,
-            "confirmation": "None",  # si queréis, podéis cambiar a 'Before'
+            "write": False,
+            "confirmation": "None",
             "allow": [],
             "forbid": [],
             "policies": [],
             "intent_object": "cotizacion:servicio",
             "returns": {
-                "cotizacion_id": "ID de la cotización creada.",
-                "estado": "Estado de la cotización.",
-                "subtotal": "Importe subtotal.",
-                "total": "Importe total.",
-                "lineas": "Resumen de líneas de servicio cotizadas.",
-                "mensaje_resumen": "Texto listo para mostrar al usuario con la cotización.",
+                "empresa_id": "ID de la empresa.",
+                "servicio_id": "ID del servicio cotizado.",
+                "cotizacion": (
+                    "Objeto de cotización con currency, total, lineas "
+                    "(servicio_id/opcion_servicio_id/cantidad/total/mensaje) "
+                    "y mensaje_resumen."
+                ),
+                "flags": "Lista de flags agregados desde metadata de las reglas.",
             },
         }
         tools.append(t_cot)

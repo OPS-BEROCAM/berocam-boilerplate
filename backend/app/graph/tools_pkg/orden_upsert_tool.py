@@ -589,17 +589,22 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
             if note:
                 data["orden"]["observaciones"] = (obs + ("\n" if obs else "") + note).strip()
 
-        # Alias top-level para resumen/cotizacion si llegan fuera de orden
+        # Alias top-level para RESUMEN suelto (NO mover la cotización estructurada aquí)
         resumen_top = data.pop("resumen", None)
-        cotizacion_top = data.pop("cotizacion", None)
-        if resumen_top is not None and not data["orden"].get("resumen"):
-            data["orden"]["resumen"] = resumen_top
-        if cotizacion_top is not None and not data["orden"].get("cotizacion"):
-            data["orden"]["cotizacion"] = cotizacion_top
-            if not data.get("servicios"):
-                servs_from_quote = _servicios_from_cotizacion(cotizacion_top)
-                if servs_from_quote:
-                    data["servicios"] = servs_from_quote
+        if resumen_top is not None:
+            o2 = data.setdefault("orden", {})
+            if not isinstance(o2, dict):
+                o2 = {}
+                data["orden"] = o2
+            if not o2.get("resumen"):
+                o2["resumen"] = resumen_top
+
+        # Si tenemos cotizacion estructurada (dict) y no hay servicios,
+        # derivar servicios de esa cotización
+        if isinstance(data.get("cotizacion"), dict) and not data.get("servicios"):
+            servs_from_quote = _servicios_from_cotizacion(data["cotizacion"])
+            if servs_from_quote:
+                data["servicios"] = servs_from_quote
 
 
     if "fecha" in data or "hora_inicio" in data or any(
@@ -1693,7 +1698,8 @@ class OrdenUpsertTool:
             "cuenta": kw.get("cuenta") or {},
             "direccion": kw.get("direccion") or {},
             "orden": kw.get("orden") or {},
-            "servicios": kw.get("servicios") or [],
+            # Toma la cotización estructurada del top-level; como fallback, de orden.cotizacion si alguien se equivoca
+            "cotizacion": kw.get("cotizacion") or (kw.get("orden") or {}).get("cotizacion"),
             # de momento tratamos siempre este flujo como “confirmado”
             "confirmado": True,
         }
