@@ -207,16 +207,12 @@ def detectar_problema_gran_hermano(
     """
     Detecta si la respuesta del LLM incumple las reglas:
 
-    1. Si hay TEXTO:
-       - Debe haber bloque [why] en ese texto.
-       - Si el texto solo es el [why] (sin cuerpo) y no hay tools → error.
-
-    2. Si hay TOOL_CALLS:
+    1. Mensaje vacío: sin texto, sin tool_calls y sin WHY global.
+    2. Texto sin WHY cuando no hay tool_calls.
+    3. Texto compuesto solo por WHY, sin cuerpo ni tool_calls.
+    4. Si hay TOOL_CALLS:
        - Cada tool debe tener un parámetro 'why' bien formateado
          (INTENT, OBJECT, REASON al menos).
-
-    3. Nunca puede estar todo vacío:
-       - sin texto, sin tools y sin WHY global.
 
     Parámetros:
       ai_msg    : mensaje original del LLM (AIMessage).
@@ -252,7 +248,8 @@ def detectar_problema_gran_hermano(
         )
 
     # ---- Caso 2: hay texto, pero el texto no incluye bloque [why] ----
-    if has_body and not has_why_in_text:
+    # Solo aplica cuando no hay tool_calls, para permitir respuestas mixtas con tools.
+    if has_body and not has_why_in_text and not has_tools:
         return GranHermanoIssue(
             kind="missing_why_for_text",
             ai_msg=ai_msg,

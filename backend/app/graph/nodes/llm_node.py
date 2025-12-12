@@ -296,6 +296,18 @@ def _content_set_text(original: Any, new_text: str) -> Any:
         return new
     return new_text
 
+
+def sanitize_ai_msg_content_on_toolcall(ai_msg: Any) -> Any:
+    """
+    Invariante:
+      - Si hay tool_calls => content debe quedar vacío (nunca mostrar JSON/texto del LLM).
+    Compatible con mensajes tipo LangChain (AIMessage) u objetos similares.
+    """
+    tool_calls = getattr(ai_msg, "tool_calls", None) or []
+    if tool_calls:
+        ai_msg.content = _content_set_text(getattr(ai_msg, "content", ""), "")
+    return ai_msg
+
 def post_invoke_handle_confirmation(
     ai_msg: AIMessage, state: Dict[str, Any],log_prefix="LLM"
 ) -> Dict[str, Any] | None:
@@ -603,12 +615,14 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
         base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
         ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
+        ai_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
 
         logger.info("%s: FLAGS:%s", log_prefix, flags)
         logger.info("%s: TOOLS: %s", log_prefix, ", ".join(nombres) if nombres else "<none>")
 
         # 2) Normalizamos (asumo que normalize_ai_message devuelve: clean_msg, why_text, why_dict, extras)
         clean_msg,  why_dict, why_text, _ = normalize_ai_message(ai_msg)
+        clean_msg = sanitize_ai_msg_content_on_toolcall(clean_msg)
 
         # 3) Comprobamos si hay algún problema estructural
         issue = detectar_problema_gran_hermano(
@@ -641,9 +655,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
             # 4.2) Reinvocamos al MISMO modelo táctico
             ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
+            ai_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
 
             # 4.3) Volvemos a normalizar y re-chequear
             clean_msg, why_dict, why_text, _ = normalize_ai_message(ai_msg)
+            clean_msg = sanitize_ai_msg_content_on_toolcall(clean_msg)
 
             issue = detectar_problema_gran_hermano(
                 ai_msg=ai_msg,
