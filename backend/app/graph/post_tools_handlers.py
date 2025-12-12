@@ -329,31 +329,47 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 def on_crear_cotizacion(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler para crear_cotizacion_tool.
-    - Si status == 'ok', guarda la cotización en selected_ctx.selected_quotation
-      y añade timestamp en last_quotated.
-    - En otro caso no modifica flags/refs.
+
+    - Si status == 'ok', guarda la cotización en:
+        refs.last_quotation        -> objeto compatible con CotizacionIn
+        refs.last_quotation_ts     -> timestamp ISO
+        refs.selected_ctx.selected_quotation -> mismo objeto (por comodidad)
+        y activa un flag 'quotation_available'.
+
+    - En otros estados, no modifica flags/refs.
     """
     if not isinstance(payload, dict):
-        return _ret([], {})
+        return _ret(flags, refs)
 
     status = (payload.get("status") or "ok").lower()
     if status != "ok":
-        return _ret([], {})
+        return _ret(flags, refs)
 
     try:
-        cot = CrearCotizacionResponse.model_validate(payload)
+        cot_resp = CrearCotizacionResponse.model_validate(payload)
     except Exception:
-        # Si no valida, no tocamos refs/flags
-        return _ret([], {})
+        # Si no encaja con el schema, no tocamos nada
+        return _ret(flags, refs)
 
-    quotation = cot.model_dump()
+    quotation = cot_resp.cotizacion.model_dump()
 
-    refs_n: Dict[str, Any] = {}
-    sel_ctx = dict(refs.get("selected_ctx") or {})
+    flags_n = list(flags)
+    refs_n: Dict[str, Any] = dict(refs or {})
+
+    # 1) Última cotización plana
+    refs_n["last_quotation"] = quotation
+    refs_n["last_quotation_ts"] = datetime.utcnow().isoformat()
+
+    # 2) También en selected_ctx
+    sel_ctx = dict(refs_n.get("selected_ctx") or {})
     sel_ctx["selected_quotation"] = quotation
     refs_n["selected_ctx"] = sel_ctx
-    refs_n["last_quotated"] = datetime.utcnow().isoformat()
-    return _ret([], refs_n)
+
+    # 3) Flag semántico
+    _add_flag(flags_n, "quotation_available")
+
+    return _ret(flags_n, refs_n)
+
 
 def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
