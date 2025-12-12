@@ -72,6 +72,52 @@ class DetalleServicioIn(BaseModel):
         return values
 
 
+class CotizacionLineaIn(BaseModel):
+    servicio_id: Union[UUID, str] = Field(
+        ...,
+        description="UUID del servicio u otro identificador reconocido.",
+    )
+    opcion_servicio_id: Optional[Union[UUID, str]] = Field(
+        default=None,
+        description="Opción de servicio (si aplica).",
+    )
+    cantidad: Optional[int] = Field(
+        default=1,
+        description="Cantidad estimada para la línea (por defecto 1).",
+    )
+    total: Union[float, str] = Field(
+        ...,
+        description="Importe total calculado para la línea.",
+    )
+    mensaje: Optional[str] = Field(
+        default=None,
+        description="Texto descriptivo de la línea.",
+    )
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class CotizacionIn(BaseModel):
+    currency: str = Field(..., description="Moneda de la cotización (p. ej. EUR).")
+    total: Union[float, str] = Field(..., description="Total de la cotización.")
+    lineas: List[CotizacionLineaIn] = Field(
+        ...,
+        description="Líneas con servicio/opción y totales.",
+    )
+    mensaje_resumen: Optional[str] = Field(
+        default=None,
+        description="Resumen breve de la cotización.",
+    )
+
+    model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="after")
+    def _require_lineas(self):
+        if not self.lineas:
+            raise ValueError("La cotizacion debe incluir al menos una linea.")
+        return self
+
+
 class OrdenIn(BaseModel):
     metodo_pago: str = Field(
         ...,
@@ -189,22 +235,20 @@ class CreateOrdenArgs(BaseModel):
         ...,
         description="Datos de programación y resumen de la orden.",
     )
-    servicios: List[DetalleServicioIn] = Field(
-        default_factory=list,
-        description="Listado de servicios con id, cantidad y precio unitario.",
+    cotizacion: Optional[CotizacionIn] = Field(
+        ...,
+        description="Cotización calculada (obligatoria para crear la orden).",
     )
     refs: Optional[dict[str, Any]] = Field(
         default=None,
         exclude=True,
         description="Metadata interna para el runtime (no enviada).",
     )
-
-    @field_validator("servicios")
-    @classmethod
-    def debe_tener_alguno(cls, v: List[DetalleServicioIn]):
-        if not v:
-            raise ValueError("Debes indicar al menos un servicio para la orden.")
-        return v
+    @model_validator(mode="after")
+    def _require_quote(self):
+        if not self.cotizacion:
+            raise ValueError("Debes indicar la cotizacion (obligatoria).")
+        return self
 
 
 class UpdateOrdenArgs(BaseModel):
@@ -222,9 +266,9 @@ class UpdateOrdenArgs(BaseModel):
     )
 
     # Servicios NUEVOS (reemplazan a los anteriores). Si no envías, se mantienen.
-    servicios: List[DetalleServicioIn] = Field(
-        default_factory=list,
-        description="Servicios nuevos que reemplazan a los anteriores.",
+    cotizacion: Optional[CotizacionIn] = Field(
+        default=None,
+        description="Cotización calculada para reemplazar servicios (toma la primera línea).",
     )
 
     # Reprogramación / zona (opcionales)

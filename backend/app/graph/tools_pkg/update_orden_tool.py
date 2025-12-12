@@ -109,6 +109,52 @@ def _enum_to_str(v: Any) -> Optional[str]:
         return str(v)
 
 
+def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
+    """Deriva servicios mínimos a partir de una cotización calculada."""
+    if not isinstance(cot, dict):
+        return []
+    servicios: List[Dict[str, Any]] = []
+    for linea in cot.get("lineas") or []:
+        if not isinstance(linea, dict):
+            continue
+        sid = (
+            linea.get("servicio_id")
+            or linea.get("id")
+            or linea.get("servicio")
+            or linea.get("nombre")
+        )
+        if not sid:
+            continue
+        opcion_id = (
+            linea.get("opcion_servicio_id")
+            or linea.get("opcion_id")
+            or linea.get("opcion")
+        )
+        qty_raw = linea.get("cantidad") or 1
+        try:
+            qty = int(qty_raw)
+            if qty <= 0:
+                qty = 1
+        except Exception:
+            qty = 1
+        total = linea.get("total")
+        try:
+            precio_unit = float(total) / float(qty) if total is not None else None
+        except Exception:
+            precio_unit = total
+        servicios.append(
+            {
+                "servicio_id": sid,
+                "opcion_servicio_id": opcion_id,
+                "cantidad": qty,
+                "precio_unitario": precio_unit if precio_unit not in (None, "") else total,
+                "total": total,
+                "descripcion": linea.get("mensaje") or linea.get("descripcion") or "",
+            }
+        )
+    return servicios
+
+
 # --- Normalización de estado (mínimo para encajar con el ENUM real) ---
 _ALLOWED_ESTADOS = {"pendiente", "confirmado", "realizado"}
 _NORMALIZE_ESTADO = {
@@ -189,6 +235,11 @@ class UpdateOrdenArgsLoose(BaseModel):
         None, description="(Ignorado para persistir; usar servicio_id/cantidad/precio)"
     )
     total: Optional[Union[int, float, str]] = Field(None, description="(Ignorado; se recalcula)")
+
+    cotizacion: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Cotización calculada; si se envía, se toma su primera línea para el detalle (preferida).",
+    )
 
     echo: Optional[Dict[str, Any]] = Field(None, description="Objeto para eco/debug")
 
@@ -404,6 +455,7 @@ class UpdateOrdenToolImpl:
         zona: Optional[Any] = None,
         total: Optional[Union[int, float, str]] = None,  # ignorado (se recalcula)
         echo: Optional[Dict[str, Any]] = None,
+        cotizacion: Optional[Dict[str, Any]] = None,
 
         # NUEVOS
         servicio_id: Optional[str] = None,
@@ -425,11 +477,18 @@ class UpdateOrdenToolImpl:
             "zona": zona,
             "total": total,
             "echo": echo,
+            "cotizacion": cotizacion,
             "servicio_id": servicio_id,
             "cantidad": cantidad,
             "precio": precio,
             "descripcion": descripcion,
         }
+
+        # Si viene una cotización y no hay servicios explícitos, derivamos su primera línea
+        if not kw.get("servicios") and cotizacion:
+            servicios_from_quote = _servicios_from_cotizacion(cotizacion)
+            if servicios_from_quote:
+                kw["servicios"] = servicios_from_quote
 
         # Validación con schema estricto (solo si hay cambios de agenda/servicios/zona/obs)
         error_payload, strict = self._validate_update_args(kw)
@@ -759,12 +818,13 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "     Puedes usar sinónimos como 'pending', 'confirmed', 'done'; la tool los normaliza.\n"
         "\n"
         "3) Detalle de servicio (UN único detalle principal):\n"
-        "   - Opción rápida: usar directamente `servicio_id`, `cantidad`, `precio`, `descripcion`.\n"
+        "   - Preferida: enviar `cotizacion` (salida de la tool de pricing); se usará su PRIMERA línea como detalle.\n"
+        "   - Opción rápida (si no hay cotización): `servicio_id`, `cantidad`, `precio`, `descripcion`.\n"
         "     * `servicio_id`: UUID del servicio o nombre exacto del catálogo.\n"
         "     * `cantidad`: número de unidades (entero o flotante).\n"
         "     * `precio`: precio unitario; si también existe `total`, el sistema recalcula.\n"
         "     * `descripcion`: texto libre del detalle.\n"
-        "   - Opción estructurada: enviar una lista `servicios` con el MISMO formato que en la tool de creación\n"
+        "   - Opción estructurada (solo si no hay cotización): enviar una lista `servicios` con el MISMO formato que en la tool de creación\n"
         "     (`DetalleServicioIn`: servicio_id, cantidad, precio_unitario, total, descripcion). La tool tomará el\n"
         "     PRIMER elemento de la lista y lo aplicará como detalle único.\n"
         "\n"

@@ -80,10 +80,37 @@ def build_orders_ctx(
 
         oid = str(orden.id)
         if oid not in grouped:
+            # Detalles/servicios de la orden (para mostrar en UI y validar update)
+            detalles_list = []
+            try:
+                for det in getattr(orden, "detalles", []) or []:
+                    detalles_list.append(
+                        {
+                            "detalle_id": str(getattr(det, "id", "") or ""),
+                            "servicio_id": str(getattr(det, "servicio_id", "") or ""),
+                            "opcion_servicio_id": str(getattr(det, "opcion_servicio_id", "") or ""),
+                            "cantidad": getattr(det, "cantidad", None),
+                            "precio_unitario": getattr(det, "precio_unitario", None),
+                            "total": getattr(det, "total", None),
+                            "descripcion": getattr(det, "descripcion", None),
+                        }
+                    )
+            except Exception:
+                detalles_list = []
+
             grouped[oid] = {
                 "id_orden": oid,
+                "orden_id": oid,  # alias
+                "order_id": oid,  # alias
+                "codigo": str(getattr(orden, "codigo", "") or ""),
                 "estado": str(_first_attr(orden, ["estado", "status"]) or ""),
+                "metodo_pago": getattr(orden, "metodo_pago", None),
+                "resumen": getattr(orden, "resumen", None),
                 "observaciones": _first_attr(orden, ["observaciones", "notas", "descripcion"]) or "",
+                "cuenta_id": str(getattr(orden, "cuenta_id", "") or ""),
+                "direccion_id": str(getattr(orden, "direccion_id", "") or ""),
+                "responsable_recurso_id": str(getattr(orden, "responsable_recurso_id", "") or ""),
+                "detalles": detalles_list,
                 "servicios_asignados": [],      # se rellenará más abajo
                 "_first_future_dt": dt,         # para ordenar órdenes por la primera futura
             }
@@ -92,12 +119,14 @@ def build_orders_ctx(
         if dt < grouped[oid]["_first_future_dt"]:
             grouped[oid]["_first_future_dt"] = dt
 
+        zona_id = getattr(asig, "zona_id", None)
+
         grouped[oid]["servicios_asignados"].append({
             "id": str(getattr(asig, "id", "")),
             "fecha": str(asig.fecha),                                  # YYYY-MM-DD
             "hora_inicio": str(getattr(asig, "hora_inicio", ""))[:8],  # HH:MM:SS
             "duracion_total": int(getattr(asig, "duracion_total", 0) or 0),
-            "zona_id": str(getattr(asig, "zona_id", "") or ""),
+            "zona_id": str(zona_id or ""),
             "tipo_servicio_id": str(getattr(asig, "tipo_servicio_id", "") or ""),
             "estado_confirmacion": str(getattr(asig, "estado_confirmacion", "") or ""),
             "programada_utc": dt.isoformat(),

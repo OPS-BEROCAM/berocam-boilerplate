@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.utils.logger import logger
 from typing import Any, Dict, List, Callable
 import copy
+from datetime import datetime
 
 from app.graph.flags import VALID_FLAGS as f
 from app.graph.flags import add_flag, del_flag
@@ -10,6 +11,7 @@ from app.graph.state.pending_info_helpers import clear_pending_info_delta
 from app.graph.utils.confirm_flow import ( 
     get_pending, set_pending_collecting_delta, 
 )
+from app.pricing_ast_v2.crear_cotizacion_tool import CrearCotizacionResponse
 
 
 
@@ -323,6 +325,36 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         
     return _ret( flags_n, refs_n)
 
+
+def on_crear_cotizacion(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para crear_cotizacion_tool.
+    - Si status == 'ok', guarda la cotización en selected_ctx.selected_quotation
+      y añade timestamp en last_quotated.
+    - En otro caso no modifica flags/refs.
+    """
+    if not isinstance(payload, dict):
+        return _ret([], {})
+
+    status = (payload.get("status") or "ok").lower()
+    if status != "ok":
+        return _ret([], {})
+
+    try:
+        cot = CrearCotizacionResponse.model_validate(payload)
+    except Exception:
+        # Si no valida, no tocamos refs/flags
+        return _ret([], {})
+
+    quotation = cot.model_dump()
+
+    refs_n: Dict[str, Any] = {}
+    sel_ctx = dict(refs.get("selected_ctx") or {})
+    sel_ctx["selected_quotation"] = quotation
+    refs_n["selected_ctx"] = sel_ctx
+    refs_n["last_quotated"] = datetime.utcnow().isoformat()
+    return _ret([], refs_n)
+
 def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler opcional para una tool de creación de orden.
@@ -464,6 +496,9 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "crear_orden_tool": on_create_orden,
     "actualizar_orden_tool": on_create_orden,
     "seleccionar_orden_tool": on_orden_select,
+
+    # Cotización
+    "crear_cotizacion_tool": on_crear_cotizacion,
 
     # Si usas una tool de creación distinta, podrías registrar:
     # "tool_create_order": on_create_orden,  # <- solo si existe en tu catálogo

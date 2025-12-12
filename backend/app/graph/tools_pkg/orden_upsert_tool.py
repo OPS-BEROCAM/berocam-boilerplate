@@ -57,6 +57,57 @@ def _jsonable(o):
     if isinstance(o, dict):
         return {k: _jsonable(v) for k, v in o.items()}
     return o
+
+
+def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
+    """
+    Convierte una cotización (dict) en líneas de servicios mínimas para persistir.
+    Usa total como precio unitario si no hay otra referencia y asume cantidad=1.
+    """
+    if not isinstance(cot, dict):
+        return []
+    servicios: List[Dict[str, Any]] = []
+    for linea in cot.get("lineas") or []:
+        if not isinstance(linea, dict):
+            continue
+        sid = (
+            linea.get("servicio_id")
+            or linea.get("id")
+            or linea.get("servicio")
+            or linea.get("nombre")
+        )
+        if not sid:
+            continue
+        opcion_id = (
+            linea.get("opcion_servicio_id")
+            or linea.get("opcion_id")
+            or linea.get("opcion")
+        )
+        qty_raw = linea.get("cantidad") or 1
+        try:
+            qty = int(qty_raw)
+            if qty <= 0:
+                qty = 1
+        except Exception:
+            qty = 1
+
+        total = linea.get("total")
+        try:
+            unit = float(total) / float(qty) if total is not None else None
+        except Exception:
+            unit = total
+
+        servicios.append(
+            {
+                "servicio_id": sid,
+                "opcion_servicio_id": opcion_id,
+                "cantidad": qty,
+                "precio_unitario": unit if unit not in (None, "") else total,
+                "total": total,
+                "descripcion": linea.get("mensaje") or linea.get("descripcion") or "",
+            }
+        )
+    return servicios
 # --------------------------------------
 
 
@@ -182,6 +233,11 @@ class CreateOrdenArgsLoose(BaseModel):
                 o2["resumen"] = resumen_top
             if cotizacion_top is not None and not o2.get("cotizacion"):
                 o2["cotizacion"] = cotizacion_top
+                # Si no hay servicios, derivarlos de la cotización
+                if not data.get("servicios"):
+                    servs_from_quote = _servicios_from_cotizacion(cotizacion_top)
+                    if servs_from_quote:
+                        data["servicios"] = servs_from_quote
 
         # --- servicios:
         #   - si llega string -> [{"servicio_id": <str>, "cantidad": 1}]
@@ -540,6 +596,10 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
             data["orden"]["resumen"] = resumen_top
         if cotizacion_top is not None and not data["orden"].get("cotizacion"):
             data["orden"]["cotizacion"] = cotizacion_top
+            if not data.get("servicios"):
+                servs_from_quote = _servicios_from_cotizacion(cotizacion_top)
+                if servs_from_quote:
+                    data["servicios"] = servs_from_quote
 
 
     if "fecha" in data or "hora_inicio" in data or any(
@@ -667,6 +727,11 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                         for k in ("precio_unitario", "precio", "importe")
                     ):
                         s["precio_unitario"] = monto
+        # Último recurso: derivar servicios desde una cotización anidada
+        if not data.get("servicios") and o.get("cotizacion"):
+            servs_from_quote = _servicios_from_cotizacion(o.get("cotizacion"))
+            if servs_from_quote:
+                data["servicios"] = servs_from_quote
     return data
 
 
@@ -733,6 +798,7 @@ def _resolve_servicios_to_detalles(
             or item.get("nombre")
         )
         sid_uuid: Optional[UUID] = None
+        opcion_uuid: Optional[UUID] = None
 
         if _is_uuid_like(raw_sid):
             sid_uuid = _to_uuid(raw_sid)
@@ -760,6 +826,13 @@ def _resolve_servicios_to_detalles(
                     )
                 if hit:
                     sid_uuid = hit.id
+        raw_opcion = (
+            item.get("opcion_servicio_id")
+            or item.get("opcion_id")
+            or item.get("opcion")
+        )
+        if raw_opcion:
+            opcion_uuid = _to_uuid(raw_opcion)
 
         if not sid_uuid:
             missing.append(
@@ -786,6 +859,7 @@ def _resolve_servicios_to_detalles(
         detalles.append(
             DetalleOrdenServicioCreate(
                 servicio_id=sid_uuid,
+                opcion_servicio_id=opcion_uuid,
                 cantidad=int(item.get("cantidad") or item.get("habitaciones") or 1),
                 descripcion=item.get("descripcion"),
                 precio_unitario=precio_unitario,
@@ -1666,6 +1740,11 @@ class OrdenUpsertTool:
             exclude={"refs", "confirmado"},
             mode="python",
         )
+        # Derivar líneas de servicio a partir de la cotización (obligatoria)
+        if not payload.get("servicios") and payload.get("cotizacion"):
+            derived = _servicios_from_cotizacion(payload.get("cotizacion"))
+            if derived:
+                payload["servicios"] = derived
         # → PERSISTENCIA (reutiliza la lógica completa del create original)
         return self.create.create(**payload)
 
@@ -1704,14 +1783,15 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "REGLAS para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
         "0) Asegúrate de incluir la zona en `orden.zona`; si no la tienes explícita, "
         "puedes deducirla a partir de la dirección según tus conocimientos.\n"
-        "1) Informa siempre al usuario de los precios finales de cada servicio antes de invocar la tool.\n"
+        "1) Informa siempre al usuario de los precios finales de cada servicio antes de invocar la tool. "
+        "Si tienes una cotización, ENVÍA `cotizacion` y NO dupliques la lista `servicios`.\n"
         "2) Agenda SIEMPRE en `orden.fecha` (YYYY-MM-DD) y `orden.hora_inicio` (HH:MM o HH:MM:SS). "
         "NUNCA pongas fecha/hora dentro de `servicios`. Si tienes un datetime ISO, "
         "SEPÁRALO en fecha + hora_inicio.\n"
         "3) Identidades: `cuenta` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; "
         "si no los tienes, pide seleccionarlos.\n"
-        "4) Servicios: incluye ≥1 elemento con `servicio_id` (id o nombre exacto) y `cantidad` (entero). "
-        "`precio_unitario` es opcional; si tienes precio global, la tool lo distribuye cuando proceda.\n"
+        "4) Cotización: ES OBLIGATORIA. Envía `cotizacion` con sus líneas (servicio_id/opcion_servicio_id/total/mensaje). "
+        "No envíes `servicios` salvo que el sistema lo proponga como borrador interno.\n"
         "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. "
         "NO afirmes éxito hasta recibir `status=ok`.\n"
         "6) Cuando la orden se crea correctamente, la tool devuelve también `order_number` con el código legible "

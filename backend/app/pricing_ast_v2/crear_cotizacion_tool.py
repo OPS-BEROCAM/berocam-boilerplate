@@ -52,33 +52,24 @@ class CrearCotizacionRequest(BaseModel):
     empresa_id: str
     servicio_id: str
     currency: str = "EUR"
-    cliente_id: str
-    direccion_id: Optional[str] = None
     canal: Optional[str] = None
     observaciones: Optional[str] = None
     lineas: List[CrearCotizacionLineaInput]
 
 
 class CotizacionLineaResumen(BaseModel):
+    servicio_id: str
     opcion_servicio_id: str
-    descripcion_opcion: Optional[str]
-    quantity: int
-    unit_price: Number
-    total_line: Number
+    total: Number
+    mensaje: Optional[str]
 
 
 class CrearCotizacionResponse(BaseModel):
-    cotizacion_id: str
     estado: str
     empresa_id: str
-    servicio_id: str
-    cliente_id: str
-    direccion_id: Optional[str]
     currency: str
-    subtotal: Number
     total: Number
     lineas: List[CotizacionLineaResumen]
-    flags: List[str] = Field(default_factory=list)
     mensaje_resumen: str
 
 
@@ -152,7 +143,6 @@ def crear_cotizacion_tool(
 
     Debe ser expuesta como tool del agente conversacional.
     """
-    from app.models.cotizacion import Cotizacion, CotizacionLinea  # type: ignore
     from app.models.opcion_servicio import OpcionServicio  # type: ignore
 
     empresa_id = payload.empresa_id
@@ -160,7 +150,6 @@ def crear_cotizacion_tool(
     currency = payload.currency
 
     lineas_resumen: List[CotizacionLineaResumen] = []
-    global_flags: List[str] = []
     subtotal: Number = 0
 
     # 1) Calcular precios por línea
@@ -193,66 +182,24 @@ def crear_cotizacion_tool(
 
         lineas_resumen.append(
             CotizacionLineaResumen(
+                servicio_id=servicio_id,
                 opcion_servicio_id=linea.opcion_servicio_id,
-                descripcion_opcion=desc_opcion,
-                quantity=linea.quantity,
-                unit_price=unit_price,
-                total_line=total_line,
+                total=total_line,
+                mensaje=f"{desc_opcion or linea.opcion_servicio_id} x{linea.quantity} = {total_line} {currency}",
             )
         )
 
-        if rule.metadata and rule.metadata.flags:
-            for flag in rule.metadata.flags:
-                if flag not in global_flags:
-                    global_flags.append(flag)
-
     total = subtotal
-
-    # 2) Persistir cotización y líneas
-    cot = Cotizacion(
-        empresa_id=empresa_id,
-        servicio_id=servicio_id,
-        cliente_id=payload.cliente_id,
-        direccion_id=payload.direccion_id,
-        currency=currency,
-        subtotal=subtotal,
-        total=total,
-        estado="pendiente",
-        canal=payload.canal,
-        observaciones=payload.observaciones,
-    )
-    db.add(cot)
-    db.flush()  # para tener cot.id
-
-    for lr, linea in zip(lineas_resumen, payload.lineas, strict=False):
-        cl = CotizacionLinea(
-            cotizacion_id=cot.id,
-            opcion_servicio_id=linea.opcion_servicio_id,
-            quantity=linea.quantity,
-            unit_price=lr.unit_price,
-            total_line=lr.total_line,
-            variables=linea.variables,  # guardamos el contexto de tarificación
-        )
-        db.add(cl)
-
-    db.commit()
-    db.refresh(cot)
 
     mensaje_resumen = (
         f"Cotización creada con total {total} {currency} para {len(lineas_resumen)} línea(s) de servicio."
     )
 
     return CrearCotizacionResponse(
-        cotizacion_id=str(cot.id),
-        estado=cot.estado,
+        estado="pendiente",
         empresa_id=empresa_id,
-        servicio_id=servicio_id,
-        cliente_id=payload.cliente_id,
-        direccion_id=payload.direccion_id,
         currency=currency,
-        subtotal=subtotal,
         total=total,
         lineas=lineas_resumen,
-        flags=global_flags,
         mensaje_resumen=mensaje_resumen,
     )

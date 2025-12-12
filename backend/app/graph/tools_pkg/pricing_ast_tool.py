@@ -1,6 +1,6 @@
 # graph/tools_pkg/pricing_ast_tools.py
 from __future__ import annotations
-
+from apps.utils.logger import logger
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
@@ -212,8 +212,8 @@ class PricingASTTools:
 
         Por eso la firma está desglosada en campos simples en lugar de un único objeto.
         """
-        if self.logger:
-            self.logger.info(
+        
+        logger.info(
                 "[pricing_ast_tools] crear_cotizacion servicio_id=%s cliente_id=%s why=%s",
                 servicio_id,
                 cliente_id,
