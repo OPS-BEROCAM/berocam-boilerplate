@@ -20,7 +20,6 @@ import {
   Input,
   Popover,
   Icon,
-  Dialog,
 } from "@chakra-ui/react"
 import {
   FiSearch,

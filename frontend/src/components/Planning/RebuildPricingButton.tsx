@@ -160,7 +160,7 @@ export function RebuildPricingButton({
             size={size}
             variant={variant}
             onClick={openDialog}
-            isLoading={pricingInProgress}
+            loading={pricingInProgress}
           >
             <FiRefreshCw size={14} />
           </IconButton>
@@ -172,7 +172,7 @@ export function RebuildPricingButton({
             size={size}
             variant="outline"
             onClick={openTestDialog}
-            isDisabled={pricingInProgress}
+            disabled={pricingInProgress}
           >
             <FiMessageSquare size={14} />
           </IconButton>
@@ -354,7 +354,7 @@ export function RebuildPricingButton({
                 usando el modo test.
               </Text>
               <Box h="420px">
-                <Chatbot inputHeightPx={120} mode="test" />
+                <Chatbot inputHeightPx={120} />
               </Box>
             </VStack>
           </DialogBody>
