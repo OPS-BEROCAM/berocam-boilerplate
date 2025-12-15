@@ -259,7 +259,7 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
           }) + ` (${svc.id})`,
         ])
 
-        await PricingService.pricingRebuildPricingEndpoint(svc.id)
+        await PricingService.pricingRebuildPricingEndpointV2(svc.id)
 
         setPricingLog((prev) => [
           ...prev,

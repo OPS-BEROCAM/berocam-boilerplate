@@ -31,7 +31,7 @@ def _build_prompt_for_formula(servicio, opcion_servicio) -> str:
     currency = "EUR"  # TODO: si hay campo de moneda real, usarlo
 
     schema_hint = """
-Devuelve EXCLUSIVAMENTE un JSON con este formato (sin texto adicional):
+Devuelve EXCLUSUSIVAMENTE un JSON con este formato (sin texto adicional):
 
 {
   "opcion_servicio_id": "string",
@@ -446,9 +446,6 @@ FIN DEL PROMPT
     )
 
 
-
-
-
 def _build_prompt_for_service_post_pricing_rule(servicio) -> str:
     """
     Prompt builder (POST PRICING ONLY, separado del pricing base).
@@ -647,6 +644,49 @@ def _extract_vars_from_expr(expr: str, constants_keys: Set[str]) -> Set[str]:
     return vars_found
 
 
+# --- FIX VAR NODES ---
+
+def _strip_wrapped_quotes(value: Any) -> Any:
+    """
+    Si value es una cadena tipo "'nombre'" o "\"nombre\"", devuelve "nombre".
+    En cualquier otro caso devuelve el valor original.
+    """
+    if isinstance(value, str):
+        s = value.strip()
+        if len(s) >= 2 and (
+            (s[0] == s[-1] == "'") or (s[0] == s[-1] == '"')
+        ):
+            inner = s[1:-1].strip()
+            return inner or s
+    return value
+
+
+def _fix_var_nodes(node: Any) -> Any:
+    """
+    Normaliza nodos {"var": "..."} para evitar nombres de variable con comillas internas.
+    Ejemplo: {"var": "'superficie_m2'"} -> {"var": "superficie_m2"}
+    Se aplica recursivamente a diccionarios y listas.
+    """
+    if isinstance(node, dict):
+        new_node: Dict[str, Any] = {}
+        for k, v in node.items():
+            if k == "var" and isinstance(v, str):
+                val = v.strip()
+                # Si la cadena viene envuelta en comillas simples o dobles, las quitamos
+                if (val.startswith("'") and val.endswith("'")) or (
+                    val.startswith('"') and val.endswith('"')
+                ):
+                    val = val[1:-1].strip()
+                new_node[k] = val
+            else:
+                new_node[k] = _fix_var_nodes(v)
+        return new_node
+    elif isinstance(node, list):
+        return [_fix_var_nodes(x) for x in node]
+    else:
+        return node
+
+
 def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
     """
     Normaliza pricing_params para tolerar respuestas del modelo que devuelven variables
@@ -837,7 +877,7 @@ def rebuild_pricing_servicio_ii(
         .filter(Servicio.id == servicio_id, Servicio.empresa_id == empresa_id)
         .one()
     )
-    opciones: List[OpcionServicio] = list(servicio.opciones)
+    opciones: List[Opcion_servicio] = list(servicio.opciones)
 
     prompt = _build_prompt_for_service_pricing_ast(servicio, opciones)
     try:
@@ -883,6 +923,8 @@ def rebuild_pricing_servicio_ii(
 
     try:
         ast_dict = llm_client.generate_json(prompt)
+        # 🔧 Normalizamos nodos {"var": "..."} para eliminar comillas internas tipo "'superficie_m2'"
+        ast_dict = _fix_var_nodes(ast_dict)
         try:
             response_preview = json.dumps(ast_dict, ensure_ascii=False)
         except Exception:
@@ -890,7 +932,7 @@ def rebuild_pricing_servicio_ii(
         logger.info(
             "[pricing_rebuild_v2] servicio=%s model_response=%s",
             servicio.id,
-            (response_preview or ""), extra ={"pretty": True},
+            (response_preview or ""), extra={"pretty": True},
         )
 
         if isinstance(ast_dict, dict) and "pricing_params" in ast_dict:
@@ -942,6 +984,8 @@ def rebuild_pricing_servicio_ii(
         post_rule_inconsistencias = None
         try:
             post_rule_raw = llm_client.generate_json(post_rule_prompt)
+            # 🔧 Normalizamos también los nodos {"var": "..."} del post_pricing_rule
+            post_rule_raw = _fix_var_nodes(post_rule_raw)
             logger.info(
                 "[pricing_rebuild_v2] servicio=%s post_pricing_rule=%s",
                 servicio.id,
