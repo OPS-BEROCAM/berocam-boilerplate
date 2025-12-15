@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Set
 from string import Template
 
 from sqlalchemy.orm import Session
-from app.utils.logger import logger 
+from app.utils.logger import logger
 
 from .models_pricing import (
     PricingParams,
@@ -31,7 +31,7 @@ def _build_prompt_for_formula(servicio, opcion_servicio) -> str:
     currency = "EUR"  # TODO: si hay campo de moneda real, usarlo
 
     schema_hint = """
-Devuelve EXCLUSUSIVAMENTE un JSON con este formato (sin texto adicional):
+Devuelve EXCLUSIVAMENTE un JSON con este formato (sin texto adicional):
 
 {
   "opcion_servicio_id": "string",
@@ -180,8 +180,6 @@ Usa moneda por defecto: {currency}.
 
 {schema_hint}
 '''
-
-from string import Template
 
 
 def _build_prompt_for_service_pricing_ast(servicio, opciones) -> str:
@@ -646,6 +644,7 @@ def _extract_vars_from_expr(expr: str, constants_keys: Set[str]) -> Set[str]:
 
 # --- FIX VAR NODES ---
 
+
 def _strip_wrapped_quotes(value: Any) -> Any:
     """
     Si value es una cadena tipo "'nombre'" o "\"nombre\"", devuelve "nombre".
@@ -670,14 +669,8 @@ def _fix_var_nodes(node: Any) -> Any:
     if isinstance(node, dict):
         new_node: Dict[str, Any] = {}
         for k, v in node.items():
-            if k == "var" and isinstance(v, str):
-                val = v.strip()
-                # Si la cadena viene envuelta en comillas simples o dobles, las quitamos
-                if (val.startswith("'") and val.endswith("'")) or (
-                    val.startswith('"') and val.endswith('"')
-                ):
-                    val = val[1:-1].strip()
-                new_node[k] = val
+            if k == "var":
+                new_node[k] = _strip_wrapped_quotes(v)
             else:
                 new_node[k] = _fix_var_nodes(v)
         return new_node
@@ -777,9 +770,9 @@ def rebuild_pricing_for_servicio(
 
     # CASO ESPECIAL: las fórmulas no usan ninguna variable -> dejamos pricing_params vacío y SOBREESCRIBIMOS lo anterior
     if not vars_sugeridas_unicas:
-        logger = getattr(db, "logger", None)
-        if logger:
-            logger.info(
+        db_logger = getattr(db, "logger", None)
+        if db_logger:
+            db_logger.info(
                 "[pricing_rebuild] servicio %s sin variables en fórmulas, reseteando pricing_params",
                 servicio.id,
             )
@@ -813,7 +806,7 @@ def rebuild_pricing_for_servicio(
     )
     try:
         from app.utils.logger import logger as app_logger
-        logger.info(
+        app_logger.info(
             "[pricing_rebuild_v1] servicio=%s prompt_params:\n%s",
             servicio.id,
             prompt_params,
@@ -877,13 +870,13 @@ def rebuild_pricing_servicio_ii(
         .filter(Servicio.id == servicio_id, Servicio.empresa_id == empresa_id)
         .one()
     )
-    opciones: List[Opcion_servicio] = list(servicio.opciones)
+    opciones: List[OpcionServicio] = list(servicio.opciones)
 
     prompt = _build_prompt_for_service_pricing_ast(servicio, opciones)
     try:
         # Log prompt completo para trazabilidad
         from app.utils.logger import logger as app_logger
-        logger.info(
+        app_logger.info(
             "[pricing_rebuild_v2] servicio=%s prompt:\n%s",
             servicio.id,
             prompt,
@@ -922,9 +915,11 @@ def rebuild_pricing_servicio_ii(
     )
 
     try:
-        ast_dict = llm_client.generate_json(prompt)
+        # Respuesta estructurada del modelo
+        ast_dict_raw = llm_client.generate_json(prompt)
         # 🔧 Normalizamos nodos {"var": "..."} para eliminar comillas internas tipo "'superficie_m2'"
-        ast_dict = _fix_var_nodes(ast_dict)
+        ast_dict = _fix_var_nodes(ast_dict_raw)
+
         try:
             response_preview = json.dumps(ast_dict, ensure_ascii=False)
         except Exception:
@@ -932,7 +927,8 @@ def rebuild_pricing_servicio_ii(
         logger.info(
             "[pricing_rebuild_v2] servicio=%s model_response=%s",
             servicio.id,
-            (response_preview or ""), extra={"pretty": True},
+            (response_preview or ""),
+            extra={"pretty": True},
         )
 
         if isinstance(ast_dict, dict) and "pricing_params" in ast_dict:
@@ -967,7 +963,9 @@ def rebuild_pricing_servicio_ii(
             if spec.name in bool_var_names:
                 spec.allowed_values = None
 
-        post_pricing_params = PostPricingParams.parse_obj(ast_dict.get("post_pricing_params") or {})
+        post_pricing_params = PostPricingParams.parse_obj(
+            ast_dict.get("post_pricing_params") or {}
+        )
         post_pf_raw = ast_dict.get("post_pricing_formula") if isinstance(ast_dict, dict) else None
         if not post_pf_raw:
             post_pf_raw = {
@@ -983,9 +981,9 @@ def rebuild_pricing_servicio_ii(
         post_rule_raw = None
         post_rule_inconsistencias = None
         try:
-            post_rule_raw = llm_client.generate_json(post_rule_prompt)
+            post_rule_raw_raw = llm_client.generate_json(post_rule_prompt)
             # 🔧 Normalizamos también los nodos {"var": "..."} del post_pricing_rule
-            post_rule_raw = _fix_var_nodes(post_rule_raw)
+            post_rule_raw = _fix_var_nodes(post_rule_raw_raw)
             logger.info(
                 "[pricing_rebuild_v2] servicio=%s post_pricing_rule=%s",
                 servicio.id,
