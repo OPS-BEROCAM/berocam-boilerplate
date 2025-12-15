@@ -46,24 +46,32 @@ def get_tools_from_state(state: LGState):
         "session_id": state["session_id"],
         "logger": state["runnable"]["logger"],
         "empresa_id": state["empresa_id"],
-        "policy":effective_policy,
-        "flags":flags,
-         "timezone":state["context"]["timezone"],
+        "policy": effective_policy,
+        "flags": flags,
+        "timezone": (state.get("context") or {}).get("timezone"),
+        "chat_mode": (state.get("context") or {}).get("chat_mode"),
     }
 
-     
-    permitidas, prohibidas, mandatory = make_tools(db=ctx["db"],
-                        session_id=ctx["session_id"],
-                        empresa_id=ctx["empresa_id"],
-                        user_id=ctx["user_id"],
-                        policy=ctx["policy"],
-                        flags=ctx["flags"],
-                        timezone=ctx["timezone"],
-                        logger = ctx["logger"])
-    
-    
+    permitidas, prohibidas, mandatory = make_tools(
+        db=ctx["db"],
+        session_id=ctx["session_id"],
+        empresa_id=ctx["empresa_id"],
+        user_id=ctx["user_id"],
+        policy=ctx["policy"],
+        flags=ctx["flags"],
+        timezone=ctx["timezone"],
+        logger=ctx["logger"],
+        chat_mode=ctx.get("chat_mode"),
+    )
+    logger.info(
+        "[get_tools_from_state] chat_mode=%s permitidas=%s prohibidas=%s obligadas=%s",
+        ctx.get("chat_mode"),
+        len(permitidas),
+        len(prohibidas),
+        len(mandatory),
+    )
 
-    return permitidas,prohibidas,mandatory
+    return permitidas, prohibidas, mandatory
 
   
 # Router robusto tras 'strip': prioriza la señal explícita y, si falta, cae al último AI

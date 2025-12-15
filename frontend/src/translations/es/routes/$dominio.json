@@ -1153,10 +1153,10 @@
     }
   },
   "planningSettings": {
-    "title": "Configuración · Jornada por zona, Tipos de servicio y Requerimientos",
+    "title": "Configuración de zonas y servicios",
     "tabs": {
-      "zones": "Jornada por zona",
-      "services": "Tipos de servicios y requerimientos"
+      "zones": "Zonas",
+      "services": "Servicios"
     },
     "common": {
       "states": {
@@ -1190,7 +1190,7 @@
     },
     "zones": {
       "panel": {
-        "title": "Zonas geográficas y jornada",
+        "title": "Zonas geográficas",
         "buttonNew": "Nueva zona",
         "tableHeaders": {
           "name": "Nombre",
@@ -1292,7 +1292,7 @@
     },
     "services": {
       "panel": {
-        "title": "Tipos de servicio",
+        "title": "Servicios",
         "buttonNew": "Nuevo",
         "empty": "No hay servicios aún. Crea el primero.",
         "badges": {
@@ -1311,12 +1311,15 @@
         "titleEdit": "Editar servicio",
         "fields": {
           "name": "Nombre",
-          "description": "Descripción",
-          "coverageRestrictions": "Restricciones de cobertura",
-          "specialConditions": "Condiciones especiales",
-          "order": "Orden",
-          "dateStart": "Fecha inicio",
-          "dateEnd": "Fecha fin",
+        "description": "Descripción",
+        "coverageRestrictions": "Restricciones de cobertura",
+        "specialConditions": "Condiciones especiales",
+        "billingType": "Tipo de facturación",
+        "billingTypeOneOff": "Puntual",
+        "billingTypeMonthly": "Mensual",
+        "order": "Orden",
+        "dateStart": "Fecha inicio",
+        "dateEnd": "Fecha fin",
           "active": "Activo"
         },
         "buttons": {
@@ -1339,6 +1342,22 @@
           "cancelText": "Cancelar"
         }
       }
+    },
+    "pricingDialog": {
+      "openButton": "Cachear precios",
+      "title": "Reconstruir pricing del catálogo",
+      "loadingServicios": "Cargando servicios…",
+      "description": "Se han cargado {{total}} servicios. {{selected}} seleccionados para reconstruir el pricing.",
+      "selectAll": "Seleccionar todos",
+      "clearAll": "Quitar todos",
+      "noServicios": "No hay servicios activos disponibles para reconstruir el pricing.",
+      "progress": "Reconstruyendo pricing, esto puede tardar unos minutos…",
+      "helper": "Selecciona los servicios y pulsa «Iniciar reconstrucción» para recompilar las reglas de pricing.",
+      "runButton": "Iniciar reconstrucción",
+      "logRunning": "Reconstruyendo pricing para {{name}}…",
+      "logDone": "✔ Pricing recompilado para {{name}}.",
+      "toastSuccess": "Reconstrucción de pricing finalizada.",
+      "close": "Cerrar"
     },
     "options": {
       "panel": {

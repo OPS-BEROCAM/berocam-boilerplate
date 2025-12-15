@@ -15,7 +15,7 @@ import {
   Textarea,
   VStack,
 } from "@chakra-ui/react"
-import { FiEdit, FiTrash2, FiPlus, FiRefreshCw } from "react-icons/fi"
+import { FiEdit, FiTrash2, FiPlus } from "react-icons/fi"
 import { Tooltip } from "@/components/ui/tooltip"
 import { useTranslation } from "react-i18next"
 
@@ -24,9 +24,6 @@ import {
   type LlmFunctionOut,
   type LlmFunctionCreate,
   type LlmFunctionUpdate,
-  PricingService,
-  ServiciosService,
-  type ServicioOut,
 } from "@/client"
 import type { ApiError } from "@/client/core/ApiError"
 import { handleError } from "@/utils"
@@ -66,16 +63,6 @@ const FunctionsCatalog = () => {
   const [editingFn, setEditingFn] = useState<LlmFunctionOut | null>(null)
   const [dialogActive, setDialogActive] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState<LlmFunctionOut | null>(null)
-
-  // Dialog de recompilación de pricing
-  const [pricingDialogOpen, setPricingDialogOpen] = useState(false)
-  const [pricingInProgress, setPricingInProgress] = useState(false)
-  const [pricingLog, setPricingLog] = useState<string[]>([])
-  const [servicios, setServicios] = useState<ServicioOut[]>([])
-  const [selectedServicioIds, setSelectedServicioIds] = useState<Set<string>>(
-    () => new Set(),
-  )
-  const [loadingServicios, setLoadingServicios] = useState(false)
 
   useEffect(() => {
     if (isDialogOpen) {
@@ -213,82 +200,6 @@ const FunctionsCatalog = () => {
 
   const isBusy = createMutation.isPending || updateMutation.isPending
 
-  // --- Lógica de recompilación de pricing ---
-
-  const openPricingDialog = async () => {
-    setPricingDialogOpen(true)
-    setPricingLog([])
-    setLoadingServicios(true)
-    try {
-      const allServicios = await ServiciosService.serviciosListarServicios()
-      // Si tienes campo activo, filtramos; si no, quitamos el filtro
-      const activos = allServicios.filter((s) =>
-        s.activo === null || s.activo === undefined ? true : !!s.activo,
-      )
-      setServicios(activos)
-      setSelectedServicioIds(new Set(activos.map((s) => s.id)))
-    } catch (err) {
-      handleError(err as ApiError)
-    } finally {
-      setLoadingServicios(false)
-    }
-  }
-
-  const toggleServicioSelection = (id: string) => {
-    setSelectedServicioIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
-      return next
-    })
-  }
-
-  const selectAllServicios = () => {
-    setSelectedServicioIds(new Set(servicios.map((s) => s.id)))
-  }
-
-  const clearAllServicios = () => {
-    setSelectedServicioIds(new Set())
-  }
-
-  const handleRunRebuildSelected = async () => {
-    if (!selectedServicioIds.size) return
-
-    setPricingInProgress(true)
-    setPricingLog([])
-
-    try {
-      for (const svc of servicios) {
-        if (!selectedServicioIds.has(svc.id)) continue
-
-        setPricingLog((prev) => [
-          ...prev,
-          `${t("pricingDialog.logRunning", {
-            name: svc.nombre,
-          })} (${svc.id})`,
-        ])
-
-        await PricingService.pricingRebuildPricingEndpoint(svc.id)
-
-        setPricingLog((prev) => [
-          ...prev,
-          `${t("pricingDialog.logDone", {
-            name: svc.nombre,
-          })}`,
-        ])
-      }
-
-      showSuccessToast(t("messages.pricingRebuilt"))
-    } catch (err) {
-      handleError(err as ApiError)
-    } finally {
-      setPricingInProgress(false)
-    }
-  }
-
   return (
     <>
       <Flex direction="column" h="100%" minH="0" gap={3}>
@@ -355,17 +266,6 @@ const FunctionsCatalog = () => {
             </HStack>
 
             <Box flex="1" />
-
-            {/* Botón global de recompilación de pricing */}
-            <Button
-              aria-label={t("actions.rebuildPricing")}
-              size="sm"
-              variant="outline"
-              onClick={openPricingDialog}
-            >
-              <FiRefreshCw size={14} />
-              {t("actions.rebuildPricing")}
-            </Button>
 
             <Button
               aria-label={t("actions.add")}
@@ -610,169 +510,6 @@ const FunctionsCatalog = () => {
           </DialogContent>
         </DialogRoot>
       </Flex>
-
-      {/* Dialog de recompilación de pricing */}
-      <DialogRoot
-        size="xl"
-        open={pricingDialogOpen}
-        onOpenChange={({ open }) => {
-          setPricingDialogOpen(open)
-          if (!open) {
-            setServicios([])
-            setSelectedServicioIds(new Set())
-            setPricingLog([])
-            setPricingInProgress(false)
-            setLoadingServicios(false)
-          }
-        }}
-      >
-        <DialogContent maxW="4xl">
-          <DialogHeader>
-            <DialogTitle>{t("pricingDialog.title")}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <VStack align="stretch" gap={3}>
-              {loadingServicios ? (
-                <HStack gap={2}>
-                  <Spinner size="sm" />
-                  <Text fontSize="sm">
-                    {t("pricingDialog.loadingServicios")}
-                  </Text>
-                </HStack>
-              ) : (
-                <>
-                  <Text fontSize="sm" color="gray.600">
-                    {t("pricingDialog.description", {
-                      total: servicios.length,
-                      selected: selectedServicioIds.size,
-                    })}
-                  </Text>
-
-                  <HStack justify="space-between">
-                    <HStack gap={2}>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={selectAllServicios}
-                        disabled={!servicios.length || pricingInProgress}
-                      >
-                        {t("pricingDialog.selectAll")}
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={clearAllServicios}
-                        disabled={!selectedServicioIds.size || pricingInProgress}
-                      >
-                        {t("pricingDialog.clearAll")}
-                      </Button>
-                    </HStack>
-                  </HStack>
-
-                  <Box
-                    borderWidth="1px"
-                    borderRadius="md"
-                    p={2}
-                    maxH="260px"
-                    overflowY="auto"
-                  >
-                    {!servicios.length ? (
-                      <Text fontSize="sm" color="gray.500">
-                        {t("pricingDialog.noServicios")}
-                      </Text>
-                    ) : (
-                      <VStack align="stretch" gap={1}>
-                        {servicios.map((svc) => (
-                          <HStack
-                            key={svc.id}
-                            justify="space-between"
-                            align="center"
-                            py={1}
-                          >
-                            <Checkbox
-                              checked={selectedServicioIds.has(svc.id)}
-                              onCheckedChange={(_) =>
-                                toggleServicioSelection(svc.id)
-                              }
-                              disabled={pricingInProgress}
-                            >
-                              <Text fontSize="sm" fontWeight="medium">
-                                {svc.nombre}
-                              </Text>
-                            </Checkbox>
-                            <Text
-                              fontSize="xs"
-                              color="gray.400"
-                              maxW="260px"
-                              textOverflow="ellipsis"
-                              whiteSpace="nowrap"
-                            >
-                              {svc.id}
-                            </Text>
-                          </HStack>
-                        ))}
-                      </VStack>
-                    )}
-                  </Box>
-                </>
-              )}
-
-              <Box borderTopWidth="1px" borderColor="gray.100" my={2} />
-
-              <Box
-                borderWidth="1px"
-                borderRadius="md"
-                p={2}
-                bg="gray.50"
-                maxH="200px"
-                overflowY="auto"
-              >
-                {pricingInProgress && (
-                  <Text fontSize="sm" mb={2} color="gray.700">
-                    {t("pricingDialog.progress")}
-                  </Text>
-                )}
-
-                {pricingLog.map((line, idx) => (
-                  <Text key={idx} fontSize="xs">
-                    {line}
-                  </Text>
-                ))}
-
-                {!pricingLog.length && !pricingInProgress && !loadingServicios && (
-                  <Text fontSize="xs" color="gray.500">
-                    {t("pricingDialog.helper")}
-                  </Text>
-                )}
-              </Box>
-            </VStack>
-          </DialogBody>
-          <DialogFooter gap={2} justifyContent="flex-end">
-            <Button
-              size="sm"
-              variant="subtle"
-              colorPalette="gray"
-              onClick={() => setPricingDialogOpen(false)}
-              disabled={pricingInProgress}
-            >
-              {t("labels.close") || "Cerrar"}
-            </Button>
-            <Button
-              size="sm"
-              variant="solid"
-              onClick={handleRunRebuildSelected}
-              disabled={
-                pricingInProgress ||
-                !selectedServicioIds.size ||
-                loadingServicios
-              }
-              loading={pricingInProgress}
-            >
-              {t("pricingDialog.runButton")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </DialogRoot>
 
       {/* Confirm delete dialog */}
       <DialogRoot

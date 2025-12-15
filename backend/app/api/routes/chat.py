@@ -46,6 +46,7 @@ def send_question(
     message: str = Form(...),
     file: UploadFile = File(None),
     timezone: str = Form(None),
+    mode: Literal["standard", "test"] = Form("standard"),
     session_id: Optional[str] = Form(None),
 ):
     canal = "web"
@@ -72,6 +73,7 @@ def send_question(
         archivo=file,
         timezone=timezone,
         current_user=current_user if current_user else None,
+        mode=mode,
     )
 
 
@@ -145,6 +147,62 @@ def get_current_session_history(
         canal=canal,
         canal_id=canal_id,
     )
+
+
+@router.post("/clear-session")
+def clear_session(
+    *,
+    db: Session = Depends(get_db),
+    empresa: Empresa = Depends(get_empresa_actual),
+    current_user: Optional[User] = Depends(get_current_user),
+    session_id: str = Form(...),
+):
+    """
+    Limpia una sesión de chat (y sus mensajes) por ID.
+
+    - Autenticado: permite borrar si la sesión pertenece a la empresa y (si tiene user_id) coincide con el usuario.
+    - Anónimo (modo test/web): solo permite si la sesión es del canal web y canal_id coincide con session_id (token del frontend).
+    """
+    ses = None
+    ses_uuid = None
+    try:
+        ses_uuid = UUID(session_id)
+        ses = db.get(ChatSession, ses_uuid)
+    except Exception:
+        ses_uuid = None
+
+    if not ses:
+        ses = (
+            db.query(ChatSession)
+            .filter(
+                ChatSession.empresa_id == empresa.id,
+                ChatSession.canal == "web",
+                ChatSession.canal_id == session_id,
+            )
+            .order_by(ChatSession.created_at.desc())
+            .first()
+        )
+
+    if not ses or ses.empresa_id != empresa.id:
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+
+    if current_user:
+        if ses.user_id and ses.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="No autorizado a borrar esta sesión")
+    else:
+        # caso anónimo: solo si es canal web y canal_id es el token que envía el frontend
+        canal_id_token = str(session_id)
+        if ses.canal != "web" or (
+            ses.canal_id
+            and ses.canal_id != canal_id_token
+            and (ses_uuid is None or str(ses.id) != canal_id_token)
+        ):
+            raise HTTPException(status_code=403, detail="Sesión no autorizada para limpiar")
+
+    db.delete(ses)  # cascade borrará messages por delete-orphan
+    db.commit()
+    logger.info("[CHAT] Sesión %s eliminada (canal=%s)", session_id, ses.canal)
+    return {"status": "ok", "deleted_session_id": str(session_id)}
 
 
 VERIFY_TOKEN = "CHBOTBEROCAMTOKEN202508"  # Debe coincidir con el configurado en Meta

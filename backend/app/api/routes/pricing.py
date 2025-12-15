@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_empresa_actual
 from app.pricing_ast_v2.service_pricing_compiler import (
     rebuild_pricing_for_servicio,
+    rebuild_pricing_servicio_ii,
 )
 from app.services.llm_pricing_client import PricingLLMClient
 
@@ -36,25 +37,39 @@ def rebuild_pricing_endpoint(
     llm_client: PricingLLMClient = Depends(get_pricing_llm_client),
 ):
     """
-    Recompila las reglas de pricing de un servicio:
+    Recompila las reglas de pricing de un servicio usando el AST unificado:
 
-    - Para cada OpcionServicio con regla_precio:
-        • genera/actualiza pricing_formula_ast (+version),
+    - Genera/actualiza Servicio.ast_pricing_rules (fórmulas por opción).
     - Genera/actualiza Servicio.pricing_params (+version).
 
     Devuelve un resumen con:
-    - estado por opción,
-    - estado de pricing_params.
+    - moneda de la fórmula,
+    - versión de pricing_params,
+    - inconsistencias detectadas (si las hay),
+    - estado general.
     """
-    try:
-        result = rebuild_pricing_for_servicio(
-            db=db,
-            empresa_id=str(empresa.id),
-            servicio_id=str(servicio_id),
-            llm_client=llm_client,
-        )
-    except Exception as exc:
-        # Puedes loggear aquí si quieres
-        raise HTTPException(status_code=500, detail=str(exc))
+    return rebuild_pricing_servicio_ii(
+        db=db,
+        empresa_id=str(empresa.id),
+        servicio_id=str(servicio_id),
+        llm_client=llm_client,
+    )
 
-    return result
+
+@router.post("/{servicio_id}/rebuild_pricing_v2")
+def rebuild_pricing_endpoint_v2(
+    servicio_id: UUID = Path(..., description="ID del servicio (svc_id)"),
+    db: Session = Depends(get_db),
+    empresa=Depends(get_empresa_actual),
+    llm_client: PricingLLMClient = Depends(get_pricing_llm_client),
+):
+    """
+    Recompila pricing en un único AST a nivel de servicio, guardándolo en
+    Servicio.ast_pricing_rules y actualizando pricing_params.
+    """
+    return rebuild_pricing_servicio_ii(
+        db=db,
+        empresa_id=str(empresa.id),
+        servicio_id=str(servicio_id),
+        llm_client=llm_client,
+    )

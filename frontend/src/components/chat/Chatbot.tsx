@@ -4,6 +4,7 @@ import {
   Box,
   IconButton,
   Textarea,
+  Button,
   Spinner,
   Heading,
   Link,
@@ -16,18 +17,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpIcon } from "@/components/ui/arrowupicon";
 import { ChatService } from "@/client/services/ChatService";
 import type { Body_chat_send_question } from "@/client/models/Body_chat_send_question";
+import { Body_chat_send_question as BodyChatSendQuestionNs } from "@/client/models/Body_chat_send_question";
 import { useTimezone } from "@/hooks/useTimezone";
 import { useChatHistory, type ChatMessage } from "@/hooks/useChatHistory";
 
-type Props = { inputHeightPx?: number };
+type Props = { inputHeightPx?: number; mode?: Body_chat_send_question["mode"] };
 
-export default function Chatbot({ inputHeightPx = 96 }: Props) {
+export default function Chatbot({
+  inputHeightPx = 96,
+  mode = BodyChatSendQuestionNs.mode.STANDARD,
+}: Props) {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
 
   const timezone = useTimezone();
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const queryClient = useQueryClient();
+  const [sessionId, setSessionId] = useState<string | null>(null);
 
   // Historial cacheado por React Query
   const {
@@ -103,14 +109,31 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const isTest = mode === BodyChatSendQuestionNs.mode.TEST;
+
+  useEffect(() => {
+    if (!isTest) return;
+    if (sessionId) return;
+
+    const sidFromHistory = (messages.find((m) => (m as any)?.session_id) as any)
+      ?.session_id;
+
+    if (sidFromHistory) {
+      setSessionId(sidFromHistory);
+    }
+  }, [messages, sessionId, isTest]);
+
   const handleSubmit = async () => {
     const trimmed = input.trim();
     if (!trimmed || !historyKey) return;
+
+    const sid = isTest ? sessionId : null;
 
     const userMessage: ChatMessage = {
       id: uuidv4(),
       text: trimmed,
       sender: "user",
+      session_id: sid || undefined,
     };
 
     // Añadimos mensaje de usuario a la cache (optimista)
@@ -123,17 +146,28 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
     setSending(true);
 
     try {
+      let sid_send = sessionId;
+      if (isTest && !sid_send) {
+        sid_send = uuidv4();
+        setSessionId(sid_send);
+      }
       const body: Body_chat_send_question = {
         message: trimmed,
         file: undefined,
         timezone,
+        mode,
+        session_id: isTest ? sid_send || undefined : undefined,
       };
       const data = await ChatService.chatSendQuestion(body);
+      if (isTest && data?.session_id && !sessionId) {
+        setSessionId(data.session_id as any);
+      }
 
       const botMessage: ChatMessage = {
         id: uuidv4(),
         text: data.content,
         sender: "bot",
+        session_id: (data as any)?.session_id,
       };
 
       // Añadimos respuesta del bot a la cache
@@ -146,6 +180,20 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
       // Aquí podrías marcar el último mensaje como error si quieres
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleClearSession = async () => {
+    if (!isTest) return;
+    const sid = sessionId;
+    if (!sid) return;
+    try {
+      await ChatService.chatClearSession({ session_id: sid });
+      queryClient.setQueryData<ChatMessage[]>(historyKey, []);
+      const newSid = uuidv4();
+      setSessionId(newSid);
+    } catch (e) {
+      console.error("Error limpiando sesión", e);
     }
   };
 
@@ -164,7 +212,7 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
     <Box
       h="100%"
       display="grid"
-      gridTemplateRows="1fr auto"
+      gridTemplateRows="auto 1fr auto auto"
       minH={0}
       border="1px solid"
       borderColor="gray.200"
@@ -172,6 +220,46 @@ export default function Chatbot({ inputHeightPx = 96 }: Props) {
       bg="white"
       overflow="hidden"
     >
+      {isTest && (
+        <>
+          <Box
+            px={4}
+            py={2}
+            borderBottom="1px solid"
+            borderColor="gray.200"
+            bg="gray.50"
+            fontSize="xs"
+            fontWeight="semibold"
+            color="gray.700"
+          >
+            Modo Consultor (pricing)
+          </Box>
+          <Box
+            px={4}
+            py={2}
+            borderBottom="1px solid"
+            borderColor="gray.200"
+            bg="gray.50"
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
+            gap={2}
+          >
+            <Box fontSize="xs" color="gray.700">
+              Sesión: {sessionId || "no asignada"}
+            </Box>
+            <Button
+              size="xs"
+              variant="ghost"
+              colorPalette="red"
+              onClick={handleClearSession}
+              disabled={!sessionId}
+            >
+              Limpiar sesión
+            </Button>
+          </Box>
+        </>
+      )}
       {/* MENSAJES */}
       <Box
         minH={0}

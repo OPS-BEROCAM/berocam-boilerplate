@@ -110,7 +110,11 @@ def run_turn(
             "flags": flags,
             "timezone": timezone,
             "logger": logger,
+            "chat_mode": (context_updates or {}).get("chat_mode"),
     }
+
+    # Propagar chat_mode (p.ej. modo test/consultor) a todo el grafo
+    chat_mode = ctx.get("chat_mode")
 
     #Obtenemos el contexgto  de usuario y lo cargamos en refs
     user_ctx = get_user_ctx(db,user_id=user_id) or {}
@@ -170,6 +174,13 @@ def run_turn(
     # 2) Actualizar context si hay updates
     if context_updates:
         context.update(context_updates)
+        if "chat_mode" in context_updates:
+            val = context_updates.get("chat_mode")
+            if val is None:
+                context.pop("chat_mode", None)
+                ctx.pop("chat_mode", None)
+            else:
+                ctx["chat_mode"] = val
 
     # === Flags derivados usando .get() seguro ===
     addr_ctx = refs_n.get("address_ctx") or {}

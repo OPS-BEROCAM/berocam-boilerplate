@@ -172,6 +172,7 @@ def build_prompt_vars(
     db: Session,
     empresa_id: Optional[str],
     locale: Optional[str],
+    chat_mode: Optional[str] = None,
     patron: PatronEnum,
     agente: AgenteEnum,
     # ENTRADAS explícitas NO cacheadas aquí:
@@ -259,6 +260,21 @@ def build_prompt_vars(
     # SYSTEM_CORE
     if usa_system_core:
         system_core = db_blocks.get(BloqueEnum.SYSTEM_CORE.value, "")
+        # Override opcional: modo test → intentar cargar bloque consultor SOLO para system_core
+        if chat_mode == "test":
+            db_blocks_consultor = _get_db_blocks_cached(
+                db,
+                empresa_id=str(empresa_id) if empresa_id else None,
+                locale=locale,
+                patron=patron,
+                agente=agente,
+                procedimiento="consultor",
+                ttl_seconds=cache_ttl_seconds,
+            )
+            consultor_block = db_blocks_consultor.get(BloqueEnum.SYSTEM_CORE.value, None)
+            if consultor_block:
+                logger.info("[prompt_vars] Usando system_core consultor (chat_mode=test)")
+                system_core = consultor_block or system_core
     else:
         system_core = ""
 

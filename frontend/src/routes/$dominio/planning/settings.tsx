@@ -51,6 +51,7 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { RebuildPricingButton } from "@/components/Planning/RebuildPricingButton"
 import { useTranslation } from "react-i18next"
 import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 
@@ -97,6 +98,7 @@ type ServicioForm = {
   descripcion?: string | null
   restricciones_cobertura?: string | null
   condiciones_especiales?: string | null
+  tipo_facturacion?: string | null
   fecha_inicio?: string | null
   fecha_fin?: string | null
   activo?: boolean | null
@@ -440,6 +442,7 @@ function ServicioModal({
       descripcion: (servicio as any)?.descripcion ?? "",
       restricciones_cobertura: (servicio as any)?.restricciones_cobertura ?? "",
       condiciones_especiales: (servicio as any)?.condiciones_especiales ?? "",
+      tipo_facturacion: (servicio as any)?.tipo_facturacion ?? "puntual",
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
@@ -455,6 +458,7 @@ function ServicioModal({
       descripcion: (servicio as any)?.descripcion ?? "",
       restricciones_cobertura: (servicio as any)?.restricciones_cobertura ?? "",
       condiciones_especiales: (servicio as any)?.condiciones_especiales ?? "",
+      tipo_facturacion: (servicio as any)?.tipo_facturacion ?? "puntual",
       fecha_inicio: (servicio as any)?.fecha_inicio ?? "",
       fecha_fin: (servicio as any)?.fecha_fin ?? "",
       activo: (servicio as any)?.activo ?? true,
@@ -472,6 +476,7 @@ function ServicioModal({
         descripcion: (data.descripcion ?? "") as any,
         restricciones_cobertura: (data.restricciones_cobertura ?? "") as any,
         condiciones_especiales: (data.condiciones_especiales ?? "") as any,
+        tipo_facturacion: (data.tipo_facturacion ?? "puntual") as any,
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
@@ -494,6 +499,7 @@ function ServicioModal({
         descripcion: (data.descripcion ?? "") as any,
         restricciones_cobertura: (data.restricciones_cobertura ?? "") as any,
         condiciones_especiales: (data.condiciones_especiales ?? "") as any,
+        tipo_facturacion: (data.tipo_facturacion ?? "puntual") as any,
         fecha_inicio: toNullIfEmpty(data.fecha_inicio) as any,
         fecha_fin: toNullIfEmpty(data.fecha_fin) as any,
         activo: (data.activo ?? true) as any,
@@ -549,6 +555,25 @@ function ServicioModal({
                   )}
                 >
                   <Input {...register("condiciones_especiales")} />
+                </Field>
+                <Field label={t("planningSettings.services.modal.fields.billingType")}>
+                  <select
+                    {...register("tipo_facturacion")}
+                    style={{
+                      width: "100%",
+                      padding: "8px",
+                      borderRadius: "6px",
+                      border: "1px solid var(--chakra-colors-gray-300)",
+                      fontSize: "14px",
+                    }}
+                  >
+                    <option value="puntual">
+                      {t("planningSettings.services.modal.fields.billingTypeOneOff")}
+                    </option>
+                    <option value="mensual">
+                      {t("planningSettings.services.modal.fields.billingTypeMonthly")}
+                    </option>
+                  </select>
                 </Field>
                 <Field label={t("planningSettings.services.modal.fields.order")}>
                   <Input
@@ -1773,19 +1798,22 @@ export default function PlanningSettingsServicesPage() {
                       <Panel
                         title={t("planningSettings.services.panel.title")}
                         right={
-                          <Button
-                            onClick={() => {
-                              setServicioSel(null)
-                              setOpenServicioModal(true)
-                            }}
-                          >
-                            <HStack gap={2}>
-                              <FiPlus />
-                              <span>
-                                {t("planningSettings.services.panel.buttonNew")}
-                              </span>
-                            </HStack>
-                          </Button>
+                          <HStack gap={2} flexWrap="wrap">
+                            <RebuildPricingButton size="xs" />
+                            <Button
+                              onClick={() => {
+                                setServicioSel(null)
+                                setOpenServicioModal(true)
+                              }}
+                            >
+                              <HStack gap={2}>
+                                <FiPlus />
+                                <span>
+                                  {t("planningSettings.services.panel.buttonNew")}
+                                </span>
+                              </HStack>
+                            </Button>
+                          </HStack>
                         }
                       >
                         {loadingServicios ? (
@@ -2180,19 +2208,22 @@ export default function PlanningSettingsServicesPage() {
                   <Panel
                     title={t("planningSettings.services.panel.title")}
                     right={
-                      <Button
-                        onClick={() => {
-                          setServicioSel(null)
-                          setOpenServicioModal(true)
-                        }}
-                      >
-                        <HStack gap={2}>
-                          <FiPlus />
-                          <span>
-                            {t("planningSettings.services.panel.buttonNew")}
-                          </span>
-                        </HStack>
-                      </Button>
+                      <HStack gap={2}>
+                        <RebuildPricingButton />
+                        <Button
+                          onClick={() => {
+                            setServicioSel(null)
+                            setOpenServicioModal(true)
+                          }}
+                        >
+                          <HStack gap={2}>
+                            <FiPlus />
+                            <span>
+                              {t("planningSettings.services.panel.buttonNew")}
+                            </span>
+                          </HStack>
+                        </Button>
+                      </HStack>
                     }
                   >
                     {loadingServicios ? (
@@ -2249,6 +2280,15 @@ export default function PlanningSettingsServicesPage() {
                                         #{(s as any).orden}
                                       </Badge>
                                     )}
+                                    {(s as any)?.tipo_facturacion && (
+                                      <Badge size="sm" colorScheme="purple">
+                                        {t(
+                                          (s as any)?.tipo_facturacion === "mensual"
+                                            ? "planningSettings.services.modal.fields.billingTypeMonthly"
+                                            : "planningSettings.services.modal.fields.billingTypeOneOff",
+                                        )}
+                                      </Badge>
+                                    )}
                                   </HStack>
                                   {(s as any)?.descripcion && (
                                     <Text fontSize="sm" color="gray.600">
@@ -2279,6 +2319,19 @@ export default function PlanningSettingsServicesPage() {
                                         "planningSettings.services.panel.fields.conditionsLabel",
                                       )}
                                       : {(s as any).condiciones_especiales}
+                                    </Text>
+                                  )}
+                                  {(s as any)?.tipo_facturacion && (
+                                    <Text fontSize="xs" color="gray.600">
+                                      {t(
+                                        "planningSettings.services.panel.fields.billingType",
+                                      )}
+                                      :{" "}
+                                      {t(
+                                        (s as any)?.tipo_facturacion === "mensual"
+                                          ? "planningSettings.services.modal.fields.billingTypeMonthly"
+                                          : "planningSettings.services.modal.fields.billingTypeOneOff",
+                                      )}
                                     </Text>
                                   )}
                                 </VStack>

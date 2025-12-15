@@ -23,6 +23,8 @@ class CRUDServicio:
         data = obj_in.model_dump()
         if data.get("orden") is None:
             data["orden"] = 0
+        if not data.get("tipo_facturacion"):
+            data["tipo_facturacion"] = "puntual"
 
         db_obj = Servicio(**data, empresa_id=empresa_id)
         db.add(db_obj)
@@ -32,7 +34,10 @@ class CRUDServicio:
 
     # Actualizar un servicio existente
     def update(self, db: Session, db_obj: Servicio, obj_in: ServicioUpdate) -> Servicio:
-        for field, value in obj_in.model_dump(exclude_unset=True).items():
+        payload = obj_in.model_dump(exclude_unset=True)
+        if "tipo_facturacion" in payload and not payload.get("tipo_facturacion"):
+            payload["tipo_facturacion"] = "puntual"
+        for field, value in payload.items():
             setattr(db_obj, field, value)
         db.commit()
         db.refresh(db_obj)

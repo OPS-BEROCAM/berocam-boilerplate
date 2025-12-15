@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, date, timezone
 from typing import Optional, List
 from uuid import UUID
+import json
 
 from sqlalchemy import select, or_, and_, true, cast, Date
 from sqlalchemy.orm import Session, selectinload
@@ -207,4 +208,89 @@ def build_llm_catalog_readable(
 
     result = "\n".join(out_lines).rstrip() if out_lines else "No hay servicios activos."
     logger.info("CATALOGO:\n {results}", extra = {"topic":"service_cat"})
+    return result
+
+
+
+
+
+def build_llm_catalog_pricing_params2(
+    db: Session,
+    empresa_id: UUID,
+    *,
+    max_chars: int = 0,
+) -> str:
+    """
+    Variante 2: Igual objetivo (pricing) pero explícitamente NO incluye opciones ni reglas de precio.
+    Solo aporta pricing_params declarados por servicio (JSON).
+    """
+    out_lines: List[str] = []
+    intro_lines = [
+        "[BUSSINESS CATALOG - PRICING PARAMS v2]",
+        "Solo se listan los servicios con sus pricing_params declarados.",
+        "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuairo y obtener cotización",
+        "++",
+    ]
+    out_lines.extend(intro_lines)
+
+    zonas_block = _render_zonas(db, empresa_id)
+    if max_chars > 0 and len("\n".join(out_lines + zonas_block)) > max_chars:
+        result = "\n".join(out_lines).rstrip()
+        logger.info("[CATALOGO_PRICING_PARAMS2]\n%s", result, extra={"topic": "service_cat_pricing"})
+        return result
+    out_lines.extend(zonas_block)
+
+    hoy_utc_date = _utc_today_date()
+    rango_activo = and_(
+        or_(Servicio.fecha_inicio.is_(None), cast(Servicio.fecha_inicio, Date) <= hoy_utc_date),
+        or_(Servicio.fecha_fin.is_(None),    cast(Servicio.fecha_fin,    Date) >= hoy_utc_date),
+    )
+
+    q = (
+        select(Servicio)
+        .where(Servicio.empresa_id == empresa_id)
+        .where(Servicio.activo == true())
+        .where(rango_activo)
+    )
+    servicios: List[Servicio] = db.execute(q).scalars().all()
+    servicios.sort(key=_orden_key_servicio)
+
+    for s in servicios:
+        fi = _fmt_fecha(getattr(s, "fecha_inicio", None))
+        ff = _fmt_fecha(getattr(s, "fecha_fin", None))
+        vigencia = None
+        if fi or ff:
+            if fi and ff:
+                vigencia = f"{fi} a {ff}"
+            elif fi:
+                vigencia = f"desde {fi}"
+            elif ff:
+                vigencia = f"hasta {ff}"
+
+        restricciones = _nz(getattr(s, "restricciones_cobertura", None)) or "—"
+        condiciones   = _nz(getattr(s, "condiciones_especiales", None)) or "—"
+        pricing_params = getattr(s, "pricing_params", None)
+        pricing_version = getattr(s, "pricing_params_version", None)
+        pricing_str = json.dumps(pricing_params, ensure_ascii=True) if pricing_params else "—"
+
+        bloque: List[str] = []
+        bloque.append("+-+")
+        bloque.append(f"Servicio: {_nz(getattr(s, 'nombre', None))}  [svc_id: {getattr(s, 'id', '')}]")
+        bloque.append(f"Descripción: {_nz(getattr(s, 'descripcion', None)) or '—'}")
+        if vigencia:
+            bloque.append(f"Vigencia: {vigencia}")
+        bloque.append(f"Restricciones cobertura: {restricciones}")
+        bloque.append(f"Condiciones especiales: {condiciones}")
+        bloque.append("pricing_params (JSON declarativo de variables para pricing):")
+        bloque.append(f"  version: {pricing_version}")
+        bloque.append(f"  payload: {pricing_str}")
+        bloque.append("")
+
+        if max_chars > 0 and len("\n".join(out_lines + bloque)) > max_chars:
+            break
+
+        out_lines.extend(bloque)
+
+    result = "\n".join(out_lines).rstrip() if out_lines else "No hay servicios activos."
+    logger.info("[CATALOGO_PRICING_PARAMS2]\n%s", result, extra={"topic": "service_cat_pricing"})
     return result

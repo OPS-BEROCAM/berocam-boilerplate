@@ -23,16 +23,12 @@ class OpcionServicio(Base):
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     orden: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
-    # 🧮 Fórmula AST compilada para pricing
-    pricing_formula_ast: Mapped[dict | None] = mapped_column(
-        JSON, nullable=True
-    )
-    pricing_formula_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
-    )
-
     # Frecuencia en días (None o <=0 ⇒ sin recurrencia)
     repetir_cada: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    # AST de pricing por opción
+    pricing_formula_ast: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    pricing_formula_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     servicio: Mapped["Servicio"] = relationship("Servicio", back_populates="opciones")
 

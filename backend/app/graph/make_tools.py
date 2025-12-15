@@ -92,8 +92,13 @@ def _extract_metadata(tool: Any) -> Dict[str, Any]:
     # -------------------------
     # Normaliza tags
     # -------------------------
-    tags = meta.get("tags", []) or []
-    meta["tags"] = [str(t) for t in (tags if isinstance(tags, (list, tuple, set)) else [tags])]
+    tool_tags = []
+    try:
+        tool_tags = getattr(tool, "tags", None) or []
+    except Exception:
+        tool_tags = []
+    tags = (meta.get("tags", []) or []) or tool_tags
+    meta["tags"] = [str(t) for t in (tags if isinstance(tags, (list, tuple, set)) else [tags]) if t]
 
     # -------------------------
     # Normaliza allow/forbid/policies (en DNF)
@@ -482,6 +487,7 @@ def make_tools(
     flags: Any,                       # lista/dict de flags; _has_flag_pred lo normaliza
     timezone: Optional[str] = None,
     logger: Optional[logging.Logger] = None,
+    chat_mode: Optional[str] = None,
     # Filtros opcionales:
     only_modules: Optional[List[str]] = None,   # p.ej. ["upsert_drafts_tools","orden_upsert_tool"]
     allow_tags: Optional[List[str]] = None,     # p.ej. ["read","write"]
@@ -542,8 +548,23 @@ def make_tools(
 
     allow = set(allow_tags or [])
     deny  = set(deny_tags  or [])
+    # Filtro especial: modo test → solo tags que contengan "pricing"
+    if chat_mode == "test":
+        allow.add("pricing")
+
     if allow or deny:
+        specs_before = len(specs)
         specs = [s for s in specs if _match_tags_meta(s.metadata, allow, deny)]
+        if logger:
+            logger.info(
+                "[make_tools] filtro tags allow=%s deny=%s chat_mode=%s -> %s/%s specs (%s)",
+                list(allow) or None,
+                list(deny) or None,
+                chat_mode,
+                len(specs),
+                specs_before,
+                [s.name for s in specs],
+            )
 
     # 2) Clasificación por flags (sobre metadata, sin instanciar)
     permitidas_specs, no_permitidas_specs, obligadas_specs = classify_specs(specs, flags)
@@ -558,6 +579,7 @@ def make_tools(
         "flags": flags,
         "timezone": timezone,
         "logger": logger,
+        "chat_mode": chat_mode,
     }
 
     def _instantiate(selected_specs: List[ToolSpec]) -> List[Any]:

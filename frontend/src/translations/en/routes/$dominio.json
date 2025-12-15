@@ -1153,10 +1153,10 @@
     }
   },
   "planningSettings": {
-    "title": "Settings · Working hours by zone, Service types & Requirements",
+    "title": "Zones & services settings",
     "tabs": {
-      "zones": "Working hours by zone",
-      "services": "Service types and requirements"
+      "zones": "Zones",
+      "services": "Services"
     },
     "common": {
       "states": {
@@ -1190,7 +1190,7 @@
     },
     "zones": {
       "panel": {
-        "title": "Geographic zones & working hours",
+        "title": "Geographic zones",
         "buttonNew": "New zone",
         "tableHeaders": {
           "name": "Name",
@@ -1292,7 +1292,7 @@
     },
     "services": {
       "panel": {
-        "title": "Service types",
+        "title": "Services",
         "buttonNew": "New",
         "empty": "No services yet. Create the first one.",
         "badges": {
@@ -1311,12 +1311,15 @@
         "titleEdit": "Edit service",
         "fields": {
           "name": "Name",
-          "description": "Description",
-          "coverageRestrictions": "Coverage restrictions",
-          "specialConditions": "Special conditions",
-          "order": "Order",
-          "dateStart": "Start date",
-          "dateEnd": "End date",
+        "description": "Description",
+        "coverageRestrictions": "Coverage restrictions",
+        "specialConditions": "Special conditions",
+        "billingType": "Billing type",
+        "billingTypeOneOff": "One-off",
+        "billingTypeMonthly": "Monthly",
+        "order": "Order",
+        "dateStart": "Start date",
+        "dateEnd": "End date",
           "active": "Active"
         },
         "buttons": {
@@ -1339,6 +1342,22 @@
           "cancelText": "Cancel"
         }
       }
+    },
+    "pricingDialog": {
+      "openButton": "Rebuild pricing",
+      "title": "Rebuild catalog pricing",
+      "loadingServicios": "Loading services…",
+      "description": "{{total}} services loaded. {{selected}} selected to rebuild pricing.",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "noServicios": "There are no active services available to rebuild pricing.",
+      "progress": "Rebuilding pricing, this may take a few minutes…",
+      "helper": "Select the services and click “Start rebuild” to recompile pricing rules.",
+      "runButton": "Start rebuild",
+      "logRunning": "Rebuilding pricing for {{name}}…",
+      "logDone": "✔ Pricing rebuilt for {{name}}.",
+      "toastSuccess": "Pricing rebuild finished.",
+      "close": "Close"
     },
     "options": {
       "panel": {

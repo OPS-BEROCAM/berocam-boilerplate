@@ -31,7 +31,11 @@ from pydantic import BaseModel
 from app.graph.utils.confirm_flow import   is_write_tool
 from app.utils.logger import logger 
 from app.graph.utils.prompt_vars   import  build_prompt_vars
-from app.services.servicio_catalog_readable import build_llm_catalog_readable 
+from app.services.servicio_catalog_readable import (
+    build_llm_catalog_readable,
+    
+    build_llm_catalog_pricing_params2,
+) 
 from app.services.cache_service import CacheCentral  
 from pprint import pprint
 from app.graph.state.pending_info_helpers import update_pending_info_delta
@@ -456,11 +460,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         log_prefix = "LLM:" if allow_tools else "LLM PT:"
         cache = CacheCentral
 
-        # Catálogo de servicios cacheado para la empresa        
+        # Catálogo de servicios cacheado para la empresa (solo pricing_params)
         prompt_servicios = cache.get_or_set(
             db=db,
-            key=f"Catalogo{empresa_id if empresa_id else SettingsFromDB.get_nestor_empresa_id(db)}",
-            compute_fn=lambda uid=empresa_id: build_llm_catalog_readable(db, uid) if uid else "empresa anónimo",
+            key=f"CatalogoPricingParams2{empresa_id if empresa_id else SettingsFromDB.get_nestor_empresa_id(db)}",
+            compute_fn=lambda uid=empresa_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
             ttl=3600,  # Tiempo de vida en caché, opcional
             model=None  # Si no estás usando un modelo Pydantic, deja None
         )
@@ -595,12 +599,14 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             msgs_for_prompt = list(reversed(last_humans))
            
         #runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
+        chat_mode = (state.get("context") or {}).get("chat_mode")
         vars = build_prompt_vars(
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
             agente = AgenteEnum.ORQUESTADOR_INTERLOCUTOR if allow_tools else AgenteEnum.AUX_EJECUCION,
             empresa_id=empresa_id,
             locale="",
+            chat_mode=(state.get("context") or {}).get("chat_mode"),
             tools_catalog_text= sys_catalog, #f allow_tools else "",
             business_catalog_text=(prompt_servicios if allow_tools else ""),
             llm_ctx_text=sys_llmctx,
@@ -755,8 +761,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             if why_dict is not None:
                 new_refs["why"] = why_dict
 
-            intent = why_dict.get("intent")
-            obj = why_dict.get("object")
+            # `why_dict` puede venir a None si el LLM no envía bloque WHY
+            intent = (why_dict or {}).get("intent")
+            obj = (why_dict or {}).get("object")
             if not intent or not obj: 
                 intent_obj = ""
             else:

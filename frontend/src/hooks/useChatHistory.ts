@@ -7,6 +7,7 @@ export type ChatMessage = {
   id: string;
   text: string;
   sender: "user" | "bot";
+  session_id?: string;
 };
 
 const chatHistoryKey = (channel: string, email: string) =>
@@ -28,6 +29,7 @@ export function useChatHistory(channel: string) {
         id: m.id,
         text: m.content,
         sender: m.is_user ? "user" : "bot",
+        session_id: (m as any)?.session_id,
       }));
     },
   });

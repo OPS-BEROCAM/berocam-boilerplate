@@ -30,6 +30,7 @@ export type OrdenServicioRead = {
     estado: EstadoOrden;
     user_id: string;
     empresa_id: string;
+    responsable_recurso_id?: (string | null);
     fecha_creacion: string;
     cuenta?: (CuentaOut | null);
     direccion?: (DireccionRead | null);

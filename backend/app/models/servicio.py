@@ -29,6 +29,7 @@ class Servicio(Base):
     # 🗺️ Cobertura / condiciones
     restricciones_cobertura: Mapped[Optional[str]] = mapped_column(Text)  # Ej: "Solo zona centro"
     condiciones_especiales: Mapped[Optional[str]] = mapped_column(Text)  # Ej: "No disponible en festivos"
+    tipo_facturacion: Mapped[Optional[str]] = mapped_column(String(50), default="puntual")
     
     # 📅 Vigencia catálogo
     fecha_inicio: Mapped[Optional[date]] = mapped_column(Date)  # Desde cuándo está disponible
@@ -44,6 +45,18 @@ class Servicio(Base):
     pricing_params_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )
+    # 🧮 AST de pricing unificado por servicio (opcional)
+    ast_pricing_rules: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True
+    )
+    # 🧮 Fórmula de ajustes post-pricing (opcional)
+    post_pricing_formula: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True
+    )
+    # ⚠️ Inconsistencias detectadas en el rebuild de pricing
+    pricing_inconsistencias: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True
+    )
 
     # 🔁 Relación con detalles de órdenes
     detalles_orden: Mapped[List["DetalleOrdenServicio"]] = relationship(
@@ -55,5 +68,3 @@ class Servicio(Base):
         back_populates="servicio", cascade="all, delete-orphan", passive_deletes=True
     )
     
-
-

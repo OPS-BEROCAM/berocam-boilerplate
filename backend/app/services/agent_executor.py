@@ -319,6 +319,7 @@ def procesar_mensaje_chat(
     archivo: Optional[UploadFile] = None,
     timezone: Optional[str] = "UTC",
     current_user: Optional[CurrentUser] = None,
+    mode: str = "standard",
     *,
     provider_msg_id: Optional[str] = None, 
      
@@ -389,14 +390,15 @@ def procesar_mensaje_chat(
     
     
     
-    system_preamble = (
-        f"{get_local_datetime_string(timezone)}  "
-        #+ prompt_total + prompt_servicios
-       
-    )
+    system_preamble = f"{get_local_datetime_string(timezone)}  "
     #  Políticas y flags (puedes parametrizarlas)
     policy =  []
     flags = []
+    mode = mode or "standard"
+    if mode == "test":
+        # Modo consultor: fuerza tono/rol de consultoría para pricing
+        system_preamble += "\n[CONSULTOR_MODE] Responde como consultor de pricing, centrado en dudas de precios."
+        flags.append("consultor_mode")
     
      # Ejecutar el grafo (midiendo latencia total de la interacción con el LLM)
 
@@ -411,7 +413,14 @@ def procesar_mensaje_chat(
         user_id=user_id,
         timezone=timezone,
         system_preamble=system_preamble,
-        context_updates={"timezone": timezone},  # por si lo usas
+        context_updates=(
+            {
+                "timezone": timezone,
+                "chat_mode": "test",
+            }
+            if mode == "test"
+            else {"timezone": timezone}
+        ),
         policy_updates=policy,
         flags_updates=flags,
         first_in_session=is_new_session

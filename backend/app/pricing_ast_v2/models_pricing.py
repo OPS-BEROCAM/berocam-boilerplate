@@ -89,6 +89,63 @@ class PricingFormulaAST(BaseModel):
     metadata: Optional[PricingMetadata] = None
 
 
+class ServicePricingFormula(BaseModel):
+    """Fórmula única de pricing a nivel de Servicio (selección y cálculo)."""
+
+    currency: str = "EUR"
+    constants: Dict[str, Union[Number, bool, str]] = Field(default_factory=dict)
+    formula: Node
+    metadata: Optional[PricingMetadata] = None
+
+
+class PostPricingParams(BaseModel):
+    """Parámetros usados solo para ajustes post-pricing."""
+
+    variables: List[VariableDef] = Field(default_factory=list)
+    param_specs: List[ParamSpec] = Field(default_factory=list)
+
+
+class PostPricingFormula(BaseModel):
+    """Fórmula de ajustes posteriores al precio base."""
+
+    currency: str = "EUR"
+    constants: Dict[str, Union[Number, bool, str]] = Field(default_factory=dict)
+    formula: Node
+    metadata: Optional[PricingMetadata] = None
+
+
+class Inconsistencia(BaseModel):
+    code: str
+    message: str
+    severity: str  # info|warning|error
+    affects_pricing: bool
+    suggested_action: Optional[str] = None
+
+
+class AConversarDefinition(BaseModel):
+    means: str
+    unit_price_policy: str
+    total_policy: str
+    requires_explicit_approval: bool = True
+
+
+class AConversar(BaseModel):
+    definition: AConversarDefinition
+    reasons: List[str] = Field(default_factory=list)
+
+
+class ServicePricingAST(BaseModel):
+    """AST combinado de pricing (parámetros + fórmula) a nivel Servicio."""
+
+    servicio_id: str
+    pricing_params: PricingParams
+    pricing_formula: ServicePricingFormula
+    post_pricing_params: PostPricingParams
+    post_pricing_formula: PostPricingFormula
+    inconsistencias: List[Inconsistencia] = Field(default_factory=list)
+    a_conversar: AConversar
+
+
 class CompiledPricingRule(BaseModel):
     """Fórmula compilada en memoria para una opción concreta."""
 

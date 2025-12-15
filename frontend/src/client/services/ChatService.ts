@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { Body_chat_clear_session } from '../models/Body_chat_clear_session';
 import type { Body_chat_send_question } from '../models/Body_chat_send_question';
 import type { ChatMessageRead } from '../models/ChatMessageRead';
 import type { ChatSessionRead } from '../models/ChatSessionRead';
@@ -111,6 +112,30 @@ export class ChatService {
                 'canal': canal,
                 'canal_id': canalId,
             },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Clear Session
+     * Limpia una sesión de chat (y sus mensajes) por ID.
+     *
+     * - Autenticado: permite borrar si la sesión pertenece a la empresa y (si tiene user_id) coincide con el usuario.
+     * - Anónimo (modo test/web): solo permite si la sesión es del canal web y canal_id coincide con session_id (token del frontend).
+     * @param formData
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static chatClearSession(
+        formData: Body_chat_clear_session,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/chat/clear-session',
+            formData: formData,
+            mediaType: 'application/x-www-form-urlencoded',
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
