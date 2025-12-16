@@ -102,6 +102,7 @@ export const ROLE_ALLOWED_ROUTES: Record<AppRole, RouteTemplate[]> = {
     RouteTemplate.PLANNING_ORDERS_ID,
     RouteTemplate.PLANNING_ORDERS_NEW,
     RouteTemplate.PLANNING_AVAILABILITY,
+    RouteTemplate.PLANNING_NEW_ASSIGNMENT,
 
     RouteTemplate.ACCESOS,
     RouteTemplate.ACCESOS_ASSIGNMENT_ID,
@@ -127,6 +128,7 @@ export const ROLE_ALLOWED_ROUTES: Record<AppRole, RouteTemplate[]> = {
     RouteTemplate.PLANNING_ORDERS_ID,
     RouteTemplate.PLANNING_ORDERS_NEW,
     RouteTemplate.PLANNING_AVAILABILITY,
+    RouteTemplate.PLANNING_NEW_ASSIGNMENT,
 
     RouteTemplate.ACCESOS,
     RouteTemplate.ACCESOS_ASSIGNMENT_ID,
