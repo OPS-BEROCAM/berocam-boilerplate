@@ -1,5 +1,7 @@
 // src/routes/$dominio/planning/dashboard.tsx
 import { useMemo, useState } from "react"
+import { FiPlus, FiList, FiTrash2, FiEye } from "react-icons/fi"
+
 import {
   Box,
   Button,
@@ -120,9 +122,7 @@ function PlanningDashboardPage() {
   const {
     data: asignaciones = [],
     isLoading,
-    isFetching,
     error,
-    refetch,
     isPlaceholderData,
   } = useQuery<ServicioAsignadoRead[], Error>({
     queryKey: ["asignaciones-dashboard", fecha, zonaFilter, tipoFilter],
@@ -143,7 +143,6 @@ function PlanningDashboardPage() {
     placeholderData: keepPreviousData,
   })
 
-
   // Festivos de la zona seleccionada (incluye zona_id = null desde el backend)
   const { data: festivosZona } = useQuery({
     queryKey: ["festivos-zona", zonaFilter],
@@ -161,13 +160,13 @@ function PlanningDashboardPage() {
   // Helpers de nombre
   const zonaName = useMemo(() => {
     const m = new Map<string, string>()
-      ; (zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
+    ;(zonas ?? []).forEach((z: any) => m.set(String(z.id), z.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [zonas])
 
   const servicioName = useMemo(() => {
     const m = new Map<string, string>()
-      ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
+    ;(servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
 
@@ -276,66 +275,88 @@ function PlanningDashboardPage() {
 
       {/* Filtros + CTAs */}
       <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white">
-        <Flex p={3} gap={3} wrap="wrap" align="end" justify="space-between">
-          <HStack gap={3} wrap="wrap">
-            <Box>
-              <Text fontSize="sm" mb={1}>
-                {t("planningDashboard.filters.date")}
-              </Text>
-              <input
-                type="date"
-                value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
-                style={{
-                  padding: 8,
-                  borderRadius: 6,
-                  border: "1px solid var(--chakra-colors-border)",
-                }}
-              />
-            </Box>
+        <Box p={3}>
+          {/* FILA 1: filtros (izq) + limpiar (dcha) */}
+          <Grid
+            templateColumns={{ base: "1fr", md: "1fr auto" }}
+            gap={3}
+            alignItems="end"
+          >
+            <HStack gap={3} wrap="wrap">
+              <Box>
+                <Text fontSize="sm" mb={1}>
+                  {t("planningDashboard.filters.date")}
+                </Text>
+                <input
+                  type="date"
+                  value={fecha}
+                  onChange={(e) => setFecha(e.target.value)}
+                  style={{
+                    padding: 8,
+                    borderRadius: 6,
+                    border: "1px solid var(--chakra-colors-border)",
+                  }}
+                />
+              </Box>
 
-            <Box>
-              <Text fontSize="sm" mb={1}>
-                {t("planningDashboard.filters.zone")}
-              </Text>
-              <Select
-                maxW="xs"
-                value={zonaFilter}
-                onChange={(e) => setZonaFilter(e.target.value)}
-              >
-                <option value="__all__">
-                  {t("planningDashboard.filters.allZones")}
-                </option>
-                {zonas?.map((z: any) => (
-                  <option key={z.id} value={z.id}>
-                    {z.nombre}
+              <Box>
+                <Text fontSize="sm" mb={1}>
+                  {t("planningDashboard.filters.zone")}
+                </Text>
+                <Select
+                  maxW="xs"
+                  value={zonaFilter}
+                  onChange={(e) => setZonaFilter(e.target.value)}
+                >
+                  <option value="__all__">
+                    {t("planningDashboard.filters.allZones")}
                   </option>
-                ))}
-              </Select>
-            </Box>
+                  {zonas?.map((z: any) => (
+                    <option key={z.id} value={z.id}>
+                      {z.nombre}
+                    </option>
+                  ))}
+                </Select>
+              </Box>
 
-            <Box>
-              <Text fontSize="sm" mb={1}>
-                {t("planningDashboard.filters.serviceType")}
-              </Text>
-              <Select
-                maxW="xs"
-                value={tipoFilter}
-                onChange={(e) => setTipoFilter(e.target.value)}
-              >
-                <option value="__all__">
-                  {t("planningDashboard.filters.allServices")}
-                </option>
-                {servicios?.map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nombre}
+              <Box>
+                <Text fontSize="sm" mb={1}>
+                  {t("planningDashboard.filters.serviceType")}
+                </Text>
+                <Select
+                  maxW="xs"
+                  value={tipoFilter}
+                  onChange={(e) => setTipoFilter(e.target.value)}
+                >
+                  <option value="__all__">
+                    {t("planningDashboard.filters.allServices")}
                   </option>
-                ))}
-              </Select>
-            </Box>
-          </HStack>
+                  {servicios?.map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nombre}
+                    </option>
+                  ))}
+                </Select>
+              </Box>
+            </HStack>
 
-          <HStack gap={2}>
+            <Button
+              variant="subtle"
+              onClick={() => {
+                setZonaFilter("__all__")
+                setTipoFilter("__all__")
+                setFecha(todayYYYYMMDD())
+              }}
+              gap={1}
+              justifySelf={{ base: "start", md: "end" }}
+            >
+              <FiTrash2 />
+              {t("planningDashboard.buttons.clearFilters")}
+            </Button>
+          </Grid>
+
+          {/* FILA 2: CTAs abajo */}
+          <HStack gap={2} wrap="wrap" mt={3}>
             <Button
               onClick={() =>
                 navigate({
@@ -350,7 +371,9 @@ function PlanningDashboardPage() {
                   },
                 })
               }
+              gap={1}
             >
+              <FiPlus />
               {t("planningDashboard.buttons.createOrder")}
             </Button>
 
@@ -363,33 +386,20 @@ function PlanningDashboardPage() {
                   search: { page: 1 },
                 })
               }
+              gap={1}
             >
+              <FiList />
               {t("planningDashboard.buttons.viewOrders")}
             </Button>
-
-             {/* <Button variant="subtle" onClick={() => refetch()} loading={isFetching}> */}
-              {/* {t("planningOrdersIndex.actions.refresh") /* si no existe, cambia por "Refrescar" */} 
-            {/* </Button> */ }
-
-            <Button
-              variant="subtle"
-              onClick={() => {
-                setZonaFilter("__all__")
-                setTipoFilter("__all__")
-                setFecha(todayYYYYMMDD())
-              }}
-            >
-              {t("planningDashboard.buttons.clearFilters")}
-            </Button>
           </HStack>
-        </Flex>
+        </Box>
       </Box>
 
       {error ? (
         <Alert.Root status="error" mb={4}>
           <Alert.Indicator />
           <Alert.Description>
-            {t("planningDashboard.error.loading") /* o un texto fijo */}
+            {t("planningDashboard.error.loading")}
           </Alert.Description>
         </Alert.Root>
       ) : null}
@@ -433,7 +443,8 @@ function PlanningDashboardPage() {
               <Stat.Label>{t("planningDashboard.kpi.pending")}</Stat.Label>
               <Stat.ValueText>
                 {kpi.pendiente} (
-                {kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}%)
+                {kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}
+                %)
               </Stat.ValueText>
               <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
@@ -447,7 +458,8 @@ function PlanningDashboardPage() {
               <Stat.Label>{t("planningDashboard.kpi.confirmed")}</Stat.Label>
               <Stat.ValueText>
                 {kpi.confirmado} (
-                {kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}%)
+                {kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}
+                %)
               </Stat.ValueText>
               <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
@@ -461,7 +473,8 @@ function PlanningDashboardPage() {
               <Stat.Label>{t("planningDashboard.kpi.done")}</Stat.Label>
               <Stat.ValueText>
                 {kpi.realizado} (
-                {kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}%)
+                {kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}
+                %)
               </Stat.ValueText>
               <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
@@ -470,7 +483,9 @@ function PlanningDashboardPage() {
           {/* Asignaciones del día */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
             <Box px={4} py={3} borderBottomWidth="1px">
-              <Heading size="md">{t("planningDashboard.table.dayAssignmentsTitle")}</Heading>
+              <Heading size="md">
+                {t("planningDashboard.table.dayAssignmentsTitle")}
+              </Heading>
             </Box>
             <Box p={4} opacity={isPlaceholderData ? 0.6 : 1}>
               <Table.Root>
@@ -498,16 +513,21 @@ function PlanningDashboardPage() {
                 </Table.Header>
 
                 <Table.Body>
-                  {(asignacionesFiltradas ?? []).map((a) => (
+                  {asignacionesFiltradas.map((a) => (
                     <Table.Row key={a.id}>
-                      <Table.Cell>{servicioName(String(a.tipo_servicio_id))}</Table.Cell>
+                      <Table.Cell>
+                        {servicioName(String(a.tipo_servicio_id))}
+                      </Table.Cell>
                       <Table.Cell>{zonaName(String(a.zona_id))}</Table.Cell>
                       <Table.Cell>{String(a.hora_inicio).slice(0, 5)}</Table.Cell>
                       <Table.Cell>
                         <Box
                           px={2}
                           py={1}
-                          bg={confirmacionColors[a.estado_confirmacion ?? ""] ?? "gray.100"}
+                          bg={
+                            confirmacionColors[a.estado_confirmacion ?? ""] ??
+                            "gray.100"
+                          }
                           border="1px solid"
                           borderColor="gray.300"
                           borderRadius="md"
@@ -524,7 +544,9 @@ function PlanningDashboardPage() {
                         </Box>
                       </Table.Cell>
                       <Table.Cell>
-                        {!!(a as any).orden_codigo ? String((a as any).orden_codigo) : "-"}
+                        {!!(a as any).orden_codigo
+                          ? String((a as any).orden_codigo)
+                          : "-"}
                       </Table.Cell>
                       <Table.Cell>
                         <HStack gap={2} justify="center">
@@ -534,10 +556,15 @@ function PlanningDashboardPage() {
                               onClick={() =>
                                 navigate({
                                   to: "/$dominio/planning/orders/$id",
-                                  params: { dominio: dominio!, id: String((a as any).orden_id) },
+                                  params: {
+                                    dominio: dominio!,
+                                    id: String((a as any).orden_id),
+                                  },
                                 })
                               }
+                              gap={2}
                             >
+                              <FiEye />
                               {t("planningDashboard.buttons.viewOrder")}
                             </Button>
                           )}
@@ -548,7 +575,7 @@ function PlanningDashboardPage() {
                 </Table.Body>
               </Table.Root>
 
-              {(asignacionesFiltradas ?? []).length === 0 &&
+              {asignacionesFiltradas.length === 0 &&
                 zonaFilter !== "__all__" &&
                 isZonaCerrada && (
                   <Box
@@ -570,10 +597,12 @@ function PlanningDashboardPage() {
                   </Box>
                 )}
 
-              {(asignacionesFiltradas ?? []).length === 0 &&
+              {asignacionesFiltradas.length === 0 &&
                 !(zonaFilter !== "__all__" && isZonaCerrada) && (
                   <Box p={4}>
-                    <Text color="gray.600">{t("planningDashboard.table.noAssignments")}</Text>
+                    <Text color="gray.600">
+                      {t("planningDashboard.table.noAssignments")}
+                    </Text>
                   </Box>
                 )}
             </Box>
@@ -630,7 +659,9 @@ function PlanningDashboardPage() {
 
               {resumenPorZona.length === 0 && (
                 <Box p={4}>
-                  <Text color="gray.600">{t("planningDashboard.summaryByZone.noData")}</Text>
+                  <Text color="gray.600">
+                    {t("planningDashboard.summaryByZone.noData")}
+                  </Text>
                 </Box>
               )}
             </Box>

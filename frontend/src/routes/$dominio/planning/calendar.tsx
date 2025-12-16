@@ -15,7 +15,7 @@ import {
   Tag,
 } from "@chakra-ui/react"
 import useCustomToast from "@/hooks/useCustomToast"
-import { FiEdit2, FiTrash2 } from "react-icons/fi"
+import { FiEdit2, FiTrash2, FiPlus, FiX } from "react-icons/fi"
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import {
   keepPreviousData,
@@ -291,7 +291,7 @@ function PlanningCalendar() {
   // Mapas ID->obj / nombre
   const zonaById = useMemo(() => {
     const map = new Map<string, any>()
-    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
+      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
     return map
   }, [zonas])
 
@@ -835,11 +835,15 @@ function PlanningCalendar() {
                 setEstadoFilter("__all__")
               }}
               variant="subtle"
+              gap={2}
             >
+              <FiX />
               {t("planningCalendar.filters.clear")}
             </Button>
 
-            <Button onClick={openOrderWizard}>{t("planningCalendar.filters.createOrder")}</Button>
+            <Button onClick={openOrderWizard} gap={2}>
+              <FiPlus />
+              {t("planningCalendar.filters.createOrder")}</Button>
           </HStack>
         </Flex>
       </Box>
