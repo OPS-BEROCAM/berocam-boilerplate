@@ -44,7 +44,7 @@ export const DominioPlanningDashboardRoute = createRoute({
     // ⬇️ Si aún no tenemos user/rol, no decidimos permisos aquí.
     // El layout o el flujo de login ya se encargarán.
     if (!currentUser || !role) return
-    
+
     if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_DASHBOARD)) {
       const to = getHomeRouteForRole(role)
       throw redirect({
@@ -324,6 +324,7 @@ function PlanningDashboardPage() {
                 navigate({
                   to: "/$dominio/planning/orders",
                   params: { dominio: dominio! },
+                  search: { page: 1 },
                 })
               }
             >

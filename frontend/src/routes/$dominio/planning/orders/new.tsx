@@ -1311,7 +1311,13 @@ function OrderWizardPage() {
       <HStack mt={4} gap={3} justify="space-between" w="full">
         <Button
           variant="subtle"
-          onClick={() => navigate({ to: "/$dominio/planning/orders", params: { dominio: dominio! } })}
+          onClick={() =>
+            navigate({
+              to: "/$dominio/planning/orders",
+              params: { dominio: dominio! },
+              search: { page: 1 },
+            })
+          }
           disabled={isCreatingOrder}
         >
           {t("planningOrdersNew.footer.cancel")}
