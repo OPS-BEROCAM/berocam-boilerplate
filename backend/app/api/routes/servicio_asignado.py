@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 from urllib.parse import urlparse, parse_qs, unquote  
 
 from app.schemas.servicio_asignado import (
@@ -14,6 +14,8 @@ from app.schemas.servicio_asignado import (
     QRVerificationRequest,
     QRVerificationResponse,
 )
+
+from app.models.servicio_asignado import EstadoConfirmacion
 
 from app.services.recurrencia import expandir_recurrencia_asignacion
 from app.services.qr_utils import build_access_qr_value
@@ -81,10 +83,37 @@ def _normalize_scanned_value(raw: str | None) -> str:
 # GET /{dominio}/asignaciones
 @router.get("/", response_model=List[ServicioAsignadoRead])
 def listar_asignaciones(
+    fecha: date | None = Query(default=None),
+    fecha_desde: date | None = Query(default=None),
+    fecha_hasta: date | None = Query(default=None),
+
+    zona_id: UUID | None = Query(default=None),
+    tipo_servicio_id: UUID | None = Query(default=None),
+    estado_confirmacion: EstadoConfirmacion | None = Query(default=None),
+
+    limit: int | None = Query(default=None, ge=1, le=5000),
+    offset: int = Query(default=0, ge=0),
+    order: str = Query(default="hora_inicio_asc"),
     db: Session = Depends(get_db),
-    empresa = Depends(get_empresa_actual)
+    empresa = Depends(get_empresa_actual),
 ):
-    return crud.crud_servicio_asignado.get_multi_by_empresa(db, empresa.id)
+    if order not in ("hora_inicio_asc", "hora_inicio_desc"):
+        raise HTTPException(status_code=400, detail="order inválido")
+
+    return crud.crud_servicio_asignado.get_multi_by_empresa_filtered(
+        db,
+        empresa.id,
+        fecha=fecha,
+        fecha_desde=fecha_desde,
+        fecha_hasta=fecha_hasta,
+        zona_id=zona_id,
+        tipo_servicio_id=tipo_servicio_id,
+        estado_confirmacion=estado_confirmacion,
+        limit=limit,
+        offset=offset,
+        order=order,
+    )
+
 
 # GET /{dominio}/asignaciones/orden/{orden_id}
 @router.get(

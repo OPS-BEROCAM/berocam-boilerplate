@@ -1,4 +1,4 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, and_, or_, func, delete
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
@@ -26,6 +26,51 @@ class CRUDServicioAsignado:
         return db.execute(
             select(ServicioAsignado).where(ServicioAsignado.empresa_id == empresa_id)
         ).scalars().all()
+
+    def get_multi_by_empresa_filtered(
+        self,
+        db: Session,
+        empresa_id: UUID,
+        *,
+        fecha: date | None = None,
+        fecha_desde: date | None = None,
+        fecha_hasta: date | None = None,
+        zona_id: UUID | None = None,
+        tipo_servicio_id: UUID | None = None,
+        estado_confirmacion = None,
+        limit: int | None = None,
+        offset: int = 0,
+        order: str = "hora_inicio_asc",
+    ) -> list[ServicioAsignado]:
+        stmt = select(ServicioAsignado).options(selectinload(ServicioAsignado.orden)).where(ServicioAsignado.empresa_id == empresa_id)
+
+        if fecha is not None:
+            stmt = stmt.where(ServicioAsignado.fecha == fecha)
+        else:
+            if fecha_desde is not None:
+                stmt = stmt.where(ServicioAsignado.fecha >= fecha_desde)
+            if fecha_hasta is not None:
+                stmt = stmt.where(ServicioAsignado.fecha <= fecha_hasta)
+        if zona_id is not None:
+            stmt = stmt.where(ServicioAsignado.zona_id == zona_id)
+            
+        if tipo_servicio_id is not None:
+            stmt = stmt.where(ServicioAsignado.tipo_servicio_id == tipo_servicio_id)
+        
+        if estado_confirmacion is not None:
+            stmt = stmt.where(ServicioAsignado.estado_confirmacion == estado_confirmacion)
+
+        if order == "hora_inicio_desc":
+            stmt = stmt.order_by(ServicioAsignado.fecha.desc(), ServicioAsignado.hora_inicio.desc())
+        else:
+            stmt = stmt.order_by(ServicioAsignado.fecha.asc(), ServicioAsignado.hora_inicio.asc())
+
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+
+        return db.execute(stmt).scalars().all()
 
     def get_by_empresa(self, db: Session, asignacion_id: UUID, empresa_id: UUID) -> ServicioAsignado | None:
         return db.query(ServicioAsignado).filter(

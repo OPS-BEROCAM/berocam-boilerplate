@@ -14,12 +14,12 @@ import {
   Text,
   chakra,
   Separator,
+  Alert,
 } from "@chakra-ui/react"
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { DominioLayoutRoute } from "../_layout"
 import {
-  AsignacionesService,
   ServiciosService,
   ZonasGeograficasService,
   type ServicioAsignadoRead,
@@ -28,8 +28,12 @@ import {
 } from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
-import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
-
+import {
+  RouteTemplate,
+  isRouteAllowedForRole,
+  mapRawRole,
+  getHomeRouteForRole,
+} from "@/security/rolePermissions"
 
 const Select = chakra("select")
 
@@ -41,8 +45,7 @@ export const DominioPlanningDashboardRoute = createRoute({
     const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
     const role = mapRawRole(currentUser?.role_name)
 
-    // ⬇️ Si aún no tenemos user/rol, no decidimos permisos aquí.
-    // El layout o el flujo de login ya se encargarán.
+    // Si aún no tenemos user/rol, no decidimos permisos aquí.
     if (!currentUser || !role) return
 
     if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_DASHBOARD)) {
@@ -97,32 +100,55 @@ function PlanningDashboardPage() {
   const [zonaFilter, setZonaFilter] = useState<string>("__all__")
   const [tipoFilter, setTipoFilter] = useState<string>("__all__")
 
+  const base = (OpenAPI as any)?.BASE || ""
+  const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+
   // Catálogos
   const { data: zonas } = useQuery({
     queryKey: ["zonas"],
     queryFn: () => ZonasGeograficasService.zonasGeograficasListarZonas(),
     staleTime: 5 * 60_000,
   })
+
   const { data: servicios } = useQuery({
     queryKey: ["servicios"],
     queryFn: () => ServiciosService.serviciosListarServicios(),
     staleTime: 5 * 60_000,
   })
 
-  // Asignaciones (empresa)
-  const { data: asignaciones, isLoading } = useQuery({
-    queryKey: ["asignaciones"],
-    queryFn: () => AsignacionesService.asignacionesListarAsignaciones(),
-    staleTime: 60_000,
+  // ✅ Asignaciones SOLO del día/filtros (server-side)
+  const {
+    data: asignaciones = [],
+    isLoading,
+    isFetching,
+    error,
+    refetch,
+    isPlaceholderData,
+  } = useQuery<ServicioAsignadoRead[], Error>({
+    queryKey: ["asignaciones-dashboard", fecha, zonaFilter, tipoFilter],
+    enabled: !!fecha,
+    queryFn: async () => {
+      const params = new URLSearchParams()
+      params.set("fecha", fecha)
+
+      if (zonaFilter !== "__all__") params.set("zona_id", zonaFilter)
+      if (tipoFilter !== "__all__") params.set("tipo_servicio_id", tipoFilter)
+
+      const url = `${String(base).replace(/\/$/, "")}/asignaciones/?${params.toString()}`
+      const resp = await fetch(url, { credentials: cred as RequestCredentials })
+      if (!resp.ok) throw new Error(await resp.text())
+      return (await resp.json()) as ServicioAsignadoRead[]
+    },
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
   })
+
 
   // Festivos de la zona seleccionada (incluye zona_id = null desde el backend)
   const { data: festivosZona } = useQuery({
     queryKey: ["festivos-zona", zonaFilter],
     queryFn: async () => {
       if (zonaFilter === "__all__") return []
-      const base = (OpenAPI as any)?.BASE || ""
-      const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
       const url = `${String(base).replace(/\/$/, "")}/festivos/?zona_id=${zonaFilter}`
       const resp = await fetch(url, { credentials: cred as RequestCredentials })
       if (!resp.ok) throw new Error(await resp.text())
@@ -148,7 +174,7 @@ function PlanningDashboardPage() {
   // Zona seleccionada (objeto)
   const zonaActual = useMemo(
     () => (zonas ?? []).find((z: any) => String(z.id) === zonaFilter),
-    [zonas, zonaFilter]
+    [zonas, zonaFilter],
   )
 
   const esDiaFestivoSeleccionado = useMemo(() => {
@@ -158,9 +184,7 @@ function PlanningDashboardPage() {
     const month = d.getMonth() + 1
 
     return festivosZona.some((f) => {
-      if (f.recurrente) {
-        return Number(f.dia) === day && Number(f.mes) === month
-      }
+      if (f.recurrente) return Number(f.dia) === day && Number(f.mes) === month
       return f.fecha === fecha
     })
   }, [fecha, festivosZona])
@@ -175,21 +199,18 @@ function PlanningDashboardPage() {
 
     if (dow === 6 && !sabadoHabil) return true
     if (dow === 0 && !domingoHabil) return true
-    // Festivo del día y la zona NO trabaja en festivo → cerrado
     if (esDiaFestivoSeleccionado && !festivoHabil) return true
 
     return false
   }, [zonaActual, zonaFilter, fecha, esDiaFestivoSeleccionado])
 
-  // Filtros UI → lista del día
+  // Ya viene filtrado del servidor; aquí solo ordenamos por hora.
   const asignacionesFiltradas = useMemo(() => {
-    let list = (asignaciones ?? []) as ServicioAsignadoRead[]
-    if (fecha) list = list.filter((a) => String(a.fecha) === fecha)
-    if (zonaFilter !== "__all__") list = list.filter((a) => String(a.zona_id) === zonaFilter)
-    if (tipoFilter !== "__all__") list = list.filter((a) => String(a.tipo_servicio_id) === tipoFilter)
-    // ordenamos por hora
-    return [...list].sort((a, b) => String(a.hora_inicio).localeCompare(String(b.hora_inicio)))
-  }, [asignaciones, fecha, zonaFilter, tipoFilter])
+    const list = (asignaciones ?? []) as ServicioAsignadoRead[]
+    return [...list].sort((a, b) =>
+      String(a.hora_inicio).localeCompare(String(b.hora_inicio)),
+    )
+  }, [asignaciones])
 
   // KPIs
   const kpi: KPI = useMemo(() => {
@@ -277,7 +298,11 @@ function PlanningDashboardPage() {
               <Text fontSize="sm" mb={1}>
                 {t("planningDashboard.filters.zone")}
               </Text>
-              <Select maxW="xs" value={zonaFilter} onChange={(e) => setZonaFilter(e.target.value)}>
+              <Select
+                maxW="xs"
+                value={zonaFilter}
+                onChange={(e) => setZonaFilter(e.target.value)}
+              >
                 <option value="__all__">
                   {t("planningDashboard.filters.allZones")}
                 </option>
@@ -293,7 +318,11 @@ function PlanningDashboardPage() {
               <Text fontSize="sm" mb={1}>
                 {t("planningDashboard.filters.serviceType")}
               </Text>
-              <Select maxW="xs" value={tipoFilter} onChange={(e) => setTipoFilter(e.target.value)}>
+              <Select
+                maxW="xs"
+                value={tipoFilter}
+                onChange={(e) => setTipoFilter(e.target.value)}
+              >
                 <option value="__all__">
                   {t("planningDashboard.filters.allServices")}
                 </option>
@@ -312,12 +341,19 @@ function PlanningDashboardPage() {
                 navigate({
                   to: "/$dominio/planning/orders/new",
                   params: { dominio: dominio! },
-                  search: { zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" },
+                  search: {
+                    zonaId: "",
+                    servicioId: "",
+                    opcionId: "",
+                    fecha: "",
+                    hora: "",
+                  },
                 })
               }
             >
               {t("planningDashboard.buttons.createOrder")}
             </Button>
+
             <Button
               variant="subtle"
               onClick={() =>
@@ -330,6 +366,11 @@ function PlanningDashboardPage() {
             >
               {t("planningDashboard.buttons.viewOrders")}
             </Button>
+
+             {/* <Button variant="subtle" onClick={() => refetch()} loading={isFetching}> */}
+              {/* {t("planningOrdersIndex.actions.refresh") /* si no existe, cambia por "Refrescar" */} 
+            {/* </Button> */ }
+
             <Button
               variant="subtle"
               onClick={() => {
@@ -343,6 +384,15 @@ function PlanningDashboardPage() {
           </HStack>
         </Flex>
       </Box>
+
+      {error ? (
+        <Alert.Root status="error" mb={4}>
+          <Alert.Indicator />
+          <Alert.Description>
+            {t("planningDashboard.error.loading") /* o un texto fijo */}
+          </Alert.Description>
+        </Alert.Root>
+      ) : null}
 
       {isLoading ? (
         <Flex justify="center" py={10}>
@@ -361,6 +411,7 @@ function PlanningDashboardPage() {
             }}
             gap={4}
             mb={4}
+            opacity={isPlaceholderData ? 0.6 : 1}
           >
             <Stat.Root
               border="1px solid var(--chakra-colors-border)"
@@ -382,8 +433,7 @@ function PlanningDashboardPage() {
               <Stat.Label>{t("planningDashboard.kpi.pending")}</Stat.Label>
               <Stat.ValueText>
                 {kpi.pendiente} (
-                {kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}
-                %)
+                {kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}%)
               </Stat.ValueText>
               <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
@@ -397,8 +447,7 @@ function PlanningDashboardPage() {
               <Stat.Label>{t("planningDashboard.kpi.confirmed")}</Stat.Label>
               <Stat.ValueText>
                 {kpi.confirmado} (
-                {kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}
-                %)
+                {kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}%)
               </Stat.ValueText>
               <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
@@ -412,8 +461,7 @@ function PlanningDashboardPage() {
               <Stat.Label>{t("planningDashboard.kpi.done")}</Stat.Label>
               <Stat.ValueText>
                 {kpi.realizado} (
-                {kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}
-                %)
+                {kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}%)
               </Stat.ValueText>
               <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
             </Stat.Root>
@@ -422,11 +470,9 @@ function PlanningDashboardPage() {
           {/* Asignaciones del día */}
           <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
             <Box px={4} py={3} borderBottomWidth="1px">
-              <Heading size="md">
-                {t("planningDashboard.table.dayAssignmentsTitle")}
-              </Heading>
+              <Heading size="md">{t("planningDashboard.table.dayAssignmentsTitle")}</Heading>
             </Box>
-            <Box p={4}>
+            <Box p={4} opacity={isPlaceholderData ? 0.6 : 1}>
               <Table.Root>
                 <Table.Header>
                   <Table.Row>
@@ -439,7 +485,6 @@ function PlanningDashboardPage() {
                     <Table.ColumnHeader>
                       {t("planningDashboard.table.columns.time")}
                     </Table.ColumnHeader>
-                    {/* (No mostrar columna de Validación) */}
                     <Table.ColumnHeader>
                       {t("planningDashboard.table.columns.status")}
                     </Table.ColumnHeader>
@@ -451,12 +496,11 @@ function PlanningDashboardPage() {
                     </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
+
                 <Table.Body>
                   {(asignacionesFiltradas ?? []).map((a) => (
                     <Table.Row key={a.id}>
-                      <Table.Cell>
-                        {servicioName(String(a.tipo_servicio_id))}
-                      </Table.Cell>
+                      <Table.Cell>{servicioName(String(a.tipo_servicio_id))}</Table.Cell>
                       <Table.Cell>{zonaName(String(a.zona_id))}</Table.Cell>
                       <Table.Cell>{String(a.hora_inicio).slice(0, 5)}</Table.Cell>
                       <Table.Cell>
@@ -480,9 +524,7 @@ function PlanningDashboardPage() {
                         </Box>
                       </Table.Cell>
                       <Table.Cell>
-                        {!!(a as any).orden_codigo
-                          ? `${String((a as any).orden_codigo)}`
-                          : "-"}
+                        {!!(a as any).orden_codigo ? String((a as any).orden_codigo) : "-"}
                       </Table.Cell>
                       <Table.Cell>
                         <HStack gap={2} justify="center">
@@ -492,10 +534,7 @@ function PlanningDashboardPage() {
                               onClick={() =>
                                 navigate({
                                   to: "/$dominio/planning/orders/$id",
-                                  params: {
-                                    dominio: dominio!,
-                                    id: String((a as any).orden_id),
-                                  },
+                                  params: { dominio: dominio!, id: String((a as any).orden_id) },
                                 })
                               }
                             >
@@ -526,9 +565,7 @@ function PlanningDashboardPage() {
                       })}
                     </Text>
                     <Text fontSize="sm" color="gray.700">
-                      {t(
-                        "planningDashboard.table.noAssignmentsClosedZoneDescription"
-                      )}
+                      {t("planningDashboard.table.noAssignmentsClosedZoneDescription")}
                     </Text>
                   </Box>
                 )}
@@ -536,22 +573,26 @@ function PlanningDashboardPage() {
               {(asignacionesFiltradas ?? []).length === 0 &&
                 !(zonaFilter !== "__all__" && isZonaCerrada) && (
                   <Box p={4}>
-                    <Text color="gray.600">
-                      {t("planningDashboard.table.noAssignments")}
-                    </Text>
+                    <Text color="gray.600">{t("planningDashboard.table.noAssignments")}</Text>
                   </Box>
                 )}
             </Box>
           </Box>
 
           {/* Resumen por zona */}
-          <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden" mb={6}>
+          <Box
+            borderWidth="1px"
+            borderRadius="lg"
+            bg="white"
+            overflow="hidden"
+            mb={6}
+          >
             <Box px={4} py={3} borderBottomWidth="1px">
               <Heading size="md">
                 {t("planningDashboard.summaryByZone.title", { date: fecha })}
               </Heading>
             </Box>
-            <Box p={4}>
+            <Box p={4} opacity={isPlaceholderData ? 0.6 : 1}>
               <Table.Root>
                 <Table.Header>
                   <Table.Row>
@@ -589,9 +630,7 @@ function PlanningDashboardPage() {
 
               {resumenPorZona.length === 0 && (
                 <Box p={4}>
-                  <Text color="gray.600">
-                    {t("planningDashboard.summaryByZone.noData")}
-                  </Text>
+                  <Text color="gray.600">{t("planningDashboard.summaryByZone.noData")}</Text>
                 </Box>
               )}
             </Box>

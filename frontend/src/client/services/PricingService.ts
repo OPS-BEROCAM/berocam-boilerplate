@@ -8,10 +8,11 @@ import { request as __request } from '../core/request';
 export class PricingService {
     /**
      * Rebuild Pricing Endpoint
-     * Recompila las reglas de pricing de un servicio usando el AST unificado:
+     * Recompila las reglas de pricing de un servicio:
      *
-     * - Genera/actualiza Servicio.ast_pricing_rules (fórmulas por opción).
-     * - Genera/actualiza Servicio.pricing_params (+version).
+     * - Genera/actualiza pricing_params (+versión).
+     * - Genera/actualiza post_pricing_params/post_pricing_formula.
+     * - Persiste las fórmulas AST por opción.
      *
      * Devuelve un resumen con:
      * - moneda de la fórmula,
@@ -39,8 +40,10 @@ export class PricingService {
     }
     /**
      * Rebuild Pricing Endpoint V2
-     * Recompila pricing en un único AST a nivel de servicio, guardándolo en
-     * Servicio.ast_pricing_rules y actualizando pricing_params.
+     * Recompila pricing a nivel de servicio, actualizando:
+     * - pricing_params (+versión)
+     * - post_pricing_params/post_pricing_formula
+     * - fórmulas por opción
      * @param servicioId ID del servicio (svc_id)
      * @returns any Successful Response
      * @throws ApiError

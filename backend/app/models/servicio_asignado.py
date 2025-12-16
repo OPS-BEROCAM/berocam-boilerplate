@@ -49,6 +49,12 @@ class ServicioAsignado(Base):
             "fecha",
             "hora_inicio",
         ),
+        Index(
+            "ix_servicio_asignado_empresa_fecha_hora_ini",
+            "empresa_id",
+            "fecha",
+            "hora_inicio",
+        ),
         Index("ix_servicio_asignado_tipo_servicio_id", "tipo_servicio_id"),
         Index("ix_servicio_asignado_orden_id", "orden_id"),
     )

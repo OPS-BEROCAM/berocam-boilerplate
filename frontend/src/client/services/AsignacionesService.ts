@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { EstadoConfirmacion } from '../models/EstadoConfirmacion';
 import type { QRVerificationRequest } from '../models/QRVerificationRequest';
 import type { QRVerificationResponse } from '../models/QRVerificationResponse';
 import type { ServicioAsignadoCreate } from '../models/ServicioAsignadoCreate';
@@ -14,13 +15,43 @@ import { request as __request } from '../core/request';
 export class AsignacionesService {
     /**
      * Listar Asignaciones
+     * @param fecha
+     * @param fechaDesde
+     * @param fechaHasta
+     * @param zonaId
+     * @param tipoServicioId
+     * @param estadoConfirmacion
+     * @param limit
+     * @param offset
+     * @param order
      * @returns ServicioAsignadoRead Successful Response
      * @throws ApiError
      */
-    public static asignacionesListarAsignaciones(): CancelablePromise<Array<ServicioAsignadoRead>> {
+    public static asignacionesListarAsignaciones(
+        fecha?: (string | null),
+        fechaDesde?: (string | null),
+        fechaHasta?: (string | null),
+        zonaId?: (string | null),
+        tipoServicioId?: (string | null),
+        estadoConfirmacion?: (EstadoConfirmacion | null),
+        limit?: (number | null),
+        offset?: number,
+        order: string = 'hora_inicio_asc',
+    ): CancelablePromise<Array<ServicioAsignadoRead>> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/asignaciones/',
+            query: {
+                'fecha': fecha,
+                'fecha_desde': fechaDesde,
+                'fecha_hasta': fechaHasta,
+                'zona_id': zonaId,
+                'tipo_servicio_id': tipoServicioId,
+                'estado_confirmacion': estadoConfirmacion,
+                'limit': limit,
+                'offset': offset,
+                'order': order,
+            },
             errors: {
                 404: `Not found`,
                 422: `Validation Error`,
