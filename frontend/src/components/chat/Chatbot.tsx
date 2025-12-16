@@ -244,9 +244,18 @@ export default function Chatbot({
             justifyContent="space-between"
             alignItems="center"
             gap={2}
+            flexWrap="nowrap"
           >
-            <Box fontSize="xs" color="gray.700">
-              Sesión: {sessionId || "no asignada"}
+            <Box fontSize="xs" color="gray.700" flex="1 1 auto" minW={0}>
+              <chakra.span
+                display="block"
+                whiteSpace="nowrap"
+                overflow="hidden"
+                textOverflow="ellipsis"
+                title={sessionId || "no asignada"}
+              >
+                Sesión: {sessionId || "no asignada"}
+              </chakra.span>
             </Box>
             <Button
               size="xs"

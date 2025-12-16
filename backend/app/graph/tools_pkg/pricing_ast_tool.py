@@ -296,35 +296,35 @@ class PricingASTTools:
     def as_tools(self):
         tools = []
 
-        # Tool de lectura: get_pricing_params_tool
-        t_params = StructuredTool.from_function(
-            name="get_pricing_params_tool",
-            description=(
-                "Devuelve la especificación de parámetros de pricing para un servicio. "
-                "Úsala para saber qué variables debes pedir al usuario (m2, nº baños, etc.) "
-                "antes de crear una cotización."
-            ),
-            func=self.get_pricing_params,
-            args_schema=GetPricingParamsArgs,
-            tags=["pricing", "read"],
-        )
-        t_params.metadata = {
-            "version": "v1",
-            "domain": "pricing",
-            "entity": "servicio",
-            "write": False,
-            "confirmation": "None",
-            "allow": [],
-            "forbid": [],
-            "policies": [],
-            "intent_object": "pricing:params",
-            "returns": {
-                "servicio_id": "ID del servicio.",
-                "variables": "Lista de variables definidas para pricing.",
-                "param_specs": "Metadata para preguntar/validar variables.",
-            },
-        }
-        tools.append(t_params)
+        # # Tool de lectura: get_pricing_params_tool
+        # t_params = StructuredTool.from_function(
+        #     name="get_pricing_params_tool",
+        #     description=(
+        #         "Devuelve la especificación de parámetros de pricing para un servicio. "
+        #         "Úsala para saber qué variables debes pedir al usuario (m2, nº baños, etc.) "
+        #         "antes de crear una cotización."
+        #     ),
+        #     func=self.get_pricing_params,
+        #     args_schema=GetPricingParamsArgs,
+        #     tags=["pricing", "read"],
+        # )
+        # t_params.metadata = {
+        #     "version": "v1",
+        #     "domain": "pricing",
+        #     "entity": "servicio",
+        #     "write": False,
+        #     "confirmation": "None",
+        #     "allow": [],
+        #     "forbid": [],
+        #     "policies": [],
+        #     "intent_object": "pricing:params",
+        #     "returns": {
+        #         "servicio_id": "ID del servicio.",
+        #         "variables": "Lista de variables definidas para pricing.",
+        #         "param_specs": "Metadata para preguntar/validar variables.",
+        #     },
+        # }
+        # tools.append(t_params)
 
         # Tool de escritura: crear_cotizacion_tool
         t_cot = StructuredTool.from_function(

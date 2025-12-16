@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, validator, root_validator
 
 
 Number = Union[int, float]
@@ -13,6 +13,13 @@ class VariableType(str, Enum):
     NUMBER = "number"
     BOOLEAN = "boolean"
     STRING = "string"
+
+
+class ParamKind(str, Enum):
+    INTEGER = "integer"
+    NUMBER = "number"
+    CHOICE = "choice"
+    BOOLEAN = "boolean"
 
 
 class VariableDef(BaseModel):
@@ -32,25 +39,38 @@ class VariableDef(BaseModel):
 
 
 class ParamSpec(BaseModel):
-    """Metadatos para que el LLM sepa cómo preguntar/validar un parámetro."""
+    """Metadatos de cómo preguntar/validar un parámetro (alineado con el prompt)."""
 
     name: str
-    ask_user: bool = True
-    question: Optional[str] = None
-    help_text: Optional[str] = None
-    allowed_values: Optional[List[Union[str, Number]]] = None
-    min_value: Optional[Number] = None
-    max_value: Optional[Number] = None
-    inferred_from: str = "none"  # none|fecha_servicio|zona|cliente|otro
-    group: Optional[str] = None
-    priority: int = 100
+    description: Optional[str] = None
+    kind: ParamKind = ParamKind.NUMBER
+    required: bool = True
+    min: Optional[Number] = None
+    max: Optional[Number] = None
+    values: Optional[List[Union[str, Number]]] = None
+
+    @root_validator(pre=True)
+    def _compat_old_fields(cls, values):  # type: ignore[override]
+        """
+        Compatibilidad con formato anterior: allowed_values/min_value/max_value.
+        """
+        data = dict(values)
+        if "values" not in data and "allowed_values" in data:
+            data["values"] = data.get("allowed_values")
+        if "min" not in data and "min_value" in data:
+            data["min"] = data.get("min_value")
+        if "max" not in data and "max_value" in data:
+            data["max"] = data.get("max_value")
+        return data
 
 
 class PricingMetadata(BaseModel):
     """Metadatos generales de una fórmula de pricing de opción."""
 
+    option_name: Optional[str] = None
+    source_text: Optional[str] = None
     description: Optional[str] = None
-    flags: List[str] = Field(default_factory=list)
+    description: Optional[str] = None
 
 
 Node = Any  # Nodo del AST de fórmula
@@ -84,6 +104,7 @@ class PricingFormulaAST(BaseModel):
 
     opcion_servicio_id: str
     currency: str = "EUR"
+    applies_when: Dict[str, Any] = Field(default_factory=dict)
     constants: Dict[str, Union[Number, bool, str]] = Field(default_factory=dict)
     formula: Node
     metadata: Optional[PricingMetadata] = None
@@ -143,7 +164,7 @@ class ServicePricingAST(BaseModel):
     post_pricing_params: PostPricingParams
     post_pricing_formula: PostPricingFormula
     inconsistencias: List[Inconsistencia] = Field(default_factory=list)
-    a_conversar: AConversar
+    a_conversar: Optional[AConversar] = None
 
 
 class CompiledPricingRule(BaseModel):

@@ -3,6 +3,7 @@ from typing import List, Optional
 from uuid import UUID
 from app.models.servicio import Servicio
 from app.schemas.servicio import ServicioCreate, ServicioUpdate
+from app.services.servicio_catalog_readable import invalidate_business_catalog_cache
 
 class CRUDServicio:
     # Obtener servicio por ID
@@ -30,6 +31,7 @@ class CRUDServicio:
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
+        invalidate_business_catalog_cache(db, empresa_id)
         return db_obj
 
     # Actualizar un servicio existente
@@ -41,14 +43,18 @@ class CRUDServicio:
             setattr(db_obj, field, value)
         db.commit()
         db.refresh(db_obj)
+        invalidate_business_catalog_cache(db, db_obj.empresa_id)
         return db_obj
 
     # Borrar servicio por ID
     def remove(self, db: Session, id: UUID) -> Optional[Servicio]:
         obj = self.get(db, id)
+        empresa_id = obj.empresa_id if obj else None
         if obj:
             db.delete(obj)
             db.commit()
+            if empresa_id:
+                invalidate_business_catalog_cache(db, empresa_id)
         return obj
 
 crud_servicio = CRUDServicio()

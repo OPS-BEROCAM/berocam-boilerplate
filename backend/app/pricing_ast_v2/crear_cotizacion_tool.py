@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field, validator
 from sqlalchemy.orm import Session
 
 from .models_pricing import (
-    ServicePricingAST,
-    ServicePricingFormula,
+    PricingFormulaAST,
+    PricingParams,
     PostPricingFormula,
+    PostPricingParams,
+    ServicePricingFormula,
 )
 from .eval_node import EvalContext, eval_node, PricingEvalError
 from app.models.servicio import Servicio
@@ -77,16 +79,29 @@ class CrearCotizacionResponse(BaseModel):
     flags: List[str] = Field(default_factory=list)
 
 
-def _load_service_pricing(db: Session, empresa_id: str, servicio_id: str) -> tuple[Servicio, ServicePricingAST]:
+def _load_service_pricing(
+    db: Session, empresa_id: str, servicio_id: str
+) -> tuple[Servicio, PricingParams, PostPricingParams, PostPricingFormula]:
     servicio = (
         db.query(Servicio)
         .filter(Servicio.id == servicio_id, Servicio.empresa_id == empresa_id)
         .one()
     )
-    if not servicio.ast_pricing_rules:
-        raise ValueError("El servicio no tiene 'ast_pricing_rules' configurado.")
-    pricing_ast = ServicePricingAST.parse_obj(servicio.ast_pricing_rules)
-    return servicio, pricing_ast
+    if not servicio.pricing_params:
+        raise ValueError("El servicio no tiene 'pricing_params' configurado.")
+
+    pricing_params = PricingParams.parse_obj(servicio.pricing_params)
+    post_params = PostPricingParams.parse_obj(servicio.post_pricing_params or {})
+
+    raw_post_pf = servicio.post_pricing_formula or {
+        "currency": pricing_params.currency,
+        "constants": {},
+        "formula": {"sum": [0, 0]},
+        "metadata": {"description": "sin ajustes"},
+    }
+    post_formula = PostPricingFormula.parse_obj(raw_post_pf)
+
+    return servicio, pricing_params, post_params, post_formula
 
 
 def _eval_formula(
@@ -123,16 +138,36 @@ def crear_cotizacion_tool(
     empresa_id = payload.empresa_id
     servicio_id = payload.servicio_id
 
-    servicio, pricing_ast = _load_service_pricing(db, empresa_id, servicio_id)
-    base_formula = pricing_ast.pricing_formula
-    post_formula = pricing_ast.post_pricing_formula if hasattr(pricing_ast, "post_pricing_formula") else None
-    currency = base_formula.currency
+    servicio, pricing_params, post_params, post_formula = _load_service_pricing(
+        db, empresa_id, servicio_id
+    )
+    _ = (pricing_params, post_params)  # usadas para validación/carga; no se necesitan aquí
+    currency: Optional[str] = None
 
     total: Number = 0
     lineas_out: List[CotizacionLineaOut] = []
     global_flags: List[str] = []
 
     for linea in payload.lineas:
+        opcion = (
+            db.query(OpcionServicio)
+            .filter(OpcionServicio.id == linea.opcion_servicio_id)
+            .one_or_none()
+        )
+        if not opcion:
+            raise ValueError(f"Opción {linea.opcion_servicio_id} no existe.")
+        if not opcion.pricing_formula_ast:
+            raise ValueError(f"Opción {opcion.id} no tiene pricing_formula_ast.")
+
+        pf_ast = PricingFormulaAST.parse_obj(opcion.pricing_formula_ast)
+        base_formula = ServicePricingFormula(
+            currency=pf_ast.currency,
+            constants=pf_ast.constants,
+            formula=pf_ast.formula,
+            metadata=pf_ast.metadata,
+        )
+        currency = base_formula.currency
+
         try:
             base_result = _eval_formula(base_formula, linea.variables)
         except PricingEvalError as exc:  # noqa: BLE001
@@ -146,9 +181,8 @@ def crear_cotizacion_tool(
             total_line = total_line * linea.quantity
 
         desc_opcion = None
-        if opcion_id:
-            op = db.query(OpcionServicio).filter(OpcionServicio.id == opcion_id).first()
-            desc_opcion = op.descripcion if op else None
+        if opcion_id == str(opcion.id):
+            desc_opcion = opcion.descripcion
 
         lineas_out.append(
             CotizacionLineaOut(
@@ -161,6 +195,8 @@ def crear_cotizacion_tool(
             )
         )
         total += total_line if isinstance(total_line, (int, float)) else 0
+
+    currency = currency or "EUR"
 
     if len(lineas_out) == 1:
         l0 = lineas_out[0]

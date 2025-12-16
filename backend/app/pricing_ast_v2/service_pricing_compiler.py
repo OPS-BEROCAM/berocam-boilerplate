@@ -7,10 +7,12 @@ from string import Template
 
 from sqlalchemy.orm import Session
 from app.utils.logger import logger
+from app.services.servicio_catalog_readable import invalidate_business_catalog_cache
 
 from .models_pricing import (
     PricingParams,
     PricingFormulaAST,
+    PricingMetadata,
     PostPricingFormula,
     PostPricingParams,
 )
@@ -41,8 +43,8 @@ Devuelve EXCLUSIVAMENTE un JSON con este formato (sin texto adicional):
   },
   "formula": { ... },
   "metadata": {
-    "description": "string",
-    "flags": ["requires_explicit_approval"]
+    "option_name": "string",
+    "source_text": "string"
   }
 }
 """
@@ -181,18 +183,21 @@ Usa moneda por defecto: {currency}.
 {schema_hint}
 '''
 
+from string import Template
+
 
 def _build_prompt_for_service_pricing_ast(servicio, opciones) -> str:
     """
-    Prompt builder (BASE PRICING ONLY, sin post_pricing_rule):
-    - No incluye "result".
-    - applies_when dinámico: SOLO variables extraídas EXPLÍCITAMENTE del catálogo
-      (opcion.descripcion / opcion.regla_precio), sin suposiciones de unidades.
-    - Prohíbe inventar variables típicas (superficie_m2/num_banos/etc.) si no aparecen literal.
-    - Regla formal de nombrado: el nombre de variable es normalización mecánica del literal detectado.
-    - Si no hay literal apropiado para variable numérica, usa selector choice "opcion_selector"
-      con values literales de las opciones.
+    Prompt builder (BASE PRICING ONLY, sin post_pricing_rule), afinado para GPT-4o-mini.
+
+    Objetivos clave:
+    - AST ejecutable y validable por backend.
+    - SIN heurísticas de dominio.
+    - SIN variables derivadas.
+    - SIN normalize(...) en la salida.
+    - currency y constants incluidos (Pydantic).
     """
+
     desc_serv = servicio.descripcion or ""
     nombre_serv = getattr(servicio, "nombre", "") or ""
     condiciones = servicio.condiciones_especiales or ""
@@ -209,7 +214,7 @@ def _build_prompt_for_service_pricing_ast(servicio, opciones) -> str:
     prompt_template = r"""
 Eres un asistente especializado en PRICING DETERMINISTA basado estrictamente en catálogo.
 
-Debes devolver EXCLUSIVAMENTE un ÚNICO JSON válido.
+Devuelve EXCLUSIVAMENTE un ÚNICO JSON válido.
 PROHIBIDO: texto adicional, markdown, comentarios, backticks o explicaciones fuera del JSON.
 
 ────────────────────────────────────────────────────────
@@ -219,7 +224,7 @@ OBJETIVO
 Generar un único JSON con:
 
 1) pricing_params
-   Variables necesarias para:
+   Variables necesarias como INPUT para:
    - seleccionar UNA opción válida (applies_when),
    - calcular el precio base (formula).
 
@@ -227,6 +232,8 @@ Generar un único JSON con:
    LISTA con EXACTAMENTE UNA regla por cada opción del catálogo.
    Cada regla contiene SOLO:
    - opcion_servicio_id
+   - currency
+   - constants
    - applies_when
    - formula
    - metadata
@@ -236,8 +243,6 @@ Generar un único JSON con:
    - incluir explicaciones en lenguaje natural
 
 3) inconsistencias (nivel servicio, formato genérico)
-
-4) a_conversar
 
 NO procesar condiciones especiales en este prompt.
 
@@ -261,7 +266,7 @@ OPCIONES DE CATÁLOGO (ÚNICA FUENTE DE VERDAD)
 ${opciones_text}
 
 ────────────────────────────────────────────────────────
-CONDICIONES ESPECIALES (NO PROCESAR EN ESTE PROMPT)
+CONDICIONES ESPECIALES (NO PROCESAR AQUÍ)
 ────────────────────────────────────────────────────────
 
 ${condiciones}
@@ -270,121 +275,112 @@ ${condiciones}
 MONEDA (OBLIGATORIO)
 ────────────────────────────────────────────────────────
 
-- Si en el catálogo aparece "RD$", la moneda de salida DEBE ser "DOP".
-- PROHIBIDO usar "RD$" como currency en el JSON.
+- Si el catálogo contiene "RD$", la moneda de salida DEBE ser "DOP".
+- pricing_params.currency y cada regla ast_price_formula[i].currency deben ser "DOP".
+- PROHIBIDO usar "RD$" como currency.
 
 ────────────────────────────────────────────────────────
-REGLAS SOBRE VARIABLES (NO INVENTAR) — CRÍTICO
+REGLAS SOBRE VARIABLES (NO INVENTAR)
 ────────────────────────────────────────────────────────
 
-Solo puedes crear variables si el "concepto de selección" aparece EXPLÍCITAMENTE en:
+Solo puedes crear variables si el concepto aparece EXPLÍCITAMENTE en:
 - opcion.descripcion, o
 - opcion.regla_precio
 
 PROHIBIDO:
 - crear variables desde la descripción del servicio,
-- inferir unidades o significados (m2, baños, horas, etc.) si no aparecen literalmente,
-- introducir variables típicas por costumbre (ej. "superficie_m2", "num_banos") si NO aparecen literalmente.
+- inferir unidades o semántica si no aparecen literalmente,
+- introducir variables típicas por costumbre.
 
-REGLA FORMAL DE NOMBRADO DE VARIABLES (OBLIGATORIA):
-- Si detectas un literal K (palabra clave de selección) en el texto de la opción, el nombre de variable es:
-  normalize(K) donde normalize:
-  1) convierte a minúsculas
-  2) elimina tildes/diacríticos (á→a, ñ→n, etc.)
-  3) reemplaza cualquier carácter no [a-z0-9] por "_"
-  4) colapsa "_" repetidos en uno
-  5) recorta "_" al inicio/fin
-
-Ejemplos mecánicos (solo ilustrativos del normalize, no de dominio):
-- "BTU" → "btu"
-- "m²" → "m2"
-- "Nº Baños" → "n_banos" → (tras colapsar) "n_banos"
-
-REGLA PARA RANGOS:
-- Si el texto de la opción contiene un rango "A – B K" o "A - B K" o "A a B K", donde K es un literal,
-  entonces ese K es candidato a variable numérica y el selector se expresa con min/max.
-- Si contiene "A K" sin rango (valor único), el selector es min=A, max=A.
-
-REGLA PARA CATEGORÍAS SIN UNIDAD/KEYWORD NUMÉRICO:
-- Si NO existe ningún literal K numérico fiable para construir rangos, pero las opciones son categorías
-  (ej. textos distintos), entonces debes crear una variable genérica:
-  - name: "opcion_selector"
-  - kind: "choice"
-  - values: lista EXACTA de valores literales por opción, usando:
-    * primero opcion.descripcion si no está vacía,
-    * si está vacía, usar opcion.nombre,
-    * sin normalizar, sin cambiar.
-
-En ese caso:
-- applies_when usa igualdad:
-  { "opcion_selector": { "eq": "<valor_literal>" } }
-
-pricing_params.variables:
-- Debe incluir SOLO las variables necesarias (o bien la variable numérica detectada, o bien opcion_selector).
-
-pricing_params.param_specs:
-- Para cada variable define:
-  { "name": "...", "kind": "integer|number|choice|boolean", "required": true|false, "min": ..., "max": ..., "values": [...] }
+NOMBRE DE VARIABLE (REGLA OBLIGATORIA):
+- El nombre de la variable debe ser el TEXTO YA NORMALIZADO del literal detectado:
+  - minúsculas
+  - sin tildes
+  - caracteres no [a-z0-9] convertidos a "_"
+  - "_" repetidos colapsados
+  - sin "_" al inicio ni al final
+- IMPORTANTE:
+  - En la SALIDA JSON debe aparecer SOLO el nombre final normalizado.
+  - PROHIBIDO escribir funciones o texto como "normalize(...)".
 
 ────────────────────────────────────────────────────────
-AST POR OPCIÓN (ast_price_formula) — OBLIGATORIO
+REGLAS GENÉRICAS DE MODELADO (OBLIGATORIAS)
 ────────────────────────────────────────────────────────
 
-Cada elemento en ast_price_formula DEBE tener este formato:
+REGLA 1 — NO CREAR INPUTS MIN/MAX
+- PROHIBIDO crear variables de input tipo "*_min", "*_max", "min_*", "max_*".
+- Los rangos del catálogo pertenecen EXCLUSIVAMENTE a applies_when.
+
+REGLA 2 — UNA VARIABLE MEDIDA ÚNICA
+- Si el catálogo define tramos "A–B K", debe existir UNA sola variable input (nombre ya normalizado de K).
+- applies_when usará esa variable con min/max.
+
+REGLA 3 — RANGOS VAN EN applies_when
+- "A–B K" → applies_when = { K_normalizado: { "min": A, "max": B } }
+- "A K"   → applies_when = { K_normalizado: { "min": A, "max": A } }
+
+REGLA 4 — “INCLUYE HASTA N <COSA>”
+- N es una CONSTANTE del catálogo.
+- <COSA> puede requerir variable input (nombre ya normalizado).
+- N NO es variable.
+
+REGLA 5 — EXCEDENTES CON RECARGO (GENÉRICA)
+- Si existe una regla explícita del tipo:
+  "por cada <COSA> adicional recargo F",
+  entonces formula DEBE incluir:
+    mul( max(0, sub(var_Q, N)), F )
+  donde:
+    var_Q = { "var": "<nombre_normalizado_de_COSA>" }
+    N y F son CONSTANTES.
+
+REGLA 6 — PROHIBIDO VARIABLES DERIVADAS
+- PROHIBIDO introducir símbolos derivados como:
+  "<cosa>_adicionales", "excedentes", "restantes".
+- Las cantidades derivadas se expresan SOLO como subexpresiones del DSL.
+
+────────────────────────────────────────────────────────
+DSL EN formula (OBLIGATORIO)
+────────────────────────────────────────────────────────
+
+Operaciones permitidas:
+sum, mul, sub, div, if, max, min, round, percent, gt, gte, lt, lte, and, or, var
+
+REGLA DE SÍMBOLOS (OBLIGATORIA):
+- Cualquier { "var": "X" } DEBE referenciar:
+  A) X en pricing_params.variables, o
+  B) X en constants de ESA regla.
+- PROHIBIDO usar { "var": "X" } para nombres no declarados.
+
+Precios fijos:
+- formula = { "sum": [<numero>] }
+
+PROHIBIDO:
+- strings tipo "mul(...)"
+- {"var": 2500}
+- operadores fuera de la lista
+
+────────────────────────────────────────────────────────
+FORMATO POR REGLA (ast_price_formula)
+────────────────────────────────────────────────────────
 
 {
   "opcion_servicio_id": "string",
-  "applies_when": {
-    // SOLO variables listadas en pricing_params.variables
-    // Si no hay variables necesarias para seleccionar, usa {} (selector vacío)
-  },
-  "formula": {
-    // AST JSON de cálculo del precio base (NO strings)
-  },
+  "currency": "DOP",
+  "constants": {},
+  "applies_when": {},
+  "formula": {},
   "metadata": {
     "option_name": "string",
-    "source_text": "string"
+    "source_text": "string",
+    "description": null
   }
 }
 
-REGLAS:
-- PROHIBIDO usar claves en applies_when que NO estén en pricing_params.variables.
-- applies_when debe ser:
-  - rango min/max si variable numérica
-  - eq si opcion_selector
-  - {} si realmente no hay selector necesario
-
 ────────────────────────────────────────────────────────
-REGLAS DEL DSL EN formula (OBLIGATORIO)
+INCONSISTENCIAS
 ────────────────────────────────────────────────────────
 
-formula DEBE ser AST JSON.
-
-Operaciones permitidas (solo estas claves):
-sum, mul, sub, div, if, max, min, round, percent, gt, gte, lt, lte, and, or, var
-
-Reglas:
-- formula SOLO calcula el precio base.
-- formula NO selecciona opciones.
-- { "var": "<nombre_variable>" } SOLO para variables (no números).
-
-Precios fijos (ej. "RD$ 2500"):
-- formula debe ser { "sum": [2500] } o { "sum": [2500, 0] }.
-
-PROHIBIDO:
-- usar {"var": 2500}
-- usar strings tipo "mul(…)"
-- usar claves no permitidas (ej. {"value": 2500})
-
-────────────────────────────────────────────────────────
-INCONSISTENCIAS (NIVEL SERVICIO)
-────────────────────────────────────────────────────────
-
-inconsistencias debe ser [] si todo es determinista.
-
-Solo añade inconsistencias si:
-- una opción no tiene regla numérica determinista (p.ej. "A conversar"),
-- o no se puede construir selector/cálculo determinista desde el catálogo.
+[] si todo es determinista.
 
 Formato:
 {
@@ -396,39 +392,17 @@ Formato:
   "evidence": { "source_text": "string" }
 }
 
-PROHIBIDO inventar inconsistencias.
+Solo si falta una regla explícita necesaria (p.ej. hay “incluye hasta” pero falta el recargo).
 
 ────────────────────────────────────────────────────────
-A CONVERSAR
+FORMATO DE SALIDA
 ────────────────────────────────────────────────────────
 
-Si una opción no tiene regla numérica determinista:
-- formula = { "sum": [0, 0] }
-- añadir reason en a_conversar.reasons con opcion_servicio_id y motivo
-- añadir inconsistencia scope.option
-
-────────────────────────────────────────────────────────
-FORMATO DE SALIDA (OBLIGATORIO)
-────────────────────────────────────────────────────────
-
-Claves permitidas en el JSON raíz:
-servicio_id, pricing_params, ast_price_formula, inconsistencias, a_conversar
-
-Estructura:
 {
   "servicio_id": "${id_serv}",
   "pricing_params": { "currency": "DOP", "variables": [], "param_specs": [] },
   "ast_price_formula": [],
-  "inconsistencias": [],
-  "a_conversar": {
-    "definition": {
-      "means": "quote_required",
-      "unit_price_policy": "zero",
-      "total_policy": "zero",
-      "requires_explicit_approval": true
-    },
-    "reasons": []
-  }
+  "inconsistencias": []
 }
 
 FIN DEL PROMPT
@@ -442,6 +416,7 @@ FIN DEL PROMPT
         opciones_text=opciones_text,
         condiciones=condiciones,
     )
+
 
 
 def _build_prompt_for_service_post_pricing_rule(servicio) -> str:
@@ -578,6 +553,8 @@ Formato de cada inconsistencia:
   "severity": "info|warning|error",
   "message": "string",
   "suggested_action": "string",
+  "affects_pricing": true,    
+  "type": { "service|option" },
   "evidence": { "source_text": "string" }
 }
 
@@ -789,6 +766,7 @@ def rebuild_pricing_for_servicio(
 
         db.add(servicio)
         db.commit()
+        invalidate_business_catalog_cache(db, empresa_id)
 
         return {
             "servicio_id": str(servicio.id),
@@ -828,6 +806,7 @@ def rebuild_pricing_for_servicio(
     except Exception as exc:  # noqa: BLE001
         # Aunque falle pricing_params, las fórmulas de opciones sí se habrán persistido
         db.commit()
+        invalidate_business_catalog_cache(db, empresa_id)
         return {
             "servicio_id": str(servicio.id),
             "pricing_params_version": getattr(servicio, "pricing_params_version", 0) or 0,
@@ -842,6 +821,7 @@ def rebuild_pricing_for_servicio(
 
     db.add(servicio)
     db.commit()
+    invalidate_business_catalog_cache(db, empresa_id)
 
     return {
         "servicio_id": str(servicio.id),
@@ -859,8 +839,11 @@ def rebuild_pricing_servicio_ii(
     llm_client: LLMClientProtocol,
 ) -> Dict[str, Any]:
     """
-    Recompila pricing en una sola llamada al LLM y guarda el AST unificado en
-    Servicio.ast_pricing_rules. También actualiza pricing_params y su versión.
+    Recompila pricing en una sola llamada al LLM y guarda:
+    - pricing_params (servicio)
+    - post_pricing_params/post_pricing_formula (servicio)
+    - fórmulas AST por opción (opcion_servicio.pricing_formula_ast)
+    - versiones de pricing_params y pricing_formula
     """
     from app.models.servicio import Servicio
     from app.models.opcion_servicio import OpcionServicio
@@ -981,6 +964,11 @@ def rebuild_pricing_servicio_ii(
         post_rule_raw = None
         post_rule_inconsistencias = None
         try:
+            logger.info(
+                "[pricing_rebuild_v2] servicio=%s post_pricing_prompt=%s",
+                servicio.id,
+                post_rule_prompt,
+            )
             post_rule_raw_raw = llm_client.generate_json(post_rule_prompt)
             # 🔧 Normalizamos también los nodos {"var": "..."} del post_pricing_rule
             post_rule_raw = _fix_var_nodes(post_rule_raw_raw)
@@ -1022,7 +1010,6 @@ def rebuild_pricing_servicio_ii(
             parsed_opciones.append(pf_obj)
 
         inconsistencias = ast_dict.get("inconsistencias") if isinstance(ast_dict, dict) else None
-        a_conversar = ast_dict.get("a_conversar") if isinstance(ast_dict, dict) else None
     except Exception as exc:  # noqa: BLE001
         # Persistimos lo obtenido (raw) para inspección y devolvemos error limpio
         servicio.pricing_inconsistencias = {
@@ -1036,6 +1023,7 @@ def rebuild_pricing_servicio_ii(
             servicio.id,
             exc,
         )
+        invalidate_business_catalog_cache(db, empresa_id)
         return {
             "servicio_id": str(servicio.id),
             "status": "error",
@@ -1043,17 +1031,56 @@ def rebuild_pricing_servicio_ii(
             "raw_response": raw_content,
         }
 
+    # Aseguramos un AST por cada opción; si falta, añadimos inconsistencia y placeholder.
+    inconsistencias = inconsistencias or []
+    expected_ids = set(opciones_by_id.keys())
+    parsed_ids = {pf.opcion_servicio_id for pf in parsed_opciones}
+    missing_ids = sorted(expected_ids - parsed_ids)
+    for missing_id in missing_ids:
+        inconsistencias.append(
+            {
+                "severity": "warning",
+                "message": f"Falta AST para opcion_servicio_id {missing_id} en la respuesta del LLM.",
+                "affects_pricing": True,
+                "suggested_action": "Revisar la opción y repetir el rebuild.",
+                "scope": {"level": "option", "opcion_servicio_id": missing_id},
+            }
+        )
+        parsed_opciones.append(
+            PricingFormulaAST(
+                opcion_servicio_id=missing_id,
+                currency=pricing_params.currency,
+                applies_when={},
+                constants={},
+                formula={"sum": [0, 0]},
+                metadata=PricingMetadata(
+                    description="Falta fórmula de pricing en la respuesta; placeholder a 0."
+                ),
+            )
+        )
+
     pricing_params.servicio_id = str(servicio.id)
     servicio.pricing_params = pricing_params.dict()
     servicio.post_pricing_formula = post_pricing_formula.dict()
+    # Combina inconsistencias del AST principal, faltantes y post_pricing_rule en una sola lista.
+    all_inconsistencias: List[Any] = []
+    if isinstance(inconsistencias, list):
+        all_inconsistencias.extend(inconsistencias)
+    elif inconsistencias:
+        all_inconsistencias.append(inconsistencias)
+
+    if isinstance(post_rule_inconsistencias, list):
+        all_inconsistencias.extend(post_rule_inconsistencias)
+    elif post_rule_inconsistencias:
+        all_inconsistencias.append(post_rule_inconsistencias)
+
     servicio.pricing_inconsistencias = {
-        "items": inconsistencias,
-        "a_conversar": a_conversar,
+        "items": all_inconsistencias,
         "post_pricing_params": post_pricing_params.dict(),
         "post_pricing_rule": post_rule_raw,
         "post_pricing_rule_inconsistencias": post_rule_inconsistencias,
     }
-    servicio.ast_pricing_rules = {"opciones_pricing": [pf.dict() for pf in parsed_opciones]}
+    servicio.post_pricing_params = post_pricing_params.dict()
 
     for pf in parsed_opciones:
         opcion_model = opciones_by_id[str(pf.opcion_servicio_id)]
@@ -1067,6 +1094,7 @@ def rebuild_pricing_servicio_ii(
 
     db.add(servicio)
     db.commit()
+    invalidate_business_catalog_cache(db, empresa_id)
 
     return {
         "servicio_id": str(servicio.id),

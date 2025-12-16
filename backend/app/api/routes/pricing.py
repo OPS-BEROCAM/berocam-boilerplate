@@ -37,10 +37,11 @@ def rebuild_pricing_endpoint(
     llm_client: PricingLLMClient = Depends(get_pricing_llm_client),
 ):
     """
-    Recompila las reglas de pricing de un servicio usando el AST unificado:
+    Recompila las reglas de pricing de un servicio:
 
-    - Genera/actualiza Servicio.ast_pricing_rules (fórmulas por opción).
-    - Genera/actualiza Servicio.pricing_params (+version).
+    - Genera/actualiza pricing_params (+versión).
+    - Genera/actualiza post_pricing_params/post_pricing_formula.
+    - Persiste las fórmulas AST por opción.
 
     Devuelve un resumen con:
     - moneda de la fórmula,
@@ -64,8 +65,10 @@ def rebuild_pricing_endpoint_v2(
     llm_client: PricingLLMClient = Depends(get_pricing_llm_client),
 ):
     """
-    Recompila pricing en un único AST a nivel de servicio, guardándolo en
-    Servicio.ast_pricing_rules y actualizando pricing_params.
+    Recompila pricing a nivel de servicio, actualizando:
+    - pricing_params (+versión)
+    - post_pricing_params/post_pricing_formula
+    - fórmulas por opción
     """
     return rebuild_pricing_servicio_ii(
         db=db,

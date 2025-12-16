@@ -45,8 +45,8 @@ class Servicio(Base):
     pricing_params_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )
-    # 🧮 AST de pricing unificado por servicio (opcional)
-    ast_pricing_rules: Mapped[dict | None] = mapped_column(
+    # 🧮 Parámetros adicionales para ajustes post-pricing
+    post_pricing_params: Mapped[dict | None] = mapped_column(
         JSON, nullable=True
     )
     # 🧮 Fórmula de ajustes post-pricing (opcional)

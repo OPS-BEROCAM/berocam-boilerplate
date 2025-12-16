@@ -33,8 +33,8 @@ from app.utils.logger import logger
 from app.graph.utils.prompt_vars   import  build_prompt_vars
 from app.services.servicio_catalog_readable import (
     build_llm_catalog_readable,
-    
     build_llm_catalog_pricing_params2,
+    catalogo_pricing_cache_key,
 ) 
 from app.services.cache_service import CacheCentral  
 from pprint import pprint
@@ -461,10 +461,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         cache = CacheCentral
 
         # Catálogo de servicios cacheado para la empresa (solo pricing_params)
+        empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
+        cache_key = catalogo_pricing_cache_key(empresa_cache_id)
         prompt_servicios = cache.get_or_set(
             db=db,
-            key=f"CatalogoPricingParams2{empresa_id if empresa_id else SettingsFromDB.get_nestor_empresa_id(db)}",
-            compute_fn=lambda uid=empresa_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
+            key=cache_key,
+            compute_fn=lambda uid=empresa_cache_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
             ttl=3600,  # Tiempo de vida en caché, opcional
             model=None  # Si no estás usando un modelo Pydantic, deja None
         )

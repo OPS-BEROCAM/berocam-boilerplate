@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Dict, Union, List
+from datetime import date, datetime
 
 Number = Union[int, float]
 
@@ -42,6 +43,19 @@ def _as_bool(value: Any, context: str = "") -> bool:
     raise PricingEvalError(f"Se esperaba boolean en {context}, recibido: {type(value)} ({value!r})")
 
 
+def _as_date(value: Any, context: str = "") -> date:
+    if isinstance(value, date):
+        return value
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value).date()
+        except Exception:
+            pass
+    raise PricingEvalError(f"Se esperaba fecha ISO en {context}, recibido: {type(value)} ({value!r})")
+
+
 def eval_node(node: Any, ctx: EvalContext) -> Any:
     """Evalúa un nodo del AST de forma recursiva."""
 
@@ -52,6 +66,10 @@ def eval_node(node: Any, ctx: EvalContext) -> Any:
     # Referencias
     if isinstance(node, str):
         return _resolve_name(node, ctx)
+
+    # Nodo explícito de variable {"var": "nombre"}
+    if isinstance(node, dict) and "var" in node and len(node) == 1:
+        return _resolve_name(node["var"], ctx)
 
     if not isinstance(node, dict) or len(node) != 1:
         raise PricingEvalError(f"Nodo de AST no soportado: {node!r}")
@@ -125,5 +143,50 @@ def eval_node(node: Any, ctx: EvalContext) -> Any:
         base = _as_number(eval_node(value[0], ctx), "percent:base")
         pct = _as_number(eval_node(value[1], ctx), "percent:pct")
         return base * pct
+
+    if op in ("gt", "gte", "lt", "lte", "eq"):
+        if not isinstance(value, list) or len(value) != 2:
+            raise PricingEvalError(f"'{op}' espera [a, b].")
+        a = eval_node(value[0], ctx)
+        b = eval_node(value[1], ctx)
+        if op == "gt":
+            return a > b
+        if op == "gte":
+            return a >= b
+        if op == "lt":
+            return a < b
+        if op == "lte":
+            return a <= b
+        return a == b
+
+    if op == "and":
+        if not isinstance(value, list):
+            raise PricingEvalError("'and' espera lista de nodos.")
+        return all(_as_bool(eval_node(v, ctx), "and") for v in value)
+
+    if op == "or":
+        if not isinstance(value, list):
+            raise PricingEvalError("'or' espera lista de nodos.")
+        return any(_as_bool(eval_node(v, ctx), "or") for v in value)
+
+    if op == "not":
+        return not _as_bool(eval_node(value, ctx), "not")
+
+    if op == "year":
+        return _as_date(eval_node(value, ctx), "year").year
+
+    if op == "month":
+        return _as_date(eval_node(value, ctx), "month").month
+
+    if op == "day":
+        return _as_date(eval_node(value, ctx), "day").day
+
+    if op == "date_between":
+        if not isinstance(value, list) or len(value) != 3:
+            raise PricingEvalError("'date_between' espera [fecha, inicio, fin].")
+        target = _as_date(eval_node(value[0], ctx), "date_between:target")
+        start = _as_date(eval_node(value[1], ctx), "date_between:start")
+        end = _as_date(eval_node(value[2], ctx), "date_between:end")
+        return start <= target <= end
 
     raise PricingEvalError(f"Operador de AST no soportado: {op!r}")

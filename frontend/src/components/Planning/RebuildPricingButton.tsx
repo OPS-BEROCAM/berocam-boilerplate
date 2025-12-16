@@ -17,6 +17,7 @@ import {
   ServiciosService,
   type ServicioOut,
 } from "@/client"
+import { Body_chat_send_question as BodyChatSendQuestionNs } from "@/client/models/Body_chat_send_question"
 import type { ApiError } from "@/client/core/ApiError"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
@@ -354,7 +355,10 @@ export function RebuildPricingButton({
                 usando el modo test.
               </Text>
               <Box h="420px">
-                <Chatbot inputHeightPx={120} />
+                <Chatbot
+                  inputHeightPx={120}
+                  mode={BodyChatSendQuestionNs.mode.TEST}
+                />
               </Box>
             </VStack>
           </DialogBody>

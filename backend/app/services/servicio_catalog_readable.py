@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.servicio import Servicio
 from app.models.opcion_servicio import OpcionServicio
 from app.models.zona_geografica import ZonaGeografica
+from app.services.cache_service import CacheCentral
 from app.utils.logger import logger
 
 # ---------------------------
@@ -79,6 +80,25 @@ def _render_zonas(db: Session, empresa_id: UUID) -> List[str]:
     lines.append("Si no estás seguro puedes pedir al usuario que confirme la zona asociada a su dirección.")   
     lines.append("")  # línea en blanco final del bloque
     return lines
+
+
+# ---------------------------
+# Caché del catálogo de negocio
+# ---------------------------
+def catalogo_pricing_cache_key(empresa_id: UUID | str) -> str:
+    """Clave única para cachear el catálogo de negocio/pricing por empresa."""
+    return f"CatalogoPricingParams2{empresa_id}"
+
+
+def invalidate_business_catalog_cache(db: Session, empresa_id: UUID | str) -> None:
+    """
+    Invalida el catálogo de negocio (pricing params) en memoria y base de datos.
+    Úsalo tras crear/actualizar/borrar servicios, opciones o recursos relacionados.
+    """
+    key = catalogo_pricing_cache_key(empresa_id)
+    CacheCentral.invalidate(db, key)
+    # Limpieza defensiva por prefijo en caso de claves ampliadas
+    CacheCentral.clear_like(db, f"{key}%")
 
 
 # ---------------------------
@@ -267,11 +287,10 @@ def build_llm_catalog_pricing_params2(
             elif ff:
                 vigencia = f"hasta {ff}"
 
-        restricciones = _nz(getattr(s, "restricciones_cobertura", None)) or "—"
-        condiciones   = _nz(getattr(s, "condiciones_especiales", None)) or "—"
         pricing_params = getattr(s, "pricing_params", None)
-        pricing_version = getattr(s, "pricing_params_version", None)
         pricing_str = json.dumps(pricing_params, ensure_ascii=True) if pricing_params else "—"
+        post_params = getattr(s, "post_pricing_params", None)
+        post_params_str = json.dumps(post_params, ensure_ascii=True) if post_params else "—"
 
         bloque: List[str] = []
         bloque.append("+-+")
@@ -279,11 +298,10 @@ def build_llm_catalog_pricing_params2(
         bloque.append(f"Descripción: {_nz(getattr(s, 'descripcion', None)) or '—'}")
         if vigencia:
             bloque.append(f"Vigencia: {vigencia}")
-        bloque.append(f"Restricciones cobertura: {restricciones}")
-        bloque.append(f"Condiciones especiales: {condiciones}")
-        bloque.append("pricing_params (JSON declarativo de variables para pricing):")
-        bloque.append(f"  version: {pricing_version}")
+        bloque.append("pricing_params (parámetros para pricing en JSON declarativo):")
         bloque.append(f"  payload: {pricing_str}")
+        bloque.append("post_pricing_params (parámetros para condiciones especiales en JSON declarativo:")
+        bloque.append(f"  payload: {post_params_str}")
         bloque.append("")
 
         if max_chars > 0 and len("\n".join(out_lines + bloque)) > max_chars:
@@ -292,5 +310,5 @@ def build_llm_catalog_pricing_params2(
         out_lines.extend(bloque)
 
     result = "\n".join(out_lines).rstrip() if out_lines else "No hay servicios activos."
-    logger.info("[CATALOGO_PRICING_PARAMS2]\n%s", result, extra={"topic": "service_cat_pricing"})
+    logger.info("[CATALOGO_PRICING_PARAMS2]\n%s", result)#, extra={"topic": "service_cat_pricing"})
     return result
