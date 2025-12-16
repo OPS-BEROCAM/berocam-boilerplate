@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/pagination"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DominioLayoutRoute } from "./_layout"
-import { FiChevronDown, FiSearch } from "react-icons/fi"
+import { FiChevronDown, FiSearch, FiEye, FiEyeOff } from "react-icons/fi"
 import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
 import type { UserPublic } from "@/client"
 
@@ -81,18 +81,18 @@ export const DominioHelpRequestsRoute = createRoute({
   component: HelpRequest,
   getParentRoute: () => DominioLayoutRoute,
   beforeLoad: ({ context, params }) => {
-        const qc = context.queryClient
-        const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-        const role = mapRawRole(currentUser?.role_name)
-        if (!isRouteAllowedForRole(role, RouteTemplate.HELP_REQUESTS)) {
-          const to = getHomeRouteForRole(role)
-          throw redirect({
-            to,
-            params: { dominio: params.dominio },
-            replace: true,
-          })
-        }
-      },
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.HELP_REQUESTS)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   validateSearch: (search) => itemsSearchSchema.parse(search),
 })
 
@@ -557,9 +557,9 @@ function ItemsTable() {
   const { page } = DominioHelpRequestsRoute.useSearch() as ItemsSearch
   type ItemsSearch = z.infer<typeof itemsSearchSchema>
   const setPage = (nextPage: number) =>
-    navigate({ 
-      search: {page: nextPage } as ItemsSearch
-     })
+    navigate({
+      search: { page: nextPage } as ItemsSearch
+    })
 
   const { data, isLoading, isPlaceholderData } = useQuery(
     getHRQueryOptions({ page, filters: fApplied })
@@ -579,18 +579,17 @@ function ItemsTable() {
     <Flex direction="column" gap={2} h="full">
       <HStack justify="space-between" align="center">
         <Button
+          ml="auto"
           size="sm"
           variant="ghost"
-          p={0}
-          h="auto"
-          minW="unset"
-          fontWeight="normal"
-          textDecoration="underline"
           onClick={() => setFiltersOpen((s) => !s)}
         >
-          {filtersOpen
-            ? `▼ ${t("helpRequests.filters.toggle.hide")}`
-            : `► ${t("helpRequests.filters.toggle.show")}`}
+          <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+          <span>
+            {filtersOpen
+              ? `${t("helpRequests.filters.toggle.hide")}`
+              : `${t("helpRequests.filters.toggle.show")}`}
+          </span>
         </Button>
       </HStack>
 
