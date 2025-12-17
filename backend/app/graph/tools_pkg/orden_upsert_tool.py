@@ -3,10 +3,10 @@ from typing import Any, Dict, List, Optional, Union
 from langchain_core.tools import StructuredTool
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
-from uuid import UUID
+from uuid import UUID, uuid4
 from traceback import format_exc
 from uuid import UUID
-from datetime import datetime, date as _ddate, time as _dtime
+from datetime import datetime, date as _ddate, time as _dtime, timedelta
 from pydantic import BaseModel, ValidationError, model_validator, ConfigDict, Field      
 
 from app.graph.tools_schemas.drafts import OrdenDraft
@@ -929,6 +929,64 @@ def _resolve_zona_id(
         "options": suggestions,
     }
 
+def _round_up_to_step(t: dtime, step_min: int) -> dtime:
+    m = (t.hour * 60 + t.minute)
+    rounded = ((m + step_min - 1) // step_min) * step_min
+    hh, mm = divmod(rounded % (24 * 60), 60)
+    return dtime(hh, mm)
+
+def _first_available_slot(
+    db: Session,
+    empresa_id: UUID,
+    zona_id: UUID,
+    tipo_servicio_id: UUID,
+    duracion_total: int,
+    start_date: ddate,
+    start_time: dtime,
+    tz: ZoneInfo,
+    step_min: int = 15,
+    horizon_days: int = 14,
+    work_start: dtime = dtime(8, 0),
+    work_end: dtime = dtime(20, 0),
+) -> Optional[tuple[ddate, dtime]]:
+    # arranque: desde la hora solicitada redondeada
+    cur_date = start_date
+    cur_time = _round_up_to_step(start_time, step_min)
+
+    for day in range(horizon_days):
+        day_date = cur_date + timedelta(days=day)
+
+        # el primer día, empezamos en cur_time; el resto desde work_start
+        t0 = cur_time if day == 0 else work_start
+        t0 = max(t0, work_start)
+
+        # iterar minutos dentro del horario
+        minutes = (work_end.hour * 60 + work_end.minute) - (t0.hour * 60 + t0.minute)
+        steps = max(0, minutes // step_min)
+
+        for i in range(steps + 1):
+            cand_minutes = (t0.hour * 60 + t0.minute) + i * step_min
+            hh, mm = divmod(cand_minutes, 60)
+            cand_time = dtime(hh, mm)
+
+            cand = ServicioAsignadoCreate(
+                zona_id=zona_id,
+                tipo_servicio_id=tipo_servicio_id,
+                fecha=day_date,
+                hora_inicio=cand_time,
+                duracion_total=int(duracion_total),
+                estado_validacion=EstadoValidacion.valido,
+                estado_confirmacion="pendiente",
+                # orden_id “dummy” solo para validar (si el schema lo exige)
+                orden_id=uuid4(),
+            )
+            st = crud_servicio_asignado.validar_asignacion(db=db, empresa_id=empresa_id, asignacion=cand)
+            if st != EstadoValidacion.conflicto:
+                return (day_date, cand_time)
+
+    return None
+
+
 
 # ===========================================================
 # ============ CLASES ORIGINALES (intactas) ===============
@@ -1355,6 +1413,64 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             tz = ZoneInfo(tzname)
         except Exception:
             tz = ZoneInfo("UTC")
+            
+        tipo_servicio_id = detalles[0].servicio_id
+        duracion_total = int(self.ctx.get("duracion_total_default", 120))
+
+        # 1) Validar el slot pedido
+        asig_try = ServicioAsignadoCreate(
+            zona_id=zona_id_orden,
+            tipo_servicio_id=tipo_servicio_id,
+            fecha=fecha_prog,
+            hora_inicio=hora_prog,
+            duracion_total=duracion_total,
+            estado_validacion=EstadoValidacion.valido,
+            estado_confirmacion="pendiente",
+            orden_id=uuid4(),  # dummy para validar
+        )
+
+        estado_val = crud_servicio_asignado.validar_asignacion(db=db, empresa_id=empresa_id, asignacion=asig_try)
+
+        if estado_val == EstadoValidacion.conflicto:
+            # 2) Buscar primera propuesta
+            step_min = int(self.ctx.get("slot_step_minutes", 15))
+            horizon_days = int(self.ctx.get("slot_search_days", 14))
+            proposal = _first_available_slot(
+                db=db,
+                empresa_id=empresa_id,
+                zona_id=zona_id_orden,
+                tipo_servicio_id=tipo_servicio_id,
+                duracion_total=duracion_total,
+                start_date=fecha_prog,
+                start_time=hora_prog,
+                tz=tz,
+                step_min=step_min,
+                horizon_days=horizon_days,
+            )
+
+            if proposal:
+                p_date, p_time = proposal
+                msg = (
+                    f"La fecha/hora solicitadas ({fecha_prog} {hora_prog}) no están disponibles. "
+                    f"Primera propuesta: {p_date} {p_time.strftime('%H:%M')}."
+                )
+                propuesta_payload = {"fecha": str(p_date), "hora_inicio": p_time.strftime("%H:%M")}
+            else:
+                msg = (
+                    f"La fecha/hora solicitadas ({fecha_prog} {hora_prog}) no están disponibles. "
+                    "No encontré hueco en el rango de búsqueda."
+                )
+                propuesta_payload = None
+
+            return _jsonable({
+                "status": "need_more_data",
+                # aunque venían informadas, las ponemos en missing para forzar re-elección
+                "missing": ["orden.fecha", "orden.hora_inicio"],
+                "message": msg,
+                "propuesta": propuesta_payload,
+            })
+
+
         now = datetime.now(tz)
         fecha_orden = now.date()
         hora_inicio_orden = now.time().replace(second=0, microsecond=0)
