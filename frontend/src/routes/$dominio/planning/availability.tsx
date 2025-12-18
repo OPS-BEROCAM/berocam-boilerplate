@@ -9,12 +9,15 @@ import {
   GridItem,
   Heading,
   HStack,
-  NativeSelect,
   Spinner,
   Stat,
   Text,
   useBreakpointValue,
   Tag,
+  Collapsible,
+  Popover,
+  Input,
+  Icon,
 } from "@chakra-ui/react"
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
@@ -27,14 +30,23 @@ import {
   OpcionesServicioService,
   type UserPublic,
 } from "@/client"
-import { Field } from "@/components/ui/field"
 import { useForm, FormProvider } from "react-hook-form"
 import { useDominio } from "@/hooks/useDominio"
 import moment from "moment"
 import "moment/locale/es"
 import { useTranslation } from "react-i18next"
-import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
-
+import {
+  RouteTemplate,
+  isRouteAllowedForRole,
+  mapRawRole,
+  getHomeRouteForRole,
+} from "@/security/rolePermissions"
+import {
+  FiChevronDown,
+  FiSearch,
+  FiEye,
+  FiEyeOff,
+} from "react-icons/fi"
 
 type FiltroValues = {
   zona_id: string
@@ -59,19 +71,19 @@ export const DominioPlanningAvailabilityRoute = createRoute({
   path: "/planning/availability",
   getParentRoute: () => DominioLayoutRoute,
   beforeLoad: ({ context, params }) => {
-      const qc = context.queryClient
-      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-      const role = mapRawRole(currentUser?.role_name)
-  
-      if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_AVAILABILITY)) {
-        const to = getHomeRouteForRole(role)
-        throw redirect({
-          to,
-          params: { dominio: params.dominio },
-          replace: true,
-        })
-      }
-    },
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+
+    if (!isRouteAllowedForRole(role, RouteTemplate.PLANNING_AVAILABILITY)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: PantallaDisponibilidad,
   validateSearch: (search: Record<string, unknown>) => ({
     zonaId: (search.zonaId as string) ?? "",
@@ -83,6 +95,136 @@ export const DominioPlanningAvailabilityRoute = createRoute({
     ignoreAsignacionId: (search.ignoreAsignacionId as string) ?? "",
   }),
 })
+
+function SingleSelectFilter({
+  label,
+  placeholder = "Selecciona...",
+  searchPlaceholder = "Buscar...",
+  noResultsLabel = "Sin resultados",
+  clearLabel = "Limpiar",
+  doneLabel = "Hecho",
+  options,
+  value,
+  onChange,
+  minW = "260px",
+}: {
+  label: string
+  placeholder?: string
+  searchPlaceholder?: string
+  noResultsLabel?: string
+  clearLabel?: string
+  doneLabel?: string
+  options: { id: string; descripcion: string }[]
+  value: string
+  onChange: (val: string) => void
+  minW?: string | number
+}) {
+  const [query, setQuery] = useState("")
+
+  const filtered = useMemo(
+    () =>
+      options.filter((o) =>
+        o.descripcion.toLowerCase().includes(query.toLowerCase()),
+      ),
+    [options, query],
+  )
+
+  const selectedLabel = useMemo(() => {
+    const found = options.find((o) => o.id === value)
+    return found?.descripcion ?? ""
+  }, [options, value])
+
+  return (
+    <Box minW={minW} whiteSpace="normal">
+      <Text mb={1} color="gray.600" fontSize="sm">
+        {label}
+      </Text>
+
+      <Popover.Root>
+        <Popover.Trigger>
+          <Button variant="outline" size="md" w="full">
+            <HStack w="full" justify="space-between">
+              <Text
+                color={value ? "inherit" : "gray.500"}
+                css={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  display: "block",
+                  maxWidth: "calc(100% - 18px)",
+                }}
+              >
+                {value ? selectedLabel : placeholder}
+              </Text>
+              <Icon as={FiChevronDown} />
+            </HStack>
+          </Button>
+        </Popover.Trigger>
+
+        <Popover.Positioner>
+          <Popover.Content w={{ base: "xs", sm: "sm", md: "md" }}>
+            <Popover.Body>
+              <HStack mb={2}>
+                <Icon as={FiSearch} />
+                <Input
+                  size="sm"
+                  placeholder={searchPlaceholder}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  borderColor="gray.300"
+                />
+              </HStack>
+
+              <Box maxH="240px" overflowY="auto" pr={1}>
+                {filtered.length === 0 ? (
+                  <Text color="gray.500" fontSize="sm">
+                    {noResultsLabel}
+                  </Text>
+                ) : (
+                  filtered.map((opt) => {
+                    const checked = value === opt.id
+                    return (
+                      <Box
+                        key={opt.id}
+                        py={1}
+                        px={2}
+                        borderRadius="md"
+                        _hover={{ bg: "gray.50" }}
+                        cursor="pointer"
+                        onClick={() => onChange(opt.id)}
+                      >
+                        <HStack gap={2}>
+                          <input
+                            type="radio"
+                            name={`single-select-${label}`}
+                            checked={checked}
+                            onChange={() => onChange(opt.id)}
+                          />
+                          <Text fontSize="sm">{opt.descripcion}</Text>
+                        </HStack>
+                      </Box>
+                    )
+                  })
+                )}
+              </Box>
+
+              <HStack mt={3} justify="space-between">
+                <Button size="xs" variant="ghost" onClick={() => onChange("")}>
+                  {clearLabel}
+                </Button>
+                <Popover.CloseTrigger asChild>
+                  <Button size="xs" variant="subtle">
+                    {doneLabel}
+                  </Button>
+                </Popover.CloseTrigger>
+              </HStack>
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Popover.Root>
+    </Box>
+  )
+}
 
 function PantallaDisponibilidad() {
   const { t } = useTranslation("$dominio")
@@ -112,6 +254,8 @@ function PantallaDisponibilidad() {
   const tipoServicioId = watch("tipo_servicio_id")
   const fecha = watch("fecha")
 
+  const [filtersOpen, setFiltersOpen] = useState(true)
+
   useEffect(() => {
     if (search.zonaId) setValue("zona_id", search.zonaId)
     if (search.servicioId) setValue("tipo_servicio_id", search.servicioId)
@@ -131,26 +275,27 @@ function PantallaDisponibilidad() {
 
     if (!tipoServicioId) return
 
-    ;(async () => {
-      setLoadingOpciones(true)
-      try {
-        const data = await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(
-          tipoServicioId,
-        )
-        if (!cancel) {
-          const arr = Array.isArray(data) ? data : []
-          setOpcionesServicio(arr)
-          // si venía precargada y existe en el catálogo, respétala
-          if (search.opcionId && arr.some((o) => String(o.id) === String(search.opcionId))) {
-            setValue("opcion_servicio_id", String(search.opcionId))
+      ; (async () => {
+        setLoadingOpciones(true)
+        try {
+          const data =
+            await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(
+              tipoServicioId,
+            )
+          if (!cancel) {
+            const arr = Array.isArray(data) ? data : []
+            setOpcionesServicio(arr)
+            // si venía precargada y existe en el catálogo, respétala
+            if (search.opcionId && arr.some((o) => String(o.id) === String(search.opcionId))) {
+              setValue("opcion_servicio_id", String(search.opcionId))
+            }
           }
+        } catch {
+          if (!cancel) setOpcionesServicio([])
+        } finally {
+          if (!cancel) setLoadingOpciones(false)
         }
-      } catch {
-        if (!cancel) setOpcionesServicio([])
-      } finally {
-        if (!cancel) setLoadingOpciones(false)
-      }
-    })()
+      })()
 
     return () => {
       cancel = true
@@ -214,20 +359,25 @@ function PantallaDisponibilidad() {
   }, [zonaActual, fecha, esDiaFestivoSeleccionado])
 
   const zonaOptions = useMemo(
-    () => [
-      { id: "", descripcion: t("planningAvailability.selects.zone") },
-      ...(zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre })),
-    ],
-    [zonas, t],
+    () => (zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre })),
+    [zonas],
   )
+
   const servicioOptions = useMemo(
-    () => [
-      { id: "", descripcion: t("planningAvailability.selects.service") },
-      ...(servicios ?? [])
+    () =>
+      (servicios ?? [])
         .filter((s: any) => (s as any)?.activo !== false) // solo activos
         .map((s: any) => ({ id: String(s.id), descripcion: s.nombre })),
-    ],
-    [servicios, t],
+    [servicios],
+  )
+
+  const opcionOptions = useMemo(
+    () =>
+      (opcionesServicio ?? []).map((o: any) => ({
+        id: String(o.id),
+        descripcion: `${o.descripcion ?? o.nombre ?? o.id}${o?.activo === false ? " · (inactiva)" : ""}`,
+      })),
+    [opcionesServicio],
   )
 
   const { data: orden, isLoading: loadingOrden } = useQuery({
@@ -286,9 +436,9 @@ function PantallaDisponibilidad() {
 
   const hasMinFilters = Boolean(
     zonaId &&
-      fecha &&
-      (search.orderId ||
-        (tipoServicioId && (!requiresOption || opcionServicioId))),
+    fecha &&
+    (search.orderId ||
+      (tipoServicioId && (!requiresOption || opcionServicioId))),
   )
 
   // ⛔ Evitar la búsqueda de slots cuando la zona está cerrada
@@ -477,126 +627,117 @@ function PantallaDisponibilidad() {
         </Box>
       )}
 
+      {/* Filtros estilo dashboard (dropdown con search + radio) */}
       <FormProvider {...methods}>
-        <Box overflowX="auto" mb={4}>
-          <HStack gap={3} align="end" wrap="nowrap" minW="max-content" pr={2}>
-            <Field required label={t("planningAvailability.filters.zone")}>
-              {loadingZonas ? (
-                <Flex justify="center" minW="260px">
-                  <Spinner />
-                </Flex>
-              ) : (
-                <Box minW="260px">
-                  <NativeSelect.Root size="md">
-                    <NativeSelect.Field
-                      value={zonaId ?? ""}
-                      onChange={(e) => setValue("zona_id", e.target.value)}
-                      aria-required
-                    >
-                      {zonaOptions.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.descripcion}
-                        </option>
-                      ))}
-                    </NativeSelect.Field>
-                    <NativeSelect.Indicator />
-                  </NativeSelect.Root>
-                </Box>
-              )}
-            </Field>
+        <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white">
+          <Box p={3}>
+            <HStack w="full" align="center">
+              <Text color="fg.muted">
+                {t("planningAvailability.filters.summary", {
+                  defaultValue: "Filtros",
+                })}
+              </Text>
 
-            <Field label={t("planningAvailability.filters.serviceType")}>
-              {loadingServicios ? (
-                <Flex justify="center" minW="260px">
-                  <Spinner />
-                </Flex>
-              ) : (
-                <Box minW="260px">
-                  <NativeSelect.Root size="md">
-                    <NativeSelect.Field
-                      value={tipoServicioId ?? ""}
-                      onChange={(e) => setValue("tipo_servicio_id", e.target.value)}
-                    >
-                      {servicioOptions.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.descripcion}
-                        </option>
-                      ))}
-                    </NativeSelect.Field>
-                    <NativeSelect.Indicator />
-                  </NativeSelect.Root>
-                </Box>
-              )}
-            </Field>
+              <Button
+                ml="auto"
+                size="sm"
+                variant="ghost"
+                onClick={() => setFiltersOpen((v) => !v)}
+              >
+                <HStack gap={2}>
+                  <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+                  <span>
+                    {filtersOpen
+                      ? t("planningAvailability.filters.hide", {
+                        defaultValue: "Ocultar filtros",
+                      })
+                      : t("planningAvailability.filters.show", {
+                        defaultValue: "Mostrar filtros",
+                      })}
+                  </span>
+                </HStack>
+              </Button>
+            </HStack>
 
-            {/* Opción del servicio (si el servicio tiene opciones) */}
-            {(opcionesServicio ?? []).length > 0 && (
-              <Field label={t("planningAvailability.filters.serviceOption")}>
-                {loadingOpciones ? (
-                  <Flex justify="center" minW="260px">
-                    <Spinner />
+            <Collapsible.Root open={filtersOpen}>
+              <Collapsible.Content>
+                <Box
+                  py={3}
+                  overflowX={{ base: "auto", md: "visible" }}
+                  css={{ "&::-webkit-scrollbar": { height: "6px" } }}
+                >
+                  <Flex align="end" gap={3} wrap="wrap" w="full">
+                    {/* Filtros (pegados entre sí) */}
+                    <HStack align="end" gap={3} wrap="wrap" flex="1 1 980px" minW="980px" overflowX="auto" css={{ "&::-webkit-scrollbar": { height: "6px" } }}>
+                      {/* Zona */}
+                      <SingleSelectFilter
+                        label={t("planningAvailability.filters.zone")}
+                        placeholder={t("planningAvailability.selects.zone")}
+                        options={zonaOptions}
+                        value={zonaId ?? ""}
+                        onChange={(val) => setValue("zona_id", val)}
+                        minW="260px"
+                      />
+
+                      {/* Tipo servicio */}
+                      <SingleSelectFilter
+                        label={t("planningAvailability.filters.serviceType")}
+                        placeholder={t("planningAvailability.selects.service")}
+                        options={servicioOptions}
+                        value={tipoServicioId ?? ""}
+                        onChange={(val) => setValue("tipo_servicio_id", val)}
+                        minW="260px"
+                      />
+
+                      {/* Opción / tramo */}
+                      {(opcionesServicio ?? []).length > 0 && (
+                        <Box minW="260px">
+                          <SingleSelectFilter
+                            label={t("planningAvailability.filters.serviceOption")}
+                            placeholder={t("planningAvailability.selects.serviceOption")}
+                            options={opcionOptions}
+                            value={opcionServicioId ?? ""}
+                            onChange={(val) => setValue("opcion_servicio_id", val)}
+                            minW="260px"
+                          />
+                        </Box>
+                      )}
+
+                      {/* Fecha (pegada a opción/tramo) */}
+                      <Box w="190px" flexShrink={0}>
+                        <Text mb={1} color="gray.600" fontSize="sm">
+                          {t("planningAvailability.filters.date")}
+                        </Text>
+                        <input
+                          type="date"
+                          value={fecha}
+                          onChange={(e) => setValue("fecha", e.target.value)}
+                          style={{
+                            padding: 10,
+                            borderRadius: 6,
+                            border: "1px solid var(--chakra-colors-border)",
+                            width: "100%",
+                          }}
+                        />
+                      </Box>
+                    </HStack>
+
+                    {/* Botones (al final, sin empujar la fecha) */}
+                    <HStack gap={2} ml={{ base: 0, md: "auto" }} justify={{ base: "flex-start", md: "flex-end" }} flexShrink={0}>
+                      <Button onClick={() => refetch()} disabled={!enabled} loading={isFetching}>
+                        {t("planningAvailability.filters.refresh")}
+                      </Button>
+
+                      <Button variant="subtle" onClick={clearFilters}>
+                        {t("planningAvailability.filters.clear")}
+                      </Button>
+                    </HStack>
                   </Flex>
-                ) : (
-                  <Box minW="260px">
-                    <NativeSelect.Root size="md">
-                      <NativeSelect.Field
-                        value={opcionServicioId ?? ""}
-                        onChange={(e) => setValue("opcion_servicio_id", e.target.value)}
-                      >
-                        <option value="">
-                          {t("planningAvailability.selects.serviceOption")}
-                        </option>
-                        {opcionesServicio.map((o: any) => (
-                          <option key={o.id} value={o.id}>
-                            {o.descripcion ?? o.nombre ?? o.id}
-                            {o?.activo === false ? " · (inactiva)" : ""}
-                          </option>
-                        ))}
-                      </NativeSelect.Field>
-                      <NativeSelect.Indicator />
-                    </NativeSelect.Root>
-                  </Box>
-                )}
+                </Box>
 
-                {/* Texto de ayuda de recurrencia por opción */}
-                {(() => {
-                  const o = (opcionesServicio ?? []).find(
-                    (x: any) => String(x.id) === String(opcionServicioId),
-                  )
-                  const rep = Number(o?.repetir_cada ?? 0) || 0
-                  return rep > 0 ? (
-                    <Text fontSize="xs" color="fg.muted" mt={1}>
-                      {t("planningAvailability.optionRecurrence", { days: rep })}
-                    </Text>
-                  ) : null
-                })()}
-              </Field>
-            )}
-
-            <Field required label={t("planningAvailability.filters.date")}>
-              <Box minW="180px">
-                <input
-                  type="date"
-                  value={fecha}
-                  onChange={(e) => setValue("fecha", e.target.value)}
-                  style={{
-                    padding: 8,
-                    borderRadius: 6,
-                    border: "1px solid var(--chakra-colors-border)",
-                    width: "100%",
-                  }}
-                />
-              </Box>
-            </Field>
-
-            <Button onClick={() => refetch()} disabled={!enabled} loading={isFetching}>
-              {t("planningAvailability.filters.refresh")}
-            </Button>
-
-            <Button variant="subtle" onClick={clearFilters}>
-              {t("planningAvailability.filters.clear")}
-            </Button>
-          </HStack>
+              </Collapsible.Content>
+            </Collapsible.Root>
+          </Box>
         </Box>
       </FormProvider>
 
@@ -656,7 +797,6 @@ function PantallaDisponibilidad() {
 
         <Stat.Root border="1px solid var(--chakra-colors-border)" p={3} borderRadius="lg">
           <Stat.Label>{t("planningAvailability.stats.total.label")}</Stat.Label>
-          {/* ⛔ Cuando la zona está cerrada o faltan filtros mínimos, mostramos "-" */}
           <Stat.ValueText>{enabled ? total : "-"}</Stat.ValueText>
           <Stat.HelpText>{fecha || "-"}</Stat.HelpText>
         </Stat.Root>
@@ -680,7 +820,7 @@ function PantallaDisponibilidad() {
         <Box border="1px solid var(--chakra-colors-border)" p={6} borderRadius="lg">
           {t("planningAvailability.emptyStates.zoneClosed")}
         </Box>
-      ) : (isLoading || isFetching) ? (
+      ) : isLoading || isFetching ? (
         <Flex direction="column" align="center" justify="center" py={10} gap={3}>
           <Spinner size="lg" />
           <Text fontSize="sm" color="fg.muted" textAlign="center">
@@ -718,8 +858,8 @@ function PantallaDisponibilidad() {
                 b.estado === "valido"
                   ? t("planningAvailability.legend.valid")
                   : b.estado === "advertencia"
-                  ? t("planningAvailability.legend.warning")
-                  : String(b.estado)
+                    ? t("planningAvailability.legend.warning")
+                    : String(b.estado)
 
               return (
                 <GridItem key={`${b.hora_inicio}-${idx}`}>
@@ -753,9 +893,7 @@ function PantallaDisponibilidad() {
             <Flex justify="center" mt={3}>
               <Button
                 variant="subtle"
-                onClick={() =>
-                  setVisibleCount((c) => Math.min(c + 10, slots.length))
-                }
+                onClick={() => setVisibleCount((c) => Math.min(c + 10, slots.length))}
               >
                 {t("planningAvailability.loadMore.label", {
                   count: Math.min(slots.length - visibleCount, 10),
