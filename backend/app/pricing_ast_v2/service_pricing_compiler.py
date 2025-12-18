@@ -190,6 +190,7 @@ from string import Template
 
 from string import Template
 
+from string import Template
 
 def _build_prompt_for_service_pricing_ast(servicio, opciones) -> str:
     """
@@ -313,6 +314,17 @@ NOMBRE DE VARIABLE (REGLA OBLIGATORIA):
 REGLAS GENÉRICAS DE MODELADO (OBLIGATORIAS)
 ────────────────────────────────────────────────────────
 
+REGLA 0 — applies_when SOLO ES PARA SELECCIÓN DE OPCIÓN (CRÍTICA)
+- applies_when se usa EXCLUSIVAMENTE para condiciones que el catálogo define para elegir la opción:
+  tramos/rangos (A–B), categorías, tamaños, tipos, etc.
+- PROHIBIDO usar applies_when para "cantidades incluidas" (por ejemplo: "incluye hasta N baños").
+  Eso NO selecciona opción: solo define inclusión/recargo dentro del cálculo.
+- Ejemplo PROHIBIDO:
+  si el texto dice "incluye hasta 3 baños", NO debes poner:
+    applies_when: { "banos_total": {"max": 3} }
+  porque impediría calcular recargos por baños extra.
+- En su lugar: N va a constants y se usa en la fórmula de recargo.
+
 REGLA 1 — NO CREAR INPUTS MIN/MAX
 - PROHIBIDO crear variables de input tipo "*_min", "*_max", "min_*", "max_*".
 - Los rangos del catálogo pertenecen EXCLUSIVAMENTE a applies_when.
@@ -325,39 +337,36 @@ REGLA 3 — RANGOS VAN EN applies_when
 - "A–B K" → applies_when = { K_normalizado: { "min": A, "max": B } }
 - "A K"   → applies_when = { K_normalizado: { "min": A, "max": A } }
 
-REGLA 4 — “INCLUYE HASTA N <COSA>”
+REGLA 4 — “INCLUYE HASTA N <COSA>” (CRÍTICA)
 - N es una CONSTANTE del catálogo.
-- <COSA> puede requerir variable input (nombre ya normalizado).
+- <COSA> puede requerir variable input (nombre ya normalizado) SOLO si se necesita para calcular recargos.
 - N NO es variable.
+- PROHIBIDO traducir "incluye hasta N <COSA>" como condición en applies_when.
 
 REGLA 5 — EXCEDENTES CON RECARGO
-
 Esta regla SOLO aplica si el texto dice explícitamente:
--Establecer un umbral N (constante) incluido en el precio base.
-- Aplicar un recargo F (constante o variable) por cada unidad adicional por encima de N.
+- Establecer un umbral N (constante) incluido en el precio base.
+- Aplicar un recargo F (constante o literal) por cada unidad adicional por encima de N.
 
-1) En ese caso, la fórmula DEBE ser:
+En ese caso, la fórmula DEBE incluir EXACTAMENTE:
+  { "mul": [ { "max": [ { "sub": [ { "var": "<cosa_total>" }, N ] }, 0 ] }, F ] }
 
-     mul( max( sub( var(<cosa>_total), N ), 0 ), F )
-
-2) N y F:
-   - deben ser números literales o constantes
-   - NUNCA texto
+Notas:
+- <cosa_total> debe ser una variable de entrada (porque se pregunta el total).
+- N y F deben ser números literales o constantes (no texto).
+- NO crees variables derivadas como "<cosa>_adicionales": se calcula con sub/max en DSL.
 
 REGLA 6 — VARIABLES DERIVADAS
-
 - PROHIBIDO introducir como variables de entrada cualquier cantidad que:
   a) se calcule a partir de otras variables del modelo, y
   b) no deba ser solicitada directamente al usuario.
-
-- Las cantidades derivadas deben expresarse EXCLUSIVAMENTE
-  como subexpresiones dentro del DSL de pricing.
-
+- Las cantidades derivadas deben expresarse EXCLUSIVAMENTE como subexpresiones dentro del DSL.
 - El nombre del símbolo NO determina si es derivado.
-  Un símbolo solo se considera derivado si se indica explícitamente
-  que debe calcularse a partir de otros símbolos.
 
- 
+REGLA 7 — NOMBRES DE CONSTANTS (CRÍTICA)
+- PROHIBIDO usar tokens: adicional|adicionales|excedente|excedentes|restante|restantes|extra en nombres de constants.
+- Para umbrales incluidos usa: "<cosa>_incluidos" o "umbral_<cosa>".q
+
 ────────────────────────────────────────────────────────
 DSL EN formula (OBLIGATORIO)
 ────────────────────────────────────────────────────────
@@ -379,18 +388,19 @@ REGLA JSON ESTRICTO (OBLIGATORIA):
 - El output debe ser JSON estándar parseable por json.loads.
 - PROHIBIDO usar comillas simples ('...') para representar dict/list (eso sería estilo Python).
 - PROHIBIDO incluir comentarios o texto suelto fuera del JSON.
+- PROHIBIDO incluir claves tipo "//", "/* */" o cualquier comentario embebido.
 
 REGLA DE SÍMBOLOS (OBLIGATORIA):
 - Cualquier { "var": "X" } DEBE referenciar:
   A) X en pricing_params.variables, o
   B) X en constants de ESA regla.
 - PROHIBIDO usar { "var": "X" } para nombres no declarados.
-
+- Si introduces un literal numérico nombrado o repetible, mételo en constants y referencia con { "var": "<const>" }.
 
 REGLA CRÍTICA DE FORMATO AST
 - var SIEMPRE tiene la forma:
   { "var": "nombre" }
- 
+
 Precios fijos:
 - formula = { "sum": [<numero>] }
 
@@ -398,6 +408,39 @@ PROHIBIDO:
 - strings tipo "mul(...)"
 - {"var": 2500}
 - operadores fuera de la lista
+
+────────────────────────────────────────────────────────
+METADATA (TRAZABILIDAD OBLIGATORIA)
+────────────────────────────────────────────────────────
+
+- metadata.source_text DEBE contener el texto ORIGINAL usado para construir la regla:
+  - si existe opcion.regla_precio, úsalo tal cual;
+  - si está vacío, usa opcion.descripcion tal cual;
+  - si ambos están vacíos, usa un string vacío "" (y genera inconsistencia warning).
+- PROHIBIDO resumir source_text. Debe ser literal del catálogo.
+
+────────────────────────────────────────────────────────
+INCONSISTENCIAS (SIN INVENTAR, SIEMPRE CON EVIDENCIA)
+────────────────────────────────────────────────────────
+
+[] si todo es determinista.
+
+Formato:
+{
+  "severity": "info|warning|error",
+  "message": "string",
+  "affects_pricing": true,
+  "suggested_action": "string",
+  "scope": { "level": "service|option", "opcion_servicio_id": "string|null" },
+  "evidence": { "source_text": "string" }
+}
+
+REGLAS:
+- PROHIBIDO crear inconsistencias sin evidencia.
+- evidence.source_text DEBE ser literal de opcion.descripcion o opcion.regla_precio (o del bloque de opciones).
+- Si falta una regla explícita necesaria (p.ej. hay “incluye hasta” y “recargo por extra”),
+  y no puedes representarlo con el DSL permitido, entonces crea inconsistencia con severity="error"
+  y suggested_action indicando qué falta en el texto del catálogo.
 
 ────────────────────────────────────────────────────────
 FORMATO POR REGLA (ast_price_formula)
@@ -415,24 +458,6 @@ FORMATO POR REGLA (ast_price_formula)
     "description": null
   }
 }
-
-────────────────────────────────────────────────────────
-INCONSISTENCIAS
-────────────────────────────────────────────────────────
-
-[] si todo es determinista.
-
-Formato:
-{
-  "severity": "info|warning|error",
-  "message": "string",
-  "affects_pricing": true,
-  "suggested_action": "string",
-  "scope": { "level": "service|option", "opcion_servicio_id": "string|null" },
-  "evidence": { "source_text": "string" }
-}
-
-Solo si falta una regla explícita necesaria (p.ej. hay “incluye hasta” pero falta el recargo).
 
 ────────────────────────────────────────────────────────
 FORMATO DE SALIDA
@@ -1138,6 +1163,10 @@ def rebuild_pricing_servicio_ii(
         elif isinstance(node, list):
             for v in node:
                 _collect_var_strings(v, out)
+    def _collect_to_set(node: Any, target: Set[str]) -> None:
+        tmp: List[str] = []
+        _collect_var_strings(node, tmp)
+        target.update(tmp)
 
     def _has_var_with_quotes(node: Any) -> bool:
         vars_seen: List[str] = []
@@ -1169,12 +1198,41 @@ def rebuild_pricing_servicio_ii(
                 continue
 
             msg = inc.get("message", "")
+            msg_l = msg.lower() if isinstance(msg, str) else ""
+
+            # Chequeos concretos ya existentes
             if msg.startswith("AST inválido (string en operador)"):
                 if _has_string_in_operator_position(pf.formula):
                     cleaned.append(inc)
                 continue
             if msg.startswith("AST contiene vars con comillas internas"):
                 if _has_var_with_quotes(pf.formula):
+                    cleaned.append(inc)
+                continue
+
+            # Limpieza genérica: si el mensaje/evidencia apunta a problemas de fórmula
+            # (strings en operadores, comillas en vars, fragmentos de fórmula)
+            # y el AST final ya no tiene esos problemas, se considera resuelto.
+            evidence = inc.get("evidence") if isinstance(inc, dict) else {}
+            formula_related = False
+            if isinstance(evidence, dict) and (
+                "formula_fragment" in evidence or "vars" in evidence
+            ):
+                formula_related = True
+            if any(
+                kw in msg_l
+                for kw in (
+                    "string en operador",
+                    "string_in_operator_position",
+                    "comillas",
+                    "quotes",
+                    "vars con comillas",
+                )
+            ):
+                formula_related = True
+
+            if formula_related:
+                if _has_string_in_operator_position(pf.formula) or _has_var_with_quotes(pf.formula):
                     cleaned.append(inc)
                 continue
 
@@ -1264,6 +1322,7 @@ def rebuild_pricing_servicio_ii(
         # ─────────────────────────────────────────────────────────────
         # Guardrails Pydantic: variables/param_specs deben ser listas
         # ─────────────────────────────────────────────────────────────
+        white_list = ("fecha_servicio" ,  "total", "unit_price",  "cantidad")
         vars_list = getattr(pricing_params, "variables", None)
         specs_list = getattr(pricing_params, "param_specs", None)
 
@@ -1357,6 +1416,16 @@ def rebuild_pricing_servicio_ii(
                 source_text=servicio.condiciones_especiales or "",
                 allowed_vars=allowed_post_vars,
             )
+            try:
+                post_response_preview = json.dumps(post_rule_raw, ensure_ascii=False)
+            except Exception:
+                post_response_preview = str(post_rule_raw)
+            logger.info(
+                "[pricing_rebuild_v2] servicio=%s post_pricing_model_response=%s",
+                servicio.id,
+                (post_response_preview or ""),
+                extra={"pretty": True},
+            )
         except Exception as exc_pr:
             logger.error("[pricing_rebuild_v2] servicio=%s post_pricing_rule failed (ignored): %s", servicio.id, exc_pr)
             st = (servicio.condiciones_especiales or "")[:2000]
@@ -1382,45 +1451,7 @@ def rebuild_pricing_servicio_ii(
         if isinstance(post_rule_inconsistencias, list) and post_rule_inconsistencias:
             inconsistencias.extend(post_rule_inconsistencias)
 
-        # 4) Registrar inconsistencias contractuales del AST ORIGINAL (antes de repair)
-        for item in opciones_ast:
-            if not isinstance(item, dict):
-                continue
-            op_id = str(item.get("opcion_servicio_id") or "")
-            formula = item.get("formula")
-
-            if _has_string_in_operator_position(formula):
-                inconsistencias.append(
-                    {
-                        "severity": "warning",
-                        "message": f"AST inválido (string en operador) en opción {op_id}; se intentará repair.",
-                        "affects_pricing": True,
-                        "suggested_action": "Repair automático; si persiste, corregir catálogo/regla.",
-                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
-                        "evidence": {
-                            "source_text": (item.get("metadata") or {}).get("source_text")
-                            if isinstance(item.get("metadata"), dict)
-                            else "",
-                            "formula_fragment": formula,
-                        },
-                    }
-                )
-
-            vars_seen: List[str] = []
-            _collect_var_strings(formula, vars_seen)
-            if any(isinstance(v, str) and (v.startswith("'") or v.endswith("'") or v.startswith('"') or v.endswith('"')) for v in vars_seen):
-                inconsistencias.append(
-                    {
-                        "severity": "info",
-                        "message": f"AST contiene vars con comillas internas en opción {op_id}; se normalizarán.",
-                        "affects_pricing": False,
-                        "suggested_action": "Normalización automática de var-nodes.",
-                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
-                        "evidence": {"source_text": (item.get("metadata") or {}).get("source_text") if isinstance(item.get("metadata"), dict) else ""},
-                    }
-                )
-
-        # 5) BASE: por opción con engine
+        # 4) BASE: por opción con engine
         opciones_by_id = {str(op.id): op for op in opciones}
 
         # 👇 CLAVE: usar vars_list saneada, NO volver a leer pricing_params.variables
@@ -1477,7 +1508,7 @@ def rebuild_pricing_servicio_ii(
                 )
                 repaired_rule = placeholder
 
-           # Garantiza que el dict que validas ya lleva el opcion_servicio_id correcto
+            # Garantiza que el dict que validas ya lleva el opcion_servicio_id correcto
             repaired_rule = dict(repaired_rule)
             repaired_rule["opcion_servicio_id"] = op_id
 
@@ -1486,6 +1517,53 @@ def rebuild_pricing_servicio_ii(
                 pf_obj = PricingFormulaAST.model_validate(repaired_rule)
             else:
                 pf_obj = PricingFormulaAST.parse_obj(repaired_rule)
+
+            # Constantes declaradas pero no usadas en fórmula
+            const_keys = set(pf_obj.constants.keys()) if isinstance(pf_obj.constants, dict) else set()
+            used_vars_for_consts: Set[str] = set()
+            _collect_to_set(pf_obj.formula, used_vars_for_consts)
+            unused_consts = sorted(k for k in const_keys if k not in used_vars_for_consts)
+            if unused_consts:
+                extra_inconsistencias.append(
+                    {
+                        "severity": "warning",
+                        "message": f"Constantes declaradas sin uso en fórmula en opción {op_id}.",
+                        "affects_pricing": False,
+                        "suggested_action": "Eliminar constantes no usadas o referenciarlas con var en fórmula.",
+                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
+                        "evidence": {"unused_constants": unused_consts},
+                    }
+                )
+
+            # Si tras los repairs siguen fallos contractuales en fórmula, registrarlos ahora
+            if _has_string_in_operator_position(pf_obj.formula):
+                extra_inconsistencias.append(
+                    {
+                        "severity": "warning",
+                        "message": f"AST inválido (string en operador) en opción {op_id} tras repairs.",
+                        "affects_pricing": True,
+                        "suggested_action": "Corregir catálogo/regla o revisar repair.",
+                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
+                        "evidence": {"formula_fragment": pf_obj.formula},
+                    }
+                )
+            vars_seen_after: List[str] = []
+            _collect_var_strings(pf_obj.formula, vars_seen_after)
+            if any(
+                isinstance(v, str)
+                and (v.startswith("'") or v.endswith("'") or v.startswith('"') or v.endswith('"'))
+                for v in vars_seen_after
+            ):
+                extra_inconsistencias.append(
+                    {
+                        "severity": "info",
+                        "message": f"AST contiene vars con comillas internas en opción {op_id} tras repairs.",
+                        "affects_pricing": False,
+                        "suggested_action": "Normalizar var-nodes en la fórmula final.",
+                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
+                        "evidence": {"vars": vars_seen_after},
+                    }
+                )
 
             parsed_opciones.append(pf_obj)
 
@@ -1528,6 +1606,37 @@ def rebuild_pricing_servicio_ii(
 
     if extra_inconsistencias:
         inconsistencias.extend(extra_inconsistencias)
+
+    # Variables declaradas pero no usadas en ninguna fórmula/applies_when/post_pricing
+    declared_vars: Set[str] = {getattr(v, "name", "") for v in vars_list if getattr(v, "name", None)}
+    used_vars: Set[str] = set()
+
+    for pf in parsed_opciones:
+        _collect_to_set(pf.formula, used_vars)
+        # aplica también vars usadas en applies_when
+        if isinstance(pf.applies_when, dict):
+            used_vars.update({k for k in pf.applies_when.keys() if isinstance(k, str)})
+    # post_pricing_formula vars
+    _collect_to_set(post_pricing_formula.formula, used_vars)
+    # post_pricing_rule vars (pred) si viene dict
+    if isinstance(post_rule_raw, dict):
+        pr = post_rule_raw.get("post_pricing_rule") if isinstance(post_rule_raw.get("post_pricing_rule"), dict) else None
+        pred = pr.get("applies_when", {}).get("pred") if isinstance(pr, dict) else None
+        if isinstance(pred, dict):
+            _collect_to_set(pred, used_vars)
+
+    unused_vars = sorted(v for v in declared_vars if v and v not in used_vars)
+    if unused_vars:
+        inconsistencias.append(
+            {
+                "severity": "warning",
+                "message": "Variables declaradas en pricing_params sin uso en fórmulas/applies_when/post_pricing.",
+                "affects_pricing": False,
+                "suggested_action": "Eliminar variables no usadas o incorporarlas a la fórmula si son necesarias.",
+                "scope": {"level": "service", "opcion_servicio_id": None},
+                "evidence": {"unused_vars": unused_vars},
+            }
+        )
 
     # Limpia avisos que ya fueron reparados (string en operador, vars con comillas)
     inconsistencias = _clean_resolved_inconsistencias(inconsistencias, parsed_opciones)

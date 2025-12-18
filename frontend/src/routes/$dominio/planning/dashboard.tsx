@@ -236,110 +236,110 @@ function MultiSearchSelectFilter({
 }
 
 
-function FilterBar({
-  value,
-  onChange,
-  onSubmit,
-  onReset,
-  isOpen,
-  labels,
-}: {
-  value: DashFilters
-  onChange: (f: DashFilters) => void
-  onSubmit: () => void
-  onReset: () => void
-  isOpen: boolean
-  labels: {
-    date: string
-    zone: string
-    serviceType: string
-    allZones: string
-    allServices: string
-    search: string
-    reset: string
-    searchPlaceholder?: string
-  }
-}) {
-  const v = value || {}
+// function FilterBar({
+//   value,
+//   onChange,
+//   onSubmit,
+//   onReset,
+//   isOpen,
+//   labels,
+// }: {
+//   value: DashFilters
+//   onChange: (f: DashFilters) => void
+//   onSubmit: () => void
+//   onReset: () => void
+//   isOpen: boolean
+//   labels: {
+//     date: string
+//     zone: string
+//     serviceType: string
+//     allZones: string
+//     allServices: string
+//     search: string
+//     reset: string
+//     searchPlaceholder?: string
+//   }
+// }) {
+//   const v = value || {}
 
-  return (
-    <Collapsible.Root open={isOpen}>
-      <Collapsible.Content>
-        {/* Desktop (lg+): una línea compacta */}
-        <Box
-          display={{ base: "none", lg: "block" }}
-          py={3}
-          overflowX="auto"
-          css={{ "&::-webkit-scrollbar": { height: "6px" } }}
-        >
-          <HStack align="end" gap={2} whiteSpace="nowrap" w="max-content">
-            <Box minW="180px" whiteSpace="normal">
-              <Text mb={1} color="gray.600" fontSize="sm">
-                {labels.date}
-              </Text>
-              <Input
-                type="date"
-                value={v.fecha}
-                onChange={(e) => onChange({ ...v, fecha: e.target.value })}
-                size="sm"
-                borderColor="gray.300"
-              />
-            </Box>
+//   return (
+//     <Collapsible.Root open={isOpen}>
+//       <Collapsible.Content>
+//         {/* Desktop (lg+): una línea compacta */}
+//         <Box
+//           display={{ base: "none", lg: "block" }}
+//           py={3}
+//           overflowX="auto"
+//           css={{ "&::-webkit-scrollbar": { height: "6px" } }}
+//         >
+//           <HStack align="end" gap={2} whiteSpace="nowrap" w="max-content">
+//             <Box minW="180px" whiteSpace="normal">
+//               <Text mb={1} color="gray.600" fontSize="sm">
+//                 {labels.date}
+//               </Text>
+//               <Input
+//                 type="date"
+//                 value={v.fecha}
+//                 onChange={(e) => onChange({ ...v, fecha: e.target.value })}
+//                 size="sm"
+//                 borderColor="gray.300"
+//               />
+//             </Box>
 
-            {/* estos options los pasas desde la página (ver abajo) */}
-            {/* aquí solo pintamos “slots” para que el layout sea idéntico */}
-            <Box display="contents">{/* injected from parent via composition */}</Box>
+//             {/* estos options los pasas desde la página (ver abajo) */}
+//             {/* aquí solo pintamos “slots” para que el layout sea idéntico */}
+//             <Box display="contents">{/* injected from parent via composition */}</Box>
 
-            <HStack gap={2} align="center" justify="flex-end">
-              <Button size="sm" variant="solid" onClick={onSubmit}>
-                {labels.search}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={onReset}>
-                {labels.reset}
-              </Button>
-            </HStack>
-          </HStack>
-        </Box>
+//             <HStack gap={2} align="center" justify="flex-end">
+//               <Button size="sm" variant="solid" onClick={onSubmit}>
+//                 {labels.search}
+//               </Button>
+//               <Button size="sm" variant="ghost" onClick={onReset}>
+//                 {labels.reset}
+//               </Button>
+//             </HStack>
+//           </HStack>
+//         </Box>
 
-        {/* Móvil/Tablet */}
-        <Box display={{ base: "block", lg: "none" }} py={3}>
-          <Box
-            display="grid"
-            gridTemplateColumns={{ base: "1fr", sm: "1fr 1fr" }}
-            gap={3}
-            alignItems="end"
-          >
-            <Box>
-              <Text mb={1} color="gray.600" fontSize="sm">
-                {labels.date}
-              </Text>
-              <Input
-                type="date"
-                value={v.fecha}
-                onChange={(e) => onChange({ ...v, fecha: e.target.value })}
-                size="sm"
-                borderColor="gray.300"
-              />
-            </Box>
+//         {/* Móvil/Tablet */}
+//         <Box display={{ base: "block", lg: "none" }} py={3}>
+//           <Box
+//             display="grid"
+//             gridTemplateColumns={{ base: "1fr", sm: "1fr 1fr" }}
+//             gap={3}
+//             alignItems="end"
+//           >
+//             <Box>
+//               <Text mb={1} color="gray.600" fontSize="sm">
+//                 {labels.date}
+//               </Text>
+//               <Input
+//                 type="date"
+//                 value={v.fecha}
+//                 onChange={(e) => onChange({ ...v, fecha: e.target.value })}
+//                 size="sm"
+//                 borderColor="gray.300"
+//               />
+//             </Box>
 
-            <Box display="contents">{/* injected */}</Box>
+//             <Box display="contents">{/* injected */}</Box>
 
-            <HStack gap={3} align="center" justify="flex-start">
-              <Button size="sm" variant="solid" onClick={onSubmit}>
-                {labels.search}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={onReset}>
-                {labels.reset}
-              </Button>
-            </HStack>
-          </Box>
+//             <HStack gap={3} align="center" justify="flex-start">
+//               <Button size="sm" variant="solid" onClick={onSubmit}>
+//                 {labels.search}
+//               </Button>
+//               <Button size="sm" variant="ghost" onClick={onReset}>
+//                 {labels.reset}
+//               </Button>
+//             </HStack>
+//           </Box>
 
-          <Box w="full" borderTopWidth="1px" borderColor="gray.200" mt={3} />
-        </Box>
-      </Collapsible.Content>
-    </Collapsible.Root>
-  )
-}
+//           <Box w="full" borderTopWidth="1px" borderColor="gray.200" mt={3} />
+//         </Box>
+//       </Collapsible.Content>
+//     </Collapsible.Root>
+//   )
+// }
 
 function PlanningDashboardPage() {
   const navigate = useNavigate()

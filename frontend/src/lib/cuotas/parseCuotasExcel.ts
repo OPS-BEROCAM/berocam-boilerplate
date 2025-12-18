@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx"
+import * as XLSX from "xlsx";
 import { EstadoCuota, TipoPagoCuota } from "@/client" // ajusta si tu import del client es distinto
 
 export type CuotaExcelRow = {
