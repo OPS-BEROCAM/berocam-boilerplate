@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Union
-from datetime import date, time, datetime
+from datetime import date, time, datetime, timedelta
 
 from pydantic import BaseModel, Field, field_validator, ValidationError
 from langchain_core.tools import StructuredTool
 
 from uuid import UUID
 from sqlalchemy.orm import Session
-from sqlalchemy import update as sa_update
+from sqlalchemy import update as sa_update, select
 from zoneinfo import ZoneInfo
 from app.graph.flags import VALID_FLAGS as f
 
@@ -20,7 +20,7 @@ from app.models.servicio_asignado import ServicioAsignado as ServicioAsignadoMod
 from app.models.detalle_orden_servicio import DetalleOrdenServicio as DetalleOrdenModel
 from app.models.servicio import Servicio
 from app.crud.servicio_asignado import crud_servicio_asignado
-from app.schemas.servicio_asignado import EstadoValidacion
+from app.schemas.servicio_asignado import EstadoValidacion, ServicioAsignadoCreate
 from app.graph.tools_schemas.orders import UpdateOrdenArgs as StrictUpdateOrdenArgs
 
 
@@ -97,6 +97,61 @@ def _jsonable_date(d: Optional[date]) -> Optional[str]:
 
 def _jsonable_time(t: Optional[time]) -> Optional[str]:
     return t.strftime("%H:%M") if t else None
+
+def _round_up_to_step(t: time, step_min: int) -> time:
+    m = t.hour * 60 + t.minute
+    rounded = ((m + step_min - 1) // step_min) * step_min
+    hh, mm = divmod(rounded % (24 * 60), 60)
+    return time(hh, mm)
+
+def _first_available_slot(
+    db: Session,
+    empresa_id: UUID,
+    orden_id: UUID,
+    zona_id: Any,
+    tipo_servicio_id: UUID,
+    duracion_total: int,
+    start_date: date,
+    start_time: time,
+    step_min: int = 15,
+    horizon_days: int = 14,
+    work_start: time = time(8, 0),
+    work_end: time = time(20, 0),
+) -> Optional[tuple[date, time]]:
+    t0 = _round_up_to_step(start_time, step_min)
+
+    for day in range(horizon_days):
+        d = start_date + timedelta(days=day)
+        cur = t0 if day == 0 else work_start
+        if cur < work_start:
+            cur = work_start
+
+        end_minutes = work_end.hour * 60 + work_end.minute
+        cur_minutes = cur.hour * 60 + cur.minute
+
+        while cur_minutes <= end_minutes:
+            hh, mm = divmod(cur_minutes, 60)
+            cand_time = time(hh, mm)
+
+            cand = ServicioAsignadoCreate(
+                zona_id=zona_id,
+                tipo_servicio_id=tipo_servicio_id,
+                fecha=d,
+                hora_inicio=cand_time,
+                duracion_total=int(duracion_total),
+                estado_validacion=EstadoValidacion.valido,
+                estado_confirmacion="pendiente",
+                orden_id=orden_id,  # importante: excluir “su propia” orden en la validación
+            )
+            st = crud_servicio_asignado.validar_asignacion(
+                db=db, empresa_id=empresa_id, asignacion=cand
+            )
+            if st != EstadoValidacion.conflicto:
+                return (d, cand_time)
+
+            cur_minutes += step_min
+
+    return None
 
 
 def _enum_to_str(v: Any) -> Optional[str]:
@@ -686,16 +741,84 @@ class UpdateOrdenToolImpl:
                 updated_fields.append("asignacion.tipo_servicio_id")
                 touched_asig = True
 
+            # Solo validamos disponibilidad si cambió algo que afecta a agenda/capacidad
+            # (fecha/hora/zona/tipo_servicio). Cambiar solo "estado" NO debe bloquear.
             if touched_asig:
-                try:
-                    val = crud_servicio_asignado.validar_asignacion(
-                        self.db, empresa_id=self.empresa_id, asignacion=asign
+                touched_schedule = any(
+                    x in updated_fields
+                    for x in (
+                        "asignacion.fecha",
+                        "asignacion.hora_inicio",
+                        "asignacion.zona_id",
+                        "asignacion.tipo_servicio_id",
                     )
-                    asign.estado_validacion = (
-                        val if isinstance(val, EstadoValidacion) else EstadoValidacion.valido
-                    )
-                except Exception:
-                    pass
+                )
+
+                if touched_schedule:
+                    try:
+                        val = crud_servicio_asignado.validar_asignacion(
+                            self.db, empresa_id=self.empresa_id, asignacion=asign
+                        )
+
+                        if val == EstadoValidacion.conflicto:
+                            # Propuesta a partir del slot "objetivo" (ya aplicado al objeto asign)
+                            target_date = asign.fecha
+                            target_time = asign.hora_inicio
+                            target_zona = asign.zona_id
+                            target_tipo = asign.tipo_servicio_id
+                            dur = getattr(asign, "duracion_total", None) or int(
+                                self.ctx.get("duracion_total_default", 120)
+                            )
+
+                            proposal = _first_available_slot(
+                                db=self.db,
+                                empresa_id=self.empresa_id,
+                                orden_id=orden.id,
+                                zona_id=target_zona,
+                                tipo_servicio_id=target_tipo,
+                                duracion_total=int(dur),
+                                start_date=target_date,
+                                start_time=target_time,
+                                step_min=int(self.ctx.get("slot_step_minutes", 15)),
+                                horizon_days=int(self.ctx.get("slot_search_days", 14)),
+                            )
+
+                            try:
+                                self.db.rollback()  # NO persistir nada
+                            except Exception:
+                                pass
+
+                            if proposal:
+                                p_date, p_time = proposal
+                                return {
+                                    "status": "need_more_data",
+                                    "missing": ["fecha", "hora"],
+                                    "message": (
+                                        f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
+                                        f"no están disponibles. Primera propuesta: "
+                                        f"{p_date} {p_time.strftime('%H:%M')}."
+                                    ),
+                                    "propuesta": {
+                                        "fecha": p_date.isoformat(),
+                                        "hora": p_time.strftime("%H:%M"),
+                                    },
+                                }
+
+                            return {
+                                "status": "need_more_data",
+                                "missing": ["fecha", "hora"],
+                                "message": (
+                                    f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
+                                    "no están disponibles y no encontré hueco en el rango de búsqueda."
+                                ),
+                            }
+
+                        # OK: guardamos estado_validacion
+                        asign.estado_validacion = (
+                            val if isinstance(val, EstadoValidacion) else EstadoValidacion.valido
+                        )
+                    except Exception:
+                        pass
 
         else:
             # Fallback UPDATE directo si hay enum inválido o no se pudo leer
@@ -715,6 +838,86 @@ class UpdateOrdenToolImpl:
                 if new_tipo_servicio_id is not None:
                     patch["tipo_servicio_id"] = new_tipo_servicio_id
                 if patch:
+                    # Validación de disponibilidad ANTES de tocar la BD (bloqueante)
+                    schedule_keys = {"fecha", "hora_inicio", "zona_id", "tipo_servicio_id"}
+                    if schedule_keys.intersection(patch.keys()):
+                        base = self.db.execute(
+                            select(
+                                ServicioAsignadoModel.zona_id,
+                                ServicioAsignadoModel.tipo_servicio_id,
+                                ServicioAsignadoModel.duracion_total,
+                                ServicioAsignadoModel.fecha,
+                                ServicioAsignadoModel.hora_inicio,
+                            ).where(ServicioAsignadoModel.orden_id == orden.id)
+                        ).first()
+
+                        if base:
+                            base_zona, base_tipo, base_dur, base_fecha, base_hora = base
+                            target_date = patch.get("fecha") or base_fecha
+                            target_time = patch.get("hora_inicio") or base_hora
+                            target_zona = patch.get("zona_id") or base_zona
+                            target_tipo = patch.get("tipo_servicio_id") or base_tipo
+                            dur = base_dur or int(self.ctx.get("duracion_total_default", 120))
+
+                            cand = ServicioAsignadoCreate(
+                                zona_id=target_zona,
+                                tipo_servicio_id=target_tipo,
+                                fecha=target_date,
+                                hora_inicio=target_time,
+                                duracion_total=int(dur),
+                                estado_validacion=EstadoValidacion.valido,
+                                estado_confirmacion="pendiente",
+                                orden_id=orden.id,
+                            )
+                            st = crud_servicio_asignado.validar_asignacion(
+                                db=self.db, empresa_id=self.empresa_id, asignacion=cand
+                            )
+
+                            if st == EstadoValidacion.conflicto:
+                                proposal = _first_available_slot(
+                                    db=self.db,
+                                    empresa_id=self.empresa_id,
+                                    orden_id=orden.id,
+                                    zona_id=target_zona,
+                                    tipo_servicio_id=target_tipo,
+                                    duracion_total=int(dur),
+                                    start_date=target_date,
+                                    start_time=target_time,
+                                    step_min=int(self.ctx.get("slot_step_minutes", 15)),
+                                    horizon_days=int(self.ctx.get("slot_search_days", 14)),
+                                )
+
+                                try:
+                                    self.db.rollback()
+                                except Exception:
+                                    pass
+
+                                if proposal:
+                                    p_date, p_time = proposal
+                                    return {
+                                        "status": "need_more_data",
+                                        "missing": ["fecha", "hora"],
+                                        "message": (
+                                            f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
+                                            f"no están disponibles. Primera propuesta: "
+                                            f"{p_date} {p_time.strftime('%H:%M')}."
+                                        ),
+                                        "propuesta": {
+                                            "fecha": p_date.isoformat(),
+                                            "hora": p_time.strftime("%H:%M"),
+                                        },
+                                    }
+
+                                return {
+                                    "status": "need_more_data",
+                                    "missing": ["fecha", "hora"],
+                                    "message": (
+                                        f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
+                                        "no están disponibles y no encontré hueco en el rango de búsqueda."
+                                    ),
+                                }
+
+                    # Si no hay conflicto, ya sí aplicamos UPDATE
                     res = self.db.execute(
                         sa_update(ServicioAsignadoModel)
                         .where(ServicioAsignadoModel.orden_id == orden.id)

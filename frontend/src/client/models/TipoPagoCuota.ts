@@ -8,5 +8,6 @@ export enum TipoPagoCuota {
     TRANSFERENCIA = 'transferencia',
     EFECTIVO = 'efectivo',
     TARJETA = 'tarjeta',
+    BIZUM = 'bizum',
     OTRO = 'otro',
 }

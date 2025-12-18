@@ -51,7 +51,9 @@
       "zone": "Zone",
       "serviceType": "Type de service",
       "allZones": "Toutes les zones",
-      "allServices": "Tous les services"
+      "allServices": "Tous les services",
+      "hide": "Masquer les filtres",
+      "show": "Afficher les filtres"
     },
     "buttons": {
       "createOrder": "Créer une commande",

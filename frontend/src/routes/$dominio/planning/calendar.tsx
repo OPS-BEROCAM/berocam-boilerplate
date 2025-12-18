@@ -7,15 +7,29 @@ import {
   Flex,
   Heading,
   HStack,
+  Input,
+  Icon,
+  Popover,
   IconButton,
   Spinner,
   Text,
-  chakra,
   Separator,
   Tag,
+  Collapsible,
 } from "@chakra-ui/react"
+
 import useCustomToast from "@/hooks/useCustomToast"
-import { FiEdit2, FiTrash2, FiPlus, FiX } from "react-icons/fi"
+import { Checkbox } from "@/components/ui/checkbox"
+
+import {
+  FiEdit2,
+  FiTrash2,
+  FiPlus,
+  FiEye,
+  FiEyeOff,
+  FiChevronDown,
+  FiSearch,
+} from "react-icons/fi"
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import {
   keepPreviousData,
@@ -64,7 +78,6 @@ moment.updateLocale("es", {
 
 const localizer = momentLocalizer(moment)
 const DnDCalendar = withDragAndDrop(RBCalendar as any)
-const Select = chakra("select")
 
 // Flags de activo que pueden venir como true/1/"1"/"true"
 const isActive = (v: any) => v === true || v === 1 || v === "1" || v === "true"
@@ -139,6 +152,161 @@ export const DominioPlanningCalendarRoute = createRoute({
 // Motivos de cierre para poder traducirlos
 type HorarioMotivo = "festivo" | "sabado" | "domingo" | "noSchedule"
 
+function MultiSelectFilter({
+  label,
+  placeholder,
+  searchPlaceholder = "Buscar...",
+  noResultsLabel = "Sin resultados",
+  clearLabel = "Limpiar",
+  doneLabel = "Hecho",
+  options,
+  value,
+  onChange,
+  minW = "220px",
+}: {
+  label: string
+  placeholder?: string
+  searchPlaceholder?: string
+  noResultsLabel?: string
+  clearLabel?: string
+  doneLabel?: string
+  options: { id: string; descripcion: string }[]
+  value: string[]
+  onChange: (vals: string[]) => void
+  minW?: string | number
+}) {
+  const [query, setQuery] = useState("")
+
+  const filtered = options.filter((o) =>
+    o.descripcion.toLowerCase().includes(query.toLowerCase()),
+  )
+
+  const toBool = (next: unknown): boolean => {
+    if (typeof next === "boolean") return next
+    if (typeof next === "string") return next === "true"
+    if (next && typeof next === "object" && "checked" in (next as any)) {
+      return !!(next as any).checked
+    }
+    if (next === "indeterminate") return false
+    return next === true
+  }
+
+  const toggle = (id: string, next?: boolean) => {
+    const has = value.includes(id)
+    const shouldAdd = next !== undefined ? next : !has
+    if (shouldAdd) {
+      if (has) return
+      onChange([...value, id])
+    } else {
+      if (!has) return
+      onChange(value.filter((v) => v !== id))
+    }
+  }
+
+  const firstLabel =
+    value.length > 0
+      ? options.find((o) => o.id === value[0])?.descripcion ?? value[0]
+      : undefined
+  const extra = Math.max(0, value.length - 1)
+
+  return (
+    <Box minW={minW} whiteSpace="normal">
+      <Text mb={1} color="gray.600" fontSize="sm">
+        {label}
+      </Text>
+
+      <Popover.Root>
+        <Popover.Trigger>
+          <Button variant="outline" size="sm" w="full">
+            <HStack w="full" justify="space-between">
+              <HStack
+                gap={1.5}
+                flexWrap="nowrap"
+                maxW="calc(100% - 18px)"
+                css={{ overflow: "hidden" }}
+              >
+                {value.length === 0 ? (
+                  <Text
+                    color="gray.500"
+                    css={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      display: "block",
+                    }}
+                  >
+                    {placeholder ?? "Selecciona..."}
+                  </Text>
+                ) : (
+                  <Text
+                    css={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      display: "block",
+                    }}
+                    fontSize="sm"
+                  >
+                    {extra > 0 ? `${firstLabel} +${extra}` : firstLabel}
+                  </Text>
+                )}
+              </HStack>
+              <Icon as={FiChevronDown} />
+            </HStack>
+          </Button>
+        </Popover.Trigger>
+
+        <Popover.Positioner>
+          <Popover.Content w={{ base: "xs", sm: "sm", md: "md" }}>
+            <Popover.Body>
+              <HStack mb={2}>
+                <Icon as={FiSearch} />
+                <Input
+                  size="sm"
+                  placeholder={searchPlaceholder}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  borderColor="gray.300"
+                />
+              </HStack>
+
+              <Box maxH="240px" overflowY="auto" pr={1}>
+                {filtered.length === 0 ? (
+                  <Text color="gray.500" fontSize="sm">
+                    {noResultsLabel}
+                  </Text>
+                ) : (
+                  filtered.map((opt) => (
+                    <HStack key={opt.id} py={1}>
+                      <Checkbox
+                        checked={value.includes(opt.id)}
+                        onCheckedChange={(next) => toggle(opt.id, toBool(next))}
+                      >
+                        {opt.descripcion}
+                      </Checkbox>
+                    </HStack>
+                  ))
+                )}
+              </Box>
+
+              <HStack mt={3} justify="space-between">
+                <Button size="xs" variant="ghost" onClick={() => onChange([])}>
+                  {clearLabel}
+                </Button>
+                <Popover.CloseTrigger asChild>
+                  <Button size="xs" variant="subtle">
+                    {doneLabel}
+                  </Button>
+                </Popover.CloseTrigger>
+              </HStack>
+            </Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Popover.Root>
+    </Box>
+  )
+}
+
 function PlanningCalendar() {
   const dominio = useDominio()
   const navigate = useNavigate()
@@ -184,10 +352,33 @@ function PlanningCalendar() {
     }
   }, [i18n.language])
 
-  // Filtros
-  const [zonaFilter, setZonaFilter] = useState<string>("__all__")
-  const [servicioFilter, setServicioFilter] = useState<string>("__all__")
-  const [estadoFilter, setEstadoFilter] = useState<string>("__all__")
+  // ----------------- FILTROS (multi) -----------------
+  type CalFilters = {
+    zonaIds: string[]
+    servicioIds: string[]
+    estados: string[]
+  }
+
+  const baseFilters = useMemo<CalFilters>(
+    () => ({ zonaIds: [], servicioIds: [], estados: [] }),
+    [],
+  )
+
+  const [filtersOpen, setFiltersOpen] = useState(true)
+  const [fDraft, setFDraft] = useState<CalFilters>(baseFilters)
+  const [fApplied, setFApplied] = useState<CalFilters>(baseFilters)
+
+  const applyFilters = () =>
+    setFApplied({
+      zonaIds: [...fDraft.zonaIds].sort(),
+      servicioIds: [...fDraft.servicioIds].sort(),
+      estados: [...fDraft.estados].sort(),
+    })
+
+  const resetFilters = () => {
+    setFDraft(baseFilters)
+    setFApplied(baseFilters)
+  }
 
   // Base/cred reutilizables
   const base = (OpenAPI as any)?.BASE || ""
@@ -226,30 +417,19 @@ function PlanningCalendar() {
     setVisibleRange({ start, end })
   }
 
-  // Datos (asignaciones del rango + filtros)
+  // Datos (solo por rango). Multi-filtro se aplica en cliente (mínimo y funciona siempre).
   const {
     data: asignaciones = [],
     isLoading,
     isFetching,
     error,
   } = useQuery<ServicioAsignadoRead[], Error>({
-    queryKey: [
-      "asignaciones-calendar",
-      ymdRange.start,
-      ymdRange.end,
-      zonaFilter,
-      servicioFilter,
-      estadoFilter,
-    ],
+    queryKey: ["asignaciones-calendar", ymdRange.start, ymdRange.end],
     enabled: !!ymdRange.start && !!ymdRange.end,
     queryFn: async () => {
       const params = new URLSearchParams()
       params.set("fecha_desde", ymdRange.start)
       params.set("fecha_hasta", ymdRange.end)
-
-      if (zonaFilter !== "__all__") params.set("zona_id", zonaFilter)
-      if (servicioFilter !== "__all__") params.set("tipo_servicio_id", servicioFilter)
-      if (estadoFilter !== "__all__") params.set("estado_confirmacion", estadoFilter)
 
       const url = `${String(base).replace(/\/$/, "")}/asignaciones/?${params.toString()}`
       const resp = await fetch(url, { credentials: cred as RequestCredentials })
@@ -272,43 +452,41 @@ function PlanningCalendar() {
     staleTime: 5 * 60_000,
   })
 
-  // Sólo activos para el <Select>
+  // Sólo activos para el filtro
   const serviciosActivos = useMemo(
     () => (servicios ?? []).filter((s: any) => isActive((s as any)?.activo)),
     [servicios],
   )
 
-  // Si el usuario tenía seleccionado un servicio que ahora está inactivo, resetea a "Todos"
+  // Si había servicios seleccionados que ya no están activos, los quitamos
   useEffect(() => {
-    if (
-      servicioFilter !== "__all__" &&
-      !serviciosActivos.some((s: any) => String(s.id) === servicioFilter)
-    ) {
-      setServicioFilter("__all__")
-    }
-  }, [servicioFilter, serviciosActivos])
+    const active = new Set((serviciosActivos ?? []).map((s: any) => String(s.id)))
+    setFDraft((p) => ({ ...p, servicioIds: p.servicioIds.filter((id) => active.has(id)) }))
+    setFApplied((p) => ({ ...p, servicioIds: p.servicioIds.filter((id) => active.has(id)) }))
+  }, [serviciosActivos])
 
   // Mapas ID->obj / nombre
   const zonaById = useMemo(() => {
     const map = new Map<string, any>()
-      ; (zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
+    ;(zonas ?? []).forEach((z: any) => map.set(String(z.id), z))
     return map
   }, [zonas])
 
-  const selectedZona = useMemo(
-    () => (zonaFilter !== "__all__" ? zonaById.get(String(zonaFilter)) : null),
-    [zonaFilter, zonaById],
-  )
+  // Solo usamos horario/festivos si hay EXACTAMENTE 1 zona seleccionada
+  const selectedZona = useMemo(() => {
+    if (fApplied.zonaIds.length !== 1) return null
+    return zonaById.get(String(fApplied.zonaIds[0])) ?? null
+  }, [fApplied.zonaIds, zonaById])
 
   const zonaName = useMemo(() => {
     const map = new Map<string, string>()
-    zonas?.forEach((z: any) => map.set(z.id, z.nombre))
+    zonas?.forEach((z: any) => map.set(String(z.id), z.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [zonas])
 
   const servicioName = useMemo(() => {
     const map = new Map<string, string>()
-    servicios?.forEach((s: any) => map.set(s.id, s.nombre))
+    servicios?.forEach((s: any) => map.set(String(s.id), s.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
 
@@ -332,7 +510,9 @@ function PlanningCalendar() {
     const d = date.getDate()
     const m = date.getMonth() + 1
     return festivosZona.some((f) =>
-      f?.recurrente ? f.dia === d && f.mes === m : (f?.fecha ? String(f.fecha).slice(0, 10) : "") === ymd,
+      f?.recurrente
+        ? Number(f.dia) === d && Number(f.mes) === m
+        : (f?.fecha ? String(f.fecha).slice(0, 10) : "") === ymd,
     )
   }
 
@@ -423,14 +603,13 @@ function PlanningCalendar() {
     onError: () => showErrorToast(t("planningCalendar.toasts.deleteError")),
   })
 
-  // Eventos
+  // Eventos (multi filtro en cliente)
   const events = useMemo(() => {
     return (asignaciones ?? [])
       .filter((a: ServicioAsignadoRead) => {
-        // (si el backend NO filtra todavía alguno, esto mantiene coherencia)
-        if (zonaFilter !== "__all__" && String(a.zona_id) !== zonaFilter) return false
-        if (servicioFilter !== "__all__" && String(a.tipo_servicio_id) !== servicioFilter) return false
-        if (estadoFilter !== "__all__" && a.estado_confirmacion !== estadoFilter) return false
+        if (fApplied.zonaIds.length && !fApplied.zonaIds.includes(String(a.zona_id))) return false
+        if (fApplied.servicioIds.length && !fApplied.servicioIds.includes(String(a.tipo_servicio_id))) return false
+        if (fApplied.estados.length && !fApplied.estados.includes(String(a.estado_confirmacion))) return false
         return true
       })
       .map((a: ServicioAsignadoRead) => {
@@ -450,7 +629,7 @@ function PlanningCalendar() {
           },
         }
       })
-  }, [asignaciones, zonaFilter, servicioFilter, estadoFilter, zonaName, servicioName])
+  }, [asignaciones, fApplied.zonaIds, fApplied.servicioIds, fApplied.estados, zonaName, servicioName])
 
   // --- índice por día para vista Mes ---
   const eventsByDay = useMemo(() => {
@@ -801,51 +980,164 @@ function PlanningCalendar() {
 
       {/* Filtros + CTA */}
       <Box mb={3} borderWidth="1px" borderRadius="lg" bg="white">
-        <Flex p={3} gap={3} wrap="wrap" align="end" justify="space-between">
-          <HStack gap={3} wrap="wrap">
-            <Select maxW="xs" value={zonaFilter} onChange={(e) => setZonaFilter(e.target.value)}>
-              <option value="__all__">{t("planningCalendar.filters.zone.all")}</option>
-              {zonas?.map((z: any) => (
-                <option key={z.id} value={z.id}>
-                  {z.nombre}
-                </option>
-              ))}
-            </Select>
+        <Box p={3}>
+          <HStack w="full" align="center">
+            <Text color="fg.muted">
+              {t("planningCalendar.rangeSummary", {
+                start: ymdRange.start,
+                end: ymdRange.end,
+                defaultValue: `Rango ${ymdRange.start} – ${ymdRange.end}`,
+              })}
+            </Text>
 
-            <Select maxW="xs" value={servicioFilter} onChange={(e) => setServicioFilter(e.target.value)}>
-              <option value="__all__">{t("planningCalendar.filters.service.all")}</option>
-              {serviciosActivos?.map((s: any) => (
-                <option key={s.id} value={s.id}>
-                  {s.nombre}
-                </option>
-              ))}
-            </Select>
-
-            <Select maxW="xs" value={estadoFilter} onChange={(e) => setEstadoFilter(e.target.value)}>
-              <option value="__all__">{t("planningCalendar.filters.status.all")}</option>
-              <option value="pendiente">{t("planningCalendar.filters.status.options.pendiente")}</option>
-              <option value="confirmado">{t("planningCalendar.filters.status.options.confirmado")}</option>
-              <option value="realizado">{t("planningCalendar.filters.status.options.realizado")}</option>
-            </Select>
-
-            <Button
-              onClick={() => {
-                setZonaFilter("__all__")
-                setServicioFilter("__all__")
-                setEstadoFilter("__all__")
-              }}
-              variant="subtle"
-              gap={2}
-            >
-              <FiX />
-              {t("planningCalendar.filters.clear")}
+            <Button ml="auto" size="sm" variant="ghost" onClick={() => setFiltersOpen((v) => !v)}>
+              <HStack gap={2}>
+                <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+                <span>
+                  {filtersOpen
+                    ? t("planningCalendar.filters.hide", { defaultValue: "Ocultar filtros" })
+                    : t("planningCalendar.filters.show", { defaultValue: "Mostrar filtros" })}
+                </span>
+              </HStack>
             </Button>
-
-            <Button onClick={openOrderWizard} gap={2}>
-              <FiPlus />
-              {t("planningCalendar.filters.createOrder")}</Button>
           </HStack>
-        </Flex>
+
+          {(() => {
+            const zoneOptions = (zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))
+            const serviceOptions = (serviciosActivos ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))
+            const statusOptions = [
+              { id: "pendiente", descripcion: t("planningCalendar.filters.status.options.pendiente") },
+              { id: "confirmado", descripcion: t("planningCalendar.filters.status.options.confirmado") },
+              { id: "realizado", descripcion: t("planningCalendar.filters.status.options.realizado") },
+            ]
+
+            const commonSelect = {
+              searchPlaceholder: "Buscar...",
+              noResultsLabel: "Sin resultados",
+              clearLabel: "Limpiar",
+              doneLabel: "Hecho",
+            }
+
+            return (
+              <>
+                <Collapsible.Root open={filtersOpen}>
+                  <Collapsible.Content>
+                    {/* Desktop */}
+                    <Box
+                      display={{ base: "none", lg: "block" }}
+                      py={3}
+                      overflowX="auto"
+                      css={{ "&::-webkit-scrollbar": { height: "6px" } }}
+                    >
+                      <HStack align="end" gap={2} whiteSpace="nowrap" w="max-content">
+                        <MultiSelectFilter
+                          label={t("planningCalendar.filters.zone.label", { defaultValue: "Zona" })}
+                          placeholder={t("planningCalendar.filters.zone.all")}
+                          options={zoneOptions}
+                          value={fDraft.zonaIds}
+                          // ✅ FIX: era zonaId (mal). Tiene que ser zonaIds (array)
+                          onChange={(vals) => setFDraft((p) => ({ ...p, zonaIds: vals }))}
+                          minW="240px"
+                          {...commonSelect}
+                        />
+
+                        <MultiSelectFilter
+                          label={t("planningCalendar.filters.service.label", { defaultValue: "Tipo de servicio" })}
+                          placeholder={t("planningCalendar.filters.service.all")}
+                          options={serviceOptions}
+                          value={fDraft.servicioIds}
+                          onChange={(vals) => setFDraft((p) => ({ ...p, servicioIds: vals }))}
+                          minW="260px"
+                          {...commonSelect}
+                        />
+
+                        <MultiSelectFilter
+                          label={t("planningCalendar.filters.status.label", { defaultValue: "Estado" })}
+                          placeholder={t("planningCalendar.filters.status.all")}
+                          options={statusOptions}
+                          value={fDraft.estados}
+                          onChange={(vals) => setFDraft((p) => ({ ...p, estados: vals }))}
+                          minW="220px"
+                          {...commonSelect}
+                        />
+
+                        <HStack gap={2} align="center" justify="flex-end">
+                          <Button size="sm" variant="solid" onClick={applyFilters}>
+                            {t("planningCalendar.filters.search", { defaultValue: "Buscar" })}
+                          </Button>
+
+                          <Button variant="subtle" onClick={resetFilters} gap={1}>
+                            <FiTrash2 />
+                            {t("planningCalendar.filters.clear")}
+                          </Button>
+                        </HStack>
+                      </HStack>
+                    </Box>
+
+                    {/* Mobile/Tablet */}
+                    <Box display={{ base: "block", lg: "none" }} py={3}>
+                      <Box
+                        display="grid"
+                        gridTemplateColumns={{ base: "1fr", sm: "1fr 1fr" }}
+                        gap={3}
+                        alignItems="end"
+                      >
+                        <MultiSelectFilter
+                          label={t("planningCalendar.filters.zone.label", { defaultValue: "Zona" })}
+                          placeholder={t("planningCalendar.filters.zone.all")}
+                          options={zoneOptions}
+                          value={fDraft.zonaIds}
+                          onChange={(vals) => setFDraft((p) => ({ ...p, zonaIds: vals }))}
+                          minW="unset"
+                          {...commonSelect}
+                        />
+
+                        <MultiSelectFilter
+                          label={t("planningCalendar.filters.service.label", { defaultValue: "Tipo de servicio" })}
+                          placeholder={t("planningCalendar.filters.service.all")}
+                          options={serviceOptions}
+                          value={fDraft.servicioIds}
+                          onChange={(vals) => setFDraft((p) => ({ ...p, servicioIds: vals }))}
+                          minW="unset"
+                          {...commonSelect}
+                        />
+
+                        <MultiSelectFilter
+                          label={t("planningCalendar.filters.status.label", { defaultValue: "Estado" })}
+                          placeholder={t("planningCalendar.filters.status.all")}
+                          options={statusOptions}
+                          value={fDraft.estados}
+                          onChange={(vals) => setFDraft((p) => ({ ...p, estados: vals }))}
+                          minW="unset"
+                          {...commonSelect}
+                        />
+
+                        <HStack gap={3} align="center" justify="flex-start">
+                          <Button size="sm" variant="solid" onClick={applyFilters}>
+                            {t("planningCalendar.filters.search", { defaultValue: "Buscar" })}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={resetFilters}>
+                            {t("planningCalendar.filters.clear")}
+                          </Button>
+                        </HStack>
+                      </Box>
+
+                      <Box w="full" borderTopWidth="1px" borderColor="gray.200" mt={3} />
+                    </Box>
+                  </Collapsible.Content>
+                </Collapsible.Root>
+
+                {/* CTA debajo (como dashboard) */}
+                <HStack gap={2} wrap="wrap" mt={3}>
+                  <Button onClick={openOrderWizard} gap={2}>
+                    <FiPlus />
+                    {t("planningCalendar.filters.createOrder")}
+                  </Button>
+                </HStack>
+              </>
+            )
+          })()}
+        </Box>
       </Box>
 
       <DnDCalendar
@@ -864,7 +1156,7 @@ function PlanningCalendar() {
         views={["month", "week", "day"]}
         step={15}
         timeslots={2}
-        onRangeChange={onRangeChange} // ✅ IMPORTANTÍSIMO
+        onRangeChange={onRangeChange}
         components={{
           event: EventComponent,
           month: {

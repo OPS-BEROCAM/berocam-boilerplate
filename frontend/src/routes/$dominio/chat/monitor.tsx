@@ -17,7 +17,7 @@ import {
 } from "@chakra-ui/react"
 import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { FiRefreshCw, FiSearch, FiChevronLeft, FiChevronRight } from "react-icons/fi"
+import { FiRefreshCw, FiSearch, FiChevronLeft, FiChevronRight, FiEye, FiEyeOff } from "react-icons/fi"
 import { DominioLayoutRoute } from "../_layout"
 import { OpenAPI, type UserPublic } from "@/client"
 import { obtenerDominio } from "../../../utils"
@@ -147,8 +147,8 @@ function useSesionesUnificadas(filters: SessionFilters, skip = 0, limit = 30) {
 
       const arr: any[] =
         Array.isArray(json?.items) ? json.items :
-        Array.isArray(json?.data)  ? json.data  :
-        Array.isArray(json)        ? json       : []
+          Array.isArray(json?.data) ? json.data :
+            Array.isArray(json) ? json : []
 
       const items: UnifiedItem[] = arr
         .map((r: any) => ({
@@ -169,8 +169,8 @@ function useSesionesUnificadas(filters: SessionFilters, skip = 0, limit = 30) {
         typeof json?.count === "number"
           ? json.count
           : typeof json?.total === "number"
-          ? json.total
-          : items.length
+            ? json.total
+            : items.length
 
       const q = (filters.userQ || "").trim().toLowerCase()
       const filtered = items.filter((it) => {
@@ -213,17 +213,17 @@ function useMensajesSesion(sesionId?: string, refetchInterval?: number) {
       const json: any = await fetchJson(url)
       const arr: any[] =
         Array.isArray(json) ? json :
-        Array.isArray(json?.data) ? json.data :
-        []
+          Array.isArray(json?.data) ? json.data :
+            []
       const mapped: Mensaje[] = arr.map((m: any) => {
         const autor: Mensaje["autor"] =
           m.is_user === true
             ? "usuario"
             : m.role === "assistant" || m.role === "bot"
-            ? "bot"
-            : m.role === "system" || m.role === "sistema"
-            ? "sistema"
-            : "operador"
+              ? "bot"
+              : m.role === "system" || m.role === "sistema"
+                ? "sistema"
+                : "operador"
         return {
           id: String(m.id),
           sesion_id: m.session_id ?? m.sesion_id ?? "",
@@ -555,10 +555,10 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
                       m.autor === "usuario"
                         ? "gray"
                         : m.autor === "bot"
-                        ? "blue"
-                        : m.autor === "sistema"
-                        ? "yellow"
-                        : "purple"
+                          ? "blue"
+                          : m.autor === "sistema"
+                            ? "yellow"
+                            : "purple"
                     }
                   >
                     {t(`chatMonitor.badges.author.${m.autor}`)}
@@ -700,9 +700,12 @@ function ChatMonitorPage() {
           variant="ghost"
           onClick={() => setFiltersOpen((v) => !v)}
         >
-          {filtersOpen
-            ? t("chatMonitor.filters.toggle.hide")
-            : t("chatMonitor.filters.toggle.show")}
+          <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+          <span>
+            {filtersOpen
+              ? t("chatMonitor.filters.toggle.hide")
+              : t("chatMonitor.filters.toggle.show")}
+          </span>
         </Button>
       </HStack>
 

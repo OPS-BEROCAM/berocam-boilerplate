@@ -5,7 +5,7 @@ export const Route = createFileRoute("/$dominio/cuotas")({
   component: () => <div>Hello /$dominio/cuotas!</div>,
 })
 
-import React, { useMemo, useState } from "react"
+import React, { useMemo, useState, useRef } from "react"
 import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 
@@ -34,6 +34,7 @@ import {
   FiRefreshCcw,
   FiFilePlus,
   FiCheckCircle,
+  FiUpload,
 } from "react-icons/fi"
 import { DominioLayoutRoute } from "./_layout"
 import {
@@ -48,26 +49,32 @@ import {
   type UserPublic,
 } from "@/client"
 import useCustomToast from "@/hooks/useCustomToast"
+import { parseCuotasExcel } from "@/lib/cuotas/parseCuotasExcel"
+import { importCuotasFromExcelRows } from "@/lib/cuotas/importCuotas"
 import { useTranslation } from "react-i18next"
-import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
-
+import {
+  RouteTemplate,
+  isRouteAllowedForRole,
+  mapRawRole,
+  getHomeRouteForRole,
+} from "@/security/rolePermissions"
 
 export const DominioCuotasRoute = createRoute({
   path: "/cuotas",
   getParentRoute: () => DominioLayoutRoute,
   beforeLoad: ({ context, params }) => {
-      const qc = context.queryClient
-      const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
-      const role = mapRawRole(currentUser?.role_name)
-      if (!isRouteAllowedForRole(role, RouteTemplate.CUOTAS)) {
-        const to = getHomeRouteForRole(role)
-        throw redirect({
-          to,
-          params: { dominio: params.dominio },
-          replace: true,
-        })
-      }
-    },
+    const qc = context.queryClient
+    const currentUser = qc.getQueryData<UserPublic>(["currentUser"])
+    const role = mapRawRole(currentUser?.role_name)
+    if (!isRouteAllowedForRole(role, RouteTemplate.CUOTAS)) {
+      const to = getHomeRouteForRole(role)
+      throw redirect({
+        to,
+        params: { dominio: params.dominio },
+        replace: true,
+      })
+    }
+  },
   component: CuotasPage,
 })
 
@@ -83,18 +90,11 @@ function formatDireccion(d?: DireccionRead | null): string {
     .filter(Boolean)
     .join(" ")
 
-  const parts = [
-    calleNum,
-    d.referencia,
-    d.sector,
-    d.poblacion,
-    d.provincia,
-    d.codigo_postal,
-  ]
+  const parts = [calleNum, d.referencia, d.sector, d.poblacion, d.provincia, d.codigo_postal]
     .map((x) => (x ?? "").toString().trim())
     .filter(Boolean)
 
-  return parts.length ? parts.join(", ") : (String(d.etiqueta ?? "").trim() || "—")
+  return parts.length ? parts.join(", ") : String(d.etiqueta ?? "").trim() || "—"
 }
 
 const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
@@ -152,8 +152,7 @@ function SearchableSelect({
     [options, value]
   )
 
-  const finalPlaceholder =
-    placeholder ?? t("cuotas.searchableSelect.placeholder")
+  const finalPlaceholder = placeholder ?? t("cuotas.searchableSelect.placeholder")
 
   return (
     <Box minW={minW} w="100%" whiteSpace="normal" overflow="hidden">
@@ -165,13 +164,7 @@ function SearchableSelect({
 
       <Popover.Root>
         <Popover.Trigger disabled={disabled}>
-          <Button
-            variant="outline"
-            size="sm"
-            w="full"
-            disabled={disabled}
-            loading={isLoading}
-          >
+          <Button variant="outline" size="sm" w="full" disabled={disabled} loading={isLoading}>
             <HStack w="full" justify="space-between">
               <Text
                 color={selectedLabel ? "inherit" : "gray.500"}
@@ -225,17 +218,9 @@ function SearchableSelect({
                             borderRadius="full"
                             borderWidth="1px"
                             borderColor="gray.300"
-                            bg={
-                              String(opt.id) === String(value)
-                                ? "gray.700"
-                                : "transparent"
-                            }
+                            bg={String(opt.id) === String(value) ? "gray.700" : "transparent"}
                           />
-                          <Text
-                            overflow="hidden"
-                            textOverflow="ellipsis"
-                            whiteSpace="nowrap"
-                          >
+                          <Text overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap">
                             {opt.descripcion}
                           </Text>
                         </HStack>
@@ -449,8 +434,7 @@ function MarcarPagadaDialog({
             <Text>
               {t("cuotas.markPaidDialog.questionPrefix")}{" "}
               <strong>
-                {cuota?.propietario_nombre ?? "este propietario"} (
-                {cuota?.anio}/{cuota?.mes})
+                {cuota?.propietario_nombre ?? "este propietario"} ({cuota?.anio}/{cuota?.mes})
               </strong>
               {t("cuotas.markPaidDialog.questionSuffix")}
             </Text>
@@ -511,6 +495,40 @@ function CuotasPage() {
   const { t } = useTranslation("$dominio")
   const toast = useCustomToast()
   const qc = useQueryClient()
+
+  // dominio actual (viene del parent /$dominio)
+  const { dominio } = DominioCuotasRoute.useParams() as { dominio: string }
+
+  // ===== Import Excel (paso 5) =====
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [importing, setImporting] = useState(false)
+  const [importResults, setImportResults] = useState<any[]>([])
+
+  const onPickExcel = async (file?: File | null) => {
+    if (!file) return
+    setImporting(true)
+    setImportResults([])
+
+    try {
+      const rows = await parseCuotasExcel(file)
+      const dominioActual = dominio
+
+      const res = await importCuotasFromExcelRows({ dominioActual, rows })
+      setImportResults(res)
+
+      const ok = res.filter((r: any) => String(r.status ?? "").startsWith("ok")).length
+      const err = res.filter((r: any) => String(r.status ?? "") === "error").length
+      const skip = res.filter((r: any) => String(r.status ?? "").startsWith("skip")).length
+
+      toast.showSuccessToast(`Importación terminada. OK:${ok} · SKIP:${skip} · ERR:${err}`)
+      await refetch()
+    } catch (e: any) {
+      toast.showErrorToast(String(e?.message ?? e))
+    } finally {
+      setImporting(false)
+      if (fileRef.current) fileRef.current.value = ""
+    }
+  }
 
   const [filtersOpen, setFiltersOpen] = useState(true)
   const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
@@ -617,10 +635,7 @@ function CuotasPage() {
   const addLinea = () => {
     setForm((f) => ({
       ...f,
-      lineas: [
-        ...f.lineas,
-        { concepto: "", descripcion: "", importe: "" },
-      ],
+      lineas: [...f.lineas, { concepto: "", descripcion: "", importe: "" }],
     }))
   }
 
@@ -710,19 +725,14 @@ function CuotasPage() {
     setApplied(DEFAULT_FILTERS)
   }
 
-  const formatDate = (s?: string | null) =>
-    s ? new Date(s).toLocaleDateString() : "—"
+  const formatDate = (s?: string | null) => (s ? new Date(s).toLocaleDateString() : "—")
 
-  const formatDateTime = (s?: string | null) =>
-    s ? new Date(s).toLocaleString() : "—"
+  const formatDateTime = (s?: string | null) => (s ? new Date(s).toLocaleString() : "—")
 
   const totalFormImporte = useMemo(
     () =>
       form.lineas.reduce((acc, l) => {
-        const val =
-          typeof l.importe === "string"
-            ? Number(l.importe || 0)
-            : (l.importe as number) || 0
+        const val = typeof l.importe === "string" ? Number(l.importe || 0) : (l.importe as number) || 0
         return acc + (isNaN(val) ? 0 : val)
       }, 0),
     [form.lineas]
@@ -732,18 +742,10 @@ function CuotasPage() {
     <Container maxW="full" pb={6}>
       <HStack justify="space-between" mb={2}>
         <Heading size="lg">{t("cuotas.title")}</Heading>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => setFiltersOpen((v) => !v)}
-        >
+        <Button size="sm" variant="ghost" onClick={() => setFiltersOpen((v) => !v)}>
           <HStack gap={2}>
             <Icon as={filtersOpen ? FiEyeOff : FiEye} />
-            <span>
-              {filtersOpen
-                ? t("cuotas.filters.hide")
-                : t("cuotas.filters.show")}
-            </span>
+            <span>{filtersOpen ? t("cuotas.filters.hide") : t("cuotas.filters.show")}</span>
           </HStack>
         </Button>
       </HStack>
@@ -758,10 +760,7 @@ function CuotasPage() {
           onSubmit={applyFilters}
           onReset={resetFilters}
           isOpen={filtersOpen}
-          direccionesOptions={[
-            { id: "", descripcion: t("cuotas.filters.allAddresses") },
-            ...direccionesOptions,
-          ]}
+          direccionesOptions={[{ id: "", descripcion: t("cuotas.filters.allAddresses") }, ...direccionesOptions]}
           estadosOptions={estadosOptions}
         />
       </Box>
@@ -781,6 +780,28 @@ function CuotasPage() {
             <span>{t("cuotas.actions.newQuota")}</span>
           </HStack>
         </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => fileRef.current?.click()}
+          disabled={importing}
+          loading={importing}
+        >
+          <HStack gap={2}>
+            <Icon as={FiUpload} />
+            <span>{importing ? "Importando..." : "Importar cuotas (Excel)"}</span>
+          </HStack>
+        </Button>
+
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,.xls"
+          style={{ display: "none" }}
+          onChange={(e) => onPickExcel(e.target.files?.[0])}
+        />
+
         <Button onClick={() => refetch()} loading={isFetching} size="sm">
           <HStack gap={2}>
             <Icon as={FiRefreshCcw} />
@@ -788,6 +809,44 @@ function CuotasPage() {
           </HStack>
         </Button>
       </HStack>
+
+      {/* Resultado importación (debug) */}
+      {importResults.length > 0 && (
+        <Box mb={4} borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
+          <Box px={4} py={3} borderBottomWidth="1px">
+            <Heading size="sm">Resultado importación</Heading>
+            <Text fontSize="sm" color="gray.600">
+              Se muestran filas OK/SKIP/ERROR del Excel.
+            </Text>
+          </Box>
+          <Table.Root size="sm">
+            <Table.Header>
+              <Table.Row>
+                <Table.ColumnHeader>Unidad</Table.ColumnHeader>
+                <Table.ColumnHeader>Año</Table.ColumnHeader>
+                <Table.ColumnHeader>Mes</Table.ColumnHeader>
+                <Table.ColumnHeader>Status</Table.ColumnHeader>
+                <Table.ColumnHeader>Error</Table.ColumnHeader>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {importResults.map((r: any, i: number) => (
+                <Table.Row key={i}>
+                  <Table.Cell>{r.unidad ?? "—"}</Table.Cell>
+                  <Table.Cell>{r.anio ?? "—"}</Table.Cell>
+                  <Table.Cell>{r.mes ?? "—"}</Table.Cell>
+                  <Table.Cell>{String(r.status ?? "—")}</Table.Cell>
+                  <Table.Cell>
+                    <Text fontSize="xs" color={String(r.status ?? "") === "error" ? "red.600" : "gray.700"}>
+                      {r.error ?? ""}
+                    </Text>
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table.Root>
+        </Box>
+      )}
 
       {/* Listado de cuotas */}
       {isLoading ? (
@@ -803,49 +862,30 @@ function CuotasPage() {
           <Table.Root size="sm">
             <Table.Header>
               <Table.Row>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.address")}
-                </Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.owner")}
-                </Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.period")}
-                </Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.totalAmount")}
-                </Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.status")}
-                </Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.paymentType")}
-                </Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("cuotas.table.headers.actions")}
-                </Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.address")}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.owner")}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.period")}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.totalAmount")}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.status")}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.paymentType")}</Table.ColumnHeader>
+                <Table.ColumnHeader>{t("cuotas.table.headers.actions")}</Table.ColumnHeader>
               </Table.Row>
             </Table.Header>
             <Table.Body>
               {(cuotas ?? []).map((c: CuotaRead) => {
                 const estado = String(c.estado_pago || "")
                 const estadoLower = estado.toLowerCase()
-                const estadoColor =
-                  cuotaEstadoColors[estadoLower] ?? "gray.100"
+                const estadoColor = cuotaEstadoColors[estadoLower] ?? "gray.100"
                 const isPagada = estadoLower === "pagada"
 
                 return (
                   <Table.Row key={c.id} _hover={{ bg: "gray.50" }}>
                     <Table.Cell>{c.direccion_label || "—"}</Table.Cell>
                     <Table.Cell>
-                      <Text fontWeight="medium">
-                        {c.propietario_nombre || "—"}
-                      </Text>
+                      <Text fontWeight="medium">{c.propietario_nombre || "—"}</Text>
                       <Text fontSize="xs" color="gray.600">
                         {c.propietario_email || "—"}{" "}
-                        {c.propietario_telefono
-                          ? `· ${c.propietario_telefono}`
-                          : ""}
+                        {c.propietario_telefono ? `· ${c.propietario_telefono}` : ""}
                       </Text>
                     </Table.Cell>
                     <Table.Cell>
@@ -898,10 +938,7 @@ function CuotasPage() {
                           colorPalette="green"
                           borderWidth="1px"
                           borderColor="gray.200"
-                          _hover={{
-                            borderColor: "gray.300",
-                            bg: "green.50",
-                          }}
+                          _hover={{ borderColor: "gray.300", bg: "green.50" }}
                           disabled={isPagada}
                           onClick={() => {
                             setCuotaToMarkPaid(c)
@@ -911,9 +948,7 @@ function CuotasPage() {
                           <HStack gap={1}>
                             <Icon as={FiCheckCircle} />
                             <span>
-                              {isPagada
-                                ? t("cuotas.table.actions.paid")
-                                : t("cuotas.table.actions.markPaid")}
+                              {isPagada ? t("cuotas.table.actions.paid") : t("cuotas.table.actions.markPaid")}
                             </span>
                           </HStack>
                         </Button>
@@ -924,6 +959,7 @@ function CuotasPage() {
               })}
             </Table.Body>
           </Table.Root>
+
           {(cuotas ?? []).length === 0 && (
             <Box p={4}>
               <Text color="gray.600">{t("cuotas.table.noData")}</Text>
@@ -947,13 +983,7 @@ function CuotasPage() {
       >
         <Dialog.Backdrop />
         <Dialog.Positioner>
-          <Dialog.Content
-            maxH="80vh"
-            display="flex"
-            flexDirection="column"
-            my={8}
-            bg="white"
-          >
+          <Dialog.Content maxH="80vh" display="flex" flexDirection="column" my={8} bg="white">
             <Dialog.CloseTrigger />
             <Box
               as="form"
@@ -980,9 +1010,7 @@ function CuotasPage() {
                       <Spinner size="sm" />
                     ) : (
                       <SearchableSelect
-                        placeholder={t(
-                          "cuotas.form.selectAddressPlaceholder"
-                        )}
+                        placeholder={t("cuotas.form.selectAddressPlaceholder")}
                         options={direccionesOptions}
                         value={form.direccion_id ?? ""}
                         onChange={(id) => {
@@ -1003,16 +1031,15 @@ function CuotasPage() {
                         <Text>
                           <strong>{t("cuotas.form.ownerLabel")} </strong>
                           {propietarioSeleccionado
-                            ? `${(propietarioSeleccionado.nombre ?? "").trim()} ${(propietarioSeleccionado.apellido_1 ?? "").trim()}`.trim() ||
-                              propietarioSeleccionado.nombre
+                            ? `${(propietarioSeleccionado.nombre ?? "").trim()} ${(
+                                propietarioSeleccionado.apellido_1 ?? ""
+                              ).trim()}`.trim() || propietarioSeleccionado.nombre
                             : "—"}
                         </Text>
                         <Text>
                           <strong>{t("cuotas.form.ownerContactLabel")} </strong>
                           {propietarioSeleccionado?.email || "—"}{" "}
-                          {propietarioSeleccionado?.telefono
-                            ? `· ${propietarioSeleccionado.telefono}`
-                            : ""}
+                          {propietarioSeleccionado?.telefono ? `· ${propietarioSeleccionado.telefono}` : ""}
                         </Text>
                       </Box>
                     )}
@@ -1027,9 +1054,7 @@ function CuotasPage() {
                       <Input
                         type="number"
                         value={form.anio}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          onChangeForm("anio", e.target.value)
-                        }
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChangeForm("anio", e.target.value)}
                       />
                     </Box>
                     <Box flex="1">
@@ -1041,9 +1066,7 @@ function CuotasPage() {
                         min={1}
                         max={12}
                         value={form.mes}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          onChangeForm("mes", e.target.value)
-                        }
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChangeForm("mes", e.target.value)}
                       />
                     </Box>
                   </HStack>
@@ -1075,9 +1098,7 @@ function CuotasPage() {
                           descripcion: capitalize(String(est)),
                         }))}
                         value={form.estado_pago}
-                        onChange={(id) =>
-                          onChangeForm("estado_pago", id as EstadoCuota)
-                        }
+                        onChange={(id) => onChangeForm("estado_pago", id as EstadoCuota)}
                         minW="100%"
                       />
                     </Box>
@@ -1086,17 +1107,13 @@ function CuotasPage() {
                         {t("cuotas.form.paymentTypeLabel")}
                       </Text>
                       <SearchableSelect
-                        placeholder={t(
-                          "cuotas.form.selectPaymentTypePlaceholder"
-                        )}
+                        placeholder={t("cuotas.form.selectPaymentTypePlaceholder")}
                         options={Object.values(TipoPagoCuota).map((tp) => ({
                           id: String(tp),
                           descripcion: capitalize(String(tp).replace("_", " ")),
                         }))}
                         value={form.tipo_pago}
-                        onChange={(id) =>
-                          onChangeForm("tipo_pago", id as TipoPagoCuota)
-                        }
+                        onChange={(id) => onChangeForm("tipo_pago", id as TipoPagoCuota)}
                         minW="100%"
                       />
                     </Box>
@@ -1109,23 +1126,15 @@ function CuotasPage() {
                     </Text>
                     <Input
                       value={form.notas}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                        onChangeForm("notas", e.target.value)
-                      }
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChangeForm("notas", e.target.value)}
                     />
                   </Box>
 
                   {/* Líneas / conceptos */}
                   <Box>
                     <HStack justify="space-between" mb={2}>
-                      <Text fontWeight="medium">
-                        {t("cuotas.form.linesTitle")}
-                      </Text>
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={addLinea}
-                      >
+                      <Text fontWeight="medium">{t("cuotas.form.linesTitle")}</Text>
+                      <Button size="xs" variant="outline" onClick={addLinea}>
                         {t("cuotas.form.addLineButton")}
                       </Button>
                     </HStack>
@@ -1137,13 +1146,7 @@ function CuotasPage() {
                     ) : (
                       <VStack align="stretch" gap={2}>
                         {form.lineas.map((l, idx) => (
-                          <Box
-                            key={idx}
-                            borderWidth="1px"
-                            borderRadius="md"
-                            p={2}
-                            bg="gray.50"
-                          >
+                          <Box key={idx} borderWidth="1px" borderRadius="md" p={2} bg="gray.50">
                             <HStack align="flex-start" gap={2}>
                               <Box flex="2">
                                 <Text mb={1} fontSize="sm">
@@ -1151,14 +1154,8 @@ function CuotasPage() {
                                 </Text>
                                 <Input
                                   value={l.concepto}
-                                  onChange={(
-                                    e: React.ChangeEvent<HTMLInputElement>
-                                  ) =>
-                                    onChangeLinea(
-                                      idx,
-                                      "concepto",
-                                      e.target.value
-                                    )
+                                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                    onChangeLinea(idx, "concepto", e.target.value)
                                   }
                                 />
                               </Box>
@@ -1168,14 +1165,8 @@ function CuotasPage() {
                                 </Text>
                                 <Input
                                   value={l.descripcion}
-                                  onChange={(
-                                    e: React.ChangeEvent<HTMLInputElement>
-                                  ) =>
-                                    onChangeLinea(
-                                      idx,
-                                      "descripcion",
-                                      e.target.value
-                                    )
+                                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                    onChangeLinea(idx, "descripcion", e.target.value)
                                   }
                                 />
                               </Box>
@@ -1187,24 +1178,13 @@ function CuotasPage() {
                                   type="number"
                                   step="0.01"
                                   value={l.importe}
-                                  onChange={(
-                                    e: React.ChangeEvent<HTMLInputElement>
-                                  ) =>
-                                    onChangeLinea(
-                                      idx,
-                                      "importe",
-                                      e.target.value
-                                    )
+                                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                                    onChangeLinea(idx, "importe", e.target.value)
                                   }
                                 />
                               </Box>
                               <Box pt={6}>
-                                <Button
-                                  size="xs"
-                                  variant="ghost"
-                                  colorPalette="red"
-                                  onClick={() => removeLinea(idx)}
-                                >
+                                <Button size="xs" variant="ghost" colorPalette="red" onClick={() => removeLinea(idx)}>
                                   {t("cuotas.form.line.removeButton")}
                                 </Button>
                               </Box>
@@ -1216,10 +1196,7 @@ function CuotasPage() {
 
                     <Box mt={3}>
                       <Text fontSize="sm" color="gray.700">
-                        <strong>
-                          {t("cuotas.form.totalEstimatedLabel")}
-                        </strong>{" "}
-                        {formatMoney(totalFormImporte)}
+                        <strong>{t("cuotas.form.totalEstimatedLabel")}</strong> {formatMoney(totalFormImporte)}
                       </Text>
                     </Box>
                   </Box>
@@ -1237,11 +1214,7 @@ function CuotasPage() {
                 >
                   {t("cuotas.form.cancelButton")}
                 </Button>
-                <Button
-                  type="submit"
-                  colorPalette="blue"
-                  loading={crearMutation.isPending}
-                >
+                <Button type="submit" colorPalette="blue" loading={crearMutation.isPending}>
                   {t("cuotas.form.submitButton")}
                 </Button>
               </Dialog.Footer>
@@ -1264,13 +1237,7 @@ function CuotasPage() {
       >
         <Dialog.Backdrop />
         <Dialog.Positioner>
-          <Dialog.Content
-            bg="white"
-            my={8}
-            maxH="80vh"
-            display="flex"
-            flexDirection="column"
-          >
+          <Dialog.Content bg="white" my={8} maxH="80vh" display="flex" flexDirection="column">
             <Dialog.CloseTrigger />
             <Dialog.Header>
               <Dialog.Title>{t("cuotas.detail.title")}</Dialog.Title>
@@ -1283,88 +1250,56 @@ function CuotasPage() {
                   columnGap={6}
                   rowGap={2}
                 >
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.address")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.address")}</Text>
                   <Text>{detalleCuota.direccion_label || "—"}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.owner")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.owner")}</Text>
                   <Box>
-                    <Text>
-                      {detalleCuota.propietario_nombre || "—"}
-                    </Text>
+                    <Text>{detalleCuota.propietario_nombre || "—"}</Text>
                     <Text fontSize="sm" color="gray.600">
                       {detalleCuota.propietario_email || "—"}{" "}
-                      {detalleCuota.propietario_telefono
-                        ? `· ${detalleCuota.propietario_telefono}`
-                        : ""}
+                      {detalleCuota.propietario_telefono ? `· ${detalleCuota.propietario_telefono}` : ""}
                     </Text>
                   </Box>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.period")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.period")}</Text>
                   <Text>
                     {detalleCuota.mes}/{detalleCuota.anio}
                   </Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.dueDate")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.dueDate")}</Text>
                   <Text>{formatDate(detalleCuota.fecha_vencimiento)}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.paymentStatus")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.paymentStatus")}</Text>
                   <Text>{capitalize(String(detalleCuota.estado_pago || ""))}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.paymentType")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.paymentType")}</Text>
                   <Text>{capitalize(String(detalleCuota.tipo_pago || ""))}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.paymentDate")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.paymentDate")}</Text>
                   <Text>{formatDate(detalleCuota.fecha_pago)}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.totalAmount")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.totalAmount")}</Text>
                   <Text>{formatMoney(detalleCuota.importe_total)}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.notes")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.notes")}</Text>
                   <Text>{detalleCuota.notas || "—"}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.createdAt")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.createdAt")}</Text>
                   <Text>{formatDateTime(detalleCuota.created_at)}</Text>
 
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.updatedAt")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.updatedAt")}</Text>
                   <Text>{formatDateTime(detalleCuota.updated_at)}</Text>
 
                   {/* Líneas */}
-                  <Text fontWeight="medium">
-                    {t("cuotas.detail.fields.lines")}
-                  </Text>
+                  <Text fontWeight="medium">{t("cuotas.detail.fields.lines")}</Text>
                   <Box>
                     {detalleCuota.lineas && detalleCuota.lineas.length > 0 ? (
                       <Table.Root size="sm">
                         <Table.Header>
                           <Table.Row>
-                            <Table.ColumnHeader>
-                              {t("cuotas.detail.lines.headers.concept")}
-                            </Table.ColumnHeader>
-                            <Table.ColumnHeader>
-                              {t("cuotas.detail.lines.headers.description")}
-                            </Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("cuotas.detail.lines.headers.concept")}</Table.ColumnHeader>
+                            <Table.ColumnHeader>{t("cuotas.detail.lines.headers.description")}</Table.ColumnHeader>
                             <Table.ColumnHeader style={{ textAlign: "right" }}>
                               {t("cuotas.detail.lines.headers.amount")}
                             </Table.ColumnHeader>
@@ -1375,9 +1310,7 @@ function CuotasPage() {
                             <Table.Row key={l.id}>
                               <Table.Cell>{l.concepto}</Table.Cell>
                               <Table.Cell>{l.descripcion || "—"}</Table.Cell>
-                              <Table.Cell style={{ textAlign: "right" }}>
-                                {formatMoney(l.importe)}
-                              </Table.Cell>
+                              <Table.Cell style={{ textAlign: "right" }}>{formatMoney(l.importe)}</Table.Cell>
                             </Table.Row>
                           ))}
                         </Table.Body>
