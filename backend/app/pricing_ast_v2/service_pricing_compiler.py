@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import ast
 import re
 import json
 from typing import Any, Dict, List, Set
 from string import Template
+from pydantic import ValidationError
 
 from sqlalchemy.orm import Session
 from app.utils.logger import logger
@@ -186,6 +188,9 @@ Usa moneda por defecto: {currency}.
 from string import Template
 
 
+from string import Template
+
+
 def _build_prompt_for_service_pricing_ast(servicio, opciones) -> str:
     """
     Prompt builder (BASE PRICING ONLY, sin post_pricing_rule), afinado para GPT-4o-mini.
@@ -196,6 +201,7 @@ def _build_prompt_for_service_pricing_ast(servicio, opciones) -> str:
     - SIN variables derivadas.
     - SIN normalize(...) en la salida.
     - currency y constants incluidos (Pydantic).
+    - Anti “casi JSON”: prohibir expresiones tipo max(...) en texto.
     """
 
     desc_serv = servicio.descripcion or ""
@@ -276,7 +282,7 @@ MONEDA (OBLIGATORIO)
 ────────────────────────────────────────────────────────
 
 - Si el catálogo contiene "RD$", la moneda de salida DEBE ser "DOP".
-- pricing_params.currency y cada regla ast_price_formula[i].currency deben ser "DOP".
+- pricing_params.currency y cada regla ast_price_formula[i].currency deben usar la misma moneda.
 - PROHIBIDO usar "RD$" como currency.
 
 ────────────────────────────────────────────────────────
@@ -324,20 +330,34 @@ REGLA 4 — “INCLUYE HASTA N <COSA>”
 - <COSA> puede requerir variable input (nombre ya normalizado).
 - N NO es variable.
 
-REGLA 5 — EXCEDENTES CON RECARGO (GENÉRICA)
-- Si existe una regla explícita del tipo:
-  "por cada <COSA> adicional recargo F",
-  entonces formula DEBE incluir:
-    mul( max(0, sub(var_Q, N)), F )
-  donde:
-    var_Q = { "var": "<nombre_normalizado_de_COSA>" }
-    N y F son CONSTANTES.
+REGLA 5 — EXCEDENTES CON RECARGO
 
-REGLA 6 — PROHIBIDO VARIABLES DERIVADAS
-- PROHIBIDO introducir símbolos derivados como:
-  "<cosa>_adicionales", "excedentes", "restantes".
-- Las cantidades derivadas se expresan SOLO como subexpresiones del DSL.
+Esta regla SOLO aplica si el texto dice explícitamente:
+-Establecer un umbral N (constante) incluido en el precio base.
+- Aplicar un recargo F (constante o variable) por cada unidad adicional por encima de N.
 
+1) En ese caso, la fórmula DEBE ser:
+
+     mul( max( sub( var(<cosa>_total), N ), 0 ), F )
+
+2) N y F:
+   - deben ser números literales o constantes
+   - NUNCA texto
+
+REGLA 6 — VARIABLES DERIVADAS
+
+- PROHIBIDO introducir como variables de entrada cualquier cantidad que:
+  a) se calcule a partir de otras variables del modelo, y
+  b) no deba ser solicitada directamente al usuario.
+
+- Las cantidades derivadas deben expresarse EXCLUSIVAMENTE
+  como subexpresiones dentro del DSL de pricing.
+
+- El nombre del símbolo NO determina si es derivado.
+  Un símbolo solo se considera derivado si se indica explícitamente
+  que debe calcularse a partir de otros símbolos.
+
+ 
 ────────────────────────────────────────────────────────
 DSL EN formula (OBLIGATORIO)
 ────────────────────────────────────────────────────────
@@ -345,12 +365,32 @@ DSL EN formula (OBLIGATORIO)
 Operaciones permitidas:
 sum, mul, sub, div, if, max, min, round, percent, gt, gte, lt, lte, and, or, var
 
+REGLA CRÍTICA ANTI-TEXTO (OBLIGATORIA):
+- PROHIBIDO escribir expresiones como texto dentro del JSON.
+  Prohibido: "max(...)", "sub(...)", "mul(...)", "sum(...)" o cualquier operador en forma de string.
+- CADA operación debe representarse SIEMPRE como AST JSON (dict/list), nunca como texto.
+
+REGLA ESTRUCTURAL (OBLIGATORIA):
+- Ningún operador puede tener como valor un string.
+  Ejemplos inválidos: { "max": "..." }, { "sub": "..." }, { "mul": "..." }
+  Los operadores deben tener valores numéricos, listas o dicts (AST), nunca texto.
+
+REGLA JSON ESTRICTO (OBLIGATORIA):
+- El output debe ser JSON estándar parseable por json.loads.
+- PROHIBIDO usar comillas simples ('...') para representar dict/list (eso sería estilo Python).
+- PROHIBIDO incluir comentarios o texto suelto fuera del JSON.
+
 REGLA DE SÍMBOLOS (OBLIGATORIA):
 - Cualquier { "var": "X" } DEBE referenciar:
   A) X en pricing_params.variables, o
   B) X en constants de ESA regla.
 - PROHIBIDO usar { "var": "X" } para nombres no declarados.
 
+
+REGLA CRÍTICA DE FORMATO AST
+- var SIEMPRE tiene la forma:
+  { "var": "nombre" }
+ 
 Precios fijos:
 - formula = { "sum": [<numero>] }
 
@@ -418,7 +458,6 @@ FIN DEL PROMPT
     )
 
 
-
 def _build_prompt_for_service_post_pricing_rule(servicio) -> str:
     """
     Prompt builder (POST PRICING ONLY, separado del pricing base).
@@ -435,22 +474,30 @@ def _build_prompt_for_service_post_pricing_rule(servicio) -> str:
     prompt_template = r"""
 Eres un asistente especializado en convertir CONDICIONES ESPECIALES en un POST PRICING RULE determinista.
 
-Debes devolver EXCLUSIVAMENTE un ÚNICO JSON válido.
-PROHIBIDO: texto adicional, markdown, comentarios, backticks o explicaciones fuera del JSON.
+Devuelve EXCLUSIVAMENTE un ÚNICO JSON válido.
+PROHIBIDO: cualquier texto adicional, markdown, comentarios, backticks o explicaciones fuera del JSON.
+
+────────────────────────────────────────────────────────
+FUENTE DE VERDAD
+────────────────────────────────────────────────────────
+
+La ÚNICA fuente de verdad es el texto literal bajo "CONDICIONES ESPECIALES".
+PROHIBIDO inferir condiciones, variables, calendarios, campañas o importes no explícitos.
 
 ────────────────────────────────────────────────────────
 OBJETIVO
 ────────────────────────────────────────────────────────
 
-A partir del texto literal de condiciones especiales, generar:
+A partir del texto literal, generar:
 
 1) post_pricing_rule (nivel servicio)
-2) inconsistencias (si no es determinista)
+2) inconsistencias (si NO es determinista)
 
 NO debes:
 - crear pricing_params
 - crear ast_price_formula
-- inferir reglas si no hay valores numéricos explícitos
+- inventar variables o funciones
+- asumir valores no explícitos
 
 ────────────────────────────────────────────────────────
 SERVICIO
@@ -465,24 +512,47 @@ CONDICIONES ESPECIALES (ÚNICA FUENTE DE VERDAD)
 ${condiciones}
 
 ────────────────────────────────────────────────────────
-CUÁNDO SE PUEDE GENERAR post_pricing_rule
+CRITERIO PARA GENERAR post_pricing_rule
 ────────────────────────────────────────────────────────
 
-Solo si el texto define:
-1) un CRITERIO verificable (fecha/periodo/campaña/flag), y
-2) un EFECTO NUMÉRICO explícito:
-   - porcentaje (ej. "10%")
-   - importe fijo (ej. "RD$ 500")
+Se puede generar post_pricing_rule SOLO si el texto define, de forma determinista:
 
-Si falta alguno:
-- post_pricing_rule debe ser "none"
-- añadir una inconsistencia explicativa
+A) Un criterio verificable de aplicación (applies_when.pred), y
+B) Un efecto determinista (rule)
+
+Si falta A o falta B:
+- post_pricing_rule.rule.type = "none"
+- añadir al menos 1 inconsistencia (severity="error") explicando qué falta y qué dato se requiere.
 
 ────────────────────────────────────────────────────────
-DSL (CONJUNTO CERRADO) PARA pred
+VARIABLES PERMITIDAS (WHITELIST ESTRICTA)
 ────────────────────────────────────────────────────────
 
-El predicado post_pricing_rule.applies_when.pred es un AST JSON booleano.
+Solo se pueden referenciar estas variables. PROHIBIDO inventar otras.
+
+Variables de contexto:
+- "fecha_servicio" (fecha)
+- "total" (número)             # total pre post-pricing
+- "unit_price" (número)        # unit pre post-pricing (si aplica)
+- "cantidad" (entero)          # unidades/qty (si aplica)
+
+Variables calendario/flags (solo si el texto las menciona explícitamente):
+- "dia_semana" (entero 1-7)
+- "es_fin_de_semana" (0/1)
+- "es_festivo" (0/1)
+
+Flag de campaña (solo si el texto menciona una campaña/flag sin fechas ni reglas verificables):
+- "condicion_especial_activa" (0/1)
+
+REGLA:
+- Si el texto requiere una variable fuera de whitelist, es NO determinista:
+  rule.type="none" + inconsistencia (error) indicando la variable faltante.
+
+────────────────────────────────────────────────────────
+DSL BOOLEANO CERRADO PARA applies_when.pred
+────────────────────────────────────────────────────────
+
+applies_when.pred es un AST JSON booleano.
 
 Operadores permitidos (solo estos):
 - var
@@ -490,58 +560,92 @@ Operadores permitidos (solo estos):
 - eq, gt, gte, lt, lte
 - year, month, day, date_between
 
-Reglas:
-- var SIEMPRE es: { "var": "<nombre_variable>" }
-- year/month/day se usan así:
-  { "year": [ { "var": "fecha_servicio" } ] }
-- date_between se usa así:
-  { "date_between": [ { "var":"fecha_servicio" }, "YYYY-MM-DD", "YYYY-MM-DD" ] }
+Formas:
+- var: { "var": "<nombre_variable>" }
+- year/month/day: { "year": [ { "var": "fecha_servicio" } ] }  (análogamente month/day)
+- date_between: { "date_between": [ { "var":"fecha_servicio" }, "YYYY-MM-DD", "YYYY-MM-DD" ] }
 
-PROHIBIDO inventar funciones (p.ej. month_is).
-PROHIBIDO devolver pred como objeto suelto {"year":2026,"month":1}; debe ser un AST.
-
-────────────────────────────────────────────────────────
-VARIABLES DISPONIBLES PARA post_pricing_rule
-────────────────────────────────────────────────────────
-
-Solo puedes usar estas variables (si son necesarias):
-- "fecha_servicio"  (tipo fecha)
-- "condicion_especial_activa" (boolean, SOLO si el texto menciona una campaña/flag sin fechas claras)
-
-NO inventes otras variables.
+PROHIBIDO:
+- inventar funciones u operadores
+- devolver pred como objeto no-AST
 
 ────────────────────────────────────────────────────────
-SEMÁNTICA DEL AJUSTE
+DSL ARITMÉTICO CERRADO PARA rule.formula (solo si rule.type="dsl")
+────────────────────────────────────────────────────────
+
+rule.formula es un AST JSON aritmético.
+
+Operadores permitidos (solo estos):
+- sum, mul, sub, div, if, max, min, round, percent
+
+if OBLIGATORIO con forma exacta:
+{ "if": [ COND_NUMERICA, THEN_EXPR, ELSE_EXPR ] }
+
+COND_NUMERICA evalúa a número:
+- 0 => falso
+- !=0 => verdadero
+
+PROHIBIDO:
+- inventar operadores/funciones
+- usar objetos no-AST
+
+────────────────────────────────────────────────────────
+SEMÁNTICA DE rule
 ────────────────────────────────────────────────────────
 
 post_pricing_rule.rule:
-- type: "none" | "percentage" | "fixed"
+
+- type: "none" | "percentage" | "fixed" | "dsl"
 - direction: "discount" | "surcharge" | null
-- value: number
+- value: number | 0
+- mode: "delta_total" | "new_total" | null
+- formula: object | null
 
 Reglas:
-- Si type="none": direction=null y value=0.
-- Si type="percentage": value debe ser POSITIVO y direction obligatorio.
-  Ejemplo: "10% de reducción" ⇒ type="percentage", direction="discount", value=10
-- Si type="fixed": value POSITIVO y direction obligatorio.
-  Ejemplo: "RD$ 500 de recargo" ⇒ type="fixed", direction="surcharge", value=500
+
+1) type="none":
+- direction=null, value=0, mode=null, formula=null
+
+2) type="percentage":
+- direction obligatorio
+- value POSITIVO (número)
+- mode=null, formula=null
+
+3) type="fixed":
+- direction obligatorio
+- value POSITIVO (número)
+- mode=null, formula=null
+
+4) type="dsl":
+- direction=null
+- value=0
+- mode obligatorio:
+  - "delta_total": formula devuelve el delta a sumar al total (descuento => negativo, recargo => positivo)
+  - "new_total": formula devuelve el total final
+- formula obligatoria (DSL aritmético cerrado)
 
 Moneda:
-- Si el texto menciona "RD$" el importe se asume en DOP (no convertir).
-- Si no hay moneda explícita, igual puedes devolver el valor numérico (backend ya conoce la moneda del servicio).
+- Si el texto menciona "RD$" no convertir.
+- Si no hay moneda explícita, devolver el valor numérico tal cual.
 
 ────────────────────────────────────────────────────────
 FORMATO DE SALIDA (OBLIGATORIO)
 ────────────────────────────────────────────────────────
 
-Devuelve EXCLUSIVAMENTE un JSON con estas claves:
+Devuelve EXCLUSIVAMENTE un JSON con estas claves y tipos:
 
 {
   "servicio_id": "${id_serv}",
   "post_pricing_rule": {
     "variables": [],
     "applies_when": { "pred": {} },
-    "rule": { "type": "none", "direction": null, "value": 0 },
+    "rule": {
+      "type": "none",
+      "direction": null,
+      "value": 0,
+      "mode": null,
+      "formula": null
+    },
     "metadata": { "source_text": "string" }
   },
   "inconsistencias": []
@@ -553,14 +657,14 @@ Formato de cada inconsistencia:
   "severity": "info|warning|error",
   "message": "string",
   "suggested_action": "string",
-  "affects_pricing": true,    
-  "type": { "service|option" },
+  "affects_pricing": true,
+  "type": "service|option",
   "evidence": { "source_text": "string" }
 }
 
-REGLA:
-- Si se puede generar un rule determinista, inconsistencias debe ser [].
-- Si NO se puede, post_pricing_rule.rule debe ser type="none" y añadir inconsistencia.
+REGLA FINAL:
+- Si se puede generar un post_pricing_rule determinista, inconsistencias debe ser [].
+- Si NO se puede, rule.type="none" y al menos 1 inconsistencia (error).
 
 FIN DEL PROMPT
 """
@@ -570,6 +674,7 @@ FIN DEL PROMPT
         id_serv=id_serv,
         condiciones=condiciones,
     )
+
 
 
 # --- Utilidades para detectar variables reales en las fórmulas ---
@@ -657,6 +762,45 @@ def _fix_var_nodes(node: Any) -> Any:
         return node
 
 
+def _parse_ast_like_string(value: Any) -> Any:
+    """
+    Intenta interpretar strings tipo "[{'var': 'x'}, 0]" o '{"var":"x"}' como AST.
+    Usa json.loads y ast.literal_eval de forma defensiva.
+    """
+    if not isinstance(value, str):
+        return value
+    s = value.strip()
+    if not s:
+        return value
+    try:
+        return json.loads(s)
+    except Exception:
+        pass
+    try:
+        parsed = ast.literal_eval(s)
+        if isinstance(parsed, (dict, list, tuple, int, float, bool, str)):
+            return parsed
+    except Exception:
+        pass
+    return value
+
+
+def _coerce_ast_strings(node: Any) -> Any:
+    """
+    Convierte subárboles AST serializados como string en estructuras dict/list reales.
+    Se aplica recursivamente a diccionarios y listas.
+    """
+    if isinstance(node, dict):
+        out: Dict[str, Any] = {}
+        for k, v in node.items():
+            coerced = _parse_ast_like_string(v)
+            out[k] = _coerce_ast_strings(coerced)
+        return out
+    if isinstance(node, list):
+        return [_coerce_ast_strings(x) for x in node]
+    return node
+
+
 def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
     """
     Normaliza pricing_params para tolerar respuestas del modelo que devuelven variables
@@ -708,6 +852,18 @@ def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
                     var_names.add(name)
     pp_dict["variables"] = normalized_vars
     return pp_dict
+
+
+def _json_safe(obj: Any) -> Any:
+    if isinstance(obj, (str, int, float, bool)) or obj is None:
+        return obj
+    if isinstance(obj, Exception):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, set)):
+        return [_json_safe(v) for v in obj]
+    return str(obj)
 
 
 def rebuild_pricing_for_servicio(
@@ -832,21 +988,53 @@ def rebuild_pricing_for_servicio(
     }
 
 
+import json
+import inspect
+from typing import Any, Dict, List, Set, Tuple, Optional
+
+
+
 def rebuild_pricing_servicio_ii(
     db: Session,
     empresa_id: str,
     servicio_id: str,
     llm_client: LLMClientProtocol,
+    llm_strong_model: LLMClientProtocol = None,
 ) -> Dict[str, Any]:
     """
-    Recompila pricing en una sola llamada al LLM y guarda:
-    - pricing_params (servicio)
-    - post_pricing_params/post_pricing_formula (servicio)
-    - fórmulas AST por opción (opcion_servicio.pricing_formula_ast)
-    - versiones de pricing_params y pricing_formula
+    Rebuild pricing robusto:
+    - BASE con fallback JSON inválido mini->strong.
+    - POST modular (NO tumba rebuild).
+    - Registra inconsistencias contractuales cuando el LLM:
+      * introduce variables derivadas (p.ej. *_adicionales)
+      * mete strings dentro de operadores del AST
+      * usa var con comillas internas
     """
+    import json
+    import re
+    from typing import Any, Dict, List, Optional, Set
+
     from app.models.servicio import Servicio
     from app.models.opcion_servicio import OpcionServicio
+
+    from app.pricing_ast_v2.llm_rebuild_engine import (
+        LLMJsonCaller,
+        OptionRuleEngine,
+        PostPricingRuleEngine,
+        RepairModels,
+        RepairPlan,
+        default_sanitizer,
+        make_placeholder_rule,
+        make_inconsistencia_error,
+    )
+
+    ALLOWED_OPS: Set[str] = {
+        "sum", "mul", "sub", "div", "if", "max", "min", "round", "percent",
+        "gt", "gte", "lt", "lte", "and", "or", "var"
+    }
+
+    MODEL_MINI = "mini"
+    MODEL_STRONG = "4o"
 
     servicio = (
         db.query(Servicio)
@@ -855,22 +1043,34 @@ def rebuild_pricing_servicio_ii(
     )
     opciones: List[OpcionServicio] = list(servicio.opciones)
 
+    # ─────────────────────────────────────────────────────────────
+    # Callers mini/strong
+    # ─────────────────────────────────────────────────────────────
+    mini_caller = LLMJsonCaller(llm_client)
+    strong_caller = LLMJsonCaller(llm_strong_model) if llm_strong_model else mini_caller
+
+    class RoutingCaller:
+        def generate_json(self, prompt: str, model: Optional[str] = None) -> Any:
+            if model == MODEL_STRONG and llm_strong_model is not None:
+                return strong_caller.generate_json(prompt, model=None)
+            return mini_caller.generate_json(prompt, model=model)
+
+    caller = RoutingCaller()
+
+    # ─────────────────────────────────────────────────────────────
+    # BASE prompt
+    # ─────────────────────────────────────────────────────────────
     prompt = _build_prompt_for_service_pricing_ast(servicio, opciones)
     try:
-        # Log prompt completo para trazabilidad
         from app.utils.logger import logger as app_logger
-        app_logger.info(
-            "[pricing_rebuild_v2] servicio=%s prompt:\n%s",
-            servicio.id,
-            prompt,
-        )
+        app_logger.info("[pricing_rebuild_v2] servicio=%s prompt:\n%s", servicio.id, prompt)
     except Exception:
         pass
 
-    # Llamada al LLM: capturamos contenido bruto
+    # Raw content (solo trazabilidad)
     raw_content = None
     try:
-        ai_client = getattr(llm_client, "llm", None)
+        ai_client = getattr(llm_client, "llm", None) or getattr(llm_client, "llm_mini", None)
         if ai_client and hasattr(ai_client, "invoke"):
             msg = ai_client.invoke(prompt)
             raw_content = getattr(msg, "content", msg)
@@ -884,6 +1084,7 @@ def rebuild_pricing_servicio_ii(
                     raw_content = str(raw_content)
     except Exception:
         raw_content = None
+
     logger.info(
         "[pricing_rebuild_v2] servicio=%s raw_content_snippet=%s",
         servicio.id,
@@ -897,12 +1098,107 @@ def rebuild_pricing_servicio_ii(
         ((servicio.condiciones_especiales or "")[:200].replace("\n", " ")),
     )
 
-    try:
-        # Respuesta estructurada del modelo
-        ast_dict_raw = llm_client.generate_json(prompt)
-        # 🔧 Normalizamos nodos {"var": "..."} para eliminar comillas internas tipo "'superficie_m2'"
-        ast_dict = _fix_var_nodes(ast_dict_raw)
+    # Engines
+    base_engine = OptionRuleEngine(
+        caller=caller,
+        models=RepairModels(mini=MODEL_MINI, strong=MODEL_STRONG),
+        plan=RepairPlan(max_mini_steps=3, use_strong_for_formula=True),
+        sanitizer=lambda x: default_sanitizer(_coerce_ast_strings(_fix_var_nodes(x))),
+    )
 
+    post_engine = PostPricingRuleEngine(
+        caller=caller,
+        models=RepairModels(mini=MODEL_MINI, strong=MODEL_STRONG),
+        plan=RepairPlan(max_mini_steps=2, hard_fail_on_string_ops=True),
+
+    )
+
+    # ─────────────────────────────────────────────────────────────
+    # Contractual helpers (no heuristics)
+    # ─────────────────────────────────────────────────────────────
+    def _has_string_in_operator_position(node: Any) -> bool:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k in ALLOWED_OPS and isinstance(v, str):
+                    return True
+                if _has_string_in_operator_position(v):
+                    return True
+        elif isinstance(node, list):
+            for v in node:
+                if _has_string_in_operator_position(v):
+                    return True
+        return False
+
+    def _collect_var_strings(node: Any, out: List[str]) -> None:
+        if isinstance(node, dict):
+            if "var" in node and isinstance(node["var"], str):
+                out.append(node["var"])
+            for v in node.values():
+                _collect_var_strings(v, out)
+        elif isinstance(node, list):
+            for v in node:
+                _collect_var_strings(v, out)
+
+    def _has_var_with_quotes(node: Any) -> bool:
+        vars_seen: List[str] = []
+        _collect_var_strings(node, vars_seen)
+        return any(
+            isinstance(v, str)
+            and (v.startswith("'") or v.endswith("'") or v.startswith('"') or v.endswith('"'))
+            for v in vars_seen
+        )
+
+    def _clean_resolved_inconsistencias(
+        incs: List[Dict[str, Any]], parsed: List[PricingFormulaAST]
+    ) -> List[Dict[str, Any]]:
+        parsed_by_id = {pf.opcion_servicio_id: pf for pf in parsed}
+        cleaned: List[Dict[str, Any]] = []
+        for inc in incs:
+            scope = inc.get("scope") if isinstance(inc, dict) else {}
+            if not isinstance(scope, dict):
+                cleaned.append(inc)
+                continue
+            level = scope.get("level")
+            op_id = scope.get("opcion_servicio_id")
+            if level != "option" or not op_id:
+                cleaned.append(inc)
+                continue
+            pf = parsed_by_id.get(str(op_id))
+            if not pf:
+                cleaned.append(inc)
+                continue
+
+            msg = inc.get("message", "")
+            if msg.startswith("AST inválido (string en operador)"):
+                if _has_string_in_operator_position(pf.formula):
+                    cleaned.append(inc)
+                continue
+            if msg.startswith("AST contiene vars con comillas internas"):
+                if _has_var_with_quotes(pf.formula):
+                    cleaned.append(inc)
+                continue
+
+            cleaned.append(inc)
+        return cleaned
+
+    # ─────────────────────────────────────────────────────────────
+    # MAIN TRY
+    # ─────────────────────────────────────────────────────────────
+    try:
+        # 1) BASE: mini con fallback a strong si JSON inválido
+        try:
+            ast_dict_raw = caller.generate_json(prompt, model=MODEL_MINI)
+        except ValueError as exc_json:
+            logger.warning(
+                "[pricing_rebuild_v2] servicio=%s mini_invalid_json_base -> retry_strong: %s",
+                servicio.id,
+                exc_json,
+            )
+            ast_dict_raw = caller.generate_json(prompt, model=MODEL_STRONG)
+
+        ast_dict = _coerce_ast_strings(_fix_var_nodes(ast_dict_raw))
+
+        # logging
         try:
             response_preview = json.dumps(ast_dict, ensure_ascii=False)
         except Exception:
@@ -914,9 +1210,19 @@ def rebuild_pricing_servicio_ii(
             extra={"pretty": True},
         )
 
+        # inconsistencias iniciales
+        inconsistencias: List[Dict[str, Any]] = []
+        raw_incs = ast_dict.get("inconsistencias") if isinstance(ast_dict, dict) else None
+        if isinstance(raw_incs, list):
+            inconsistencias.extend(raw_incs)
+        elif raw_incs:
+            inconsistencias.append(raw_incs)
+
+        # normaliza pricing_params dict antes de parsear
         if isinstance(ast_dict, dict) and "pricing_params" in ast_dict:
             ast_dict["pricing_params"] = _normalize_pricing_params_dict(ast_dict["pricing_params"])
 
+        # opciones_ast
         opciones_ast = []
         if isinstance(ast_dict, dict):
             opciones_ast = (
@@ -924,31 +1230,90 @@ def rebuild_pricing_servicio_ii(
                 or ast_dict.get("opciones")
                 or ast_dict.get("ast_price_formula")
             )
-
         if not isinstance(opciones_ast, list) or not opciones_ast:
-            raise ValueError("La respuesta no incluye 'opciones_pricing' válidas.")
+            raise ValueError("La respuesta no incluye 'ast_price_formula' (u opciones_pricing) válida.")
 
-        logger.info(
-            "[pricing_rebuild_v2] servicio=%s ast_dict_keys=%s",
-            servicio.id,
-            list(ast_dict.keys()) if isinstance(ast_dict, dict) else type(ast_dict),
-        )
-
+        # pricing_params_raw
         pricing_params_raw = ast_dict.get("pricing_params") if isinstance(ast_dict, dict) else None
         if isinstance(pricing_params_raw, dict) and "servicio_id" not in pricing_params_raw:
             pricing_params_raw = dict(pricing_params_raw)
             pricing_params_raw["servicio_id"] = str(servicio.id)
-        pricing_params = PricingParams.parse_obj(
-            pricing_params_raw or {"servicio_id": str(servicio.id)}
-        )
-        bool_var_names = {v.name for v in pricing_params.variables if v.type == "boolean"}
-        for spec in pricing_params.param_specs:
-            if spec.name in bool_var_names:
+
+        try:
+            pricing_params = PricingParams.parse_obj(pricing_params_raw or {"servicio_id": str(servicio.id)})
+        except ValidationError as exc_pp:
+            inconsistencias.append(
+                {
+                    "severity": "warning",
+                    "message": f"pricing_params inválido: {exc_pp}",
+                    "affects_pricing": True,
+                    "suggested_action": "Corregir variables/param_specs y reintentar.",
+                    "scope": {"level": "service", "opcion_servicio_id": None},
+                    "evidence": {"errors": exc_pp.errors()},
+                }
+            )
+            currency = (
+                pricing_params_raw.get("currency")
+                if isinstance(pricing_params_raw, dict)
+                else None
+            ) or "EUR"
+            pricing_params = PricingParams.parse_obj(
+                {"servicio_id": str(servicio.id), "currency": currency, "variables": [], "param_specs": []}
+            )
+
+        # ─────────────────────────────────────────────────────────────
+        # Guardrails Pydantic: variables/param_specs deben ser listas
+        # ─────────────────────────────────────────────────────────────
+        vars_list = getattr(pricing_params, "variables", None)
+        specs_list = getattr(pricing_params, "param_specs", None)
+
+        if not isinstance(vars_list, list):
+            logger.error(
+                "[pricing_rebuild_v2] servicio=%s pricing_params.variables no es list: %s",
+                servicio.id,
+                type(vars_list),
+            )
+            vars_list = []
+
+        if not isinstance(specs_list, list):
+            logger.error(
+                "[pricing_rebuild_v2] servicio=%s pricing_params.param_specs no es list: %s",
+                servicio.id,
+                type(specs_list),
+            )
+            specs_list = []
+
+        # reinyecta si se puede (pero NO dependemos de ello)
+        try:
+            pricing_params.variables = vars_list  # type: ignore[attr-defined]
+        except Exception:
+            pass
+        try:
+            pricing_params.param_specs = specs_list  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+        # ─────────────────────────────────────────────────────────────
+        # Boolean param_specs sobre listas saneadas
+        # ─────────────────────────────────────────────────────────────
+        bool_var_names = {getattr(v, "name", None) for v in vars_list if getattr(v, "type", None) == "boolean"}
+        bool_var_names.discard(None)
+
+        for spec in specs_list:
+            if getattr(spec, "name", None) in bool_var_names and hasattr(spec, "allowed_values"):
                 spec.allowed_values = None
 
-        post_pricing_params = PostPricingParams.parse_obj(
-            ast_dict.get("post_pricing_params") or {}
-        )
+        # 2) post_pricing_formula/params
+        post_pricing_params = PostPricingParams.parse_obj(ast_dict.get("post_pricing_params") or {})
+        allowed_post_vars: Set[str] = set()
+        for v in vars_list:
+            name = getattr(v, "name", None)
+            if name:
+                allowed_post_vars.add(name)
+        for v in getattr(post_pricing_params, "variables", []) or []:
+            name = getattr(v, "name", None)
+            if name:
+                allowed_post_vars.add(name)
         post_pf_raw = ast_dict.get("post_pricing_formula") if isinstance(ast_dict, dict) else None
         if not post_pf_raw:
             post_pf_raw = {
@@ -958,84 +1323,187 @@ def rebuild_pricing_servicio_ii(
                 "metadata": {"description": "sin ajustes"},
             }
         post_pricing_formula = PostPricingFormula.parse_obj(post_pf_raw)
-
-        # --- Post pricing rule (prompt específico)
-        post_rule_prompt = _build_prompt_for_service_post_pricing_rule(servicio)
-        post_rule_raw = None
-        post_rule_inconsistencias = None
-        try:
-            logger.info(
-                "[pricing_rebuild_v2] servicio=%s post_pricing_prompt=%s",
-                servicio.id,
-                post_rule_prompt,
-            )
-            post_rule_raw_raw = llm_client.generate_json(post_rule_prompt)
-            # 🔧 Normalizamos también los nodos {"var": "..."} del post_pricing_rule
-            post_rule_raw = _fix_var_nodes(post_rule_raw_raw)
-            logger.info(
-                "[pricing_rebuild_v2] servicio=%s post_pricing_rule=%s",
-                servicio.id,
-                json.dumps(post_rule_raw, ensure_ascii=False)[:2000],
-            )
-            if isinstance(post_rule_raw, dict):
-                post_rule_inconsistencias = post_rule_raw.get("inconsistencias")
-        except Exception as exc_pr:  # noqa: BLE001
-            logger.error(
-                "[pricing_rebuild_v2] servicio=%s error post_pricing_rule: %s",
-                servicio.id,
-                exc_pr,
-            )
-            post_rule_inconsistencias = [
+        post_constants = post_pricing_formula.constants if isinstance(post_pricing_formula.constants, dict) else {}
+        allowed_post_formula_vars = set(allowed_post_vars) | set(post_constants.keys())
+        post_formula_vars: List[str] = []
+        _collect_var_strings(post_pricing_formula.formula, post_formula_vars)
+        invalid_post_vars = sorted({v for v in post_formula_vars if v not in allowed_post_formula_vars})
+        if invalid_post_vars:
+            inconsistencias.append(
                 {
                     "severity": "warning",
-                    "message": f"Error generando post_pricing_rule: {exc_pr}",
-                    "suggested_action": "Revisar condiciones especiales o volver a intentar el rebuild.",
+                    "message": (
+                        "post_pricing_formula usa variables no declaradas en pricing_params, "
+                        "post_pricing_params ni constants: "
+                        f"{invalid_post_vars}"
+                    ),
+                    "affects_pricing": True,
+                    "suggested_action": "Corregir variables o mover valores a constants.",
+                    "scope": {"level": "service", "opcion_servicio_id": None},
+                    "evidence": {"source_text": "post_pricing_formula", "vars": invalid_post_vars},
                 }
-            ]
+            )
 
-        opciones_by_id = {str(op.id): op for op in opciones}
-        parsed_opciones: List[PricingFormulaAST] = []
+        # 3) POST: NO tumba rebuild
+        post_rule_raw: Any = None
+        post_rule_inconsistencias: Any = None
+        try:
+            post_rule_prompt = _build_prompt_for_service_post_pricing_rule(servicio)
+            logger.info("[pricing_rebuild_v2] servicio=%s post_pricing_prompt=%s", servicio.id, post_rule_prompt)
+
+            post_rule_raw, post_rule_inconsistencias = post_engine.build(
+                servicio_id=str(servicio.id),
+                prompt=post_rule_prompt,
+                source_text=servicio.condiciones_especiales or "",
+                allowed_vars=allowed_post_vars,
+            )
+        except Exception as exc_pr:
+            logger.error("[pricing_rebuild_v2] servicio=%s post_pricing_rule failed (ignored): %s", servicio.id, exc_pr)
+            st = (servicio.condiciones_especiales or "")[:2000]
+            post_rule_raw = {
+                "servicio_id": str(servicio.id),
+                "post_pricing_rule": {
+                    "variables": [],
+                    "applies_when": {"pred": {}},
+                    "rule": {"type": "none", "direction": None, "value": 0},
+                    "metadata": {"source_text": st, "note": f"exception:{exc_pr}"},
+                },
+                "inconsistencias": [
+                    {
+                        "severity": "warning",
+                        "message": f"post_pricing_rule falló; degradado a none. Motivo: {exc_pr}",
+                        "suggested_action": "Revisar condiciones especiales y reintentar.",
+                        "evidence": {"source_text": st},
+                    }
+                ],
+            }
+            post_rule_inconsistencias = post_rule_raw.get("inconsistencias")
+
+        if isinstance(post_rule_inconsistencias, list) and post_rule_inconsistencias:
+            inconsistencias.extend(post_rule_inconsistencias)
+
+        # 4) Registrar inconsistencias contractuales del AST ORIGINAL (antes de repair)
         for item in opciones_ast:
             if not isinstance(item, dict):
-                raise ValueError("Cada elemento de opciones_pricing debe ser un objeto.")
+                continue
+            op_id = str(item.get("opcion_servicio_id") or "")
+            formula = item.get("formula")
+
+            if _has_string_in_operator_position(formula):
+                inconsistencias.append(
+                    {
+                        "severity": "warning",
+                        "message": f"AST inválido (string en operador) en opción {op_id}; se intentará repair.",
+                        "affects_pricing": True,
+                        "suggested_action": "Repair automático; si persiste, corregir catálogo/regla.",
+                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
+                        "evidence": {
+                            "source_text": (item.get("metadata") or {}).get("source_text")
+                            if isinstance(item.get("metadata"), dict)
+                            else "",
+                            "formula_fragment": formula,
+                        },
+                    }
+                )
+
+            vars_seen: List[str] = []
+            _collect_var_strings(formula, vars_seen)
+            if any(isinstance(v, str) and (v.startswith("'") or v.endswith("'") or v.startswith('"') or v.endswith('"')) for v in vars_seen):
+                inconsistencias.append(
+                    {
+                        "severity": "info",
+                        "message": f"AST contiene vars con comillas internas en opción {op_id}; se normalizarán.",
+                        "affects_pricing": False,
+                        "suggested_action": "Normalización automática de var-nodes.",
+                        "scope": {"level": "option", "opcion_servicio_id": op_id or None},
+                        "evidence": {"source_text": (item.get("metadata") or {}).get("source_text") if isinstance(item.get("metadata"), dict) else ""},
+                    }
+                )
+
+        # 5) BASE: por opción con engine
+        opciones_by_id = {str(op.id): op for op in opciones}
+
+        # 👇 CLAVE: usar vars_list saneada, NO volver a leer pricing_params.variables
+        input_vars_set: Set[str] = {getattr(v, "name", "") for v in vars_list if getattr(v, "name", None)}
+        input_vars_list: List[str] = sorted(input_vars_set)
+
+        parsed_opciones: List[PricingFormulaAST] = []
+        extra_inconsistencias: List[Dict[str, Any]] = []
+
+        for item in opciones_ast:
+            if not isinstance(item, dict):
+                raise ValueError("Cada elemento de ast_price_formula debe ser un objeto.")
+
             data = dict(item)
             op_id = str(data.get("opcion_servicio_id") or "")
             if not op_id:
-                raise ValueError("Falta opcion_servicio_id en opciones_pricing.")
+                raise ValueError("Falta opcion_servicio_id en ast_price_formula.")
             if op_id not in opciones_by_id:
                 raise ValueError(f"opcion_servicio_id {op_id} no existe en el catálogo.")
 
-            pf_obj = PricingFormulaAST.parse_obj(data)
-            pf_obj.opcion_servicio_id = op_id
+            opcion_model = opciones_by_id[op_id]
+            option_name = getattr(opcion_model, "nombre", "") or ""
+
+            meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+            source_text = (meta.get("source_text") or "") if isinstance(meta, dict) else ""
+            if not source_text:
+                source_text = f"{getattr(opcion_model, 'descripcion', '') or ''} | {getattr(opcion_model, 'regla_precio', '') or ''}"
+
+            repaired_rule, ok, errs = base_engine.repair_one(
+                rule=data,
+                input_vars=input_vars_set,
+                input_vars_list=input_vars_list,
+                source_text=source_text,
+                currency=pricing_params.currency,
+            )
+
+            if not ok:
+                placeholder = make_placeholder_rule(
+                    opcion_servicio_id=op_id,
+                    currency=pricing_params.currency,
+                    option_name=option_name,
+                    source_text=source_text,
+                    reason=";".join(errs),
+                )
+                extra_inconsistencias.append(
+                    make_inconsistencia_error(
+                        servicio_id=str(servicio.id),
+                        opcion_servicio_id=op_id,
+                        message="No se pudo generar AST válido (mini+repairs+4o). Se guardó placeholder=0.",
+                        prompt=prompt,
+                        raw_rule=repaired_rule,
+                        errors=errs,
+                    )
+                )
+                repaired_rule = placeholder
+
+           # Garantiza que el dict que validas ya lleva el opcion_servicio_id correcto
+            repaired_rule = dict(repaired_rule)
+            repaired_rule["opcion_servicio_id"] = op_id
+
+            # Pydantic v2: model_validate; v1: parse_obj
+            if hasattr(PricingFormulaAST, "model_validate"):
+                pf_obj = PricingFormulaAST.model_validate(repaired_rule)
+            else:
+                pf_obj = PricingFormulaAST.parse_obj(repaired_rule)
+
             parsed_opciones.append(pf_obj)
 
-        inconsistencias = ast_dict.get("inconsistencias") if isinstance(ast_dict, dict) else None
     except Exception as exc:  # noqa: BLE001
-        # Persistimos lo obtenido (raw) para inspección y devolvemos error limpio
-        servicio.pricing_inconsistencias = {
-            "raw_response": raw_content,
-            "error": str(exc),
-        }
+        servicio.pricing_inconsistencias = _json_safe({"raw_response": raw_content, "error": str(exc)})
         db.add(servicio)
         db.commit()
-        logger.error(
-            "[pricing_rebuild_v2] servicio=%s respuesta inválida: %s",
-            servicio.id,
-            exc,
-        )
+        logger.error("[pricing_rebuild_v2] servicio=%s respuesta inválida: %s", servicio.id, exc)
         invalidate_business_catalog_cache(db, empresa_id)
-        return {
-            "servicio_id": str(servicio.id),
-            "status": "error",
-            "error": str(exc),
-            "raw_response": raw_content,
-        }
+        return {"servicio_id": str(servicio.id), "status": "error", "error": str(exc), "raw_response": raw_content}
 
-    # Aseguramos un AST por cada opción; si falta, añadimos inconsistencia y placeholder.
-    inconsistencias = inconsistencias or []
-    expected_ids = set(opciones_by_id.keys())
+    # ─────────────────────────────────────────────────────────────
+    # Asegurar AST por opción faltante + merge inconsistencias
+    # ─────────────────────────────────────────────────────────────
+    expected_ids = {str(op.id) for op in opciones}
     parsed_ids = {pf.opcion_servicio_id for pf in parsed_opciones}
     missing_ids = sorted(expected_ids - parsed_ids)
+
     for missing_id in missing_ids:
         inconsistencias.append(
             {
@@ -1044,6 +1512,7 @@ def rebuild_pricing_servicio_ii(
                 "affects_pricing": True,
                 "suggested_action": "Revisar la opción y repetir el rebuild.",
                 "scope": {"level": "option", "opcion_servicio_id": missing_id},
+                "evidence": {"source_text": "missing_in_response"},
             }
         )
         parsed_opciones.append(
@@ -1053,35 +1522,31 @@ def rebuild_pricing_servicio_ii(
                 applies_when={},
                 constants={},
                 formula={"sum": [0, 0]},
-                metadata=PricingMetadata(
-                    description="Falta fórmula de pricing en la respuesta; placeholder a 0."
-                ),
+                metadata=PricingMetadata(description="Falta fórmula de pricing en la respuesta; placeholder a 0."),
             )
         )
 
+    if extra_inconsistencias:
+        inconsistencias.extend(extra_inconsistencias)
+
+    # Limpia avisos que ya fueron reparados (string en operador, vars con comillas)
+    inconsistencias = _clean_resolved_inconsistencias(inconsistencias, parsed_opciones)
+
+    # ─────────────────────────────────────────────────────────────
+    # Persistencia
+    # ─────────────────────────────────────────────────────────────
     pricing_params.servicio_id = str(servicio.id)
     servicio.pricing_params = pricing_params.dict()
     servicio.post_pricing_formula = post_pricing_formula.dict()
-    # Combina inconsistencias del AST principal, faltantes y post_pricing_rule en una sola lista.
-    all_inconsistencias: List[Any] = []
-    if isinstance(inconsistencias, list):
-        all_inconsistencias.extend(inconsistencias)
-    elif inconsistencias:
-        all_inconsistencias.append(inconsistencias)
-
-    if isinstance(post_rule_inconsistencias, list):
-        all_inconsistencias.extend(post_rule_inconsistencias)
-    elif post_rule_inconsistencias:
-        all_inconsistencias.append(post_rule_inconsistencias)
-
-    servicio.pricing_inconsistencias = {
-        "items": all_inconsistencias,
-        "post_pricing_params": post_pricing_params.dict(),
-        "post_pricing_rule": post_rule_raw,
-        "post_pricing_rule_inconsistencias": post_rule_inconsistencias,
-    }
     servicio.post_pricing_params = post_pricing_params.dict()
 
+    servicio.pricing_inconsistencias = _json_safe({
+        "items": inconsistencias,
+        "post_pricing_rule": post_rule_raw,
+        "post_pricing_rule_inconsistencias": post_rule_inconsistencias,
+    })
+
+    opciones_by_id = {str(op.id): op for op in opciones}
     for pf in parsed_opciones:
         opcion_model = opciones_by_id[str(pf.opcion_servicio_id)]
         opcion_model.pricing_formula_ast = pf.dict()

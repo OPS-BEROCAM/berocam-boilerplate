@@ -279,15 +279,7 @@ async def meta_webhook(
 
                         # Dedupe de mensajes WhatsApp
                         if canal == "whatsapp":
-                            if not wamid:
-                                logger.info("[CHAT API]Mensaje WhatsApp sin wamid; se ignora")
-                                continue
-
-                            if not dedupe_service.is_new_message(wamid):
-                                logger.info(
-                                    "[CHAT API]Mensaje duplicado WhatsApp ignorado: %s",
-                                    wamid,
-                                )
+                        
                             wamid = msg.get("id")
                             if not wamid or not dedupe_service.is_new_message(wamid):
                                 logger.info(
@@ -295,6 +287,11 @@ async def meta_webhook(
                                     wamid,
                                 )
                                 continue
+                            else:
+                                logger.info(
+                                    "[CHAT API]Mensaje recibido: %s",
+                                    wamid,
+                                )
 
                         # --- Texto normal ---
                         if msg_type == "text":

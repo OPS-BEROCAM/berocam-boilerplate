@@ -25,7 +25,6 @@ import {
   FiSearch,
   FiChevronDown,
   FiEye,
-  FiPlusCircle,
   FiFilePlus,
   FiRefreshCcw,
   FiXCircle,

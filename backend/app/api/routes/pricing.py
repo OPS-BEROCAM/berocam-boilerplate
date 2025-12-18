@@ -49,12 +49,15 @@ def rebuild_pricing_endpoint(
     - inconsistencias detectadas (si las hay),
     - estado general.
     """
-    return rebuild_pricing_servicio_ii(
+    result = rebuild_pricing_servicio_ii(
         db=db,
         empresa_id=str(empresa.id),
         servicio_id=str(servicio_id),
         llm_client=llm_client,
     )
+    if result.get("status") == "error":
+        raise HTTPException(status_code=500, detail=result)
+    return result
 
 
 @router.post("/{servicio_id}/rebuild_pricing_v2")
@@ -70,9 +73,12 @@ def rebuild_pricing_endpoint_v2(
     - post_pricing_params/post_pricing_formula
     - fórmulas por opción
     """
-    return rebuild_pricing_servicio_ii(
+    result = rebuild_pricing_servicio_ii(
         db=db,
         empresa_id=str(empresa.id),
         servicio_id=str(servicio_id),
         llm_client=llm_client,
     )
+    if result.get("status") == "error":
+        raise HTTPException(status_code=500, detail=result)
+    return result

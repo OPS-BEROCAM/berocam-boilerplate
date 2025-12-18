@@ -47,7 +47,9 @@
       "enabled": "Activée"
     },
     "messages": {
-      "updated": "Fonctions de l'entreprise mises à jour avec succès."
+      "updated": "Fonctions de l'entreprise mises à jour avec succès.",
+      "pricingRebuilt": "Recompilation de la tarification terminée.",
+      "pricingRebuildError": "Recompilation terminée avec des erreurs. Consultez le log."
     },
     "pricingDialog": {
       "title": "Recompiler la tarification du catalogue",
@@ -60,7 +62,8 @@
       "helper": "Sélectionnez les services et cliquez sur « Démarrer la recompilation » pour recompiler les règles de tarification.",
       "runButton": "Démarrer la recompilation",
       "logRunning": "Recompilation de la tarification pour {{name}}…",
-      "logDone": "✔ Tarification recompilée pour {{name}}."
+      "logDone": "✔ Tarification recompilée pour {{name}}.",
+      "logError": "✗ Erreur sur {{name}} : {{error}}"
     },
     "labels": {
       "close": "Fermer"

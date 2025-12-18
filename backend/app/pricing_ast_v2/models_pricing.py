@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, ClassVar, Tuple
 
 from pydantic import BaseModel, Field, validator, root_validator
 
@@ -76,6 +76,11 @@ class PricingMetadata(BaseModel):
 Node = Any  # Nodo del AST de fórmula
 
 
+import re
+from pydantic import BaseModel, Field, validator
+from typing import List
+
+
 class PricingParams(BaseModel):
     """Especificación de parámetros de tarificación a nivel de Servicio.
 
@@ -87,6 +92,22 @@ class PricingParams(BaseModel):
     variables: List[VariableDef] = Field(default_factory=list)
     param_specs: List[ParamSpec] = Field(default_factory=list)
 
+    @validator("variables")
+    def _check_variables_no_derived_symbols(cls, v: List["VariableDef"]):
+        """
+        Valida contrato: inputs min/max prohibidos; los rangos van en applies_when.
+        """
+        for var in v or []:
+            name = (var.name or "").strip().lower()
+
+            # prohibir *_min/_max (los rangos van en applies_when)
+            if re.search(r"(^min_|^max_|_min$|_max$)", name):
+                raise ValueError(
+                    f"Variable '{var.name}' inválida: inputs min/max prohibidos; los rangos van en applies_when."
+                )
+
+        return v
+
     @validator("param_specs", always=True)
     def _check_param_specs_names(cls, v, values):
         var_names = {var.name for var in values.get("variables", [])}
@@ -94,6 +115,7 @@ class PricingParams(BaseModel):
             if ps.name not in var_names:
                 raise ValueError(f"ParamSpec.name '{ps.name}' no está en variables")
         return v
+
 
 
 class PricingFormulaAST(BaseModel):

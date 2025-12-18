@@ -57,7 +57,8 @@
       "helper": "Select the services and click “Start rebuild” to recompile pricing rules.",
       "runButton": "Start rebuild",
       "logRunning": "Rebuilding pricing for {{name}}…",
-      "logDone": "✔ Pricing rebuilt for {{name}}."
+      "logDone": "✔ Pricing rebuilt for {{name}}.",
+      "logError": "✗ Error on {{name}}: {{error}}"
     },
     "labels": {
       "close": "Close"
@@ -66,7 +67,9 @@
       "rebuildPricing": "Rebuild pricing (cache)"
     },
     "messages": {
-      "updated": "Company functions updated successfully."
+      "updated": "Company functions updated successfully.",
+      "pricingRebuilt": "Pricing rebuild finished.",
+      "pricingRebuildError": "Pricing rebuild finished with errors. Check the log."
     },
     "summary": "{{enabled}} of {{total}} functions enabled.",
     "footerHint": "These functions control which capabilities are active in the assistant and UI for this tenant."

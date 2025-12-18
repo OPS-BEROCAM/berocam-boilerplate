@@ -57,7 +57,8 @@
       "helper": "Selecciona los servicios y pulsa «Iniciar reconstrucción» para recompilar las reglas de pricing.",
       "runButton": "Iniciar reconstrucción",
       "logRunning": "Reconstruyendo pricing para {{name}}…",
-      "logDone": "✔ Pricing recompilado para {{name}}."
+      "logDone": "✔ Pricing recompilado para {{name}}.",
+      "logError": "✗ Error en {{name}}: {{error}}"
     },
     "labels": {
       "close": "Cerrar"
@@ -66,7 +67,9 @@
       "rebuildPricing": "Recompilar pricing (cachear)"
     },
     "messages": {
-      "updated": "Funciones de la empresa actualizadas correctamente."
+      "updated": "Funciones de la empresa actualizadas correctamente.",
+      "pricingRebuilt": "Reconstrucción de pricing finalizada.",
+      "pricingRebuildError": "La reconstrucción terminó con errores. Revisa el log."
     },
     "summary": "{{enabled}} de {{total}} funciones habilitadas.",
     "footerHint": "Estas funciones controlan qué capacidades están activas en el asistente y en la interfaz para este tenant."

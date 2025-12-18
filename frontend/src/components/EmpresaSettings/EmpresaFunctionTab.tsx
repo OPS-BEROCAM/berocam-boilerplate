@@ -242,6 +242,24 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
     setSelectedServicioIds(new Set())
   }
 
+  const extractPricingErrorMessage = (err: unknown): string => {
+    if (err && typeof err === "object") {
+      const apiErr = err as ApiError
+      const detail = apiErr.body?.detail
+      if (detail && typeof detail === "object" && "error" in detail) {
+        const nestedError = (detail as { error?: string }).error
+        if (typeof nestedError === "string") return nestedError
+      }
+      if (typeof detail === "string") return detail
+      if (Array.isArray(detail) && detail.length > 0 && detail[0]?.msg) {
+        return detail[0].msg
+      }
+      if (apiErr.message) return apiErr.message
+    }
+    if (err instanceof Error) return err.message
+    return "Error desconocido."
+  }
+
   const handleRunRebuildSelected = async () => {
     if (!selectedServicioIds.size) return
 
@@ -249,6 +267,7 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
     setPricingLog([])
 
     try {
+      let hadErrors = false
       for (const svc of servicios) {
         if (!selectedServicioIds.has(svc.id)) continue
 
@@ -259,17 +278,32 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
           }) + ` (${svc.id})`,
         ])
 
-        await PricingService.pricingRebuildPricingEndpointV2(svc.id)
-
-        setPricingLog((prev) => [
-          ...prev,
-          t("functionsTab.pricingDialog.logDone", {
-            name: svc.nombre,
-          }),
-        ])
+        try {
+          await PricingService.pricingRebuildPricingEndpointV2(svc.id)
+          setPricingLog((prev) => [
+            ...prev,
+            t("functionsTab.pricingDialog.logDone", {
+              name: svc.nombre,
+            }),
+          ])
+        } catch (err) {
+          hadErrors = true
+          const errorMessage = extractPricingErrorMessage(err)
+          setPricingLog((prev) => [
+            ...prev,
+            t("functionsTab.pricingDialog.logError", {
+              name: svc.nombre,
+              error: errorMessage,
+            }),
+          ])
+        }
       }
 
-      toast.showSuccessToast(t("functionsTab.messages.pricingRebuilt"))
+      if (hadErrors) {
+        toast.showErrorToast(t("functionsTab.messages.pricingRebuildError"))
+      } else {
+        toast.showSuccessToast(t("functionsTab.messages.pricingRebuilt"))
+      }
     } catch (err) {
       handleError(err as ApiError)
     } finally {
