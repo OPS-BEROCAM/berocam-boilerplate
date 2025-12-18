@@ -551,6 +551,7 @@ def make_tools(
     # Filtro especial: modo test → solo tags que contengan "pricing"
     if chat_mode == "test":
         allow.add("pricing")
+        allow.update({"pricing", "system"})
 
     if allow or deny:
         specs_before = len(specs)

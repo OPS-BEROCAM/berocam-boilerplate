@@ -348,7 +348,7 @@ class PricingASTTools:
             "allow": [],
             "forbid": [],
             "policies": [],
-            "intent_object": "cotizacion:servicio",
+            "intent_object": "crear:cotizacion",
             "returns": {
                 "empresa_id": "ID de la empresa.",
                 "servicio_id": "ID del servicio cotizado.",
