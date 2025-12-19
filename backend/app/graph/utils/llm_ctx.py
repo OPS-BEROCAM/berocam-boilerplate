@@ -92,7 +92,10 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
     "selected": {
         "path": ["refs", "selected_ctx"],
         "keys": {
-            "selected_order_id", "selected_account_id","selected_address_id"   # lista de órdenes no vencidas (cada una con sus asignaciones futuras)
+            "selected_order_id",
+            "selected_account_id",
+            "selected_address_id",
+            "selected_quotation",
         },
         "caps": { },
     },

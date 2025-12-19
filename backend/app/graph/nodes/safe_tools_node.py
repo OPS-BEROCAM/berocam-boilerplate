@@ -270,6 +270,8 @@ def _build_llm_last_tool(name: str, args: Dict[str, Any], payload: Dict[str, Any
         st = payload.get("status")
         if st:
             base["status"] = st
+        # mensaje sintetizable para el usuario (aunque sea cadena vacía)
+        base["message_to_user"] = payload.get("message_to_user", "")
         if payload.get("summary"):
             base["summary"] = _truncate(str(payload["summary"]), 240)
         if isinstance(payload.get("ids"), dict) and payload["ids"]:
@@ -289,7 +291,11 @@ def _build_llm_last_tool(name: str, args: Dict[str, Any], payload: Dict[str, Any
         logger.exception("%s Error componiendo args_pretty para tool '%s'", log_prefix, name)
 
     # limpiar None/vacíos y recortar
-    slim = {k: v for k, v in base.items() if v not in (None, "", [], {})}
+    slim = {
+        k: v
+        for k, v in base.items()
+        if (k == "message_to_user") or v not in (None, "", [], {})
+    }
     try:
         s = json.dumps(slim, ensure_ascii=False, default=str)
         if len(s) > _LLM_LAST_TOOL_MAX_CHARS:
@@ -584,6 +590,11 @@ def safe_tools_node_factory(get_tools_from_state):
 
         if any_emitted:
             out.append(SystemMessage(content="", additional_kwargs={"strip_now": True}))
+
+        # Asegurar message_to_user en el payload de la última tool
+        if isinstance(last_tool_payload, dict) and "message_to_user" not in last_tool_payload:
+            last_tool_payload = dict(last_tool_payload)
+            last_tool_payload["message_to_user"] = ""
 
         # --- META: last_tool + llm_last_tool (compacto para el LLM) ---
         meta_result: Dict[str, Any] = {

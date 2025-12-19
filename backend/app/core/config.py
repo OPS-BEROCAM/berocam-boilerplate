@@ -209,7 +209,7 @@ class Settings(BaseSettings):
     LOG_FILE: str | None  = None          # p.ej. "logs/app.log"
     LOG_MAX_BYTES: int = 10_485_760       # 10MB
     LOG_BACKUPS: int = 5
-    LOG_TRUNCATE_CHARS: int = 4000        # 0 = sin límite
+    LOG_TRUNCATE_CHARS: int = 0          # 0 = sin límite (no truncar pretty logs)
     LOG_SILENCED_TOPICS: str| None 
     LOG_PRETTY_COLOR: bool = True
     

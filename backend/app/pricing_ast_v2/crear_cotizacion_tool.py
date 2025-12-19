@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, Field, validator
@@ -89,6 +90,7 @@ class CrearCotizacionResponse(BaseModel):
     empresa_id: str
     servicio_id: str
     cotizacion: CotizacionOut
+    message_to_user: Optional[str] = None
     flags: List[str] = Field(default_factory=list)
 
 
@@ -98,7 +100,7 @@ class CrearCotizacionResponse(BaseModel):
 
 def _load_service_pricing(
     db: Session, empresa_id: str, servicio_id: str
-) -> tuple[Servicio, PricingParams, PostPricingParams, PostPricingFormula]:
+) -> tuple[Servicio, PricingParams, PostPricingParams, Optional[PostPricingFormula]]:
     """
     Carga la configuración de pricing del servicio, incluyendo parámetros base
     y reglas de post-procesado (si existen).
@@ -115,13 +117,9 @@ def _load_service_pricing(
     pricing_params = PricingParams.parse_obj(servicio.pricing_params)
     post_params = PostPricingParams.parse_obj(servicio.post_pricing_params or {})
 
-    raw_post_pf = servicio.post_pricing_formula or {
-        "currency": pricing_params.currency,
-        "constants": {},
-        "formula": {"sum": [0, 0]},
-        "metadata": {"description": "sin ajustes"},
-    }
-    post_formula = PostPricingFormula.parse_obj(raw_post_pf)
+    post_formula: Optional[PostPricingFormula] = None
+    if servicio.post_pricing_formula:
+        post_formula = PostPricingFormula.parse_obj(servicio.post_pricing_formula)
 
     return servicio, pricing_params, post_params, post_formula
 
@@ -142,9 +140,12 @@ def _eval_formula(
         constants=dict(formula.constants or {}),
     )
     result = eval_node(formula.formula, ctx)
-    if not isinstance(result, dict):
-        raise ValueError("La fórmula de pricing no devolvió un dict.")
-    return result
+    if isinstance(result, dict):
+        return result
+    if isinstance(result, (int, float)):
+        return {"total": result}
+
+    raise ValueError("La fórmula de pricing no devolvió un dict.")
 
 
 def _apply_post_formula(
@@ -167,9 +168,16 @@ def _apply_post_formula(
     result = eval_node(post_formula.formula, ctx)
 
     if not isinstance(result, dict):
-        raise ValueError("La post_pricing_formula no devolvió un dict.")
+        if isinstance(result, (int, float)):
+            result = {"total": result}
+        else:
+            # Si no es dict ni número, mantener el base_result
+            return base_result
 
-    return result
+    # Mezclar resultado post con el base para no perder totales si faltan campos
+    merged = dict(base_result)
+    merged.update(result)
+    return merged
 
 
 # ─────────────────────────────────────────────────────────────
@@ -265,6 +273,10 @@ def _get_applies_when(
     if isinstance(raw, dict):
         return raw
 
+    # Prefer the AST-level applies_when if present.
+    if isinstance(pf_ast.applies_when, dict) and pf_ast.applies_when:
+        return pf_ast.applies_when
+
     meta = pf_ast.metadata or {}
     if isinstance(meta, dict) and isinstance(meta.get("applies_when"), dict):
         return meta["applies_when"]
@@ -317,6 +329,7 @@ def _build_explicacion(
     variables: Dict[str, Any],
     quantity: int,
     currency: str,
+    constants: Dict[str, Any],
     base_result: Dict[str, Any],
     final_total: Number,
 ) -> str:
@@ -328,15 +341,49 @@ def _build_explicacion(
     lines.append(f"Opción seleccionada: {opcion.id}.")
     if opcion.descripcion:
         lines.append(f"Descripción: {opcion.descripcion}.")
-    lines.append(f"Variables aplicadas: {_format_variables(variables)}.")
+    # Desglose principal (m2 y baños) si tenemos datos
+    sup = _as_number(variables.get("superficie_m2") or variables.get("superficie_total"))
+    price_m2 = _as_number(constants.get("precio_m2"))
+    banos_tot = _as_number(variables.get("banos_total"))
+    banos_incl = _as_number(constants.get("banos_incluidos"))
+    recargo_bano = _as_number(constants.get("recargo_bano"))
+
+    if sup is not None and price_m2 is not None:
+        area_cost = sup * price_m2
+        lines.append(f"{sup:g} m2 x {price_m2:g} {currency}/m2 = {area_cost:g} {currency}.")
+    else:
+        lines.append(f"Variables aplicadas: {_format_variables(variables)}.")
+
+    if banos_tot is not None and banos_incl is not None and recargo_bano is not None:
+        exceso = max(banos_tot - banos_incl, 0)
+        recargo = exceso * recargo_bano
+        lines.append(
+            f"Recargo baños: max({banos_tot:g}-{banos_incl:g},0) x {recargo_bano:g} = {recargo:g} {currency}."
+        )
+
+    base_total = base_result.get("total")
+    if isinstance(base_total, (int, float)):
+        lines.append(f"Total base calculado: {base_total} {currency}.")
+
     lines.append(f"Cantidad: {quantity}.")
-    lines.append(f"Total calculado: {final_total} {currency}.")
+    lines.append(f"Total final: {final_total} {currency}.")
 
     base_total = base_result.get("total")
     if isinstance(base_total, (int, float)) and base_total != final_total:
         lines.append(
             f"El total base ({base_total} {currency}) fue ajustado por reglas posteriores."
         )
+
+    # Añadir descripción del AST (cruda) para que el LLM pueda reformularla
+    try:
+        ast_desc = json.dumps(
+            {"formula": opcion.pricing_formula_ast or {}, "constants": constants, "variables": variables},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        lines.append(f"AST operación: {ast_desc}.")
+    except Exception:
+        pass
 
     return " ".join(lines)
 
@@ -406,6 +453,7 @@ def crear_cotizacion_tool(
             variables=linea.variables,
             quantity=linea.quantity,
             currency=currency or payload.currency,
+            constants=base_formula.constants,
             base_result=base_result,
             final_total=total_line,
         )
@@ -444,5 +492,6 @@ def crear_cotizacion_tool(
         empresa_id=empresa_id,
         servicio_id=servicio_id,
         cotizacion=cot_out,
+        message_to_user=mensaje_resumen,
         flags=[],
     )
