@@ -85,6 +85,13 @@ from .llm_function import (
     LlmFunctionUpdate
 )
 
+from .workflow import (
+    WorkflowKey,
+    WorkflowCreate,
+    WorkflowUpdate,
+    WorkflowRead,
+  
+)
 
 from .edificio import EdificioCreate, EdificioRead, EdificioUpdate
 from .acceso import AccesoCreate, AccesoRead, AccesoUpdate, EstadoAcceso
@@ -173,5 +180,9 @@ __all__ = [
     "LlmFunctionCreate",
     "LlmFunctionOut",
     "LlmFunctionUpdate",
-
+    "WorkflowKey",
+    "WorkflowCreate",
+    "WorkflowUpdate",
+    "WorkflowRead",
+    
 ]

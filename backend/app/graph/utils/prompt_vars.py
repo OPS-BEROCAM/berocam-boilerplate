@@ -150,6 +150,9 @@ def compose_block(
     parts: list[str] = []
 
     for proc in procedimientos:
+        proc = (proc or "").strip()
+        if not proc:
+            continue
         pkg = _get_db_blocks_cached(
             db,
             empresa_id=empresa_id,
@@ -161,6 +164,19 @@ def compose_block(
         )
 
         text = pkg.get(kind, "") or ""
+        # Fallback: si es un procedimiento 02:<...> sin bloque, intenta 02:base
+        if not text.strip() and proc.startswith("02:") and proc != "02:base":
+            pkg_base = _get_db_blocks_cached(
+                db,
+                empresa_id=empresa_id,
+                locale=locale,
+                patron=patron,
+                agente=agente,
+                procedimiento="02:base",
+                ttl_seconds=ttl_seconds,
+            )
+            text = pkg_base.get(kind, "") or ""
+
         if text.strip():
             parts.append(text.strip())
 

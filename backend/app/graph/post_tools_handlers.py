@@ -302,6 +302,8 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _add_flag(flags_n, f.ORDER_HAS_ANY.value)
             _add_flag(flags_n, f.ORDER_SELECTED.value)
             _remove_flag(flags_n, f.ORDER_NOT_SELECTED.value)   
+            _remove_flag(flags_n, f.QUOTE_ACCPETED.value)
+            _add_flag(flags_n, f.WITHOUT_QUOTATION.value)
 
             refs_n["main_flow"]=   ""
             refs_n["selected_ctx"] = {}
@@ -365,8 +367,7 @@ def on_crear_cotizacion(payload: Dict[str, Any], flags: List[str], refs: Dict[st
     sel_ctx["selected_quotation"] = quotation
     refs_n["selected_ctx"] = sel_ctx
 
-    # 3) Flag semántico
-    _add_flag(flags_n, "quotation_available")
+    
 
     return _ret(flags_n, refs_n)
 

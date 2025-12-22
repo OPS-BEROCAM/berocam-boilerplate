@@ -12,6 +12,8 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import get_swagger_ui_html
 from starlette.middleware.cors import CORSMiddleware
 
+
+
 # ⚙️ Ajusta este import a tu módulo real de settings
 from app.core.config import settings
 
@@ -100,6 +102,12 @@ else:
             generate_unique_id_function=custom_generate_unique_id,
         )
 
+from app.core.container import bootstrap
+
+@app.on_event("startup")
+def startup_seed_workflow():
+    bootstrap()
+    logger.info("✅ Workflow seed cargado en memoria")
 
 # --- CORS ---
 if settings.all_cors_origins:

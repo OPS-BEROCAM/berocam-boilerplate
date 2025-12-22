@@ -14,7 +14,7 @@ from .models_pricing import (
     PostPricingParams,
     ServicePricingFormula,
 )
-from .eval_node import EvalContext, eval_node, PricingEvalError
+from .eval_node import EvalContext, eval_node, PricingEvalError, _resolve_name, _as_date
 from app.models.servicio import Servicio
 from app.models.opcion_servicio import OpcionServicio
 
@@ -66,7 +66,7 @@ class CrearCotizacionRequest(BaseModel):
     direccion_id: Optional[str] = None
     canal: Optional[str] = None
     observaciones: Optional[str] = None
-    lineas: List[CrearCotizacionLineaInput]
+    servicios_solicitados: List[CrearCotizacionLineaInput]
 
 
 class CotizacionLineaOut(BaseModel):
@@ -81,12 +81,12 @@ class CotizacionLineaOut(BaseModel):
 class CotizacionOut(BaseModel):
     currency: str
     total: Number
-    lineas: List[CotizacionLineaOut]
+    servicios_solicitados: List[CotizacionLineaOut]
     mensaje_resumen: Optional[str] = None
 
 
 class CrearCotizacionResponse(BaseModel):
-    status: str = "ok"
+    status: str = "confirm"
     empresa_id: str
     servicio_id: str
     cotizacion: CotizacionOut
@@ -146,6 +146,143 @@ def _eval_formula(
         return {"total": result}
 
     raise ValueError("La fórmula de pricing no devolvió un dict.")
+
+
+def _describe_node(node: Any, ctx: EvalContext) -> Tuple[Any, str]:
+    """
+    Renderiza de forma determinista el AST y su valor, sin asumir nombres concretos.
+    Devuelve (valor, descripción).
+    """
+    if isinstance(node, (int, float, bool)):
+        return node, repr(node)
+
+    if isinstance(node, str):
+        val = _resolve_name(node, ctx)
+        return val, f"{node}={val!r}"
+
+    if isinstance(node, dict) and "var" in node and len(node) == 1:
+        name = node["var"]
+        val = _resolve_name(name, ctx)
+        return val, f"{name}={val!r}"
+
+    if not isinstance(node, dict) or len(node) != 1:
+        raise PricingEvalError(f"Nodo de AST no soportado: {node!r}")
+
+    op, value = next(iter(node.items()))
+
+    def join(parts: List[str], sep: str) -> str:
+        if len(parts) == 1:
+            return parts[0]
+        return f"({f' {sep} '.join(parts)})"
+
+    if op == "sum":
+        vals, descs = zip(*[_describe_node(v, ctx) for v in value])
+        return sum(vals), join(list(descs), "+")
+
+    if op == "mul":
+        vals, descs = zip(*[_describe_node(v, ctx) for v in value])
+        result: Number = 1
+        for v in vals:
+            result *= v
+        return result, join(list(descs), "*")
+
+    if op == "sub":
+        a_val, a_desc = _describe_node(value[0], ctx)
+        b_val, b_desc = _describe_node(value[1], ctx)
+        return a_val - b_val, f"({a_desc} - {b_desc})"
+
+    if op == "div":
+        a_val, a_desc = _describe_node(value[0], ctx)
+        b_val, b_desc = _describe_node(value[1], ctx)
+        return a_val / b_val, f"({a_desc} / {b_desc})"
+
+    if op == "if":
+        cond_val, cond_desc = _describe_node(value[0], ctx)
+        then_val, then_desc = _describe_node(value[1], ctx)
+        else_val, else_desc = _describe_node(value[2], ctx)
+        chosen_val, _ = (then_val, then_desc) if cond_val else (else_val, else_desc)
+        return chosen_val, f"if {cond_desc} then {then_desc} else {else_desc}"
+
+    if op == "max":
+        vals_desc = [_describe_node(v, ctx) for v in value]
+        vals = [vd[0] for vd in vals_desc]
+        descs = [vd[1] for vd in vals_desc]
+        return max(vals), f"max({', '.join(descs)})"
+
+    if op == "min":
+        vals_desc = [_describe_node(v, ctx) for v in value]
+        vals = [vd[0] for vd in vals_desc]
+        descs = [vd[1] for vd in vals_desc]
+        return min(vals), f"min({', '.join(descs)})"
+
+    if op == "round":
+        val, d_val = _describe_node(value[0], ctx)
+        dec, d_dec = _describe_node(value[1], ctx)
+        return round(val, int(dec)), f"round({d_val}, {d_dec})"
+
+    if op == "percent":
+        base_val, base_desc = _describe_node(value[0], ctx)
+        pct_val, pct_desc = _describe_node(value[1], ctx)
+        return base_val * pct_val, f"{base_desc} * {pct_desc}"
+
+    if op in ("gt", "gte", "lt", "lte", "eq"):
+        a_val, a_desc = _describe_node(value[0], ctx)
+        b_val, b_desc = _describe_node(value[1], ctx)
+        cmp_map = {
+            "gt": ">",
+            "gte": ">=",
+            "lt": "<",
+            "lte": "<=",
+            "eq": "==",
+        }
+        return eval_node({op: value}, ctx), f"({a_desc} {cmp_map[op]} {b_desc})"
+
+    if op == "and":
+        vals_desc = [_describe_node(v, ctx) for v in value]
+        return all(vd[0] for vd in vals_desc), join([vd[1] for vd in vals_desc], "AND")
+
+    if op == "or":
+        vals_desc = [_describe_node(v, ctx) for v in value]
+        return any(vd[0] for vd in vals_desc), join([vd[1] for vd in vals_desc], "OR")
+
+    if op == "not":
+        v_val, v_desc = _describe_node(value, ctx)
+        return (not v_val), f"NOT({v_desc})"
+
+    if op == "year":
+        v_val, v_desc = _describe_node(value, ctx)
+        return _as_date(v_val).year, f"year({v_desc})"
+
+    if op == "month":
+        v_val, v_desc = _describe_node(value, ctx)
+        return _as_date(v_val).month, f"month({v_desc})"
+
+    if op == "day":
+        v_val, v_desc = _describe_node(value, ctx)
+        return _as_date(v_val).day, f"day({v_desc})"
+
+    if op == "date_between":
+        target_val, target_desc = _describe_node(value[0], ctx)
+        start_val, start_desc = _describe_node(value[1], ctx)
+        end_val, end_desc = _describe_node(value[2], ctx)
+        res = _as_date(target_val) >= _as_date(start_val) and _as_date(target_val) <= _as_date(end_val)
+        return res, f"{target_desc} between {start_desc} and {end_desc}"
+
+    raise PricingEvalError(f"Operador de AST no soportado: {op!r}")
+
+
+def _describe_formula(formula: Any, variables: Dict[str, Any], constants: Dict[str, Any], currency: str) -> Optional[str]:
+    """
+    Devuelve una cadena que describe la operación del AST con valores sustituidos.
+    """
+    try:
+        val, desc = _describe_node(
+            formula,
+            EvalContext(variables=dict(variables or {}), constants=dict(constants or {})),
+        )
+        return f"{desc} = {val} {currency}"
+    except Exception:
+        return None
 
 
 def _apply_post_formula(
@@ -326,6 +463,10 @@ def _format_variables(variables: Dict[str, Any]) -> str:
 def _build_explicacion(
     *,
     opcion: OpcionServicio,
+    servicio_nombre: str,
+    servicio_descripcion: Optional[str],
+    pricing_params: PricingParams,
+    pf_ast: PricingFormulaAST,
     variables: Dict[str, Any],
     quantity: int,
     currency: str,
@@ -338,28 +479,46 @@ def _build_explicacion(
     """
     lines: List[str] = []
 
-    lines.append(f"Opción seleccionada: {opcion.id}.")
-    if opcion.descripcion:
-        lines.append(f"Descripción: {opcion.descripcion}.")
-    # Desglose principal (m2 y baños) si tenemos datos
-    sup = _as_number(variables.get("superficie_m2") or variables.get("superficie_total"))
-    price_m2 = _as_number(constants.get("precio_m2"))
-    banos_tot = _as_number(variables.get("banos_total"))
-    banos_incl = _as_number(constants.get("banos_incluidos"))
-    recargo_bano = _as_number(constants.get("recargo_bano"))
+    if servicio_nombre:
+        lines.append(f"Servicio: {servicio_nombre}.")
 
-    if sup is not None and price_m2 is not None:
-        area_cost = sup * price_m2
-        lines.append(f"{sup:g} m2 x {price_m2:g} {currency}/m2 = {area_cost:g} {currency}.")
-    else:
-        lines.append(f"Variables aplicadas: {_format_variables(variables)}.")
+    opcion_label = (
+        pf_ast.metadata.option_name
+        if pf_ast.metadata and pf_ast.metadata.option_name
+        else opcion.descripcion
+        or str(opcion.id)
+    )
+    lines.append(f"Opción: {opcion_label}.")
+    if pf_ast.metadata and pf_ast.metadata.source_text:
+        lines.append(f"Fuente: {pf_ast.metadata.source_text}.")
 
-    if banos_tot is not None and banos_incl is not None and recargo_bano is not None:
-        exceso = max(banos_tot - banos_incl, 0)
-        recargo = exceso * recargo_bano
-        lines.append(
-            f"Recargo baños: max({banos_tot:g}-{banos_incl:g},0) x {recargo_bano:g} = {recargo:g} {currency}."
-        )
+    # Condiciones de applies_when (genérico)
+    if pf_ast.applies_when:
+        conds: List[str] = []
+        for var, cond in sorted(pf_ast.applies_when.items()):
+            parts = []
+            if isinstance(cond, dict):
+                if "eq" in cond:
+                    parts.append(f"= {cond['eq']}")
+                if "in" in cond:
+                    parts.append(f"in {cond['in']}")
+                if "min" in cond:
+                    parts.append(f">= {cond['min']}")
+                if "max" in cond:
+                    parts.append(f"<= {cond['max']}")
+            cond_text = " ".join(parts) if parts else str(cond)
+            conds.append(f"{var} {cond_text}".strip())
+        if conds:
+            lines.append(f"Se aplica cuando: {'; '.join(conds)}.")
+
+    # Variables usadas con descripciones del catálogo
+    var_desc = {ps.name: (ps.description or ps.name) for ps in pricing_params.param_specs or []}
+    vars_render = []
+    for name in sorted(variables.keys()):
+        label = var_desc.get(name, name)
+        vars_render.append(f"{label}: {variables[name]!r}")
+    if vars_render:
+        lines.append(f"Parámetros de precio: {', '.join(vars_render)}.")
 
     base_total = base_result.get("total")
     if isinstance(base_total, (int, float)):
@@ -375,15 +534,19 @@ def _build_explicacion(
         )
 
     # Añadir descripción del AST (cruda) para que el LLM pueda reformularla
-    try:
-        ast_desc = json.dumps(
-            {"formula": opcion.pricing_formula_ast or {}, "constants": constants, "variables": variables},
-            ensure_ascii=False,
-            sort_keys=True,
-        )
-        lines.append(f"AST operación: {ast_desc}.")
-    except Exception:
-        pass
+    rendered = _describe_formula(pf_ast.formula, variables, pf_ast.constants or {}, currency)
+    if rendered:
+        lines.append(f"Cálculo AST: {rendered}.")
+    else:
+        try:
+            ast_desc = json.dumps(
+                {"formula": opcion.pricing_formula_ast or {}, "constants": constants, "variables": variables},
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+            lines.append(f"Cálculo AST (raw): {ast_desc}.")
+        except Exception:
+            pass
 
     return " ".join(lines)
 
@@ -428,7 +591,7 @@ def crear_cotizacion_tool(
     total: Number = 0
     lineas_out: List[CotizacionLineaOut] = []
 
-    for linea in payload.lineas:
+    for linea in payload.servicios_solicitados: 
         opcion, pf_ast = select_unique_option(opciones_with_ast, linea.variables)
 
         base_formula = ServicePricingFormula(
@@ -450,6 +613,10 @@ def crear_cotizacion_tool(
 
         explicacion = result_post.get("explicacion") or _build_explicacion(
             opcion=opcion,
+            servicio_nombre=servicio.nombre,
+            servicio_descripcion=servicio.descripcion,
+            pricing_params=pricing_params,
+            pf_ast=pf_ast,
             variables=linea.variables,
             quantity=linea.quantity,
             currency=currency or payload.currency,
@@ -484,7 +651,7 @@ def crear_cotizacion_tool(
     cot_out = CotizacionOut(
         currency=currency,
         total=total,
-        lineas=lineas_out,
+        servicios_solicitados=lineas_out,
         mensaje_resumen=mensaje_resumen,
     )
 

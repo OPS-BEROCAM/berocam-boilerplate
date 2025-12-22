@@ -285,7 +285,7 @@ TACTICAL_BASE_a= """
 5. Si INTENT:OBJECT es crear:orden y 'ADDR_HAS_SELECTED'no está presente en llm_ctx.flags, ofrece al usuario que cree o seleccione una dirección de servicio.
 6- En otro caso:
     a. Determina si el INTENT:OBJECT del usuario está en INTENT_OBJECT_CANON.  
-    b. Si el INTENT:OBJECT del usuairo no está en INTENT_OBJECT_CANON, pide ayuda con help_request_tool, e indica al usuario que no puedes ayudarles.
+    b. Si el INTENT:OBJECT del usuariono está en INTENT_OBJECT_CANON, pide ayuda con help_request_tool, e indica al usuario que no puedes ayudarles.
     b. Caso contrario, escoge solo la primera de las condiciones siguientes que se cumpla:
       I.Si el usuario solo solicita información que tienes en un tu contexto de conocimiento sobre el negoco, sin inventar nada, respóndele. Notifícale la INTENT:OBJECT que manejas.
       II.Si tienes petición expresa de consulta de datos y una tool bindeada con el INTENT:OBJECT dek usuario lanzalá.

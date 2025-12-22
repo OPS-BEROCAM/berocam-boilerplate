@@ -207,12 +207,13 @@ export default function Chatbot({
   };
 
   const loading = loadingHistory || sending;
+  const gridRows = isTest ? "auto auto 1fr auto" : "1fr auto";
 
   return (
     <Box
       h="100%"
       display="grid"
-      gridTemplateRows="auto 1fr auto auto"
+      gridTemplateRows={gridRows}
       minH={0}
       border="1px solid"
       borderColor="gray.200"

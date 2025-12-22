@@ -248,7 +248,7 @@ def build_llm_catalog_pricing_params2(
     intro_lines = [
         "[BUSSINESS CATALOG - PRICING PARAMS v2]",
         "Solo se listan los servicios con sus pricing_params declarados.",
-        "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuairo y obtener cotización",
+        "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuarioy obtener cotización",
         "++",
     ]
     out_lines.extend(intro_lines)
@@ -310,5 +310,5 @@ def build_llm_catalog_pricing_params2(
         out_lines.extend(bloque)
 
     result = "\n".join(out_lines).rstrip() if out_lines else "No hay servicios activos."
-    logger.info("[CATALOGO_PRICING_PARAMS2]\n%s", result)#, extra={"topic": "service_cat_pricing"})
+    logger.info("[CATALOGO_PRICING_PARAMS2]\n%s", result, extra={"topic": "service_cat"})
     return result

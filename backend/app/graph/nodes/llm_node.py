@@ -1,4 +1,4 @@
-from typing import List,Dict,Callable,Any,List, Sequence, Tuple
+from typing import List,Dict,Callable,Any,List, Sequence, Tuple, Mapping
 
 from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -8,7 +8,10 @@ from app.services.llm import llm,llm_summarizer
 from app.services.llm_usage_collector import UsageTokenCollector
 from app.graph.utils.gran_hermano import detectar_problema_gran_hermano, construir_prompt_gran_hermano, crear_help_request_por_error
 from typing import List,Optional
- 
+from app.graph.make_tools import get_tool_by_name, is_confirmed
+from app.core.container import get_workflow_service
+
+
 
 
 MAX_GRAN_HERMANO_ATTEMPTS = 2
@@ -40,6 +43,12 @@ from app.services.cache_service import CacheCentral
 from pprint import pprint
 from app.graph.state.pending_info_helpers import update_pending_info_delta
 from app.core.settings_from_db import SettingsFromDB
+
+def next_step_for_llm(procedure: str, state_flags: list[str]) -> str | None:
+    svc = get_workflow_service()
+    return svc.get_next_step(procedure, state_flags)
+
+
 def _eval_policies(policies: list[list[str]] | None, flags: list[str] | None) -> tuple[bool, list[list[str]]]:
     """DNF: es obligatoria si existe una sublista cuyos flags ⊆ flags actuales."""
     flags = set(flags or [])
@@ -78,6 +87,45 @@ def _coerce_policies(raw: Any) -> List[List[str]]:
         return out
     # cualquier otra cosa -> vacío
     return []
+
+
+def _compute_proc_llmpt(state: LGState,   main_flow: str) -> str:
+    """
+    Determina el proc_llmpt en función de pending_info y de la última tool ejecutada.
+    """
+    
+
+    pi = state.get("pending_info")
+    if pi and pi.get("stage"):
+        stage = pi.get("stage")
+        if stage == "confirm_asked":
+            return "confirm_asked"
+        if stage == "confirm_acceptance":
+            return "confirm_acceptance"
+        if stage == "cancel_asked":
+            return "cancel_asked"
+        if stage == "cancelled":
+            return "cancelled"
+        if stage == "collecting":
+            return "collecting"
+        return "error"
+
+    meta = state.get("meta") or {}
+    last_tool = meta.get("last_tool") or {}
+    llm_name = last_tool.get("last_tool_name") if isinstance(last_tool, dict) else None
+    llm_status = last_tool.get("last_tool_status") if isinstance(last_tool, dict) else None
+
+    tool = get_tool_by_name("crear_cotizacion_tool")
+    intent_object = getattr(tool.metadata, "intent_object", None) if tool else None
+
+    if llm_name and llm_status:
+        if llm_status == "error":
+            return "error"
+        if intent_object == main_flow:
+            return "operacion_sin_ayuda"
+        return "operacion_con_ayuda"
+    
+    return "error"
 
 
 # --------------------------------------------------------------------------- #
@@ -191,8 +239,15 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
     ltd = state.get("meta", {}).get("last_tool", {})
     ltdn =  (ltd.get("last_tool_name") or "")
     ltds =  (ltd.get("last_tool_status") or "")
+
     mainflow = (state.get("refs") or {}).get("main_flow") or ""
     inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
+
+    # En caso de confirmación de aceptación, 
+    if (is_confirmed(ltdn) or "") == "Acceptance":
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        return False
+    
     if inetne_obj != mainflow and ltds != "error":
         logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' exitosa.")
         return True 
@@ -346,7 +401,12 @@ def post_invoke_handle_confirmation(
             flags.append("decision_analisys")
 
         # 3) Actualiza pending_info.stage
-        delta = update_pending_info_delta(state, stage="confirm_asked")
+        confirm_mode = is_confirmed(pending.get("tool") or "")
+        logger.info(f"{log_prefix}: Modo de confirmación detectado: {confirm_mode}")
+        if confirm_mode == "Acceptance":
+            delta = update_pending_info_delta(state, stage="confirm_acceptance")    
+        else:
+            delta = update_pending_info_delta(state, stage="confirm_asked")
         
     else:
         flags = None
@@ -602,6 +662,20 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
            
         #runtime_message =((state.get("refs") or {}).get("runtime_message")) or ""
         chat_mode = (state.get("context") or {}).get("chat_mode")
+        if not allow_tools:
+            proc_llmpt = _compute_proc_llmpt(state,  main_flow)
+            logger.info(f"{log_prefix}: PROC_LLMPT: {proc_llmpt}")
+        else:
+            proc_llmpt = "base"
+
+        next_step = ""
+        if allow_tools:
+            next_step=next_step_for_llm(main_flow, flags)
+            if not next_step: 
+                next_step=main_flow
+            logger.info(f"{log_prefix}: next_step para main_flow '{main_flow}' y flags {flags} es '{next_step}'")
+        
+                
         vars = build_prompt_vars(
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
@@ -615,7 +689,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
             cache_ttl_seconds=3600,
             hints="",
-            procedimiento= main_flow if allow_tools else ""
+            procedimiento= next_step if allow_tools else proc_llmpt
                  
         ) 
         
@@ -646,11 +720,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         while issue and attempts < MAX_GRAN_HERMANO_ATTEMPTS:
             attempts += 1
             logger.warning(
-                "%s[GRAN HERMANO]: intento %s por %s (MAINFLOW: %s)",
+                "%s[GRAN HERMANO]: intento %s por %s (MAINFLOW: %s):%s",
                 log_prefix,
                 attempts,
                 issue.reason,
                 main_flow,
+                ai_msg.content,   
             )
 
 
@@ -753,6 +828,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # Siempre actualizamos la marca de tiempo del último turno de usuario
         new_refs["last_user_turn"] = loc_time
         new_refs["skip_user_turn"]= skip_user
+        new_refs["skip_llm_pt"]= False
         
         # Limpiamos runtime_message (siempre puede rellenarse luego por otros nodos)
         new_refs["runtime_message"] = ""

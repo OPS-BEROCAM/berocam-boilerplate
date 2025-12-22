@@ -63,13 +63,7 @@ def get_tools_from_state(state: LGState):
         logger=ctx["logger"],
         chat_mode=ctx.get("chat_mode"),
     )
-    logger.info(
-        "[get_tools_from_state] chat_mode=%s permitidas=%s prohibidas=%s obligadas=%s",
-        ctx.get("chat_mode"),
-        len(permitidas),
-        len(prohibidas),
-        len(mandatory),
-    )
+
 
     return permitidas, prohibidas, mandatory
 
@@ -107,8 +101,11 @@ def _route_after_post_tools_update(state: LGState) -> str:
         return "tools"
     # Si seguimos en confirmación → volver a llm para que emita apply_write_tool
     #if p.get("stage") == "ask_confirm":
-    return "llm_after_tools"
-    
+    if refs.get("skip_llm_pt") == False:
+        return "llm_after_tools"
+    else:
+        return "summary"
+
     # Si no hay nada pendiente → ya puedes pasar a llm_after_tools (texto final) o summary
     #return "llm_af"
 

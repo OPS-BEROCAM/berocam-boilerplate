@@ -106,7 +106,7 @@ def _apply_write_tool_impl(
       - "cancel_asked"   (cuando d == "ask_cancel")  → pedir confirmación de cancelación
     Siempre devolvemos 'why' para trazabilidad/post-procesado.
     """
-
+    
     d = (decision or "").lower()
 
     # Extraemos y normalizamos ask_spec desde kwargs (si viene)
@@ -168,6 +168,8 @@ def _apply_write_tool_impl(
             out["message"] = message
         # En "yes" normalmente no tiene sentido devolver ask_spec
         return out
+    
+
 
     # --- CONFIRM: seguir pidiendo confirmación explícita ---
     if d == "ask_confirm":

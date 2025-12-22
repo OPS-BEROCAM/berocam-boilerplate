@@ -33,7 +33,7 @@ class PendingInfo(TypedDict, total=False):
 
     # === ESTADO Y CONTEXTO GENERAL ===
 
-    stage: Literal["collecting", "cancel_asked", "confirm_asked", "cancelled","confirmed"]
+    stage: Literal["collecting", "cancel_asked", "confirm_asked", "cancelled","confirmed", "confirm_acceptance" ]
     """
     Fase actual del flujo de interacción.
       - 'collecting' → el agente está recopilando datos faltantes del usuario.
@@ -41,6 +41,7 @@ class PendingInfo(TypedDict, total=False):
       - 'confirm_asked' → se ha solicitado confirmación y se espera respuesta del usuario.
       - 'cancelled' → se ha cancelado
       - 'confirmed' →   se ha confirmado la acción pendiente   
+      - 'confirm_acceptance' → se ha solicitado al usuario que confirme aceptación.
     """
 
     tool: Optional[str]
@@ -60,8 +61,10 @@ class PendingInfo(TypedDict, total=False):
 
     ask_spec: str
     """
-    Lista de nombres de campos y preguntas a realizar al usuaruio en formato: 
-    Por ejemplo: ["direccion_id", "fecha_inicio"].
+    Especificación en texto plano de lo que se debe preguntar al usuario.
+    Suele ser una cadena (a veces con saltos de línea) generada por el LLM
+    o por `build_ask_spec_from_schema`, con indicaciones sobre los campos
+    que faltan y cómo solicitarlos. Ej.: "direccion_id: ¿Cuál es la dirección?"
     """
 
     summary: Optional[str]
@@ -177,5 +180,4 @@ def update_pending_info_delta(
     current["ts"] = datetime.now(timezone.utc).isoformat()
 
     return   cast(PendingInfo, current)
-
 

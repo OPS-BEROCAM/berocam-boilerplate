@@ -462,9 +462,9 @@ def procesar_mensaje_chat(
         role = "assistant",
         channel=str(canal_id),
         model_name=model_name,
-        prompt_tokens=usage["prompt_tokens"],
-        completion_tokens=usage["completion_tokens"],
-        total_tokens=usage["total_tokens"],
+        prompt_tokens=usage.get("prompt_tokens", 0),
+        completion_tokens=usage.get("completion_tokens", 0),
+        total_tokens=usage.get("total_tokens", 0),
         latency_ms=latency_ms,
     )
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import cast
 from app.graph.flags import VALID_FLAGS as f
-
+from app.graph.make_tools import is_confirmed
 from app.graph.utils.messages import build_why_string
 
 """
@@ -52,6 +52,7 @@ from app.graph.utils.confirm_flow import get_pending, canon
 from copy import deepcopy
 from app.utils.logger import logger      
 from app.graph.state.pending_info_helpers import PendingInfo, get_pending_info, clear_pending_info_delta,set_pending_info_delta,update_pending_info_delta
+from app.graph.utils.confirm_flow import set_pending_accept_delta
 
 #================== Helpers comunes ==================
 
@@ -97,6 +98,20 @@ def _clean_flags_after_confirm(flags: List[str]) -> List[str]:
             "decision_analysis",
         )
     ]
+
+def _confirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
+    """Añade flag específico confirmed_<tool_sin_suffix> sin limpiar otros flags."""
+    stripped = tool[:-5] if isinstance(tool, str) and tool.endswith("_tool") else tool
+    specific_flag = f"confirmed_{stripped}"
+    specific_flag_nc = f"non_confirmed_{stripped}"
+    # limpiar la versión nc_ si estuviera presente
+    out = [flag for flag in flags if flag != specific_flag_nc]
+    if specific_flag and specific_flag not in out:
+        out.append(specific_flag)
+
+    return out
+
+
     
  
 def _capture_indication_from_payload(payload: Dict[str, Any],   tool_name: str):
@@ -146,7 +161,7 @@ def _extra_tool(
     message2 = (payload or {}).get("message") or ""
     ask_spec = (payload or {}).get("ask_spec")  or  f"{message2}:{missing_str}"
     why_dict = (state.get("refs") or{}).get("why") or {}
-
+    refs_n = {}
     if st == "need_more_data":        
         pi: PendingInfo = cast(
         PendingInfo,
@@ -170,7 +185,7 @@ def _extra_tool(
         pending_delta = None
         flags = _clean_flags_after_confirm(flags)
         
-    elif st == "require_confirmation":
+    elif st in ["require_confirmation"]:
         pi: PendingInfo = cast(
             PendingInfo,
             {
@@ -191,11 +206,34 @@ def _extra_tool(
         if f.NEEDS_CONFIRMATION.value in flags:
             flags.append(f.NEEDS_CONFIRMATION.value)
 
+    elif st in ["confirm"]:
+        pi: PendingInfo = cast(
+            PendingInfo,
+            {
+                "stage": "confirm_acceptance",
+                "tool": tool,
+                "args": canon(args),
+                # campos recomendados aunque sean opcionales en el TypedDict:
+                "ask_spec":ask_spec,                # todavía no has calculado preguntas concretas
+                "summary": None,
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "call_id": None,
+                "message": None,
+                 "why": build_why_string(why_dict),
+                "error_count": 0,
+                },
+            )
+        pending_delta = set_pending_info_delta(pi)
+        if f.NEEDS_CONFIRMATION.value in flags:
+            flags.append(f.NEEDS_CONFIRMATION.value)
+
     try:
-        refs_n = _capture_indication_from_payload(payload,  name)
+        cap = _capture_indication_from_payload(payload,  name)
+        if isinstance(cap, dict):
+            refs_n.update(cap)
     except Exception:
         logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
-        refs_n={"last_turn_indication":None}
+        refs_n.setdefault("last_turn_indication", None)
     
     return flags, refs_n, pending_tool_calls,pending_delta
 
@@ -210,11 +248,28 @@ def _pt_apply_write_tool(
     message: str="",
 ) -> tuple[List[str], Dict[str, Any], List[Dict[str, Any]]]:
     """
-    Manejo genérico de apply_write_tool SIN particularidades por tipo de herramienta.
-    No añade/normaliza argumentos según 'tool'; se limita a:
-      - confirmed  -> inyectar tool_call
-      - revised    -> guardar en pending_info y pedir confirmación
-      - cancelled  -> limpiar pending_info y flags de confirmación
+    Manejo de la respuesta de apply_write_tool y actualización de estado/flags.
+
+    Lógica resumida (según payload.status y pending_info.stage):
+    - stage confirm_asked + status confirmed_or_cancelled:
+        · Inyecta la tool confirmada en pending_tool_calls.
+        · Limpia pending_info y flags relacionados.
+    - stage confirm_acceptance + status confirmed_or_cancelled:
+        · Añade flag confirmed_<tool_sin_sufijo> y limpia pending_info/flags.
+        · Marca skip_user_turn/skip_llm_pt para saltar respuesta al usuario.
+    - status revised o cancelled_or_collecting con stage cancel_asked:
+        · Pasa a stage collecting preservando tool/args/ask_spec/message.
+    - status cancelled_or_collecting con stage confirm_asked/confirm_acceptance:
+        · Limpia pending_info y flags (cancelación).
+    - status error:
+        · Mantiene stage/tool/args/message, incrementa NEEDS_CONFIRMATION si falta.
+
+    Retorna: (flags_n, refs_delta, pending_tool_calls, pending_delta)
+    donde:
+      flags_n      → lista de flags actualizada.
+      refs_delta   → solo contiene las claves nuevas/actualizadas, sin borrar refs previas.
+      pending_tool_calls → lista (posiblemente modificada) de tool calls a ejecutar.
+      pending_delta→ delta para pending_info (o None si no aplica).
     """
     p = get_pending(state) or {}
     st = (payload or {}).get("status")
@@ -226,16 +281,27 @@ def _pt_apply_write_tool(
     ask_spec = (payload or {}).get("ask_spec")  or  f"{message2}:{missing_str}"
     pending_delta = None
     flags_n = list(flags)
+    refs_n = {}
 
     #logger.info("PT_apply_write_tool: payload=%s tool=%s args=%s",payload,tool,args)
     why =  (payload or {}).get("why") or p.get("why")
-
+   
     if (st == "confirmed_or_cancelled" and  p.get("stage") == "confirm_asked") : # Si venía del nodo de confirm_asked, es confirmed
         pending_tool_calls = _inject_confirmed_tool(tool, args,why)
         logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
         pending_delta = clear_pending_info_delta()
         flags_n = _clean_flags_after_confirm(flags_n)
-            
+
+    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "confirm_acceptance") : # Si venía del nodo de confirm_asked, es confirmed
+        pending_delta = clear_pending_info_delta()
+        logger.info("post_tools_update: confirm_acceptance %s %s", tool, args)    
+        flags_n = _confirm_acceptance_tool(flags_n, tool)
+        flags_n = _clean_flags_after_confirm(flags_n)
+        pending_delta = clear_pending_info_delta()
+        refs_n["skip_user_turn"]= True
+        refs_n["skip_llm_pt"]= True
+
+        
     elif st == "revised" or (st == "cancelled_or_collecting " and  p.get("stage") == "cancel_asked") : 
 
         patch = {"stage": "collecting","tool":tool, "args": args, "why": why}   
@@ -248,7 +314,8 @@ def _pt_apply_write_tool(
          # Mantener tool si viene en payload o en pending_info
         pending_delta = update_pending_info_delta (state,**patch)
         
-    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "cancel_asked") or (st == "cancelled_or_collecting " and p.get("stage") == "confirm_asked") :
+    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "cancel_asked") or (st == "cancelled_or_collecting " and (p.get("stage") == "confirm_asked" or p.get("stage") == "confirm_acceptance")):
+                                                                                     
         logger.info("post_tools_update: CANCELLED")
         flags_n = _clean_flags_after_confirm(flags_n)
 
@@ -265,11 +332,13 @@ def _pt_apply_write_tool(
             flags_n.append(f.NEEDS_CONFIRMATION.value)
 
     try:
-        refs_n = _capture_indication_from_payload(payload,  name)
+        cap = _capture_indication_from_payload(payload, name)
+        if isinstance(cap, dict):
+            refs_n.update(cap)
     except Exception:
         logger.exception("[post_tools_update][fast] capture indication failed for %s", name)
-        refs_n={"last_turn_indication":None}
-    
+        refs_n.setdefault("last_turn_indication", None)
+
 
     return flags_n, refs_n, pending_tool_calls,pending_delta
 

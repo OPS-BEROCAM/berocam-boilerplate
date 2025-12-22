@@ -17,7 +17,7 @@ from app.utils.logger import logger
 
 # ⬇️ helpers del flujo de confirmación
 from app.graph.utils.confirm_flow import (
-    get_pending, set_pending_collecting_delta, set_pending_confirm_delta,
+    get_pending, set_pending_collecting_delta, set_pending_confirm_delta,set_pending_accept_delta,
     is_write_tool, validate_args_unified, build_ask_spec_from_schema, canon
 )
 
@@ -33,7 +33,7 @@ from app.graph.utils.hints import build_hint_for_intent_and_flag
 
 
 GENERIC_DISALLOWED_MSG = (
-    "Has invocado tools no permitidas. Sigue las políticas y solicita la información adicional al usuario."
+    "Has invocado tools no permitidas. No repitas tu última acción. Revisa y sigue estrictamente el procedimiento"
 )
 
  
@@ -443,21 +443,42 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         # Corrige decisión y crea apply_write_tool
         # -----------------------------------------------------------------
-        def _get_new_decission(wt_name, wt_args, call, state, id, reason,message):
+        def _get_new_decission(wt_name, wt_args, call, state, id, reason,message,stage_pending="") -> Tuple[Dict[str, Any], List[Any]| None]:
+            """
+            Normaliza la decisión del LLM para un write tool y construye la call
+            `apply_write_tool` con la decisión ajustada.
+
+            Pasos:
+            - Valida args de la tool: si faltan, genera ask_spec y fuerza revise
+              (salvo que el LLM pidiera cancelar).
+            - Detecta si la tool requiere confirmación (Runtime/Tool/Acceptance)
+              y, según flags/stage, convierte la decisión en ask_confirm o yes.
+            - Si todo está listo y no se requiere confirmación, respeta la decisión
+              original (yes/ask_cancel), salvo que venga "revise" → se convierte a yes.
+            - Devuelve una tool call apply_write_tool con args canonizados,
+              incluyendo ask_spec si existe.
+            """
             tool = by_name.get(wt_name)
             ready, ask_spec = _check_confirm_readiness(tool, wt_args, state, wt_name)
             d = _decision(call)
             req_conf = is_confirmed(wt_name)
-            if req_conf not in {"Runtime", "None", "Tool"}:
+            if req_conf not in {"Runtime", "None", "Tool","Acceptance"}:
                 logger.info(f"{log_prefix}: Inconsistencia en {wt_name} en tipo de confirmación:{req_conf}")
 
             st = list(state.get("flags", []) or [])
+            
+            
             flag_conf_required = bool(f.NEEDS_CONFIRMATION    in st)
             logger.info(f"{log_prefix}: {wt_name} Ready:{ready}- Requires Confirm :{req_conf}, LLM decision={d}")
 
             if ready:
-                if req_conf == "Runtime":
+                if req_conf == "Runtime" :   
                     new_dec = "ask_confirm" if d == "revise" else d
+                if req_conf == "Acceptance" :
+                    if stage_pending == "confirm_acceptance":
+                        new_dec = d
+                    else:
+                        new_dec = "yes" if d == "revise" else d
                 elif req_conf == "Tool":
                     new_dec = "ask_confirm" if flag_conf_required else d
                 else:
@@ -489,6 +510,18 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # Procesa apply_write_tool entrante o pendiente
         # -----------------------------------------------------------------
         def _process_apply_write_tool(pending, call, state,message) ->Tuple[ Dict[str, Any], Dict[str, Any]| None]:
+            """
+            Reconcilia la petición actual de `apply_write_tool` con el pending_info.
+
+            - Si hay pending_info para la misma tool, usa sus args/stage para recalcular
+              la decisión (ask_confirm/yes/revise/ask_cancel) y devuelve nueva call.
+            - Si no hay pending_info, toma tool/args del mensaje actual del LLM.
+            - Cuando la tool coincide pero trae args nuevos, se recalcula decisión
+              con `_get_new_decission`; si la tool cambia, se genera nueva pending_info
+              según corresponda en el flujo superior.
+            - Devuelve (nuevo_call, pending_info_delta|None); el delta se usa arriba
+              para persistir un nuevo estado pendiente si hace falta.
+            """
             if pending.get("stage"):
                 wt_name = pending.get("tool")
                 wt_args = pending.get("args") 
@@ -509,7 +542,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 if pending.get("tool") == call["args"].get("tool"):
                     logger.info(f"{log_prefix}:wt from pending  2: {reason}")
                     Wtarg2 = call["args"].get("args")
-                    nd, ask_spec = _get_new_decission(wt_name, Wtarg2, call, state, id,reason,message)
+                    nd, ask_spec = _get_new_decission(wt_name, Wtarg2, call, state, id,reason,message,pending.get("stage"))
                     return nd, None
                 else:
                     wtarg2 = deepcopy(wt_args)
@@ -531,9 +564,14 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 # Creación de PENDING INFO 
                 clean_args = dict(wt_args or {})  
                 clean_args.pop("refs", None)
-                nd, ask_spec = _get_new_decission(wt_name, wt_args,call, state, id,reason,"")
+                nd, ask_spec = _get_new_decission(wt_name, wt_args,call, state, id,reason,"","")
                 
                 if nd["args"]["decision"] in ("ask_confirm", "yes", "no"):
+                    req_conf = is_confirmed(wt_name)
+                    logger.info(f"{log_prefix}: Modo de confirmación detectado: {req_conf}")
+                    #if req_conf == "Acceptance":
+                    #    pending_info = set_pending_accept_delta( wt_name, clean_args,"", ask_spec, reason)
+                    #else:
                     pending_info = set_pending_confirm_delta( wt_name, clean_args,"", ask_spec, reason)
                 else:
                     pending_info = set_pending_collecting_delta( wt_name, clean_args,"", ask_spec, reason)
@@ -590,6 +628,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
         filtered_by_name = [tc for tc in tcalls if (tc.get("name") in allowed_names)]
         disallowed_by_name = [tc for tc in tcalls if (tc.get("name") not in allowed_names)]
+        # Tools cuyo NOMBRE no está permitido en este estado
+        blocked_tools = [tc.get("name") for tc in disallowed_by_name if tc.get("name")]
 
         # Si es apply_write_tool pero la tool interna no está permitida, la tratamos como bloqueada
         # para forzar supervisor y evitar que pase por el gating normal.
@@ -604,11 +644,11 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             filtered_sanitized.append(tc)
         filtered_by_name = filtered_sanitized
 
+
         filtered_by_name = _prefer_prereq_write(filtered_by_name)
         logger.info("%s: TOOL CALLS reordenadas :%s", log_prefix, filtered_by_name)
 
-        # Tools cuyo NOMBRE no está permitido en este estado
-        blocked_tools = [tc.get("name") for tc in disallowed_by_name if tc.get("name")]
+
 
         # TOOLS PRIORITY - BEGIN
         # Normalizamos y priorizamos writes (directas + via apply_write_tool)
@@ -685,13 +725,16 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
         # Si Nos quedamos sin llamadas permitidas, cortamos el bucle:
         # limpiamos histórico de sistema y metemos mensaje de supervisor.
- 
+
         if not filtered_by_name:
+            logger.info(f"{log_prefix}: Sin tool_calls permitidas tras filtrado; preparando mensaje de supervisor.")
             # Solo añadimos mensaje si hay texto humano útil
             delta: Dict[str, Any] = {}
 
             # Hint / mensaje base para el supervisor (usa get_hint si el LLM lo ha pedido)
             hint = build_hint_or_disallowed_message(ai, state, gen_int, gen_obj)
+            
+            
 
             # Nombres únicos de tools bloqueadas y despriorizadas
             blocked_names = sorted(set(blocked_tools or []))
@@ -703,16 +746,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 deprio_names,
                 hint,
             )
-            messages: List[BaseMessage] = [
-                # Señal al reducer para limpiar mensajes previos
-                SystemMessage(
-                    content="__CLEAN_AND_ADD__",
-                    additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
-                ),
-                # Mensaje real de supervisor que verá el LLM
-                SystemMessage(content=supervisor_text),
-            ]
-          
+
             # Si había texto "humano" útil en la respuesta, lo preservamos sin tool_calls
             if _has_human_text(ai.content):
                 kw = dict(ai.additional_kwargs or {})
@@ -726,6 +760,17 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 )
                 messages.append(new_ai)
                 
+            # Siempre añadimos el mensaje de supervisor
+            messages: List[BaseMessage] = [
+            # Señal al reducer para limpiar mensajes previos
+            SystemMessage(
+                    content="__CLEAN_AND_ADD__",
+                    additional_kwargs={CLEAN_AND_ADD_KEY: CLEAN_AND_ADD_VAL},
+            ),
+                # Mensaje real de supervisor que verá el LLM
+            SystemMessage(content=supervisor_text),
+            ]
+            logger.info(f"{log_prefix}: Mensaje de supervisor construido: {supervisor_text}",extra={"pretty":True})     
             delta["messages"] =  messages
             
             if pending_info is not None:
@@ -794,7 +839,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             write_seen = True
             reason = _extract_why(call.get("args"))
-            res, ask_spec = _get_new_decission(name, raw_args,call, state, call.get("id"),reason,"")
+            stage_pending = pending.get("stage") if pending.get("tool") == name else ""
+            res, ask_spec = _get_new_decission(name, raw_args,call, state, call.get("id"),reason,"",stage_pending)
             if res:
                 logger.info(f"{log_prefix}: TOOL WRITE guiada: {name} con args={raw_args}")
                 gated.append(res)

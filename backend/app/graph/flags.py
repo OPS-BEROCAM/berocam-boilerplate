@@ -24,8 +24,8 @@ class VALID_FLAGS (StrEnum):
     PRINCIPAL_NOT_VALIDATED="principal_not_validated"
     PRINCIPAL_VALIDATED="principal_validated"
     NEEDS_CONFIRMATION="needs_confirmation"
-    
-   
+    QUOTE_ACCPETED="confirmed_crear_cotizacion"
+    WITHOUT_QUOTATION="non_confirmed_crear_cotizacion"   
 
 
 

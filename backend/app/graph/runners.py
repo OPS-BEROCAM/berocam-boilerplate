@@ -183,6 +183,7 @@ def run_turn(
                 ctx["chat_mode"] = val
 
     # === Flags derivados usando .get() seguro ===
+    flags_ctx = ctx.get("flags") or [] 
     addr_ctx = refs_n.get("address_ctx") or {}
     dirs = len(addr_ctx.get("address_list") or [])
     sel_ctx = refs_n.get("selected_ctx") or {}
@@ -204,8 +205,8 @@ def run_turn(
 
     user_flag = f.USR_HAS_DATA_CONTACT.value     if (nombre_ok and apellido_ok) else f.USR_WITHOUT_DATA_CONTACT.value
     address_flag = f.ADDR_HAS_ANY.value if (dirs > 0) else f.ADDR_NOT_ANY.value
-    derived = [user_flag, address_flag,account_selx,addr_sel,order_sel] 
-    #if principal_validation:
+    quotation_flag = f.QUOTE_ACCPETED.value if (f.QUOTE_ACCPETED.value in flags_ctx) else f.WITHOUT_QUOTATION.value
+    derived = [user_flag, address_flag,account_selx,addr_sel,order_sel,quotation_flag]   #if principal_validation:
     #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)
     flags = merge_flags(flags, derived, flags_updates)

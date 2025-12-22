@@ -44,6 +44,8 @@ from .edificio import crud_edificio
 from .acceso import crud_acceso
 from .empresa_function import crud_empresa_function
 from .llm_function import crud_llm_function
+from .workflow import crud_workflow
+
 
 
 __all__ = [
@@ -82,4 +84,5 @@ __all__ = [
     "crud_acceso",
     "empresa_function",
     "llm_function",
+    "crud_workflow",
 ]

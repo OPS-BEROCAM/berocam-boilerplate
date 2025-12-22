@@ -148,15 +148,8 @@ def _truncate_len() -> int | None:
     - ausente / None / "" / 0 / "0" / <=0  => sin truncar (None)
     - >0                                    => truncar a ese número de caracteres
     """
-    v = getattr(settings, "LOG_TRUNCATE_CHARS", None)
-    if v is None:
-        return None
-    try:
-        n = int(str(v).strip())
-        return None if n <= 0 else n
-    except Exception:
-        # valor inválido -> mejor no truncar
-        return None
+    # Desactivamos truncado siempre para evitar perder información en pretty logs
+    return None
 
 
 # =========================

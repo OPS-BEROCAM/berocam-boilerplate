@@ -74,8 +74,8 @@ class CrearCotizacionLineaArgs(BaseModel):
         default_factory=dict,
         description=(
             "Valores de las variables de pricing necesarias para esta línea. "
-            "Las claves deben coincidir con los nombres devueltos por "
-            "get_pricing_params_tool (p.ej.: metros_cuadrados, num_banos, frecuencia, etc.)."
+            "Las claves deben coincidir con los nombres disponibles en <BUSINESS CATALOG>."
+             
         ),
     )
 
@@ -111,14 +111,14 @@ class CrearCotizacionArgs(BaseModel):
         "EUR",
         description="Moneda de la cotización (por defecto EUR).",
     )
-    lineas: List[CrearCotizacionLineaArgs] = Field(
+    servicios_solicitados: List[CrearCotizacionLineaArgs] = Field(
         ...,
         description=(
             "Listado de líneas de servicio a cotizar. "
             "Normalmente habrá una sola línea para un servicio simple."
         ),
     )
-    # Estos dos campos *no* los verá el LLM, pero los puede inyectar tu runtime
+    # Estos dos campos *no* los verá el LLM, pero los puede inyectar el runtime
     why: Optional[str] = Field(
         default=None,
         description="Motivo técnico de la operación (para logs / auditoría interna).",
@@ -198,7 +198,7 @@ class PricingASTTools:
         canal: Optional[str] = None,
         observaciones: Optional[str] = None,
         currency: str = "EUR",
-        lineas: List[CrearCotizacionLineaArgs] = None,
+        servicios_solicitados: List[CrearCotizacionLineaArgs] = None,
         refs: Optional[Dict[str, Any]] = None,
         why: Optional[str] = None,
         **_: Any,
@@ -219,12 +219,12 @@ class PricingASTTools:
             why,
         )
 
-        if lineas is None:
-            lineas = []
+        if servicios_solicitados is None:
+            servicios_solicitados = []
 
         # Adaptar de CrearCotizacionLineaArgs (wrapper) a CrearCotizacionLineaInput (lib)
         lineas_payload: List[CrearCotizacionLineaInput] = []
-        for linea in lineas:
+        for linea in servicios_solicitados:
             lineas_payload.append(
                 CrearCotizacionLineaInput(
                     opcion_servicio_id=linea.opcion_servicio_id,
@@ -241,7 +241,7 @@ class PricingASTTools:
             direccion_id=direccion_id,
             canal=canal,
             observaciones=observaciones,
-            lineas=lineas_payload,
+            servicios_solicitados=lineas_payload,
         )
 
         resp: CrearCotizacionResponse = _crear_cotizacion(
@@ -260,7 +260,7 @@ class PricingASTTools:
         servicio_id_local = data.get("servicio_id")
         new_lines: List[Dict[str, Any]] = []
 
-        for linea in data.get("lineas", []) or []:
+        for linea in data.get("servicios_solicitados", []) or []:
             # linea ya es un dict gracias a .dict(), pero clonamos por si acaso
             l = dict(linea)
 
@@ -283,7 +283,7 @@ class PricingASTTools:
 
             new_lines.append(l)
 
-        data["lineas"] = new_lines
+        data["servicios_solicitados"] = new_lines
 
         # Alias de estado → status, por coherencia con otras tools
         data.setdefault("status", data.get("estado", "ok"))
@@ -344,7 +344,7 @@ class PricingASTTools:
             "domain": "pricing",
             "entity": "cotizacion",
             "write": False,
-            "confirmation": "None",
+            "confirmation": "Acceptance",
             "allow": [],
             "forbid": [],
             "policies": [],
@@ -353,7 +353,7 @@ class PricingASTTools:
                 "empresa_id": "ID de la empresa.",
                 "servicio_id": "ID del servicio cotizado.",
                 "cotizacion": (
-                    "Objeto de cotización con currency, total, lineas "
+                    "Objeto de cotización con currency, total, servicios_solicitados "
                     "(servicio_id/opcion_servicio_id/cantidad/total/mensaje) "
                     "y mensaje_resumen."
                 ),

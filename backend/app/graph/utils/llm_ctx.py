@@ -12,11 +12,13 @@ from langchain_core.messages import HumanMessage, BaseMessage
 
 SENSITIVE_KEYS = {"token", "password", "secret", "authorization", "apikey", "apiKey"}
 
-def _sanitize(o: Any, max_str: int = 400, depth: int = 0, max_depth: int = 5) -> Any:
+def _sanitize(o: Any, max_str: int | None = None, depth: int = 0, max_depth: int = 5) -> Any:
     if depth > max_depth:
         return "<…>"
     if isinstance(o, str):
-        return o if len(o) <= max_str else o[:max_str] + "…"
+        if isinstance(max_str, int) and max_str > 0 and len(o) > max_str:
+            return o[:max_str] + "…"
+        return o
     if isinstance(o, (int, float, bool)) or o is None:
         return o
     if isinstance(o, dict):
@@ -124,11 +126,13 @@ def _build_views(state: Dict) -> Dict[str, Any]:
             views[view_name] = _sanitize(data)
     return views
 
-def _sanitize(o: Any, max_str: int = 400, depth: int = 0, max_depth: int = 5) -> Any:
+def _sanitize(o: Any, max_str: int | None = None, depth: int = 0, max_depth: int = 5) -> Any:
     if depth > max_depth:
         return "<…>"
     if isinstance(o, str):
-        return o if len(o) <= max_str else o[:max_str] + "…"
+        if isinstance(max_str, int) and max_str > 0 and len(o) > max_str:
+            return o[:max_str] + "…"
+        return o
     if isinstance(o, (int, float, bool)) or o is None:
         return o
     if isinstance(o, dict):
