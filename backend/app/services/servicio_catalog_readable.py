@@ -248,7 +248,7 @@ def build_llm_catalog_pricing_params2(
     intro_lines = [
         "[BUSSINESS CATALOG - PRICING PARAMS v2]",
         "Solo se listan los servicios con sus pricing_params declarados.",
-        "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuarioy obtener cotización",
+        "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuario y obtener cotización",
         "++",
     ]
     out_lines.extend(intro_lines)
