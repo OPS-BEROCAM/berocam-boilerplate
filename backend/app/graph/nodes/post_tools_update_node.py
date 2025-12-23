@@ -302,7 +302,7 @@ def _pt_apply_write_tool(
         refs_n["skip_llm_pt"]= True
 
         
-    elif st == "revised" or (st == "cancelled_or_collecting " and  p.get("stage") == "cancel_asked") : 
+    elif st == "revised" or (st == "cancelled_or_collecting" and  p.get("stage") == "cancel_asked") : 
 
         patch = {"stage": "collecting","tool":tool, "args": args, "why": why}   
         logger.info("post_tools_update: REVISE  %s %s", tool, args)
@@ -314,7 +314,7 @@ def _pt_apply_write_tool(
          # Mantener tool si viene en payload o en pending_info
         pending_delta = update_pending_info_delta (state,**patch)
         
-    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "cancel_asked") or (st == "cancelled_or_collecting " and (p.get("stage") == "confirm_asked" or p.get("stage") == "confirm_acceptance")):
+    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "cancel_asked") or (st == "cancelled_or_collecting" and (p.get("stage") == "confirm_asked" or p.get("stage") == "confirm_acceptance")):
                                                                                      
         logger.info("post_tools_update: CANCELLED")
         flags_n = _clean_flags_after_confirm(flags_n)
@@ -428,12 +428,9 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
         if pending_tool_calls:
             delta["pending_tool_calls"] = pending_tool_calls
 
-        if pending_delta:
-            
-            if "pending_info" in pending_delta and pending_delta["pending_info"] is None:
-                delta["pending_info"] = None
-            else:
-                delta["pending_info"] = pending_delta
+        if pending_delta is not None:
+            # pending_delta ya viene con la clave "pending_info"
+            delta.update(pending_delta)
 
         logger.info(
             "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
@@ -490,7 +487,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 pending_tool_calls=pending_tool_calls,
             )
             if isinstance(ptc, list) and ptc:
-                pending_tool_calls = [ptc]
+                pending_tool_calls = ptc
             
         else:
             handler = POST_TOOL_HANDLERS.get(name)
@@ -530,11 +527,9 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
     if pending_tool_calls:
         delta["pending_tool_calls"] = pending_tool_calls
 
-    if pending_delta:
-        if "pending_info" in pending_delta and pending_delta["pending_info"] is None:
-            delta["pending_info"] = None
-        else:
-            delta["pending_info"] = pending_delta
+    if pending_delta is not None:
+        # pending_delta ya viene con la clave "pending_info"
+        delta.update(pending_delta)
 
     logger.info(
         "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
