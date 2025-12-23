@@ -165,48 +165,74 @@ def _enum_to_str(v: Any) -> Optional[str]:
 
 
 def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
-    """Deriva servicios mínimos a partir de una cotización calculada."""
     if not isinstance(cot, dict):
         return []
+
+    lineas = (
+        cot.get("lineas")
+        or cot.get("servicios_solicitados")
+        or cot.get("servicios")
+        or cot.get("items")
+        or []
+    )
+
+    default_sid = cot.get("servicio_id")
+
     servicios: List[Dict[str, Any]] = []
-    for linea in cot.get("lineas") or []:
+    for linea in lineas:
         if not isinstance(linea, dict):
             continue
+
         sid = (
             linea.get("servicio_id")
+            or linea.get("service_id")
             or linea.get("id")
             or linea.get("servicio")
             or linea.get("nombre")
+            or default_sid
         )
         if not sid:
             continue
+
         opcion_id = (
             linea.get("opcion_servicio_id")
             or linea.get("opcion_id")
             or linea.get("opcion")
         )
-        qty_raw = linea.get("cantidad") or 1
+
+        qty_raw = linea.get("cantidad") or linea.get("quantity") or 1
         try:
             qty = int(qty_raw)
             if qty <= 0:
                 qty = 1
         except Exception:
             qty = 1
+
         total = linea.get("total")
+        if total in (None, ""):
+            total = linea.get("total_line") or linea.get("importe_total") or linea.get("subtotal")
+
         try:
-            precio_unit = float(total) / float(qty) if total is not None else None
+            precio_unit = float(total) / float(qty) if total not in (None, "") else None
         except Exception:
-            precio_unit = total
+            precio_unit = None
+
         servicios.append(
             {
                 "servicio_id": sid,
                 "opcion_servicio_id": opcion_id,
                 "cantidad": qty,
-                "precio_unitario": precio_unit if precio_unit not in (None, "") else total,
+                "precio_unitario": precio_unit if precio_unit is not None else total,
                 "total": total,
-                "descripcion": linea.get("mensaje") or linea.get("descripcion") or "",
+                "descripcion": (
+                    linea.get("mensaje")
+                    or linea.get("descripcion")
+                    or linea.get("descripcion_opcion")
+                    or ""
+                ),
             }
         )
+
     return servicios
 
 
@@ -346,7 +372,7 @@ class UpdateOrdenToolImpl:
         # ¿Hay cambios "estructurados" que afecten a agenda/servicios/zona/observaciones?
         has_structured_change = any(
             kw.get(field) not in (None, [], {}, "")
-            for field in ("servicios", "fecha", "hora", "zona", "notas", "observaciones")
+            for field in ("cotizacion", "fecha", "hora", "zona", "notas", "observaciones")
         )
         if not has_structured_change:
             # p.ej. solo cambia cuenta/direccion/estado → dejamos pasar sin schema estricto
@@ -354,7 +380,7 @@ class UpdateOrdenToolImpl:
 
         raw = {
             "orden_id": kw.get("orden_id"),
-            "servicios": kw.get("servicios") or [],
+            "cotizacion": kw.get("cotizacion") or [],
             "fecha": kw.get("fecha"),
             # el schema estricto espera 'hora_inicio'
             "hora_inicio": kw.get("hora") or kw.get("hora_inicio"),
@@ -557,17 +583,18 @@ class UpdateOrdenToolImpl:
                 kw["orden_id"] = orden_id
 
             # Si manda servicios estructurados, tomamos el PRIMERO
-            if strict.servicios:
-                first = strict.servicios[0]
-                servicio_id = str(first.servicio_id)
-                cantidad = first.cantidad
-                # Preferimos precio_unitario; si no viene, usamos total
-                precio = (
-                    first.precio_unitario
-                    if first.precio_unitario not in (None, "")
-                    else first.total
-                )
-                descripcion = first.descripcion
+            if strict.cotizacion and strict.cotizacion.lineas:
+                ln = strict.cotizacion.lineas[0]
+                servicio_id = str(ln.servicio_id)
+                cantidad = ln.cantidad or 1
+
+                # precio unitario a partir del total
+                try:
+                    precio = float(ln.total) / float(cantidad)
+                except Exception:
+                    precio = ln.total
+
+                descripcion = ln.mensaje or ""
 
                 kw.update(
                     {
@@ -1021,33 +1048,31 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "     Puedes usar sinónimos como 'pending', 'confirmed', 'done'; la tool los normaliza.\n"
         "\n"
         "3) Detalle de servicio (UN único detalle principal):\n"
-        "   - Preferida: enviar `cotizacion` (salida de la tool de pricing); se usará su PRIMERA línea como detalle.\n"
-        "   - Opción rápida (si no hay cotización): `servicio_id`, `cantidad`, `precio`, `descripcion`.\n"
-        "     * `servicio_id`: UUID del servicio o nombre exacto del catálogo.\n"
-        "     * `cantidad`: número de unidades (entero o flotante).\n"
-        "     * `precio`: precio unitario; si también existe `total`, el sistema recalcula.\n"
+        "   - Preferida: enviar `cotizacion` (salida de la tool de pricing). Se usará la PRIMERA línea como detalle.\n"
+        "     * La cotización puede venir con `lineas` o con `servicios_solicitados` (se normaliza internamente).\n"
+        "   - Opción rápida (si NO hay cotización): `servicio_id`, `cantidad`, `precio`, `descripcion`.\n"
+        "     * `servicio_id`: UUID del servicio (OBLIGATORIO si se crea/cambia el detalle).\n"
+        "     * `cantidad`: número de unidades.\n"
+        "     * `precio`: precio unitario.\n"
         "     * `descripcion`: texto libre del detalle.\n"
-        "   - Opción estructurada (solo si no hay cotización): enviar una lista `servicios` con el MISMO formato que en la tool de creación\n"
-        "     (`DetalleServicioIn`: servicio_id, cantidad, precio_unitario, total, descripcion). La tool tomará el\n"
-        "     PRIMER elemento de la lista y lo aplicará como detalle único.\n"
+        "   - Opción heredada (NO recomendada): `servicios` (lista). La tool tomará SOLO el PRIMER elemento.\n"
         "\n"
         "REGLAS IMPORTANTES:\n"
         "A) Siempre debes pasar `orden_id`. Si falta, la tool devolverá `status=need_more_data` con `missing=['orden_id']`.\n"
         "B) Si solo quieres cambiar cuenta, dirección o estado, puedes enviar únicamente esos campos; la tool NO exigirá\n"
-        "   fecha/servicios/zona.\n"
-        "C) Si quieres reprogramar (fecha/hora), cambiar la zona o modificar servicios mediante la lista `servicios`, entonces\n"
-        "   la tool validará internamente los datos con un esquema estricto. Si algo es inválido o falta, devolverá\n"
-        "   `status=need_more_data` con la lista de `missing`.\n"
-        "D) Si la llamada no incluye ningún cambio real (sin servicios, sin fecha/hora, sin zona, sin notas), la tool devolverá\n"
-        "   `status=already_current` y NO debes decir que has modificado nada.\n"
+        "   fecha/hora/cotizacion/zona.\n"
+        "C) Si quieres reprogramar (fecha/hora), cambiar la zona o modificar el detalle, entonces la tool validará\n"
+        "   internamente los datos. Si algo es inválido o falta, devolverá `status=need_more_data` con `missing`.\n"
+        "D) Si la llamada no incluye ningún cambio real, la tool devolverá `status=already_current`.\n"
         "E) Respuesta:\n"
-        "   - `status=ok`: la orden se ha actualizado correctamente. Revisa `updated_fields` para saber qué ha cambiado.\n"
+        "   - `status=ok`: la orden se ha actualizado correctamente. Revisa `updated_fields`.\n"
         "   - `status=already_current`: no había cambios que aplicar.\n"
-        "   - `status=need_more_data`: faltan datos o hay formato inválido; usa `missing` y/o `options` para preguntar.\n"
-        "   - `status=error`: error de servidor o de integridad; informa al usuario y no repitas la acción sin cambios.\n"
+        "   - `status=need_more_data`: faltan datos o hay formato inválido; usa `missing` y/o `options`.\n"
+        "   - `status=error`: error de servidor o integridad.\n"
         "\n"
         "NO uses esta tool para crear una orden nueva: para eso debes usar la tool de creación de orden."
-    )
+)
+
 
     tool = StructuredTool.from_function(
         func=impl.run,
