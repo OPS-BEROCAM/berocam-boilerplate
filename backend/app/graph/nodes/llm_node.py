@@ -122,8 +122,11 @@ def _compute_proc_llmpt(state: LGState,   main_flow: str) -> str:
         if llm_status == "error":
             return "error"
         if intent_object == main_flow:
+            #Si la última tool coincide con main_flow, es tool final, hay que ofrecer ayuda
+            return "operacion_con_ayuda"
+        else:
+            #No es tool final, hay que continuar sin ayuda  
             return "operacion_sin_ayuda"
-        return "operacion_con_ayuda"
     
     return "error"
 
@@ -249,10 +252,10 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
         return False
     
     if inetne_obj != mainflow and ltds != "error":
-        logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' exitosa.")
+        logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}', MAINFLOW: {mainflow} y última tool '{ltdn}' exitosa.")
         return True 
     else:
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' MAINFLOW: {mainflow} y última tool '{ltdn}' con estado '{ltds}'.")
         return False
 
 
