@@ -3,7 +3,7 @@ from app.schemas.workflow import WorkflowCreate
 
 WORKFLOW_SEED: list[WorkflowCreate] = [
     WorkflowCreate(procedure="crear:orden", flags=["non_confirmed_crear_cotizacion"], priority=0, next_step="crear:orden:quotation"),
-    WorkflowCreate(procedure="crear:orden", flags=["without_address"], priority=1, next_step="crear:orden:address"),
+    WorkflowCreate(procedure="crear:orden", flags=["without_address_selected"], priority=1, next_step="crear:orden:address"),
     WorkflowCreate(procedure="crear:orden", flags=["account_not_selected"], priority=2, next_step="crear:orden:account"),
     WorkflowCreate(procedure="crear:orden", flags=["confirmed_crear_cotizacion", "account_selected","address_selected"], priority=3, next_step="crear:orden:execute"),]
 
