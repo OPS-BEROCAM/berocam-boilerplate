@@ -81,6 +81,32 @@ def _after_status(flags: List[str], refs: Dict[str, Any], status: str) -> None:
     else:
         _remove_flag(flags, "awaiting_user_input")
 
+# ================== Flags (tool de workflow) ==================
+
+def on_actualizar_flags(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """Aplica cambios de flags emitidos por actualizar_flags_tool.
+
+    Espera payload:
+      {
+        "status": "ok",
+        "kind": "flags_update",
+        "set": ["a", ...],
+        "removed": ["b", ...]
+      }
+    """
+    status = (payload.get("status") or "").lower()
+    if status != "ok":
+        return {}
+
+    flags_n = list(flags or [])
+    for fl in payload.get("removed") or []:
+        if isinstance(fl, str) and fl in flags_n:
+            flags_n.remove(fl)
+    for fl in payload.get("set") or []:
+        if isinstance(fl, str) and fl not in flags_n:
+            flags_n.append(fl)
+
+    return _ret(flags_n, {})
 
 # ================== Handlers por tool ==================
 
@@ -494,9 +520,10 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 # ========== Registro de handlers por NOMBRE DE TOOL ==========
 
 POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any]], Dict[str, Dict[str, Any]]]] = {
+    # Flags / workflows
+    "actualizar_flags_tool": on_actualizar_flags,
     # Usuario
-    "actualizar_usuario_toool": on_update_user,
-
+    "actualizar_usuario_tool": on_update_user,
     # Direcciones
     "consultar_direccion_tool": on_address_list,
     "seleccionar_direccion_tool": on_address_select,
