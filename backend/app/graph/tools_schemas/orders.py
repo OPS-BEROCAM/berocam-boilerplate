@@ -96,6 +96,26 @@ class CotizacionLineaIn(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _map_aliases(cls, values: Any):
+        """Normaliza posibles alias que devuelve la tool de cotización.
+
+        En algunas ejecuciones, `crear_cotizacion_tool` devuelve líneas con:
+        - `quantity` en vez de `cantidad`
+        - `importe_total`/`costo` en vez de `total`
+        - solo `opcion_servicio_id` (y `servicio_id` viene fuera, en el payload raíz)
+        """
+        if isinstance(values, dict):
+            if values.get("cantidad") in (None, "") and values.get("quantity") is not None:
+                values["cantidad"] = values.get("quantity")
+            if values.get("total") in (None, ""):
+                for k in ("importe_total", "costo", "importe"):
+                    if values.get(k) not in (None, ""):
+                        values["total"] = values.get(k)
+                        break
+        return values
+
 
 class CotizacionIn(BaseModel):
     currency: str = Field(..., description="Moneda de la cotización (p. ej. EUR).")
@@ -110,6 +130,26 @@ class CotizacionIn(BaseModel):
     )
 
     model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_payload(cls, values: Any):
+        """Alinea variantes de payload de cotización.
+
+        Hemos observado variantes donde la lista de líneas se llama
+        `servicios_solicitados` en vez de `lineas`, y donde `currency`
+        puede venir como `moneda`.
+        """
+        if isinstance(values, dict):
+            # Alias de `lineas`
+            if "lineas" not in values and values.get("servicios_solicitados") is not None:
+                values["lineas"] = values.get("servicios_solicitados")
+
+            # Alias de moneda
+            if "currency" not in values and values.get("moneda") is not None:
+                values["currency"] = values.get("moneda")
+
+        return values
 
     @model_validator(mode="after")
     def _require_lineas(self):
@@ -250,6 +290,59 @@ class CreateOrdenArgs(BaseModel):
             raise ValueError("Debes indicar la cotizacion (obligatoria).")
         return self
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_quote_payload(cls, values: Any):
+        """Alinea lo que entrega `crear_cotizacion_tool` con lo que espera `crear_orden_tool`.
+
+        Problema visto en logs:
+        - `cotizacion.lineas` venía con `opcion_servicio_id`, `quantity`, `variables` pero sin
+          `servicio_id` ni `total` por línea.
+
+        Solución:
+        - Si falta `lineas` pero existe `servicios_solicitados`, lo mapeamos.
+        - Si falta `servicio_id` en cada línea, lo heredamos del payload raíz (campo extra
+          `servicio_id`) o, en su defecto, del primer `servicios_solicitados`.
+        - Si falta `total` en la línea y hay un único ítem, lo copiamos desde `cotizacion.total`.
+        """
+        if not isinstance(values, dict):
+            return values
+
+        cot = values.get("cotizacion")
+        if not isinstance(cot, dict):
+            return values
+
+        # 1) Normaliza lista de líneas
+        if not cot.get("lineas") and isinstance(cot.get("servicios_solicitados"), list):
+            cot["lineas"] = cot.get("servicios_solicitados")
+
+        lineas = cot.get("lineas") or []
+
+        # 2) Candidato de servicio_id desde el payload raíz (aunque sea "extra")
+        root_sid = values.get("servicio_id")
+        if root_sid is None:
+            ss = values.get("servicios_solicitados")
+            if isinstance(ss, list) and ss and isinstance(ss[0], dict):
+                root_sid = ss[0].get("servicio_id") or ss[0].get("id")
+
+        # 3) Rellena campos por línea
+        if isinstance(lineas, list):
+            for ln in lineas:
+                if not isinstance(ln, dict):
+                    continue
+                # servicio_id obligatorio en schema: si falta, hereda del root
+                if ln.get("servicio_id") in (None, "") and root_sid not in (None, ""):
+                    ln["servicio_id"] = root_sid
+                # cantidad alias
+                if ln.get("cantidad") in (None, "") and ln.get("quantity") is not None:
+                    ln["cantidad"] = ln.get("quantity")
+                # total por línea: si solo hay una línea y falta, usar total global
+                if ln.get("total") in (None, "") and cot.get("total") is not None and len(lineas) == 1:
+                    ln["total"] = cot.get("total")
+
+        values["cotizacion"] = cot
+        return values
+
 
 class UpdateOrdenArgs(BaseModel):
     """
@@ -324,14 +417,14 @@ class UpdateOrdenArgs(BaseModel):
         (servicios, fecha, hora_inicio, zona u observaciones).
         """
         if (
-            not self.servicios
+            self.cotizacion is None
             and self.fecha is None
             and self.hora_inicio is None
             and self.zona is None
             and (self.observaciones is None or not str(self.observaciones).strip())
         ):
             raise ValueError(
-                "Debes indicar al menos un cambio: servicios, fecha, hora_inicio, "
+                "Debes indicar al menos un cambio: cotizacion (servicios), fecha, hora_inicio, "
                 "zona u observaciones."
             )
         return self

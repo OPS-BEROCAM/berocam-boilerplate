@@ -66,12 +66,25 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
     """
     if not isinstance(cot, dict):
         return []
+
+    # Alineación con la salida real de `crear_cotizacion_tool` (pricing_ast_tool):
+    # las líneas vienen en `servicios_solicitados`.
+    lineas = (
+        cot.get("lineas")
+        or cot.get("servicios_solicitados")
+        or cot.get("servicios")
+        or []
+    )
+
+    default_servicio_id = cot.get("servicio_id")
+
     servicios: List[Dict[str, Any]] = []
-    for linea in cot.get("lineas") or []:
+    for linea in lineas:
         if not isinstance(linea, dict):
             continue
         sid = (
             linea.get("servicio_id")
+            or default_servicio_id
             or linea.get("id")
             or linea.get("servicio")
             or linea.get("nombre")
@@ -83,7 +96,7 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
             or linea.get("opcion_id")
             or linea.get("opcion")
         )
-        qty_raw = linea.get("cantidad") or 1
+        qty_raw = linea.get("cantidad") or linea.get("quantity") or 1
         try:
             qty = int(qty_raw)
             if qty <= 0:
@@ -91,7 +104,11 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
         except Exception:
             qty = 1
 
-        total = linea.get("total")
+        total = (
+            linea.get("total")
+            if linea.get("total") not in (None, "")
+            else linea.get("total_line")
+        )
         try:
             unit = float(total) / float(qty) if total is not None else None
         except Exception:
@@ -104,7 +121,12 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
                 "cantidad": qty,
                 "precio_unitario": unit if unit not in (None, "") else total,
                 "total": total,
-                "descripcion": linea.get("mensaje") or linea.get("descripcion") or "",
+                "descripcion": (
+                    linea.get("mensaje")
+                    or linea.get("descripcion")
+                    or linea.get("descripcion_opcion")
+                    or ""
+                ),
             }
         )
     return servicios
@@ -1814,8 +1836,14 @@ class OrdenUpsertTool:
             "cuenta": kw.get("cuenta") or {},
             "direccion": kw.get("direccion") or {},
             "orden": kw.get("orden") or {},
-            # Toma la cotización estructurada del top-level; como fallback, de orden.cotizacion si alguien se equivoca
-            "cotizacion": kw.get("cotizacion") or (kw.get("orden") or {}).get("cotizacion"),
+            # Toma la cotización ESTRUCTURADA del top-level.
+            # Importante: `orden.cotizacion` suele ser *texto* (explicación para el usuario),
+            # así que solo lo usamos como fallback si es un dict.
+            "cotizacion": (
+                kw.get("cotizacion")
+                if isinstance(kw.get("cotizacion"), dict)
+                else ((kw.get("orden") or {}).get("cotizacion") if isinstance((kw.get("orden") or {}).get("cotizacion"), dict) else None)
+            ),
             # de momento tratamos siempre este flujo como “confirmado”
             "confirmado": True,
         }
@@ -1912,7 +1940,8 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "SEPÁRALO en fecha + hora_inicio.\n"
         "3) Identidades: `cuenta` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; "
         "si no los tienes, pide seleccionarlos.\n"
-        "4) Cotización: ES OBLIGATORIA. Envía `cotizacion` con sus líneas (servicio_id/opcion_servicio_id/total/mensaje). "
+        "4) Cotización: ES OBLIGATORIA. Envía `cotizacion` exactamente como sale de `crear_cotizacion_tool`. "
+        "Aceptamos `lineas` o `servicios_solicitados` (servicio_id/opcion_servicio_id/cantidad/total/mensaje). "
         "No envíes `servicios` salvo que el sistema lo proponga como borrador interno.\n"
         "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. "
         "NO afirmes éxito hasta recibir `status=ok`.\n"
