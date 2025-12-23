@@ -548,11 +548,11 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     wtarg2 = deepcopy(wt_args)
                     wtarg2["tool"] = wt_name
                     reason = _extract_why(call["args"])
-                    args_payload = {"decision": "continue", "args": canon(wtarg2)}
+                    args_payload = {"decision": "ask_cancel", "args": canon(wtarg2)}
                     if reason:
                         args_payload["why"] = reason
                     if message:
-                        args_payload["message"] = f"Solicitar confirmación para continuar con la acción"
+                        args_payload["message"] = f"Pregunta si se cancela la acción"
                     return {
                         "id": _new_tool_id(),
                         "name": "apply_write_tool",
