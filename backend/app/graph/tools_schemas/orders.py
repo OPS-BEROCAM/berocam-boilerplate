@@ -149,6 +149,18 @@ class CotizacionIn(BaseModel):
             if "currency" not in values and values.get("moneda") is not None:
                 values["currency"] = values.get("moneda")
 
+            # Si viene un servicio_id global, rellena las líneas que no lo incluyan
+            fallback_servicio_id = (
+                values.get("servicio_id")
+                or values.get("service_id")
+                or values.get("tipo_servicio_id")
+            )
+            lines = values.get("lineas")
+            if fallback_servicio_id and isinstance(lines, list):
+                for line in lines:
+                    if isinstance(line, dict) and not line.get("servicio_id"):
+                        line["servicio_id"] = fallback_servicio_id
+
         return values
 
     @model_validator(mode="after")
