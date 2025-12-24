@@ -226,6 +226,7 @@ def last_human_text(msgs: List[BaseMessage]) -> str:
 
 def _intent_object_for_tool(name: str, tools: List[Any]) -> Optional[str]:
     """Devuelve intent_object del catálogo de tools por nombre."""
+            
     for t in tools or []:
         if getattr(t, "name", "") == name:
             meta = getattr(t, "metadata", {}) or {}
@@ -244,6 +245,13 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
     ltds =  (ltd.get("last_tool_status") or "")
 
     mainflow = (state.get("refs") or {}).get("main_flow") or ""
+    
+    if ltdn == "apply_write_tool":
+        logger.info(f"LLM POST: última tool es write_apply_tool, '{ltdn}:{ltds}' => evaluar por pending_info")
+        ltdn = state.get("pending_info", {}).get("tool") or ""
+        ltds = state.get("pending_info", {}).get("tool_status") or ""
+        
+    
     inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
 
     # En caso de confirmación de aceptación, 

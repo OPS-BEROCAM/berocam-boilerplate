@@ -424,13 +424,27 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
 
 
          
-        delta: Dict[str, Any] = {"flags": flags_save, "refs": refs_delta, "meta": {"last_tool": {}}}
+        meta_in = state.get("meta") or {}
+        delta: Dict[str, Any] = {
+            "flags": flags_save,
+            "refs": refs_delta,
+            # Limpia last_tool pero preserva el llm_last_tool del turno recién ejecutado
+            "meta": {"last_tool": {}, "llm_last_tool": meta_in.get("llm_last_tool", {})},
+        }
         if pending_tool_calls:
             delta["pending_tool_calls"] = pending_tool_calls
 
-        if pending_delta is not None:
-            # pending_delta ya viene con la clave "pending_info"
-            delta.update(pending_delta)
+
+        if pending_delta:
+            if "pending_info" in pending_delta and pending_delta["pending_info"] is None:
+                delta["pending_info"] = None
+            else:
+                delta["pending_info"] = pending_delta
+
+        #SOLO VIENEN pending_info en pending_delta cuando se usa clear
+        #if pending_delta is not None:
+        #    # pending_delta ya viene con la clave "pending_info"
+        #    delta.update(pending_delta)
 
         logger.info(
             "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
@@ -523,13 +537,26 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 refs_delta = new_refs
             
     
-    delta: Dict[str, Any] = {"flags": flags_save, "refs": refs_delta, "meta": {"last_tool": {}}}
+    meta_in = state.get("meta") or {}
+    delta: Dict[str, Any] = {
+        "flags": flags_save,
+        "refs": refs_delta,
+        # Limpia last_tool pero preserva el llm_last_tool del turno recién ejecutado
+        "meta": {"last_tool": {}, "llm_last_tool": meta_in.get("llm_last_tool", {})},
+    }
     if pending_tool_calls:
         delta["pending_tool_calls"] = pending_tool_calls
 
-    if pending_delta is not None:
-        # pending_delta ya viene con la clave "pending_info"
-        delta.update(pending_delta)
+
+    if pending_delta:
+        if "pending_info" in pending_delta and pending_delta["pending_info"] is None:
+            delta["pending_info"] = None
+        else:
+            delta["pending_info"] = pending_delta
+    #cambio incorrrecto
+    #if pending_delta is not None:
+    #    # pending_delta ya viene con la clave "pending_info"
+    #    delta.update(pending_delta)
 
     logger.info(
         "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",

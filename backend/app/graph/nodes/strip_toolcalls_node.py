@@ -545,6 +545,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     nd, ask_spec = _get_new_decission(wt_name, Wtarg2, call, state, id,reason,message,pending.get("stage"))
                     return nd, None
                 else:
+                    logger.info(f"{log_prefix}:wt from  pending tool diferente {pending.get('tool')} vs call tool {call['args'].get('tool')}")
                     wtarg2 = deepcopy(wt_args)
                     wtarg2["tool"] = wt_name
                     reason = _extract_why(call["args"])
