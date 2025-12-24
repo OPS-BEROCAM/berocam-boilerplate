@@ -179,12 +179,6 @@ class OrdenIn(BaseModel):
             "si el usuario no añadió nada."
         ),
     )
-    cotizacion: str = Field(
-        ...,
-        description=(
-            "Explicación de lass cotizaciones de precios aprobadas por el usuario"
-        ),
-    )
     # AHORA requeridos: fecha, hora_inicio y zona
     fecha: Union[date, str] = Field(
         ...,
@@ -226,7 +220,7 @@ class OrdenIn(BaseModel):
                 pass
         return v
 
-    @field_validator("metodo_pago", "resumen", "cotizacion", mode="before")
+    @field_validator("metodo_pago", "resumen", mode="before")
     @classmethod
     def campos_texto_obligatorios(cls, v):
         """
