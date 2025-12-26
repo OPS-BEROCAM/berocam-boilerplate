@@ -281,10 +281,10 @@ class CreateOrdenArgs(BaseModel):
         ...,
         description="Datos de programación y resumen de la orden.",
     )
-    cotizacion: Optional[CotizacionIn] = Field(
-        ...,
-        description="Cotización calculada (obligatoria para crear la orden).",
-    )
+    # cotizacion: Optional[CotizacionIn] = Field(
+    #     ...,
+    #     description="Cotización calculada (obligatoria para crear la orden).",
+    # )
     refs: Optional[dict[str, Any]] = Field(
         default=None,
         exclude=True,
@@ -299,18 +299,6 @@ class CreateOrdenArgs(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _normalize_quote_payload(cls, values: Any):
-        """Alinea lo que entrega `crear_cotizacion_tool` con lo que espera `crear_orden_tool`.
-
-        Problema visto en logs:
-        - `cotizacion.lineas` venía con `opcion_servicio_id`, `quantity`, `variables` pero sin
-          `servicio_id` ni `total` por línea.
-
-        Solución:
-        - Si falta `lineas` pero existe `servicios_solicitados`, lo mapeamos.
-        - Si falta `servicio_id` en cada línea, lo heredamos del payload raíz (campo extra
-          `servicio_id`) o, en su defecto, del primer `servicios_solicitados`.
-        - Si falta `total` en la línea y hay un único ítem, lo copiamos desde `cotizacion.total`.
-        """
         if not isinstance(values, dict):
             return values
 
