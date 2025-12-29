@@ -1028,7 +1028,7 @@ function PlanningCalendar() {
 
   return (
     <Container maxW="full" pb={6}>
-      <Flex align="center" justify="space-between" mb={4}>
+      <Flex align="center" justify="space-between" mb={4} gap={3} wrap="wrap">
         <Heading size="lg">
           {t("planningCalendar.title")}
           {isFetching && <Spinner size="sm" ml={3} />}
@@ -1036,28 +1036,49 @@ function PlanningCalendar() {
       </Flex>
 
       {/* Filtros + CTA */}
-      <Box mb={3} borderWidth="1px" borderRadius="lg" bg="white">
-        <Box p={3}>
-          <HStack w="full" align="center">
-            <Text color="fg.muted">
+      <Box
+        mb={4}
+        borderWidth="1px"
+        borderRadius="lg"
+        borderColor="gray.200"
+        bg="white"
+        boxShadow="sm"
+        overflow="hidden"
+      >
+        <Flex
+          align="center"
+          justify="space-between"
+          gap={3}
+          px={4}
+          py={3}
+          bg="gray.50"
+          borderBottomWidth="1px"
+          borderBottomColor="gray.200"
+          wrap="wrap"
+        >
+          <Tag.Root size="sm" variant="subtle" colorPalette="gray">
+            <Tag.Label>
               {t("planningCalendar.rangeSummary", {
                 start: ymdRange.start,
                 end: ymdRange.end,
                 defaultValue: `Rango ${ymdRange.start} – ${ymdRange.end}`,
               })}
-            </Text>
+            </Tag.Label>
+          </Tag.Root>
 
-            <Button ml="auto" size="sm" variant="ghost" onClick={() => setFiltersOpen((v) => !v)}>
-              <HStack gap={2}>
-                <Icon as={filtersOpen ? FiEyeOff : FiEye} />
-                <span>
-                  {filtersOpen
-                    ? t("planningCalendar.filters.hide", { defaultValue: "Ocultar filtros" })
-                    : t("planningCalendar.filters.show", { defaultValue: "Mostrar filtros" })}
-                </span>
-              </HStack>
-            </Button>
-          </HStack>
+          <Button size="sm" variant="outline" onClick={() => setFiltersOpen((v) => !v)}>
+            <HStack gap={2}>
+              <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+              <span>
+                {filtersOpen
+                  ? t("planningCalendar.filters.hide", { defaultValue: "Ocultar filtros" })
+                  : t("planningCalendar.filters.show", { defaultValue: "Mostrar filtros" })}
+              </span>
+            </HStack>
+          </Button>
+        </Flex>
+
+        <Box px={4} py={3}>
 
           {(() => {
             const zoneOptions = (zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))
@@ -1190,100 +1211,125 @@ function PlanningCalendar() {
                   </Collapsible.Content>
                 </Collapsible.Root>
 
-                {/* CTA debajo (como dashboard) */}
-                <HStack gap={2} wrap="wrap" mt={3}>
-                  <Button onClick={openOrderWizard} gap={2}>
-                    <FiPlus />
-                    {t("planningCalendar.filters.createOrder")}
-                  </Button>
-                </HStack>
               </>
             )
           })()}
         </Box>
       </Box>
 
-      <DnDCalendar
-        culture={momentLocale}
-        messages={messages as any}
-        localizer={localizer}
-        formats={calendarFormats}
-        events={events}
-        startAccessor="start"
-        endAccessor="end"
-        tooltipAccessor={buildTooltip}
-        style={{ height: "74vh" }}
-        selectable
-        resizable
-        popup={false}
-        views={["month", "week", "day"]}
-        step={15}
-        timeslots={2}
-        onRangeChange={onRangeChange}
-        components={{
-          event: EventComponent,
-          month: {
-            event: MonthEvent,
-            dateHeader: DateHeaderWithLabel as any,
+      <Box
+        borderWidth="1px"
+        borderRadius="lg"
+        borderColor="gray.200"
+        bg="white"
+        boxShadow="sm"
+        overflow="hidden"
+        css={{
+          ".rbc-toolbar": {
+            padding: "10px 12px",
+            marginBottom: "0",
+            borderBottom: "1px solid #e5e7eb",
+            background: "#f8fafc",
           },
+          ".rbc-toolbar button": {
+            borderRadius: "6px",
+            borderColor: "#d1d5db",
+            padding: "4px 10px",
+          },
+          ".rbc-toolbar button.rbc-active": {
+            background: "#e0f2fe",
+            borderColor: "#93c5fd",
+            color: "#0f172a",
+          },
+          ".rbc-time-view, .rbc-month-view": { border: "0" },
+          ".rbc-time-header, .rbc-time-content": { borderTop: "0" },
+          ".rbc-header": { padding: "6px 4px", fontWeight: 600, color: "#475569" },
+          ".rbc-off-range-bg": { backgroundColor: "#f8fafc" },
+          ".rbc-today": { backgroundColor: "#eff6ff" },
         }}
-        eventPropGetter={eventPropGetter}
-        dayPropGetter={(date) => {
-          if (!selectedZona) return {}
-          const h = horarioParaFechaUI(date)
-          if (!h.abierto) {
-            return {
-              className: "rbc-day-closed",
-              style: { backgroundColor: "#f8fafc", opacity: 0.9 },
-            }
-          }
-          return {}
-        }}
-        slotPropGetter={(date) => {
-          if (!selectedZona) return {}
-          const h = horarioParaFechaUI(date)
-          if (!h.abierto || !isWithinHorario(date)) {
-            return {
-              style: {
-                background:
-                  "repeating-linear-gradient(45deg, #fff, #fff 6px, #f1f5f9 6px, #f1f5f9 12px)",
-                pointerEvents: "none",
-              },
-            }
-          }
-          return {}
-        }}
-        onSelectSlot={({ start }) => {
-          if (selectedZona) {
-            const h = horarioParaFechaUI(start)
-            const rLabel = reasonLabel(h.motivo)
-            const reasonSuffix = rLabel ? ` · ${rLabel}` : ""
+      >
+        <DnDCalendar
+          culture={momentLocale}
+          messages={messages as any}
+          localizer={localizer}
+          formats={calendarFormats}
+          events={events}
+          startAccessor="start"
+          endAccessor="end"
+          tooltipAccessor={buildTooltip}
+          style={{ height: "74vh" }}
+          selectable
+          resizable
+          popup={false}
+          views={["month", "week", "day"]}
+          step={15}
+          timeslots={2}
+          onRangeChange={onRangeChange}
+          components={{
+            event: EventComponent,
+            month: {
+              event: MonthEvent,
+              dateHeader: DateHeaderWithLabel as any,
+            },
+          }}
+          eventPropGetter={eventPropGetter}
+          dayPropGetter={(date) => {
+            if (!selectedZona) return {}
+            const h = horarioParaFechaUI(date)
             if (!h.abierto) {
-              showErrorToast(
-                t("planningCalendar.toasts.errors.dayClosed", {
-                  zone: selectedZona.nombre,
-                  reasonSuffix,
-                }),
-              )
-              return
+              return {
+                className: "rbc-day-closed",
+                style: { backgroundColor: "#f8fafc", opacity: 0.9 },
+              }
             }
-            if (!isWithinHorario(start)) {
-              showErrorToast(
-                t("planningCalendar.toasts.errors.outOfSchedule", {
-                  start: h.inicio,
-                  end: h.fin,
-                  zone: selectedZona.nombre,
-                }),
-              )
-              return
+            return {}
+          }}
+          slotPropGetter={(date) => {
+            if (!selectedZona) return {}
+            const h = horarioParaFechaUI(date)
+            if (!h.abierto || !isWithinHorario(date)) {
+              return {
+                style: {
+                  background:
+                    "repeating-linear-gradient(45deg, #fff, #fff 6px, #f1f5f9 6px, #f1f5f9 12px)",
+                  pointerEvents: "none",
+                },
+              }
             }
-          }
-          openCreateAt(start)
-        }}
-        onEventDrop={onEventDrop}
-        onEventResize={onEventResize}
-        onShowMore={onShowMoreRBC}
-      />
+            return {}
+          }}
+          onSelectSlot={({ start }) => {
+            if (selectedZona) {
+              const h = horarioParaFechaUI(start)
+              const rLabel = reasonLabel(h.motivo)
+              const reasonSuffix = rLabel ? ` · ${rLabel}` : ""
+              if (!h.abierto) {
+                showErrorToast(
+                  t("planningCalendar.toasts.errors.dayClosed", {
+                    zone: selectedZona.nombre,
+                    reasonSuffix,
+                  }),
+                )
+                return
+              }
+              if (!isWithinHorario(start)) {
+                showErrorToast(
+                  t("planningCalendar.toasts.errors.outOfSchedule", {
+                    start: h.inicio,
+                    end: h.fin,
+                    zone: selectedZona.nombre,
+                  }),
+                )
+                return
+              }
+            }
+            openCreateAt(start)
+          }}
+          onEventDrop={onEventDrop}
+          onEventResize={onEventResize}
+          onShowMore={onShowMoreRBC}
+        />
+      </Box>
 
       {/* Overlay anclado */}
       {overlay && (
