@@ -39,7 +39,12 @@ import {
   PaginationRoot,
 } from "@/components/ui/pagination"
 
-import { OrdenServicioService, ServiciosService, type UserPublic } from "@/client"
+import {
+  AsignacionesService,
+  OrdenServicioService,
+  ServiciosService,
+  type UserPublic,
+} from "@/client"
 import { useDominio } from "@/hooks/useDominio"
 import { useTranslation } from "react-i18next"
 import {
@@ -79,15 +84,120 @@ export const DominioPlanningOrdersListRoute = createRoute({
   component: OrdersListPage,
 })
 
-// === Colores para estado de ORDEN (estilo dashboard) ===
-const orderEstadoColors: Record<string, string> = {
+// === Colores para etiquetas de estado (alineadas con dashboard) ===
+const confirmacionColors: Record<string, string> = {
   pendiente: "#fef3c7",
-  confirmada: "#d1fae5",
-  reagendada: "#e0f2fe",
-  cancelada: "#fee2e2",
-  finalizada: "#e0e7ff",
+  confirmado: "#d1fae5",
+  realizado: "#e0e7ff",
 }
+
+const dashboardCardColors = {
+  pending: confirmacionColors.pendiente,
+  withTeam: "#d1fae5",
+  withoutTeam: "#fee2e2",
+  done: confirmacionColors.realizado,
+  new: "#e0f2fe",
+  cancelled: "#fee2e2",
+} as const
+
+type DashboardIndicatorKey = keyof typeof dashboardCardColors
 const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
+
+const resolveEstadoConfirmacion = (asignaciones?: any[]): string | null => {
+  const list = Array.isArray(asignaciones) ? asignaciones : []
+  const statusRank: Record<string, number> = {
+    pendiente: 0,
+    confirmado: 1,
+    realizado: 2,
+  }
+  let estado: string | null = null
+  let estadoRank = Number.POSITIVE_INFINITY
+
+  list.forEach((a: any) => {
+    const valor = a?.estado_confirmacion
+    if (valor && statusRank[valor] !== undefined && statusRank[valor] < estadoRank) {
+      estadoRank = statusRank[valor]
+      estado = String(valor)
+    }
+  })
+
+  return estado
+}
+
+const resolveOrderIndicatorKey = (
+  orden: any,
+  asignaciones?: any[],
+): DashboardIndicatorKey | null => {
+  const estadoOrden = String(orden?.estado ?? "")
+  const estadoConfirmacion = resolveEstadoConfirmacion(asignaciones)
+  const hasEquipo = Boolean(orden?.responsable_recurso_id)
+
+  if (estadoOrden === "cancelada") return "cancelled"
+  if (estadoConfirmacion === "realizado") return "done"
+  if (estadoConfirmacion === "pendiente") return "pending"
+  if (estadoConfirmacion === "confirmado") {
+    return hasEquipo ? "withTeam" : "withoutTeam"
+  }
+
+  if (estadoOrden === "finalizada") return "done"
+  if (estadoOrden === "confirmada" || estadoOrden === "reagendada") {
+    return hasEquipo ? "withTeam" : "withoutTeam"
+  }
+  if (estadoOrden === "pendiente") return "pending"
+
+  return null
+}
+
+const resolveAssignmentDateTime = (asignaciones?: any[]): string => {
+  const list = Array.isArray(asignaciones) ? asignaciones : []
+  if (list.length === 0) return "-"
+
+  const toTS = (a: any) => {
+    const fecha = String(a?.fecha ?? "")
+    if (!fecha) return 0
+    const hora = String(a?.hora_inicio ?? "")
+    const hhmm = hora.length >= 5 ? hora.slice(0, 5) : hora
+    const iso = `${fecha}T${hhmm || "00:00"}:00`
+    const t = Date.parse(iso)
+    return Number.isNaN(t) ? 0 : t
+  }
+
+  const now = Date.now()
+  const withFecha = list.filter((a: any) => a?.fecha)
+  if (withFecha.length === 0) return "-"
+
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const delDia = withFecha.filter((a: any) => String(a?.fecha) === todayStr)
+  if (delDia.length) {
+    const chosen = delDia.reduce((best: any, a: any) => {
+      const delta = Math.abs(toTS(a) - now)
+      const bestDelta = Math.abs(toTS(best) - now)
+      return delta < bestDelta ? a : best
+    }, delDia[0])
+    const fecha = String(chosen?.fecha ?? "").slice(0, 10)
+    const hora = String(chosen?.hora_inicio ?? "").slice(0, 5)
+    if (!fecha) return "-"
+    return hora ? `${fecha} · ${hora}` : fecha
+  }
+
+  const sorted = [...withFecha].sort((a, b) => {
+    const ta = toTS(a)
+    const tb = toTS(b)
+    const aFuture = ta >= now
+    const bFuture = tb >= now
+    if (aFuture !== bFuture) return aFuture ? -1 : 1
+    const da = Math.abs(ta - now)
+    const db = Math.abs(tb - now)
+    if (da !== db) return da - db
+    return ta - tb
+  })
+
+  const chosen = sorted[0]
+  const fecha = String(chosen?.fecha ?? "").slice(0, 10)
+  const hora = String(chosen?.hora_inicio ?? "").slice(0, 5)
+  if (!fecha) return "-"
+  return hora ? `${fecha} · ${hora}` : fecha
+}
 
 // ======= SearchableSelect (con textos truncados) =======
 type Opt = { id: string; descripcion: string; searchableText?: string }
@@ -526,6 +636,26 @@ function OrdersListPage() {
     return ordenesFiltradas.slice(start, start + PER_PAGE)
   }, [ordenesFiltradas, safePage])
 
+  const pageOrderIds = useMemo(
+    () => ordenesPaginadas.map((o: any) => String(o.id)),
+    [ordenesPaginadas],
+  )
+
+  const { data: asignacionesByOrden = {} } = useQuery<Record<string, any[]>>({
+    queryKey: ["asignaciones-por-orden", pageOrderIds],
+    enabled: pageOrderIds.length > 0,
+    queryFn: async () => {
+      const entries = await Promise.all(
+        pageOrderIds.map(async (id) => {
+          const asignaciones = await AsignacionesService.asignacionesListarPorOrden(id)
+          return [id, asignaciones ?? []] as const
+        }),
+      )
+      return Object.fromEntries(entries)
+    },
+    staleTime: 30_000,
+  })
+
   const applyFilters = () => setApplied(draft)
   const resetFilters = () => {
     setDraft(DEFAULT_FILTERS)
@@ -615,6 +745,9 @@ function OrdersListPage() {
                   {t("planningOrdersIndex.table.columns.creationDateTime")}
                 </Table.ColumnHeader>
                 <Table.ColumnHeader>{t("planningOrdersIndex.table.columns.services")}</Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t("planningOrdersIndex.table.columns.assignmentDateTime")}
+                </Table.ColumnHeader>
                 <Table.ColumnHeader>{t("planningOrdersIndex.table.columns.status")}</Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="left">
                   {t("planningOrdersIndex.table.columns.actions")}
@@ -629,6 +762,13 @@ function OrdersListPage() {
                 const hora = o.fecha_creacion?.slice(11, 16) ?? ""
                 const serviciosIds = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
                 const { node: cuentaNode } = cuentaFacturacionNodeYTexto(o?.cuenta ?? {}, t)
+                const orderAsignaciones = asignacionesByOrden[String(o.id)] ?? []
+                const indicatorKey = resolveOrderIndicatorKey(o, orderAsignaciones)
+                const indicatorLabel = indicatorKey
+                  ? t(`planningDashboard.cards.${indicatorKey}.title`)
+                  : statusLabel(o.estado) || "—"
+                const indicatorColor = indicatorKey ? dashboardCardColors[indicatorKey] : "gray.100"
+                const assignmentDateTime = resolveAssignmentDateTime(orderAsignaciones)
 
                 return (
                   <Table.Row key={o.id} _hover={{ bg: "gray.50" }}>
@@ -658,11 +798,13 @@ function OrdersListPage() {
                       </HStack>
                     </Table.Cell>
 
+                    <Table.Cell>{assignmentDateTime}</Table.Cell>
+
                     <Table.Cell>
                       <Box
                         px={2}
                         py={1}
-                        bg={orderEstadoColors[o.estado] ?? "gray.100"}
+                        bg={indicatorColor}
                         border="1px solid"
                         borderColor="gray.300"
                         borderRadius="md"
@@ -672,8 +814,9 @@ function OrdersListPage() {
                         display="inline-block"
                         minW="100px"
                         textAlign="center"
+                        title={indicatorLabel}
                       >
-                        {statusLabel(o.estado)}
+                        {indicatorLabel}
                       </Box>
                     </Table.Cell>
 
