@@ -19,8 +19,8 @@ from app.pricing_ast_v2.crear_cotizacion_tool import (
     CrearCotizacionRequest,
     CrearCotizacionLineaInput,
     CrearCotizacionResponse,
-    PricingRuleCache,
 )
+from app.services.cache_service import CacheCentral  
 
 # -------------------------------------------------------------------
 # SCHEMAS QUE VERÁ EL LLM (wrapper "bonito" para LangGraph)
@@ -61,9 +61,9 @@ class CrearCotizacionLineaArgs(BaseModel):
     Línea de cotización (una opción de servicio a valorar).
     """
 
-    opcion_servicio_id: str = Field(
+    servicio_id: str = Field(
         ...,
-        description="ID de la opción de servicio (opt_id) que quieres cotizar.",
+        description="ID del servicio (svc_id) que quieres cotizar en esta línea.",
     )
     quantity: int = Field(
         1,
@@ -82,31 +82,11 @@ class CrearCotizacionLineaArgs(BaseModel):
 
 class CrearCotizacionArgs(BaseModel):
     """
-    Argumentos de alto nivel para crear una cotización de servicio.
+    Argumentos de alto nivel para crear una cotización de uno o varios servicios.
     El LLM ve este modelo (simplificado) y por debajo lo traducimos al
-    CrearCotizacionRequest de la librería de pricing.
+    CrearCotizacionRequest de la librería de pricing (igual esquema de entrada,
+    salvo que empresa_id lo inyecta el runtime).
     """
-
-    servicio_id: str = Field(
-        ...,
-        description="ID del servicio (svc_id) para el que se crea la cotización.",
-    )
-    cliente_id: str = Field(
-        ...,
-        description="ID de la cuenta/cliente que solicita el servicio.",
-    )
-    direccion_id: Optional[str] = Field(
-        default=None,
-        description="ID de la dirección de servicio, si ya está creada.",
-    )
-    canal: Optional[str] = Field(
-        default=None,
-        description="Canal por el que entra la solicitud (whatsapp, web, etc.).",
-    )
-    observaciones: Optional[str] = Field(
-        default=None,
-        description="Observaciones adicionales del usuario.",
-    )
     currency: str = Field(
         "EUR",
         description="Moneda de la cotización (por defecto EUR).",
@@ -114,8 +94,7 @@ class CrearCotizacionArgs(BaseModel):
     servicios_solicitados: List[CrearCotizacionLineaArgs] = Field(
         ...,
         description=(
-            "Listado de líneas de servicio a cotizar. "
-            "Normalmente habrá una sola línea para un servicio simple."
+            "Listado de líneas de servicio a cotizar, cada una con su servicio_id."
         ),
     )
     # Estos dos campos *no* los verá el LLM, pero los puede inyectar el runtime
@@ -148,10 +127,6 @@ class PricingASTTools:
         self.empresa_id: UUID = ctx["empresa_id"]
         self.session_id = ctx.get("session_id")
         self.user_id = ctx.get("user_id")
-
-        # Cache en memoria de reglas de pricing compiladas,
-        # compartida entre invocaciones de esta clase.
-        self._pricing_cache = PricingRuleCache()
 
     # ------------- Tool 1: lectura de parámetros de pricing -------------
 
@@ -192,11 +167,6 @@ class PricingASTTools:
 
     def crear_cotizacion(
         self,
-        servicio_id: str,
-        cliente_id: str,
-        direccion_id: Optional[str] = None,
-        canal: Optional[str] = None,
-        observaciones: Optional[str] = None,
         currency: str = "EUR",
         servicios_solicitados: List[CrearCotizacionLineaArgs] = None,
         refs: Optional[Dict[str, Any]] = None,
@@ -213,10 +183,7 @@ class PricingASTTools:
           - y usarla más tarde al crear la orden.
         """
         logger.info(
-            "[pricing_ast_tools] crear_cotizacion servicio_id=%s cliente_id=%s why=%s",
-            servicio_id,
-            cliente_id,
-            why,
+            "[pricing_ast_tools] crear_cotizacion why=%s", why,
         )
 
         if servicios_solicitados is None:
@@ -227,7 +194,7 @@ class PricingASTTools:
         for linea in servicios_solicitados:
             lineas_payload.append(
                 CrearCotizacionLineaInput(
-                    opcion_servicio_id=linea.opcion_servicio_id,
+                    servicio_id=linea.servicio_id,
                     quantity=linea.quantity,
                     variables=linea.variables,
                 )
@@ -235,60 +202,16 @@ class PricingASTTools:
 
         payload = CrearCotizacionRequest(
             empresa_id=str(self.empresa_id),
-            servicio_id=servicio_id,
             currency=currency,
-            cliente_id=cliente_id,
-            direccion_id=direccion_id,
-            canal=canal,
-            observaciones=observaciones,
             servicios_solicitados=lineas_payload,
         )
 
         resp: CrearCotizacionResponse = _crear_cotizacion(
             payload=payload,
             db=self.db,
-            cache=self._pricing_cache,
         )
 
-        data = resp.dict()
-
-        # Enriquecer líneas para que sean compatibles con _servicios_from_cotizacion:
-        #  - servicio_id (por línea)
-        #  - cantidad (a partir de quantity)
-        #  - total (a partir de total_line)
-        #  - mensaje / descripcion (a partir de descripcion_opcion)
-        servicio_id_local = data.get("servicio_id")
-        new_lines: List[Dict[str, Any]] = []
-
-        for linea in data.get("servicios_solicitados", []) or []:
-            # linea ya es un dict gracias a .dict(), pero clonamos por si acaso
-            l = dict(linea)
-
-            # Añadir servicio_id por línea (el servicio padre de la cotización)
-            l.setdefault("servicio_id", servicio_id_local)
-
-            # cantidad ← quantity
-            if "cantidad" not in l:
-                l["cantidad"] = l.get("quantity", 1)
-
-            # total ← total_line
-            if "total" not in l:
-                l["total"] = l.get("total_line")
-
-            # mensaje / descripcion ← descripcion_opcion
-            desc = l.get("descripcion_opcion")
-            if desc:
-                l.setdefault("mensaje", desc)
-                l.setdefault("descripcion", desc)
-
-            new_lines.append(l)
-
-        data["servicios_solicitados"] = new_lines
-
-        # Alias de estado → status, por coherencia con otras tools
-        data.setdefault("status", data.get("estado", "ok"))
-
-        return data
+        return resp.dict()
 
     # ------------- Exponer como StructuredTool -------------
 
@@ -332,18 +255,19 @@ class PricingASTTools:
             description=(
                 "Calcula el precio de uno o varios servicios usando fórmulas de pricing "
                 "compiladas (AST) y devuelve una COTIZACIÓN estructurada (no persiste nada). "
-                "La cotización incluye currency, total, líneas con opcion_servicio_id y un "
-                "mensaje_resumen listo para mostrar al usuario."
+                "Cada línea incluye servicio_id/variables/cantidad (la opción se selecciona por applies_when), "
+                "junto con currency, total y un mensaje_resumen listo para mostrar al usuario."
             ),
             func=self.crear_cotizacion,
             args_schema=CrearCotizacionArgs,
-            tags=["pricing", "write"],
+
         )
         t_cot.metadata = {
             "version": "v1",
             "domain": "pricing",
             "entity": "cotizacion",
-            "write": False,
+            "write": True,
+            "tags": ["pricing", "write"],
             "confirmation": "Acceptance",
             "allow": [],
             "forbid": [],
@@ -351,13 +275,7 @@ class PricingASTTools:
             "intent_object": "crear:cotizacion",
             "returns": {
                 "empresa_id": "ID de la empresa.",
-                "servicio_id": "ID del servicio cotizado.",
-                "cotizacion": (
-                    "Objeto de cotización con currency, total, servicios_solicitados "
-                    "(servicio_id/opcion_servicio_id/cantidad/total/mensaje) "
-                    "y mensaje_resumen."
-                ),
-                "flags": "Lista de flags agregados desde metadata de las reglas.",
+                "cotizacion": "Objeto de cotización devuelto por la librería (currency, total, servicios_solicitados, mensaje_resumen).",
             },
         }
         tools.append(t_cot)

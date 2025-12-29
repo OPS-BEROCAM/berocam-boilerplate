@@ -161,12 +161,12 @@ def eval_node(node: Any, ctx: EvalContext) -> Any:
 
     if op == "and":
         if not isinstance(value, list):
-            raise PricingEvalError("'and' espera lista de nodos.")
+            value = [value]
         return all(_as_bool(eval_node(v, ctx), "and") for v in value)
 
     if op == "or":
         if not isinstance(value, list):
-            raise PricingEvalError("'or' espera lista de nodos.")
+            value = [value]
         return any(_as_bool(eval_node(v, ctx), "or") for v in value)
 
     if op == "not":

@@ -370,7 +370,7 @@ def on_crear_cotizacion(payload: Dict[str, Any], flags: List[str], refs: Dict[st
         return _ret(flags, refs)
 
     status = (payload.get("status") or "ok").lower()
-    if status != "ok":
+    if status != "ok" and status != 'confirm':
         return _ret(flags, refs)
 
     try:

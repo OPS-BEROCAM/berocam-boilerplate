@@ -32,7 +32,7 @@ def get_pricing_params_tool(
     if not servicio.pricing_params:
         raise ValueError("El servicio no tiene 'pricing_params' configurado.")
 
-    pricing_params = PricingParams.parse_obj(servicio.pricing_params)
+    pricing_params = PricingParams.model_validate(servicio.pricing_params)
 
     return PricingParamsResponse(
         servicio_id=str(servicio.id),

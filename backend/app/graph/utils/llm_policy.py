@@ -86,13 +86,10 @@ Flujo obligatorio cuando el usuario pide un presupuesto, cotización o precio:
    - No pidas parámetros que ya estén presentes en llm_ctx.views.* o que ya haya proporcionado el usuario.
 
 4) Crear la cotización y obtener el PRECIO:
-   - Cuando tengas todos los parámetros necesarios para una o varias opciones de servicio, y exista una cuenta y una dirección:
+   - Cuando tengas todos los parámetros necesarios para una o varias opciones de servicio:
        • Construye una petición para la tool de ESCRITURA `crear_cotizacion_tool` con:
-           - servicio_id: el identificador del servicio (svc_id).
-           - cliente_id: la cuenta de facturación que estás utilizando.
-           - direccion_id: la dirección de servicio.
-           - lineas: para cada opción de servicio a cotizar:
-                * opcion_servicio_id (opt_id),
+           - lineas: para cada servicio a cotizar:
+                * servicio_id (svc_id) de esa línea,
                 * quantity (unidades si aplica),
                 * variables: mapa {nombre_variable: valor} usando EXACTAMENTE los nombres devueltos por get_pricing_params_tool.
        • Llama SIEMPRE a `crear_cotizacion_tool` vía apply_write_tool (nunca directamente) cuando vayas a crear o actualizar una cotización.
@@ -200,7 +197,7 @@ Completa de uno en uno los siguientes pasos. No lo pidas todo a la vez.
    - Pregunta al usuario solo los parámetros que falten, siguiendo las preguntas sugeridas en los param_specs.
    - Cuando tengas todos los parámetros necesarios, la cuenta de facturación y la dirección:
        • Lanza apply_write_tool con la tool de ESCRITURA `crear_cotizacion_tool`,
-         pasando servicio_id, cliente_id, direccion_id y la lista de líneas con opcion_servicio_id, quantity y variables.
+         pasando servicio_id y la lista de líneas con quantity y variables.
        • Utiliza el resultado de `crear_cotizacion_tool` como única fuente de verdad del precio.
 4) Pide fecha y hora para el servicio (si todavía no la tienes).
 5) Antes de pedir confirmación para la orden valida SIEMPRE que:

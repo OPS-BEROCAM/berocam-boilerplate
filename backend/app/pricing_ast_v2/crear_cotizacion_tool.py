@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import logging
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from .models_pricing import (
@@ -17,24 +18,63 @@ from .models_pricing import (
 from .eval_node import EvalContext, eval_node, PricingEvalError, _resolve_name, _as_date
 from app.models.servicio import Servicio
 from app.models.opcion_servicio import OpcionServicio
+from app.services.cache_service import CacheCentral
+
 
 Number = Union[int, float]
+logger = logging.getLogger(__name__)
 
-
-# ─────────────────────────────────────────────────────────────
-# Cache placeholder
-# ─────────────────────────────────────────────────────────────
 
 @dataclass
-class PricingRuleCache:
-    """
-    Caché simple utilizada como placeholder para compatibilidad futura.
-    Actualmente no implementa lógica de reutilización.
-    """
-    store: Dict[str, Any]
+class ServicioLigero:
+    id: str
+    nombre: Optional[str]
+    descripcion: Optional[str]
 
-    def __init__(self) -> None:
-        self.store = {}
+
+@dataclass
+class OpcionLigera:
+    id: str
+    descripcion: Optional[str] = None
+    activo: bool = True
+    applies_when: Optional[Dict[str, Any]] = None
+
+
+def _normalize_if_predicates(node: Any) -> Any:
+    """
+    Normaliza predicados en nodos 'if' cuando vienen como listas en lugar de dicts (ej. [{'var': 'x'}]).
+    Evita fallos en eval_node por predicados no soportados.
+    """
+    if isinstance(node, dict):
+        # Normaliza operadores lógicos que no vienen como lista
+        if len(node) == 1:
+            op, val = next(iter(node.items()))
+            if op in ("and", "or"):
+                val_list = val if isinstance(val, list) else [val]
+                return {
+                    op: [_normalize_if_predicates(v) for v in val_list],
+                }
+            # Aplana listas unitarias en otros operadores (year, month, eq, etc.)
+            if isinstance(val, list) and len(val) == 1:
+                val = val[0]
+            return {op: _normalize_if_predicates(val)}
+        if "if" in node and isinstance(node["if"], list) and len(node["if"]) == 3:
+            cond, then, els = node["if"]
+            if isinstance(cond, list):
+                cond = {"and": cond}
+            return {
+                "if": [
+                    _normalize_if_predicates(cond),
+                    _normalize_if_predicates(then),
+                    _normalize_if_predicates(els),
+                ]
+            }
+        return {k: _normalize_if_predicates(v) for k, v in node.items()}
+    if isinstance(node, list):
+        # Mantener como lista; si se necesita envolver en AND se hará en el llamador
+        return [_normalize_if_predicates(v) for v in node]
+    return node
+
 
 
 # ─────────────────────────────────────────────────────────────
@@ -48,10 +88,11 @@ class CrearCotizacionLineaInput(BaseModel):
     La selección se realiza de forma determinista evaluando los predicados
     'applies_when' de todas las opciones disponibles para el servicio.
     """
+    servicio_id: str
     quantity: int = 1
     variables: Dict[str, Any] = Field(default_factory=dict)
 
-    @validator("quantity")
+    @field_validator("quantity")
     def _quantity_positive(cls, v):
         if v <= 0:
             raise ValueError("quantity debe ser > 0")
@@ -60,12 +101,7 @@ class CrearCotizacionLineaInput(BaseModel):
 
 class CrearCotizacionRequest(BaseModel):
     empresa_id: str
-    servicio_id: str
     currency: str = "EUR"
-    cliente_id: str
-    direccion_id: Optional[str] = None
-    canal: Optional[str] = None
-    observaciones: Optional[str] = None
     servicios_solicitados: List[CrearCotizacionLineaInput]
 
 
@@ -88,10 +124,11 @@ class CotizacionOut(BaseModel):
 class CrearCotizacionResponse(BaseModel):
     status: str = "confirm"
     empresa_id: str
-    servicio_id: str
     cotizacion: CotizacionOut
     message_to_user: Optional[str] = None
-    flags: List[str] = Field(default_factory=list)
+    message: Optional[str] = None  # Alias amigable para post_tools
+    ask_spec: Optional[str] = None
+    missing: List[str] = Field(default_factory=list)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -100,7 +137,7 @@ class CrearCotizacionResponse(BaseModel):
 
 def _load_service_pricing(
     db: Session, empresa_id: str, servicio_id: str
-) -> tuple[Servicio, PricingParams, PostPricingParams, Optional[PostPricingFormula]]:
+) -> tuple[Servicio, PricingParams, PostPricingParams, Optional[Dict[str, Any]]]:
     """
     Carga la configuración de pricing del servicio, incluyendo parámetros base
     y reglas de post-procesado (si existen).
@@ -114,14 +151,17 @@ def _load_service_pricing(
     if not servicio.pricing_params:
         raise ValueError("El servicio no tiene 'pricing_params' configurado.")
 
-    pricing_params = PricingParams.parse_obj(servicio.pricing_params)
-    post_params = PostPricingParams.parse_obj(servicio.post_pricing_params or {})
+    pricing_params = PricingParams.model_validate(servicio.pricing_params)
+    post_params = PostPricingParams.model_validate(servicio.post_pricing_params or {})
 
-    post_formula: Optional[PostPricingFormula] = None
-    if servicio.post_pricing_formula:
-        post_formula = PostPricingFormula.parse_obj(servicio.post_pricing_formula)
+    post_rule: Optional[Dict[str, Any]] = None
+    if isinstance(servicio.pricing_inconsistencias, dict):
+        post_rule = servicio.pricing_inconsistencias.get("post_pricing_rule")
+    if not post_rule and servicio.post_pricing_formula:
+        # Backward compatibility: si aún existe post_pricing_formula previa, se expone como regla bruta.
+        post_rule = servicio.post_pricing_formula
 
-    return servicio, pricing_params, post_params, post_formula
+    return servicio, pricing_params, post_params, post_rule
 
 
 # ─────────────────────────────────────────────────────────────
@@ -285,36 +325,120 @@ def _describe_formula(formula: Any, variables: Dict[str, Any], constants: Dict[s
         return None
 
 
-def _apply_post_formula(
-    post_formula: Optional[PostPricingFormula],
+def _apply_post_rule(
+    post_rule: Optional[Dict[str, Any]],
     base_result: Dict[str, Any],
 ) -> Dict[str, Any]:
     """
-    Aplica la post_pricing_formula del servicio al resultado base.
+    Aplica la regla post_pricing (pred + rule) al resultado base.
+    Primero evalúa si aplica (predicado) y luego ejecuta el ajuste.
     """
-    if not post_formula:
+    if not post_rule or not isinstance(post_rule, dict):
+        logger.info("[post_rule] skip: no rule")
         return base_result
 
-    vars_post = dict(base_result)
-    vars_post["base_total"] = base_result.get("total")
+    # La regla puede venir como bloque completo {"post_pricing_rule": {...}}
+    pr = post_rule.get("post_pricing_rule") if "post_pricing_rule" in post_rule else post_rule
+    if not isinstance(pr, dict):
+        logger.info("[post_rule] skip: pr is not dict (%s)", type(pr))
+        return base_result
 
-    ctx = EvalContext(
-        variables=vars_post,
-        constants=dict(post_formula.constants or {}),
-    )
-    result = eval_node(post_formula.formula, ctx)
+    rule = pr.get("rule") if isinstance(pr.get("rule"), dict) else {}
+    rtype = rule.get("type")
+    direction = rule.get("direction")
+    value = rule.get("value")
 
-    if not isinstance(result, dict):
-        if isinstance(result, (int, float)):
-            result = {"total": result}
+    base_total = base_result.get("total")
+    if not isinstance(base_total, (int, float)):
+        logger.info("[post_rule] skip: base_total not numeric (%s)", base_total)
+        return base_result
+
+    # Evalúa predicado si existe
+    applies_when = pr.get("applies_when") if isinstance(pr.get("applies_when"), dict) else {}
+    pred_raw = applies_when.get("pred") if isinstance(applies_when, dict) else None
+    if pred_raw:
+        if isinstance(pred_raw, list):
+            pred_norm = {"and": _normalize_if_predicates(pred_raw)}
         else:
-            # Si no es dict ni número, mantener el base_result
+            pred_norm = _normalize_if_predicates(pred_raw)
+        vars_post = dict(base_result)
+        # Inyecta variables originales para predicado (ej. fecha_servicio)
+        if "variables" in base_result and isinstance(base_result.get("variables"), dict):
+            vars_post.update(base_result["variables"])
+        vars_post["base_total"] = base_total
+        ctx = EvalContext(variables=vars_post, constants={})
+        try:
+            cond = eval_node(pred_norm, ctx)
+            if isinstance(cond, bool):
+                if not cond:
+                    logger.info("[post_rule] pred=false, no aplica (pred=%s vars=%s)", pred_norm, vars_post)
+                    return base_result
+            else:
+                logger.info("[post_rule] pred no boolean (%s), se ignora", cond)
+                return base_result
+        except Exception as exc:
+            logger.warning(
+                "[post_rule] fallo evaluando predicado: %s pred_norm=%s pred_raw=%s vars=%s",
+                exc,
+                pred_norm,
+                pred_raw,
+                vars_post,
+            )
             return base_result
 
-    # Mezclar resultado post con el base para no perder totales si faltan campos
+    # Aplica la operación
+    if rtype == "percentage" and isinstance(value, (int, float)):
+        factor = 1 - (value / 100.0) if direction == "discount" else 1 + (value / 100.0)
+        new_total: Number = base_total * factor
+        logger.info("[post_rule] aplica percentage: base=%s value=%s dir=%s => total=%s", base_total, value, direction, new_total)
+    elif rtype == "fixed" and isinstance(value, (int, float)):
+        new_total = base_total - value if direction == "discount" else base_total + value
+        logger.info("[post_rule] aplica fixed: base=%s value=%s dir=%s => total=%s", base_total, value, direction, new_total)
+    else:
+        # rule none o no soportada
+        logger.info("[post_rule] skip: tipo no soportado (%s)", rtype)
+        return base_result
+
     merged = dict(base_result)
-    merged.update(result)
+    merged["total"] = new_total
     return merged
+
+
+# ─────────────────────────────────────────────────────────────
+# Post-pricing helpers
+# ─────────────────────────────────────────────────────────────
+
+def _describe_post_adjustment(post_rule: Optional[Dict[str, Any]], base_result: Dict[str, Any], result_post: Dict[str, Any]) -> Optional[str]:
+    """
+    Devuelve una descripción breve del ajuste post-pricing aplicado, si hay cambio de total.
+    """
+    if not isinstance(post_rule, dict):
+        return None
+    base_total = base_result.get("total")
+    new_total = result_post.get("total")
+    if not isinstance(base_total, (int, float)) or not isinstance(new_total, (int, float)):
+        return None
+    if abs(new_total - base_total) < 1e-6:
+        return None
+
+    pr = post_rule.get("post_pricing_rule") if "post_pricing_rule" in post_rule else post_rule
+    rule = pr.get("rule") if isinstance(pr, dict) else {}
+    rtype = rule.get("type")
+    direction = rule.get("direction")
+    value = rule.get("value")
+    meta = pr.get("metadata") if isinstance(pr, dict) else {}
+    source = meta.get("source_text") if isinstance(meta, dict) else None
+    parts = []
+    if rtype == "percentage" and isinstance(value, (int, float)):
+        parts.append(f"{'descuento' if direction == 'discount' else 'recargo'} {value}%")
+    elif rtype == "fixed" and isinstance(value, (int, float)):
+        parts.append(f"{'descuento' if direction == 'discount' else 'recargo'} fijo de {value}")
+    else:
+        parts.append("ajuste post-pricing aplicado")
+    parts.append(f"total {base_total} -> {new_total}")
+    if source:
+        parts.append(f"motivo: {source}")
+    return ". ".join(parts)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -552,46 +676,164 @@ def _build_explicacion(
 
 
 # ─────────────────────────────────────────────────────────────
+# Service context cacheable loader
+# ─────────────────────────────────────────────────────────────
+
+def get_service_ctx(
+    *,
+    servicio_id: str,
+    empresa_id: str,
+    db: Session,
+    local_cache: Optional[Dict[str, Dict[str, Any]]] = None,
+    ttl: int = 3600,
+) -> Dict[str, Any]:
+    """
+    Carga el contexto de pricing de un servicio con caché híbrida (memoria + persistente).
+    Si se pasa local_cache, también lo reutiliza dentro de la misma ejecución.
+    """
+    if local_cache is not None and servicio_id in local_cache:
+        return local_cache[servicio_id]
+
+    cache_key = f"pricing_ast_v2:svc_ctx:{empresa_id}:{servicio_id}"
+
+    def _build_ctx_for_cache() -> Dict[str, Any]:
+        servicio, pricing_params, post_params, post_rule = _load_service_pricing(
+            db, empresa_id, servicio_id
+        )
+
+        required_vars = {
+            v.name for v in (pricing_params.variables or []) if getattr(v, "required", False)
+        }
+        required_vars |= {
+            ps.name for ps in (pricing_params.param_specs or []) if getattr(ps, "required", False)
+        }
+
+        opciones_db = (
+            db.query(OpcionServicio)
+            .filter(OpcionServicio.servicio_id == servicio_id)
+            .all()
+        )
+        if not opciones_db:
+            raise ValueError("El servicio no tiene opciones configuradas.")
+
+        opciones_dump: List[Dict[str, Any]] = []
+        for op in opciones_db:
+            if not op.pricing_formula_ast:
+                raise ValueError(f"Opción {op.id} sin pricing_formula_ast.")
+            pf_ast = PricingFormulaAST.model_validate(op.pricing_formula_ast)
+            opciones_dump.append(
+                {
+                    "id": str(op.id),
+                    "descripcion": op.descripcion,
+                    "activo": getattr(op, "activo", True),
+                    "applies_when": getattr(op, "applies_when", None),
+                    "pf_ast": pf_ast.model_dump(),
+                }
+            )
+
+        return {
+            "servicio": {
+                "id": str(servicio.id),
+                "nombre": servicio.nombre,
+                "descripcion": servicio.descripcion,
+            },
+            "pricing_params": pricing_params.model_dump(),
+            "post_pricing_params": post_params.model_dump(),
+            "post_rule": post_rule,
+            "opciones": opciones_dump,
+            "required_vars": sorted(required_vars),
+        }
+
+    cached_ctx = CacheCentral.get_or_set(db, cache_key, _build_ctx_for_cache, ttl=ttl)
+
+    servicio_data = cached_ctx["servicio"]
+    pricing_params = PricingParams.model_validate(cached_ctx["pricing_params"])
+    post_pricing_params = (
+        PostPricingParams.model_validate(cached_ctx["post_pricing_params"])
+        if cached_ctx.get("post_pricing_params")
+        else PostPricingParams()
+    )
+    post_rule = cached_ctx.get("post_rule")
+
+    opciones_with_ast: List[Tuple[OpcionLigera, PricingFormulaAST]] = []
+    for op_dump in cached_ctx["opciones"]:
+        pf_ast = PricingFormulaAST.model_validate(op_dump["pf_ast"])
+        op = OpcionLigera(
+            id=op_dump["id"],
+            descripcion=op_dump.get("descripcion"),
+            activo=op_dump.get("activo", True),
+            applies_when=op_dump.get("applies_when"),
+        )
+        opciones_with_ast.append((op, pf_ast))
+
+    ctx = {
+        "servicio": ServicioLigero(
+            id=servicio_data["id"],
+            nombre=servicio_data.get("nombre"),
+            descripcion=servicio_data.get("descripcion"),
+        ),
+        "pricing_params": pricing_params,
+        "post_pricing_params": post_pricing_params,
+        "post_pricing_rule": post_rule,
+        "opciones": opciones_with_ast,
+        "required_vars": set(cached_ctx.get("required_vars", [])),
+    }
+
+    if local_cache is not None:
+        local_cache[servicio_id] = ctx
+
+    return ctx
+
+
+# ─────────────────────────────────────────────────────────────
 # Main tool
 # ─────────────────────────────────────────────────────────────
 
 def crear_cotizacion_tool(
     payload: CrearCotizacionRequest,
     db: Session,
-    cache: Optional[PricingRuleCache] = None,
 ) -> CrearCotizacionResponse:
     """
-    Genera una cotización completa a partir de un servicio y un conjunto de líneas.
+    Genera una cotización completa a partir de uno o varios servicios (servicio_id por línea).
     La decisión de opción y el cálculo del precio son estrictamente deterministas.
     """
     empresa_id = payload.empresa_id
-    servicio_id = payload.servicio_id
 
-    servicio, pricing_params, post_params, post_formula = _load_service_pricing(
-        db, empresa_id, servicio_id
-    )
-    _ = (pricing_params, post_params, cache)
-
-    opciones_db = (
-        db.query(OpcionServicio)
-        .filter(OpcionServicio.servicio_id == servicio_id)
-        .all()
-    )
-    if not opciones_db:
-        raise ValueError("El servicio no tiene opciones configuradas.")
-
-    opciones_with_ast: List[Tuple[OpcionServicio, PricingFormulaAST]] = []
-    for op in opciones_db:
-        if not op.pricing_formula_ast:
-            raise ValueError(f"Opción {op.id} sin pricing_formula_ast.")
-        pf_ast = PricingFormulaAST.parse_obj(op.pricing_formula_ast)
-        opciones_with_ast.append((op, pf_ast))
+    # Cache por servicio para evitar recargas repetidas en cotizaciones con varias líneas.
+    service_ctx: Dict[str, Dict[str, Any]] = {}
 
     currency: Optional[str] = None
     total: Number = 0
     lineas_out: List[CotizacionLineaOut] = []
+    missing_all: List[Tuple[str, List[str]]] = []
 
-    for linea in payload.servicios_solicitados: 
+    for linea in payload.servicios_solicitados:
+        ctx = get_service_ctx(
+            servicio_id=linea.servicio_id,
+            empresa_id=empresa_id,
+            db=db,
+            local_cache=service_ctx,
+        )
+        servicio = ctx["servicio"]
+        pricing_params = ctx["pricing_params"]
+        post_pricing_params: PostPricingParams = ctx.get("post_pricing_params") or PostPricingParams()
+        post_rule = ctx["post_pricing_rule"]
+        opciones_with_ast = ctx["opciones"]
+        required_vars = set(ctx["required_vars"])
+        # añadir variables requeridas de post_pricing_params
+        required_vars |= {
+            v.name for v in (post_pricing_params.variables or []) if getattr(v, "required", False)
+        }
+
+        # Validar presencia de variables requeridas antes de elegir opción
+        missing_vars = [
+            name for name in sorted(required_vars)
+            if name not in linea.variables or linea.variables.get(name) in (None, "")
+        ]
+        if missing_vars:
+            missing_all.append((linea.servicio_id, missing_vars))
+            continue
+
         opcion, pf_ast = select_unique_option(opciones_with_ast, linea.variables)
 
         base_formula = ServicePricingFormula(
@@ -603,7 +845,10 @@ def crear_cotizacion_tool(
         currency = base_formula.currency or currency
 
         base_result = _eval_formula(base_formula, linea.variables)
-        result_post = _apply_post_formula(post_formula, base_result)
+        # Conserva las variables (incluyendo post_pricing_params) para que el predicado post pueda evaluarlas.
+        base_result = dict(base_result)
+        base_result["variables"] = dict(linea.variables)
+        result_post = _apply_post_rule(post_rule, base_result)
 
         unit_price = result_post.get("unit_price") or result_post.get("total") or 0
         total_line = result_post.get("total") or unit_price
@@ -624,10 +869,13 @@ def crear_cotizacion_tool(
             base_result=base_result,
             final_total=total_line,
         )
+        post_desc = _describe_post_adjustment(post_rule, base_result, result_post)
+        if post_desc:
+            explicacion = f"{explicacion} Ajuste post-pricing: {post_desc}."
 
         lineas_out.append(
             CotizacionLineaOut(
-                servicio_id=servicio_id,
+                servicio_id=linea.servicio_id,
                 opcion_servicio_id=str(opcion.id),
                 cantidad=linea.quantity,
                 total=total_line,
@@ -638,15 +886,48 @@ def crear_cotizacion_tool(
 
         total += total_line if isinstance(total_line, (int, float)) else 0
 
+    # Si faltan variables requeridas, devolver need_more_data sin devolver cálculos parciales
+    if missing_all:
+        currency = currency or payload.currency or "EUR"
+        lines_text = []
+        ask_items: List[str] = []
+        flat_missing: List[str] = []
+        for sid, miss in missing_all:
+            flat_missing.extend(miss)
+            lines_text.append(f"{sid}: {', '.join(miss)}")
+            for m in miss:
+                ask_items.append(f"servicio={sid} | campo={m} | instrucciones=Proporciona valor para {m}")
+
+        msg = "Faltan parámetros de pricing: " + "; ".join(lines_text)
+        ask_spec = "\n".join(ask_items) if ask_items else None
+
+        cot_out = CotizacionOut(
+            currency=currency,
+            total=0,
+            servicios_solicitados=[],
+            mensaje_resumen=None,
+        )
+        # post_tools usa "message" para construir ask_spec si falta ask_spec explícito.
+        return CrearCotizacionResponse(
+            status="need_more_data",
+            empresa_id=empresa_id,
+            cotizacion=cot_out,
+            message_to_user=msg,
+            message=msg,
+            ask_spec=ask_spec,
+            missing=flat_missing,
+        )
+
     currency = currency or payload.currency or "EUR"
 
     if len(lineas_out) == 1:
         mensaje_resumen = lineas_out[0].explicacion
     else:
-        mensaje_resumen = (
-            f"Cotización con {len(lineas_out)} líneas. "
-            f"Total: {total} {currency}."
-        )
+        partes = [str(l.explicacion or l.mensaje or "") for l in lineas_out if (l.explicacion or l.mensaje)]
+        if partes:
+            mensaje_resumen = " ".join(partes) + f" Total: {total} {currency}."
+        else:
+            mensaje_resumen = f"Total: {total} {currency}."
 
     cot_out = CotizacionOut(
         currency=currency,
@@ -657,8 +938,7 @@ def crear_cotizacion_tool(
 
     return CrearCotizacionResponse(
         empresa_id=empresa_id,
-        servicio_id=servicio_id,
         cotizacion=cot_out,
         message_to_user=mensaje_resumen,
-        flags=[],
+        message=None,
     )

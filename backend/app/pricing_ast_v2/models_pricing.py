@@ -20,6 +20,7 @@ class ParamKind(str, Enum):
     NUMBER = "number"
     CHOICE = "choice"
     BOOLEAN = "boolean"
+    STRING = "string"
 
 
 class VariableDef(BaseModel):
@@ -214,7 +215,7 @@ def load_compiled_pricing_rule(
     version: int = 1,
 ) -> CompiledPricingRule:
     """Convierte un dict (OpcionServicio.pricing_formula_ast) en un CompiledPricingRule."""
-    formula_ast = PricingFormulaAST.parse_obj(ast_data)
+    formula_ast = PricingFormulaAST.model_validate(ast_data)
     return CompiledPricingRule(
         empresa_id=str(empresa_id),
         servicio_id=str(servicio_id),

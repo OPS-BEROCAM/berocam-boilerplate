@@ -476,7 +476,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     new_dec = "ask_confirm" if d == "revise" else d
                 elif req_conf == "Acceptance" :
                     if stage_pending == "confirm_acceptance":
-                        new_dec = d
+                        new_dec = "yes" if d == "revise" else d
                     else:
                         new_dec = "yes" if d == "revise" else d
                 elif req_conf == "Tool":

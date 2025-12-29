@@ -159,7 +159,14 @@ def _extra_tool(
     missing = (payload or {}).get("missing") or []
     missing_str = "\n".join(str(x) for x in missing)
     message2 = (payload or {}).get("message") or ""
-    ask_spec = (payload or {}).get("ask_spec")  or  f"{message2}:{missing_str}"
+    # Normaliza ask_spec: solo construirlo si hay algo que decir; evita placeholders ":".
+    ask_spec_raw = (payload or {}).get("ask_spec")
+    if ask_spec_raw:
+        ask_spec = ask_spec_raw
+    elif message2 or missing_str:
+        ask_spec = f"{message2}:{missing_str}"
+    else:
+        ask_spec = None
     why_dict = (state.get("refs") or{}).get("why") or {}
     refs_n = {}
     if st == "need_more_data":        
