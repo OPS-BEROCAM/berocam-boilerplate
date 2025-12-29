@@ -63,6 +63,8 @@ type OrdersSearch = z.infer<typeof ordersSearchSchema>
 
 const PER_PAGE = 6
 
+type StatusFilter = "" | "pending" | "withTeam" | "withoutTeam" | "done" | "cancelled"
+
 export const DominioPlanningOrdersListRoute = createRoute({
   path: "/planning/orders",
   getParentRoute: () => DominioLayoutRoute,
@@ -391,7 +393,7 @@ function formatDireccion(d?: any): string {
 // ======= Filtros =======
 type FiltersDraft = {
   q: string
-  estado: string
+  estado: StatusFilter
   servicioId: string
   fromDate: string
   toDate: string
@@ -548,10 +550,26 @@ function OrdersListPage() {
   const estadosOptions: Opt[] = useMemo(
     () => [
       { id: "", descripcion: t("planningOrdersIndex.filters.status.all") },
-      { id: "pendiente", descripcion: t("planningOrdersIndex.status.pendiente") },
-      { id: "confirmada", descripcion: t("planningOrdersIndex.status.confirmada") },
-      { id: "cancelada", descripcion: t("planningOrdersIndex.status.cancelada") },
-      { id: "finalizada", descripcion: t("planningOrdersIndex.status.finalizada") },
+      {
+        id: "pending",
+        descripcion: t("planningDashboard.cards.pending.title"),
+      },
+      {
+        id: "withTeam",
+        descripcion: t("planningDashboard.cards.withTeam.title"),
+      },
+      {
+        id: "withoutTeam",
+        descripcion: t("planningDashboard.cards.withoutTeam.title"),
+      },
+      {
+        id: "done",
+        descripcion: t("planningDashboard.cards.done.title"),
+      },
+      {
+        id: "cancelled",
+        descripcion: t("planningDashboard.cards.cancelled.title"),
+      },
     ],
     [t],
   )
@@ -582,11 +600,12 @@ function OrdersListPage() {
     estado ? t(`planningOrdersIndex.status.${estado}`, capitalize(estado)) : ""
 
   // ====== Filtrado cuenta-side ======
-  const ordenesFiltradas = useMemo(() => {
+  const statusFilter = applied.estado
+
+  const ordenesBaseFiltered = useMemo(() => {
     const list = ((ordenes ?? []) as any[]).slice()
 
     const q = (applied.q || "").toLowerCase().trim()
-    const estado = applied.estado
     const servicioId = applied.servicioId
     const fromD = applied.fromDate ? new Date(`${applied.fromDate}T00:00:00`).getTime() : undefined
     const toD = applied.toDate ? new Date(`${applied.toDate}T23:59:59`).getTime() : undefined
@@ -603,8 +622,6 @@ function OrdersListPage() {
         if (!hay) return false
       }
 
-      if (estado && o.estado !== estado) return false
-
       if (servicioId) {
         const ids = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
         if (!ids.includes(servicioId)) return false
@@ -620,6 +637,35 @@ function OrdersListPage() {
     out.sort((a, b) => toCreationTs(b).ts - toCreationTs(a).ts)
     return out
   }, [ordenes, applied, t])
+
+  const baseOrderIds = useMemo(
+    () => ordenesBaseFiltered.map((o: any) => String(o.id)),
+    [ordenesBaseFiltered],
+  )
+
+  const { data: asignacionesByOrdenFilter = {} } = useQuery<Record<string, any[]>>({
+    queryKey: ["asignaciones-por-orden-filter", baseOrderIds],
+    enabled: Boolean(statusFilter) && baseOrderIds.length > 0,
+    queryFn: async () => {
+      const entries = await Promise.all(
+        baseOrderIds.map(async (id) => {
+          const asignaciones = await AsignacionesService.asignacionesListarPorOrden(id)
+          return [id, asignaciones ?? []] as const
+        }),
+      )
+      return Object.fromEntries(entries)
+    },
+    staleTime: 30_000,
+  })
+
+  const ordenesFiltradas = useMemo(() => {
+    if (!statusFilter) return ordenesBaseFiltered
+
+    return ordenesBaseFiltered.filter((o: any) => {
+      const asignaciones = asignacionesByOrdenFilter[String(o.id)] ?? []
+      return resolveOrderIndicatorKey(o, asignaciones) === statusFilter
+    })
+  }, [ordenesBaseFiltered, statusFilter, asignacionesByOrdenFilter])
 
   // ====== Paginación client-side ======
   const count = ordenesFiltradas.length
@@ -643,7 +689,7 @@ function OrdersListPage() {
 
   const { data: asignacionesByOrden = {} } = useQuery<Record<string, any[]>>({
     queryKey: ["asignaciones-por-orden", pageOrderIds],
-    enabled: pageOrderIds.length > 0,
+    enabled: !statusFilter && pageOrderIds.length > 0,
     queryFn: async () => {
       const entries = await Promise.all(
         pageOrderIds.map(async (id) => {
@@ -762,7 +808,9 @@ function OrdersListPage() {
                 const hora = o.fecha_creacion?.slice(11, 16) ?? ""
                 const serviciosIds = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
                 const { node: cuentaNode } = cuentaFacturacionNodeYTexto(o?.cuenta ?? {}, t)
-                const orderAsignaciones = asignacionesByOrden[String(o.id)] ?? []
+                const orderAsignaciones = statusFilter
+                  ? asignacionesByOrdenFilter[String(o.id)] ?? []
+                  : asignacionesByOrden[String(o.id)] ?? []
                 const indicatorKey = resolveOrderIndicatorKey(o, orderAsignaciones)
                 const indicatorLabel = indicatorKey
                   ? t(`planningDashboard.cards.${indicatorKey}.title`)

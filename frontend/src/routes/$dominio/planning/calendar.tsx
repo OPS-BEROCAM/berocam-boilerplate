@@ -52,9 +52,11 @@ import "react-big-calendar/lib/addons/dragAndDrop/styles.css"
 import { DominioLayoutRoute } from "../_layout"
 import {
   AsignacionesService,
+  OrdenServicioService,
   ZonasGeograficasService,
   ServiciosService,
   type ServicioAsignadoRead,
+  type OrdenServicioRead,
   type UserPublic,
   OpenAPI,
 } from "@/client"
@@ -89,6 +91,16 @@ const confirmacionColors: Record<string, string> = {
   realizado: "#e0e7ff",
 }
 
+const dashboardCardColors = {
+  pending: confirmacionColors.pendiente,
+  withTeam: "#d1fae5",
+  withoutTeam: "#fee2e2",
+  done: confirmacionColors.realizado,
+  cancelled: "#fee2e2",
+} as const
+
+type StatusFilter = keyof typeof dashboardCardColors
+
 // ---- Tipado local de festivos
 type Festivo = {
   id: string
@@ -119,14 +131,6 @@ function clampToViewport(rect: DOMRect, width = 340, height = 220) {
       ? Math.max(rect.top - height - 6, pad)
       : Math.max(topPreferred, pad)
   return { left, top }
-}
-
-// helpers de color por evento
-function colorsFor(ev: any) {
-  const a: ServicioAsignadoRead | undefined = ev?.resource
-  const bg = (a && confirmacionColors[a.estado_confirmacion]) ?? "#f3f4f6"
-  const border = "#d1d5db"
-  return { bg, border }
 }
 
 export const DominioPlanningCalendarRoute = createRoute({
@@ -356,7 +360,7 @@ function PlanningCalendar() {
   type CalFilters = {
     zonaIds: string[]
     servicioIds: string[]
-    estados: string[]
+    estados: StatusFilter[]
   }
 
   const baseFilters = useMemo<CalFilters>(
@@ -452,6 +456,12 @@ function PlanningCalendar() {
     staleTime: 5 * 60_000,
   })
 
+  const { data: ordenes = [] } = useQuery<OrdenServicioRead[]>({
+    queryKey: ["ordenes-calendar"],
+    queryFn: () => OrdenServicioService.ordenServicioListarOrdenesServicio(),
+    staleTime: 60_000,
+  })
+
   // Sólo activos para el filtro
   const serviciosActivos = useMemo(
     () => (servicios ?? []).filter((s: any) => isActive((s as any)?.activo)),
@@ -489,6 +499,45 @@ function PlanningCalendar() {
     servicios?.forEach((s: any) => map.set(String(s.id), s.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
+
+  const ordersById = useMemo(() => {
+    const map = new Map<string, OrdenServicioRead>()
+    ;(ordenes ?? []).forEach((o) => map.set(String(o.id), o))
+    return map
+  }, [ordenes])
+
+  const resolveEventIndicatorKey = (
+    asignacion?: ServicioAsignadoRead | null,
+  ): StatusFilter | null => {
+    if (!asignacion) return null
+    const order = asignacion.orden_id
+      ? ordersById.get(String(asignacion.orden_id))
+      : null
+    const estadoConfirmacion = asignacion.estado_confirmacion
+
+    if (order?.estado === "cancelada") return "cancelled"
+    if (estadoConfirmacion === "realizado") return "done"
+    if (estadoConfirmacion === "pendiente") return "pending"
+    if (estadoConfirmacion === "confirmado") {
+      if (!order) return null
+      const hasEquipo = Boolean(order?.responsable_recurso_id)
+      return hasEquipo ? "withTeam" : "withoutTeam"
+    }
+    return null
+  }
+
+  const indicatorLabel = (key?: StatusFilter | null) =>
+    key ? t(`planningDashboard.cards.${key}.title`) : ""
+
+  const eventStatusLabel = (asignacion?: ServicioAsignadoRead | null) =>
+    indicatorLabel(resolveEventIndicatorKey(asignacion))
+
+  const colorsFor = (ev: any) => {
+    const key = resolveEventIndicatorKey(ev?.resource)
+    const bg = key ? dashboardCardColors[key] : "#f3f4f6"
+    const border = "#d1d5db"
+    return { bg, border }
+  }
 
   // === Festivos de la zona seleccionada
   const { data: festivosZona } = useQuery({
@@ -609,7 +658,10 @@ function PlanningCalendar() {
       .filter((a: ServicioAsignadoRead) => {
         if (fApplied.zonaIds.length && !fApplied.zonaIds.includes(String(a.zona_id))) return false
         if (fApplied.servicioIds.length && !fApplied.servicioIds.includes(String(a.tipo_servicio_id))) return false
-        if (fApplied.estados.length && !fApplied.estados.includes(String(a.estado_confirmacion))) return false
+        if (fApplied.estados.length) {
+          const key = resolveEventIndicatorKey(a)
+          if (!key || !fApplied.estados.includes(key)) return false
+        }
         return true
       })
       .map((a: ServicioAsignadoRead) => {
@@ -629,7 +681,15 @@ function PlanningCalendar() {
           },
         }
       })
-  }, [asignaciones, fApplied.zonaIds, fApplied.servicioIds, fApplied.estados, zonaName, servicioName])
+  }, [
+    asignaciones,
+    fApplied.zonaIds,
+    fApplied.servicioIds,
+    fApplied.estados,
+    zonaName,
+    servicioName,
+    ordersById,
+  ])
 
   // --- índice por día para vista Mes ---
   const eventsByDay = useMemo(() => {
@@ -693,9 +753,6 @@ function PlanningCalendar() {
     }),
     [t],
   )
-
-  const statusLabel = (estado?: string | null) =>
-    estado ? t(`planningCalendar.status.${estado}`, estado) : ""
 
   const reasonLabel = (motivo?: HorarioMotivo) =>
     motivo ? t(`planningCalendar.reasons.${motivo}`) : ""
@@ -763,7 +820,7 @@ function PlanningCalendar() {
     const zona = ev?.resource?._zonaLabel ?? ""
     const tipo = ev?.resource?._tipoLabel ?? ev?.title ?? ""
     const hora = moment(ev?.start).format("HH:mm")
-    const estado = statusLabel(ev?.resource?.estado_confirmacion ?? "")
+    const estado = eventStatusLabel(ev?.resource)
     return (
       `${t("planningCalendar.tooltip.zone")}: ${zona}\n` +
       `${t("planningCalendar.tooltip.type")}: ${tipo}\n` +
@@ -1006,9 +1063,11 @@ function PlanningCalendar() {
             const zoneOptions = (zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))
             const serviceOptions = (serviciosActivos ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))
             const statusOptions = [
-              { id: "pendiente", descripcion: t("planningCalendar.filters.status.options.pendiente") },
-              { id: "confirmado", descripcion: t("planningCalendar.filters.status.options.confirmado") },
-              { id: "realizado", descripcion: t("planningCalendar.filters.status.options.realizado") },
+              { id: "pending", descripcion: t("planningDashboard.cards.pending.title") },
+              { id: "withTeam", descripcion: t("planningDashboard.cards.withTeam.title") },
+              { id: "withoutTeam", descripcion: t("planningDashboard.cards.withoutTeam.title") },
+              { id: "done", descripcion: t("planningDashboard.cards.done.title") },
+              { id: "cancelled", descripcion: t("planningDashboard.cards.cancelled.title") },
             ]
 
             const commonSelect = {
@@ -1056,7 +1115,9 @@ function PlanningCalendar() {
                           placeholder={t("planningCalendar.filters.status.all")}
                           options={statusOptions}
                           value={fDraft.estados}
-                          onChange={(vals) => setFDraft((p) => ({ ...p, estados: vals }))}
+                          onChange={(vals) =>
+                            setFDraft((p) => ({ ...p, estados: vals as StatusFilter[] }))
+                          }
                           minW="220px"
                           {...commonSelect}
                         />
@@ -1107,7 +1168,9 @@ function PlanningCalendar() {
                           placeholder={t("planningCalendar.filters.status.all")}
                           options={statusOptions}
                           value={fDraft.estados}
-                          onChange={(vals) => setFDraft((p) => ({ ...p, estados: vals }))}
+                          onChange={(vals) =>
+                            setFDraft((p) => ({ ...p, estados: vals as StatusFilter[] }))
+                          }
                           minW="unset"
                           {...commonSelect}
                         />
@@ -1316,7 +1379,7 @@ function PlanningCalendar() {
                         </Text>
                         <Text fontSize="xs">
                           {t("planningCalendar.overlay.status")}:{" "}
-                          {statusLabel(ev.resource?.estado_confirmacion ?? "") || "-"}
+                          {eventStatusLabel(ev.resource) || "-"}
                         </Text>
 
                         {ordenId && (
