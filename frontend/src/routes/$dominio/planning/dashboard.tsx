@@ -1,6 +1,6 @@
 // src/routes/$dominio/planning/dashboard.tsx
 import { useMemo, useState } from "react"
-import { FiPlus, FiList, FiTrash2, FiEye, FiEyeOff, FiChevronDown, FiSearch } from "react-icons/fi"
+import { FiTrash2, FiEye, FiEyeOff, FiChevronDown, FiSearch } from "react-icons/fi"
 
 import {
   Box,
@@ -14,8 +14,8 @@ import {
   Spinner,
   Stat,
   Table,
+  Tag,
   Text,
-  Separator,
   Alert,
   Input,
   Icon,
@@ -28,6 +28,11 @@ import {
   ServiciosService,
   ZonasGeograficasService,
   type ServicioAsignadoRead,
+  OrdenServicioService,
+  AsignacionesService,
+  type OrdenServicioRead,
+  RecursosService,
+  type RecursoRead,
   OpenAPI,
   type UserPublic,
 } from "@/client"
@@ -73,14 +78,37 @@ const confirmacionColors: Record<string, string> = {
   realizado: "#e0e7ff",
 }
 
-type KPI = {
-  total: number
-  pendiente: number
-  confirmado: number
-  realizado: number
-  valido: number
-  advertencia: number
-  conflicto: number
+const dashboardCardColors: Record<string, string> = {
+  pending: confirmacionColors.pendiente,
+  withTeam: "#d1fae5",
+  withoutTeam: "#fee2e2",
+  done: confirmacionColors.realizado,
+  new: "#e0f2fe",
+  cancelled: "#fee2e2",
+}
+
+type CardFilter =
+  | "pending"
+  | "withTeam"
+  | "withoutTeam"
+  | "done"
+  | "new"
+  | "cancelled"
+  | null
+
+type OrderRow = {
+  id: string
+  responsableNombre: string
+  codigo: string
+  estadoOrden?: string | null
+  estadoConfirmacion?: string | null
+  fechaCreacion?: string | null
+  servicioFechas: string[]
+  servicios: string[]
+  zonas: string[]
+  horas: string[]
+  hasEquipo: boolean
+  hasAssignments: boolean
 }
 
 // tipo local
@@ -348,6 +376,9 @@ function PlanningDashboardPage() {
 
   const HOY = useMemo(() => todayYYYYMMDD(), [])
   const [filtersOpen, setFiltersOpen] = useState(true)
+  const [cardFilter, setCardFilter] = useState<CardFilter>(null)
+
+  const clampFecha = (value: string) => (value && value < HOY ? HOY : value)
 
   const baseFilters: DashFilters = useMemo(
     () => ({ fecha: HOY, zonaIds: [], tipoIds: [] }),
@@ -357,10 +388,16 @@ function PlanningDashboardPage() {
   const [fDraft, setFDraft] = useState<DashFilters>(baseFilters)
   const [fApplied, setFApplied] = useState<DashFilters>(baseFilters)
 
-  const applyFilters = () => setFApplied(fDraft)
+  const applyFilters = () => {
+    const safeFecha = clampFecha(fDraft.fecha)
+    const next = { ...fDraft, fecha: safeFecha }
+    setFDraft(next)
+    setFApplied(next)
+  }
   const resetFilters = () => {
     setFDraft(baseFilters)
     setFApplied(baseFilters)
+    setCardFilter(null)
   }
 
 
@@ -380,11 +417,17 @@ function PlanningDashboardPage() {
     staleTime: 5 * 60_000,
   })
 
+  const { data: recursos } = useQuery({
+    queryKey: ["recursos"],
+    queryFn: () => RecursosService.recursosListarRecursos(),
+    staleTime: 5 * 60_000,
+  })
+
   // ✅ Asignaciones SOLO del día/filtros (server-side)
   const {
     data: asignaciones = [],
-    isLoading,
-    error,
+    isLoading: asignacionesLoading,
+    error: asignacionesError,
     isPlaceholderData,
   } = useQuery<ServicioAsignadoRead[], Error>({
     queryKey: ["asignaciones-dashboard", fApplied.fecha, fApplied.zonaIds, fApplied.tipoIds],
@@ -404,6 +447,19 @@ function PlanningDashboardPage() {
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   })
+
+  const {
+    data: ordenes = [],
+    isLoading: ordenesLoading,
+    error: ordenesError,
+  } = useQuery<OrdenServicioRead[], Error>({
+    queryKey: ["ordenes-dashboard"],
+    queryFn: () => OrdenServicioService.ordenServicioListarOrdenesServicio(),
+    staleTime: 60_000,
+  })
+
+  const isLoading = asignacionesLoading || ordenesLoading
+  const hasError = Boolean(asignacionesError || ordenesError)
 
   // Festivos de la zona seleccionada (incluye zona_id = null desde el backend)
   const { data: festivosZona } = useQuery({
@@ -431,6 +487,18 @@ function PlanningDashboardPage() {
       ; (servicios ?? []).forEach((s: any) => m.set(String(s.id), s.nombre))
     return (id?: string) => (id ? m.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
+
+  const recursoName = useMemo(() => {
+    const m = new Map<string, string>()
+      ; (recursos ?? []).forEach((r: RecursoRead) => m.set(String(r.id), r.nombre))
+    return (id?: string | null) => (id ? m.get(String(id)) ?? String(id) : "-")
+  }, [recursos])
+
+  const ordersById = useMemo(() => {
+    const m = new Map<string, OrdenServicioRead>()
+      ; (ordenes ?? []).forEach((o) => m.set(String(o.id), o))
+    return m
+  }, [ordenes])
 
   // Zona seleccionada (objeto)
   const zonaActual = useMemo(() => {
@@ -473,58 +541,359 @@ function PlanningDashboardPage() {
     )
   }, [asignaciones])
 
-  // KPIs
-  const kpi: KPI = useMemo(() => {
-    const k: KPI = {
-      total: 0,
-      pendiente: 0,
-      confirmado: 0,
-      realizado: 0,
-      valido: 0,
-      advertencia: 0,
-      conflicto: 0,
-    }
+  const assignmentsByOrder = useMemo(() => {
+    const map = new Map<string, ServicioAsignadoRead[]>()
     asignacionesFiltradas.forEach((a) => {
-      k.total += 1
-      if (a.estado_confirmacion === "pendiente") k.pendiente += 1
-      if (a.estado_confirmacion === "confirmado") k.confirmado += 1
-      if (a.estado_confirmacion === "realizado") k.realizado += 1
-      if ((a as any).estado_validacion === "valido") k.valido += 1
-      if ((a as any).estado_validacion === "advertencia") k.advertencia += 1
-      if ((a as any).estado_validacion === "conflicto") k.conflicto += 1
+      const orderId = (a as any).orden_id ? String((a as any).orden_id) : ""
+      if (!orderId) return
+      const list = map.get(orderId)
+      if (list) list.push(a)
+      else map.set(orderId, [a])
     })
-    return k
+    return map
   }, [asignacionesFiltradas])
 
-  const resumenPorZona = useMemo(() => {
-    const map = new Map<string, any>()
-    asignacionesFiltradas.forEach((a) => {
-      const key = String(a.zona_id)
-      if (!map.has(key)) {
-        map.set(key, {
-          zonaLabel: zonaName(key),
-          total: 0,
-          pendiente: 0,
-          confirmado: 0,
-          realizado: 0,
-          valido: 0,
-          advertencia: 0,
-          conflicto: 0,
-        })
-      }
-      const z = map.get(key)!
-      z.total += 1
-      if (a.estado_confirmacion === "pendiente") z.pendiente += 1
-      if (a.estado_confirmacion === "confirmado") z.confirmado += 1
-      if (a.estado_confirmacion === "realizado") z.realizado += 1
-      if ((a as any).estado_validacion === "valido") z.valido += 1
-      if ((a as any).estado_validacion === "advertencia") z.advertencia += 1
-      if ((a as any).estado_validacion === "conflicto") z.conflicto += 1
+  const orderRowsBase = useMemo(() => {
+    const rows: OrderRow[] = []
+    const statusRank: Record<string, number> = {
+      pendiente: 0,
+      confirmado: 1,
+      realizado: 2,
+    }
+
+    assignmentsByOrder.forEach((items, orderId) => {
+      const order = ordersById.get(orderId)
+      const servicioIds = new Set<string>()
+      const zonaLabels = new Set<string>()
+      const horaLabels = new Set<string>()
+      const fechaLabels = new Set<string>()
+      let estadoConfirmacion: string | null = null
+      let estadoRank = Number.POSITIVE_INFINITY
+      const hasEquipo = Boolean(order?.responsable_recurso_id)
+
+      items.forEach((a) => {
+        if (a.tipo_servicio_id) servicioIds.add(String(a.tipo_servicio_id))
+        if (a.zona_id) zonaLabels.add(zonaName(String(a.zona_id)))
+        const fecha = String((a as any).fecha ?? "").slice(0, 10)
+        const hora = String(a.hora_inicio ?? "").slice(0, 5)
+        const fechaHora = fecha
+          ? hora
+            ? `${fecha} - ${hora}`
+            : fecha
+          : ""
+        if (fechaHora) fechaLabels.add(fechaHora)
+        if (hora) horaLabels.add(hora)
+
+        const estado = a.estado_confirmacion
+        if (estado && statusRank[estado] !== undefined && statusRank[estado] < estadoRank) {
+          estadoRank = statusRank[estado]
+          estadoConfirmacion = estado
+        }
+
+      })
+
+      const servicios = Array.from(servicioIds)
+        .map((id) => servicioName(id))
+        .filter((label) => label)
+      const zonas = Array.from(zonaLabels).filter((label) => label)
+      const servicioFechas = Array.from(fechaLabels).sort((a, b) => a.localeCompare(b))
+      const horas = Array.from(horaLabels).sort((a, b) => a.localeCompare(b))
+      const codigo = order?.codigo ? String(order.codigo) : String(orderId).slice(0, 8)
+  const responsableNombre = recursoName(order?.responsable_recurso_id)
+
+  rows.push({
+    id: orderId,
+    responsableNombre,
+        codigo,
+        estadoOrden: order?.estado ?? null,
+        estadoConfirmacion,
+        fechaCreacion: order?.fecha_creacion ?? null,
+        servicioFechas,
+        servicios,
+        zonas,
+        horas,
+        hasEquipo,
+        hasAssignments: true,
+      })
     })
-    const arr = Array.from(map.values())
-    arr.sort((a, b) => a.zonaLabel.localeCompare(b.zonaLabel))
-    return arr
-  }, [asignacionesFiltradas, zonaName])
+
+    rows.sort((a, b) => {
+      const ha = a.horas[0] ?? "99:99"
+      const hb = b.horas[0] ?? "99:99"
+      return ha.localeCompare(hb)
+    })
+
+    return rows
+  }, [assignmentsByOrder, ordersById, recursoName, servicioName, zonaName])
+
+  const orderIdsFromAssignments = useMemo(
+    () => new Set(assignmentsByOrder.keys()),
+    [assignmentsByOrder],
+  )
+
+  const newOrdersFiltered = useMemo(() => {
+    const date = fApplied.fecha
+    if (!date) return []
+    const list = (ordenes ?? []) as OrdenServicioRead[]
+    return list.filter((o) => {
+      const created = String(o.fecha_creacion ?? "").slice(0, 10)
+      if (created !== date) return false
+
+      if (fApplied.zonaIds.length > 0 && !orderIdsFromAssignments.has(String(o.id))) {
+        return false
+      }
+
+      if (fApplied.tipoIds.length > 0) {
+        const ids = (o.detalles ?? []).map((d) => String(d.servicio_id))
+        if (!ids.some((id) => fApplied.tipoIds.includes(id))) return false
+      }
+
+      return true
+    })
+  }, [ordenes, fApplied.fecha, fApplied.tipoIds, fApplied.zonaIds, orderIdsFromAssignments])
+
+  const newOrdersWithoutAssignments = useMemo(
+    () => newOrdersFiltered.filter((o) => !orderIdsFromAssignments.has(String(o.id))),
+    [newOrdersFiltered, orderIdsFromAssignments],
+  )
+
+  const newOrderIds = useMemo(
+    () => newOrdersWithoutAssignments.map((o) => String(o.id)),
+    [newOrdersWithoutAssignments],
+  )
+
+  const { data: asignacionesByNewOrden = {} } = useQuery<
+    Record<string, ServicioAsignadoRead[]>
+  >({
+    queryKey: ["asignaciones-nuevas-dashboard", newOrderIds],
+    enabled: newOrderIds.length > 0,
+    queryFn: async () => {
+      const entries = await Promise.all(
+        newOrderIds.map(async (id) => {
+          const asignaciones = await AsignacionesService.asignacionesListarPorOrden(id)
+          return [id, asignaciones ?? []] as const
+        }),
+      )
+      return Object.fromEntries(entries)
+    },
+    staleTime: 30_000,
+  })
+
+  const newOrderRows = useMemo(() => {
+    return newOrdersWithoutAssignments.map((order) => {
+        const extraAssignments = asignacionesByNewOrden[String(order.id)] ?? []
+        const fechaLabels = new Set<string>()
+        const horaLabels = new Set<string>()
+        const zonaLabels = new Set<string>()
+        extraAssignments.forEach((a) => {
+          const fecha = String((a as any).fecha ?? "").slice(0, 10)
+          const hora = String(a.hora_inicio ?? "").slice(0, 5)
+          const fechaHora = fecha ? (hora ? `${fecha} - ${hora}` : fecha) : ""
+          if (fechaHora) fechaLabels.add(fechaHora)
+          if (hora) horaLabels.add(hora)
+          if (a.zona_id) zonaLabels.add(zonaName(String(a.zona_id)))
+        })
+        const servicioFechas = Array.from(fechaLabels).sort((a, b) => a.localeCompare(b))
+        const horas = Array.from(horaLabels).sort((a, b) => a.localeCompare(b))
+        if (zonaLabels.size === 0 && order.direccion?.zona_asignada) {
+          zonaLabels.add(zonaName(String(order.direccion.zona_asignada)))
+        }
+        const zonas = Array.from(zonaLabels).filter((label) => label)
+        return {
+          id: String(order.id),
+          responsableNombre: recursoName(order.responsable_recurso_id),
+          codigo: order.codigo ? String(order.codigo) : String(order.id).slice(0, 8),
+          estadoOrden: order.estado ?? null,
+          estadoConfirmacion: null,
+          fechaCreacion: order.fecha_creacion ?? null,
+          servicioFechas,
+          servicios: (order.detalles ?? [])
+            .map((d) => servicioName(String(d.servicio_id)))
+            .filter((label) => label),
+          zonas,
+          horas,
+          hasEquipo: Boolean(order.responsable_recurso_id),
+          hasAssignments: extraAssignments.length > 0,
+        }
+      })
+  }, [
+    asignacionesByNewOrden,
+    newOrdersWithoutAssignments,
+    servicioName,
+    recursoName,
+    zonaName,
+  ])
+
+  const metrics = useMemo(() => {
+    let pendientes = 0
+    let confirmadasTotal = 0
+    let ejecutadas = 0
+    let conEquipo = 0
+    let sinEquipo = 0
+    let canceladas = 0
+
+    orderRowsBase.forEach((row) => {
+      const estado = row.estadoConfirmacion
+      const isConfirmada = estado === "confirmado" || estado === "realizado"
+      if (estado === "pendiente") pendientes += 1
+      if (estado === "realizado") ejecutadas += 1
+      if (isConfirmada) {
+        confirmadasTotal += 1
+        if (row.hasEquipo) conEquipo += 1
+        else sinEquipo += 1
+      }
+      if (row.estadoOrden === "cancelada") canceladas += 1
+    })
+
+    return {
+      total: orderRowsBase.length,
+      pendientes,
+      confirmadasTotal,
+      ejecutadas,
+      conEquipo,
+      sinEquipo,
+      nuevas: newOrdersFiltered.length,
+      canceladas,
+    }
+  }, [orderRowsBase, newOrdersFiltered])
+
+  const orderRowsAll = useMemo(() => {
+    const map = new Map<string, OrderRow>()
+    orderRowsBase.forEach((row) => {
+      map.set(row.id, row)
+    })
+    newOrderRows.forEach((row) => {
+      if (!map.has(row.id)) map.set(row.id, row)
+    })
+    return Array.from(map.values())
+  }, [orderRowsBase, newOrderRows])
+
+  const orderRowsVisible = useMemo(() => {
+    if (!cardFilter) return orderRowsAll
+
+    return orderRowsAll.filter((row) => {
+      const estado = row.estadoConfirmacion
+      const isConfirmada = estado === "confirmado" || estado === "realizado"
+      const created = row.fechaCreacion ? String(row.fechaCreacion).slice(0, 10) : ""
+
+      switch (cardFilter) {
+        case "pending":
+          return estado === "pendiente"
+        case "withTeam":
+          return isConfirmada && row.hasEquipo
+        case "withoutTeam":
+          return isConfirmada && !row.hasEquipo
+        case "done":
+          return estado === "realizado"
+        case "new":
+          return Boolean(created) && created === fApplied.fecha
+        case "cancelled":
+          return row.estadoOrden === "cancelada"
+        default:
+          return true
+      }
+    })
+  }, [cardFilter, orderRowsAll, fApplied.fecha])
+
+  const toggleCardFilter = (id: Exclude<CardFilter, null>) => {
+    setCardFilter((current) => (current === id ? null : id))
+  }
+
+  const percentOf = (value: number, totalVal: number) =>
+    totalVal ? Math.round((value / totalVal) * 100) : 0
+
+  const formatDateTime = (value?: string | null) => {
+    if (!value) return "-"
+    const s = String(value)
+    const date = s.slice(0, 10)
+    const time = s.slice(11, 16)
+    return time ? `${date} - ${time}` : date
+  }
+
+  const resolveRowIndicatorKey = (row: OrderRow): Exclude<CardFilter, null> | null => {
+    if (cardFilter) return cardFilter
+    if (row.estadoOrden === "cancelada") return "cancelled"
+    if (row.estadoConfirmacion === "realizado") return "done"
+    if (row.estadoConfirmacion === "pendiente") return "pending"
+    if (row.estadoConfirmacion === "confirmado") {
+      return row.hasEquipo ? "withTeam" : "withoutTeam"
+    }
+    const created = row.fechaCreacion ? String(row.fechaCreacion).slice(0, 10) : ""
+    if (created && created === fApplied.fecha) return "new"
+    return null
+  }
+
+  const resolveRowIndicatorColor = (row: OrderRow) => {
+    const key = resolveRowIndicatorKey(row)
+    return key ? dashboardCardColors[key] : "gray.200"
+  }
+
+  const showClosedZone =
+    orderRowsVisible.length === 0 &&
+    cardFilter !== "new" &&
+    fApplied.zonaIds.length === 1 &&
+    isZonaCerrada
+
+  const showEmptyList = orderRowsVisible.length === 0 && !showClosedZone
+
+  const percentOfTotalLabel = t("planningDashboard.cards.percent.ofTotal")
+  const percentOfConfirmedLabel = t("planningDashboard.cards.percent.ofConfirmed")
+  const percentOfPlannedLabel = t("planningDashboard.cards.percent.ofPlanned")
+  const percentNaLabel = t("planningDashboard.cards.percent.na")
+
+  const formatCardValue = (count: number, percent: number | null) =>
+    percent === null ? `${count} (${percentNaLabel})` : `${count} (${percent}%)`
+
+  const cardItems = [
+    {
+      id: "pending" as const,
+      title: t("planningDashboard.cards.pending.title"),
+      tooltip: t("planningDashboard.cards.pending.tooltip"),
+      count: metrics.pendientes,
+      percent: percentOf(metrics.pendientes, metrics.total),
+      percentLabel: percentOfTotalLabel,
+    },
+    {
+      id: "withTeam" as const,
+      title: t("planningDashboard.cards.withTeam.title"),
+      tooltip: t("planningDashboard.cards.withTeam.tooltip"),
+      count: metrics.conEquipo,
+      percent: percentOf(metrics.conEquipo, metrics.confirmadasTotal),
+      percentLabel: percentOfConfirmedLabel,
+    },
+    {
+      id: "withoutTeam" as const,
+      title: t("planningDashboard.cards.withoutTeam.title"),
+      tooltip: t("planningDashboard.cards.withoutTeam.tooltip"),
+      count: metrics.sinEquipo,
+      percent: percentOf(metrics.sinEquipo, metrics.confirmadasTotal),
+      percentLabel: percentOfConfirmedLabel,
+    },
+    {
+      id: "done" as const,
+      title: t("planningDashboard.cards.done.title"),
+      tooltip: t("planningDashboard.cards.done.tooltip"),
+      count: metrics.ejecutadas,
+      percent: percentOf(metrics.ejecutadas, metrics.confirmadasTotal),
+      percentLabel: percentOfConfirmedLabel,
+    },
+    {
+      id: "new" as const,
+      title: t("planningDashboard.cards.new.title"),
+      tooltip: t("planningDashboard.cards.new.tooltip"),
+      count: metrics.nuevas,
+      percent: null,
+      percentLabel: percentNaLabel,
+    },
+    {
+      id: "cancelled" as const,
+      title: t("planningDashboard.cards.cancelled.title"),
+      tooltip: t("planningDashboard.cards.cancelled.tooltip"),
+      count: metrics.canceladas,
+      percent: percentOf(metrics.canceladas, metrics.total),
+      percentLabel: percentOfPlannedLabel,
+    },
+  ]
 
   return (
     <Container maxW="full" pb={6}>
@@ -597,7 +966,10 @@ function PlanningDashboardPage() {
                           <Input
                             type="date"
                             value={fDraft.fecha}
-                            onChange={(e) => setFDraft({ ...fDraft, fecha: e.target.value })}
+                            min={HOY}
+                            onChange={(e) =>
+                              setFDraft({ ...fDraft, fecha: clampFecha(e.target.value) })
+                            }
                             size="sm"
                             borderColor="gray.300"
                           />
@@ -660,7 +1032,10 @@ function PlanningDashboardPage() {
                           <Input
                             type="date"
                             value={fDraft.fecha}
-                            onChange={(e) => setFDraft({ ...fDraft, fecha: e.target.value })}
+                            min={HOY}
+                            onChange={(e) =>
+                              setFDraft({ ...fDraft, fecha: clampFecha(e.target.value) })
+                            }
                             size="sm"
                             borderColor="gray.300"
                           />
@@ -713,43 +1088,6 @@ function PlanningDashboardPage() {
                   </Collapsible.Content>
                 </Collapsible.Root>
 
-                {/* CTAs abajo (como tu versión, sin tocar) */}
-                <HStack gap={2} wrap="wrap" mt={3}>
-                  <Button
-                    onClick={() =>
-                      navigate({
-                        to: "/$dominio/planning/orders/new",
-                        params: { dominio: dominio! },
-                        search: {
-                          zonaId: "",
-                          servicioId: "",
-                          opcionId: "",
-                          fecha: "",
-                          hora: "",
-                        },
-                      })
-                    }
-                    gap={1}
-                  >
-                    <FiPlus />
-                    {t("planningDashboard.buttons.createOrder")}
-                  </Button>
-
-                  <Button
-                    variant="subtle"
-                    onClick={() =>
-                      navigate({
-                        to: "/$dominio/planning/orders",
-                        params: { dominio: dominio! },
-                        search: { page: 1 },
-                      })
-                    }
-                    gap={1}
-                  >
-                    <FiList />
-                    {t("planningDashboard.buttons.viewOrders")}
-                  </Button>
-                </HStack>
               </>
             )
           })()}
@@ -758,7 +1096,7 @@ function PlanningDashboardPage() {
 
 
       {
-        error ? (
+        hasError ? (
           <Alert.Root status="error" mb={4}>
             <Alert.Indicator />
             <Alert.Description>
@@ -775,77 +1113,54 @@ function PlanningDashboardPage() {
           </Flex>
         ) : (
           <>
-            {/* KPIs */}
+            {/* Fichas */}
             <Grid
               templateColumns={{
                 base: "repeat(1, 1fr)",
                 sm: "repeat(2, 1fr)",
                 md: "repeat(3, 1fr)",
-                lg: "repeat(4, 1fr)",
-                xl: "repeat(7, 1fr)",
+                lg: "repeat(3, 1fr)",
+                xl: "repeat(6, 1fr)",
               }}
               gap={4}
               mb={4}
               opacity={isPlaceholderData ? 0.6 : 1}
             >
-              <Stat.Root
-                border="1px solid var(--chakra-colors-border)"
-                p={3}
-                borderRadius="lg"
-                bg="white"
-              >
-                <Stat.Label>{t("planningDashboard.kpi.total")}</Stat.Label>
-                <Stat.ValueText>{kpi.total}</Stat.ValueText>
-                <Stat.HelpText>{t("planningDashboard.kpi.assignments")}</Stat.HelpText>
-              </Stat.Root>
-
-              <Stat.Root
-                border="1px solid var(--chakra-colors-border)"
-                p={3}
-                borderRadius="lg"
-                bg={confirmacionColors.pendiente}
-              >
-                <Stat.Label>{t("planningDashboard.kpi.pending")}</Stat.Label>
-                <Stat.ValueText>
-                  {kpi.pendiente} (
-                  {kpi.total ? Math.round((kpi.pendiente / kpi.total) * 100) : 0}
-                  %)
-                </Stat.ValueText>
-                <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
-              </Stat.Root>
-
-              <Stat.Root
-                border="1px solid var(--chakra-colors-border)"
-                p={3}
-                borderRadius="lg"
-                bg={confirmacionColors.confirmado}
-              >
-                <Stat.Label>{t("planningDashboard.kpi.confirmed")}</Stat.Label>
-                <Stat.ValueText>
-                  {kpi.confirmado} (
-                  {kpi.total ? Math.round((kpi.confirmado / kpi.total) * 100) : 0}
-                  %)
-                </Stat.ValueText>
-                <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
-              </Stat.Root>
-
-              <Stat.Root
-                border="1px solid var(--chakra-colors-border)"
-                p={3}
-                borderRadius="lg"
-                bg={confirmacionColors.realizado}
-              >
-                <Stat.Label>{t("planningDashboard.kpi.done")}</Stat.Label>
-                <Stat.ValueText>
-                  {kpi.realizado} (
-                  {kpi.total ? Math.round((kpi.realizado / kpi.total) * 100) : 0}
-                  %)
-                </Stat.ValueText>
-                <Stat.HelpText>{t("planningDashboard.kpi.status")}</Stat.HelpText>
-              </Stat.Root>
+              {cardItems.map((card) => {
+                const isActive = cardFilter === card.id
+                return (
+                  <Stat.Root
+                    key={card.id}
+                    border="1px solid"
+                    borderColor={isActive ? "blue.400" : "var(--chakra-colors-border)"}
+                    p={3}
+                    borderRadius="lg"
+                    bg={dashboardCardColors[card.id] ?? "white"}
+                    cursor="pointer"
+                    boxShadow={isActive ? "md" : "sm"}
+                    transition="box-shadow 0.2s, border-color 0.2s"
+                    title={card.tooltip}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isActive}
+                    onClick={() => toggleCardFilter(card.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        toggleCardFilter(card.id)
+                      }
+                    }}
+                    _hover={{ boxShadow: "md" }}
+                  >
+                    <Stat.Label>{card.title}</Stat.Label>
+                    <Stat.ValueText>{formatCardValue(card.count, card.percent)}</Stat.ValueText>
+                    <Stat.HelpText>{card.percentLabel}</Stat.HelpText>
+                  </Stat.Root>
+                )
+              })}
             </Grid>
 
-            {/* Asignaciones del día */}
+            {/* Órdenes del día */}
             <Box borderWidth="1px" borderRadius="lg" bg="white" overflow="hidden">
               <Box px={4} py={3} borderBottomWidth="1px">
                 <Heading size="md">
@@ -857,19 +1172,25 @@ function PlanningDashboardPage() {
                   <Table.Header>
                     <Table.Row>
                       <Table.ColumnHeader>
+                        {t("planningDashboard.table.columns.order")}
+                      </Table.ColumnHeader>
+                      <Table.ColumnHeader>
+                        {t("planningDashboard.table.columns.responsible")}
+                      </Table.ColumnHeader>
+                      <Table.ColumnHeader>
+                        {t("planningDashboard.table.columns.createdAt")}
+                      </Table.ColumnHeader>
+                      <Table.ColumnHeader>
                         {t("planningDashboard.table.columns.service")}
                       </Table.ColumnHeader>
                       <Table.ColumnHeader>
                         {t("planningDashboard.table.columns.zone")}
                       </Table.ColumnHeader>
                       <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.time")}
+                        {t("planningDashboard.table.columns.serviceDate")}
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.status")}
-                      </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.order")}
+                      <Table.ColumnHeader textAlign="center">
+                        {t("planningDashboard.table.columns.color")}
                       </Table.ColumnHeader>
                       <Table.ColumnHeader textAlign="center">
                         {t("planningDashboard.table.columns.actions")}
@@ -878,44 +1199,95 @@ function PlanningDashboardPage() {
                   </Table.Header>
 
                   <Table.Body>
-                    {asignacionesFiltradas.map((a) => (
-                      <Table.Row key={a.id}>
-                        <Table.Cell>
-                          {servicioName(String(a.tipo_servicio_id))}
-                        </Table.Cell>
-                        <Table.Cell>{zonaName(String(a.zona_id))}</Table.Cell>
-                        <Table.Cell>{String(a.hora_inicio).slice(0, 5)}</Table.Cell>
-                        <Table.Cell>
-                          <Box
-                            px={2}
-                            py={1}
-                            bg={
-                              confirmacionColors[a.estado_confirmacion ?? ""] ??
-                              "gray.100"
-                            }
-                            border="1px solid"
-                            borderColor="gray.300"
-                            borderRadius="md"
-                            boxShadow="xs"
-                            fontSize="xs"
-                            fontWeight="semibold"
-                            display="inline-block"
-                            minW="84px"
-                            textAlign="center"
-                          >
-                            {a.estado_confirmacion
-                              ? t(`planningDashboard.status.${a.estado_confirmacion}`)
-                              : ""}
-                          </Box>
-                        </Table.Cell>
-                        <Table.Cell>
-                          {!!(a as any).orden_codigo
-                            ? String((a as any).orden_codigo)
-                            : "-"}
-                        </Table.Cell>
-                        <Table.Cell>
-                          <HStack gap={2} justify="center">
-                            {!!(a as any).orden_id && (
+                    {orderRowsVisible.map((row) => {
+                      const indicatorKey = resolveRowIndicatorKey(row)
+                      const indicatorColor = resolveRowIndicatorColor(row)
+                      const indicatorTitle = indicatorKey
+                        ? t(`planningDashboard.cards.${indicatorKey}.title`)
+                        : "-"
+
+                      return (
+                        <Table.Row key={row.id}>
+                          <Table.Cell>
+                            <Text fontWeight="semibold" whiteSpace="nowrap">
+                              {row.codigo}
+                            </Text>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <Text whiteSpace="nowrap">{row.responsableNombre || "-"}</Text>
+                          </Table.Cell>
+                          <Table.Cell>{formatDateTime(row.fechaCreacion)}</Table.Cell>
+                          <Table.Cell>
+                            {row.servicios.length === 0 ? (
+                              "-"
+                            ) : (
+                              <HStack gap={2} wrap="wrap">
+                                {row.servicios.map((servicio) => (
+                                  <Tag.Root
+                                    key={`${row.id}-srv-${servicio}`}
+                                    size="sm"
+                                    variant="subtle"
+                                  >
+                                    {servicio}
+                                  </Tag.Root>
+                                ))}
+                              </HStack>
+                            )}
+                          </Table.Cell>
+                          <Table.Cell>
+                            {row.zonas.length === 0 ? (
+                              "-"
+                            ) : (
+                              <HStack gap={2} wrap="wrap">
+                                {row.zonas.map((zona) => (
+                                  <Tag.Root
+                                    key={`${row.id}-zon-${zona}`}
+                                    size="sm"
+                                    variant="subtle"
+                                  >
+                                    {zona}
+                                  </Tag.Root>
+                                ))}
+                              </HStack>
+                            )}
+                          </Table.Cell>
+                          <Table.Cell>
+                            {row.servicioFechas.length === 0 ? (
+                              "-"
+                            ) : (
+                              <HStack gap={2} wrap="wrap">
+                                {row.servicioFechas.map((fecha) => (
+                                  <Tag.Root
+                                    key={`${row.id}-fecha-${fecha}`}
+                                    size="sm"
+                                    variant="subtle"
+                                  >
+                                    {fecha}
+                                  </Tag.Root>
+                                ))}
+                              </HStack>
+                            )}
+                          </Table.Cell>
+                          <Table.Cell textAlign="center">
+                            <Box
+                              px={2}
+                              py={1}
+                              borderRadius="md"
+                              bg={indicatorColor}
+                              border="1px solid"
+                              borderColor="gray.300"
+                              mx="auto"
+                              title={indicatorTitle}
+                              fontSize="xs"
+                              fontWeight="semibold"
+                              whiteSpace="nowrap"
+                              display="inline-block"
+                            >
+                              {indicatorTitle}
+                            </Box>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <HStack gap={2} justify="center">
                               <Button
                                 size="xs"
                                 onClick={() =>
@@ -923,7 +1295,7 @@ function PlanningDashboardPage() {
                                     to: "/$dominio/planning/orders/$id",
                                     params: {
                                       dominio: dominio!,
-                                      id: String((a as any).orden_id),
+                                      id: String(row.id),
                                     },
                                   })
                                 }
@@ -932,107 +1304,44 @@ function PlanningDashboardPage() {
                                 <FiEye />
                                 {t("planningDashboard.buttons.viewOrder")}
                               </Button>
-                            )}
-                          </HStack>
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
+                            </HStack>
+                          </Table.Cell>
+                        </Table.Row>
+                      )
+                    })}
                   </Table.Body>
                 </Table.Root>
 
-                {asignacionesFiltradas.length === 0 &&
-                  fApplied.zonaIds.length === 1 &&
-                  isZonaCerrada && (
-                    <Box
-                      p={4}
-                      border="1px solid var(--chakra-colors-yellow-200)"
-                      bg="yellow.50"
-                      borderRadius="lg"
-                      mt={3}
-                    >
-                      <Text fontWeight="semibold">
-                        {t("planningDashboard.table.noAssignmentsClosedZoneTitle", {
-                          zone: zonaName(fApplied.zonaIds[0]),
-                          date: fApplied.fecha,
-                        })}
-                      </Text>
-                      <Text fontSize="sm" color="gray.700">
-                        {t("planningDashboard.table.noAssignmentsClosedZoneDescription")}
-                      </Text>
-                    </Box>
-                  )}
+                {showClosedZone && (
+                  <Box
+                    p={4}
+                    border="1px solid var(--chakra-colors-yellow-200)"
+                    bg="yellow.50"
+                    borderRadius="lg"
+                    mt={3}
+                  >
+                    <Text fontWeight="semibold">
+                      {t("planningDashboard.table.noAssignmentsClosedZoneTitle", {
+                        zone: zonaName(fApplied.zonaIds[0]),
+                        date: fApplied.fecha,
+                      })}
+                    </Text>
+                    <Text fontSize="sm" color="gray.700">
+                      {t("planningDashboard.table.noAssignmentsClosedZoneDescription")}
+                    </Text>
+                  </Box>
+                )}
 
-                {asignacionesFiltradas.length === 0 &&
-                  !(fApplied.zonaIds.length !== 0 && isZonaCerrada) && (
-                    <Box p={4}>
-                      <Text color="gray.600">
-                        {t("planningDashboard.table.noAssignments")}
-                      </Text>
-                    </Box>
-                  )}
-              </Box>
-            </Box>
-
-            {/* Resumen por zona */}
-            <Box
-              borderWidth="1px"
-              borderRadius="lg"
-              bg="white"
-              overflow="hidden"
-              mb={6}
-            >
-              <Box px={4} py={3} borderBottomWidth="1px">
-                <Heading size="md">
-                  {t("planningDashboard.summaryByZone.title", { date: fApplied.fecha })}
-                </Heading>
-              </Box>
-              <Box p={4} opacity={isPlaceholderData ? 0.6 : 1}>
-                <Table.Root>
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.summaryByZone.columns.zone")}
-                      </Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="right">
-                        {t("planningDashboard.summaryByZone.columns.total")}
-                      </Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="right">
-                        {t("planningDashboard.summaryByZone.columns.pending")}
-                      </Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="right">
-                        {t("planningDashboard.summaryByZone.columns.confirmed")}
-                      </Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="right">
-                        {t("planningDashboard.summaryByZone.columns.done")}
-                      </Table.ColumnHeader>
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {resumenPorZona.map((z: any) => (
-                      <Table.Row key={z.zonaLabel}>
-                        <Table.Cell>
-                          <Text fontWeight="semibold">{z.zonaLabel}</Text>
-                        </Table.Cell>
-                        <Table.Cell textAlign="right">{z.total}</Table.Cell>
-                        <Table.Cell textAlign="right">{z.pendiente}</Table.Cell>
-                        <Table.Cell textAlign="right">{z.confirmado}</Table.Cell>
-                        <Table.Cell textAlign="right">{z.realizado}</Table.Cell>
-                      </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table.Root>
-
-                {resumenPorZona.length === 0 && (
+                {showEmptyList && (
                   <Box p={4}>
                     <Text color="gray.600">
-                      {t("planningDashboard.summaryByZone.noData")}
+                      {t("planningDashboard.table.noAssignments")}
                     </Text>
                   </Box>
                 )}
               </Box>
             </Box>
 
-            <Separator my={6} visibility="hidden" />
           </>
         )
       }

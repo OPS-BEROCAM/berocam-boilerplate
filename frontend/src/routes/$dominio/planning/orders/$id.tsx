@@ -134,13 +134,16 @@ const confirmacionColors: Record<string, string> = {
   realizado: "#e0e7ff", // índigo claro
 }
 
-const orderEstadoColors: Record<string, string> = {
-  pendiente: "#fef3c7",
-  confirmada: "#d1fae5",
-  reagendada: "#e0f2fe",
-  cancelada: "#fee2e2",
-  finalizada: "#c7d2fe",
-}
+const dashboardCardColors = {
+  pending: confirmacionColors.pendiente,
+  withTeam: "#d1fae5",
+  withoutTeam: "#fee2e2",
+  done: confirmacionColors.realizado,
+  new: "#e0f2fe",
+  cancelled: "#fee2e2",
+} as const
+
+type DashboardIndicatorKey = keyof typeof dashboardCardColors
 
 const capitalize = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
 
@@ -350,6 +353,41 @@ function OrderDetailPage() {
     const resto = sortedAsignaciones.filter((a) => String(a.id) !== idActual)
     return [asignacionActual, ...resto]
   }, [sortedAsignaciones, asignacionActual])
+
+  const estadoConfirmacion = useMemo(() => {
+    const statusRank: Record<string, number> = {
+      pendiente: 0,
+      confirmado: 1,
+      realizado: 2,
+    }
+    let estado: string | null = null
+    let estadoRank = Number.POSITIVE_INFINITY
+
+    ;(asignaciones ?? []).forEach((a: any) => {
+      const valor = a?.estado_confirmacion
+      if (valor && statusRank[valor] !== undefined && statusRank[valor] < estadoRank) {
+        estadoRank = statusRank[valor]
+        estado = String(valor)
+      }
+    })
+
+    return estado
+  }, [asignaciones])
+
+  const orderIndicatorKey = useMemo<DashboardIndicatorKey | null>(() => {
+    if (!orden) return null
+    const hasEquipo = Boolean((orden as any)?.responsable_recurso_id)
+    if (orden.estado === "cancelada") return "cancelled"
+    if (estadoConfirmacion === "realizado") return "done"
+    if (estadoConfirmacion === "pendiente") return "pending"
+    if (estadoConfirmacion === "confirmado") {
+      return hasEquipo ? "withTeam" : "withoutTeam"
+    }
+    const created = String(orden.fecha_creacion ?? "").slice(0, 10)
+    const today = new Date().toISOString().slice(0, 10)
+    if (created && created === today) return "new"
+    return null
+  }, [orden, estadoConfirmacion])
 
   const servicioInfo = useMemo(() => {
     const m = new Map<string, { nombre: string; descripcion?: string }>()
@@ -734,7 +772,12 @@ function OrderDetailPage() {
 
   const cf = cuentaFacturacionParts((orden as any)?.cuenta)
 
-  const estadoOrdenKey = orden.estado ? `planningOrdersId.status.${orden.estado}` : ""
+  const orderIndicatorTitle = orderIndicatorKey
+    ? t(`planningDashboard.cards.${orderIndicatorKey}.title`)
+    : "—"
+  const orderIndicatorColor = orderIndicatorKey
+    ? dashboardCardColors[orderIndicatorKey]
+    : "gray.100"
 
   return (
     <Container maxW="full" py={6}>
@@ -797,7 +840,7 @@ function OrderDetailPage() {
               <Box
                 px={2}
                 py={1}
-                bg={orderEstadoColors[orden.estado ?? ""] ?? "gray.100"}
+                bg={orderIndicatorColor}
                 border="1px solid"
                 borderColor="gray.300"
                 borderRadius="md"
@@ -807,8 +850,7 @@ function OrderDetailPage() {
                 minW="140px"
                 textAlign="center"
               >
-                {t("planningOrdersId.status.label")}:{" "}
-                {orden.estado && estadoOrdenKey ? t(estadoOrdenKey) : "—"}
+                {t("planningOrdersId.status.label")}: {orderIndicatorTitle}
               </Box>
 
               <HStack gap={2}>

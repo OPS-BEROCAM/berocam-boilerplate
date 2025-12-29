@@ -52,9 +52,11 @@ import "react-big-calendar/lib/addons/dragAndDrop/styles.css"
 import { DominioLayoutRoute } from "../_layout"
 import {
   AsignacionesService,
+  OrdenServicioService,
   ZonasGeograficasService,
   ServiciosService,
   type ServicioAsignadoRead,
+  type OrdenServicioRead,
   type UserPublic,
   OpenAPI,
 } from "@/client"
@@ -89,6 +91,16 @@ const confirmacionColors: Record<string, string> = {
   realizado: "#e0e7ff",
 }
 
+const dashboardCardColors = {
+  pending: confirmacionColors.pendiente,
+  withTeam: "#d1fae5",
+  withoutTeam: "#fee2e2",
+  done: confirmacionColors.realizado,
+  cancelled: "#fee2e2",
+} as const
+
+type StatusFilter = keyof typeof dashboardCardColors
+
 // ---- Tipado local de festivos
 type Festivo = {
   id: string
@@ -119,14 +131,6 @@ function clampToViewport(rect: DOMRect, width = 340, height = 220) {
       ? Math.max(rect.top - height - 6, pad)
       : Math.max(topPreferred, pad)
   return { left, top }
-}
-
-// helpers de color por evento
-function colorsFor(ev: any) {
-  const a: ServicioAsignadoRead | undefined = ev?.resource
-  const bg = (a && confirmacionColors[a.estado_confirmacion]) ?? "#f3f4f6"
-  const border = "#d1d5db"
-  return { bg, border }
 }
 
 export const DominioPlanningCalendarRoute = createRoute({
@@ -356,7 +360,7 @@ function PlanningCalendar() {
   type CalFilters = {
     zonaIds: string[]
     servicioIds: string[]
-    estados: string[]
+    estados: StatusFilter[]
   }
 
   const baseFilters = useMemo<CalFilters>(
@@ -452,6 +456,12 @@ function PlanningCalendar() {
     staleTime: 5 * 60_000,
   })
 
+  const { data: ordenes = [] } = useQuery<OrdenServicioRead[]>({
+    queryKey: ["ordenes-calendar"],
+    queryFn: () => OrdenServicioService.ordenServicioListarOrdenesServicio(),
+    staleTime: 60_000,
+  })
+
   // Sólo activos para el filtro
   const serviciosActivos = useMemo(
     () => (servicios ?? []).filter((s: any) => isActive((s as any)?.activo)),
@@ -489,6 +499,45 @@ function PlanningCalendar() {
     servicios?.forEach((s: any) => map.set(String(s.id), s.nombre))
     return (id?: string) => (id ? map.get(String(id)) ?? String(id).slice(0, 8) : "")
   }, [servicios])
+
+  const ordersById = useMemo(() => {
+    const map = new Map<string, OrdenServicioRead>()
+    ;(ordenes ?? []).forEach((o) => map.set(String(o.id), o))
+    return map
+  }, [ordenes])
+
+  const resolveEventIndicatorKey = (
+    asignacion?: ServicioAsignadoRead | null,
+  ): StatusFilter | null => {
+    if (!asignacion) return null
+    const order = asignacion.orden_id
+      ? ordersById.get(String(asignacion.orden_id))
+      : null
+    const estadoConfirmacion = asignacion.estado_confirmacion
+
+    if (order?.estado === "cancelada") return "cancelled"
+    if (estadoConfirmacion === "realizado") return "done"
+    if (estadoConfirmacion === "pendiente") return "pending"
+    if (estadoConfirmacion === "confirmado") {
+      if (!order) return null
+      const hasEquipo = Boolean(order?.responsable_recurso_id)
+      return hasEquipo ? "withTeam" : "withoutTeam"
+    }
+    return null
+  }
+
+  const indicatorLabel = (key?: StatusFilter | null) =>
+    key ? t(`planningDashboard.cards.${key}.title`) : ""
+
+  const eventStatusLabel = (asignacion?: ServicioAsignadoRead | null) =>
+    indicatorLabel(resolveEventIndicatorKey(asignacion))
+
+  const colorsFor = (ev: any) => {
+    const key = resolveEventIndicatorKey(ev?.resource)
+    const bg = key ? dashboardCardColors[key] : "#f3f4f6"
+    const border = "#d1d5db"
+    return { bg, border }
+  }
 
   // === Festivos de la zona seleccionada
   const { data: festivosZona } = useQuery({
@@ -609,7 +658,10 @@ function PlanningCalendar() {
       .filter((a: ServicioAsignadoRead) => {
         if (fApplied.zonaIds.length && !fApplied.zonaIds.includes(String(a.zona_id))) return false
         if (fApplied.servicioIds.length && !fApplied.servicioIds.includes(String(a.tipo_servicio_id))) return false
-        if (fApplied.estados.length && !fApplied.estados.includes(String(a.estado_confirmacion))) return false
+        if (fApplied.estados.length) {
+          const key = resolveEventIndicatorKey(a)
+          if (!key || !fApplied.estados.includes(key)) return false
+        }
         return true
       })
       .map((a: ServicioAsignadoRead) => {
@@ -629,7 +681,15 @@ function PlanningCalendar() {
           },
         }
       })
-  }, [asignaciones, fApplied.zonaIds, fApplied.servicioIds, fApplied.estados, zonaName, servicioName])
+  }, [
+    asignaciones,
+    fApplied.zonaIds,
+    fApplied.servicioIds,
+    fApplied.estados,
+    zonaName,
+    servicioName,
+    ordersById,
+  ])
 
   // --- índice por día para vista Mes ---
   const eventsByDay = useMemo(() => {
@@ -693,9 +753,6 @@ function PlanningCalendar() {
     }),
     [t],
   )
-
-  const statusLabel = (estado?: string | null) =>
-    estado ? t(`planningCalendar.status.${estado}`, estado) : ""
 
   const reasonLabel = (motivo?: HorarioMotivo) =>
     motivo ? t(`planningCalendar.reasons.${motivo}`) : ""
@@ -763,7 +820,7 @@ function PlanningCalendar() {
     const zona = ev?.resource?._zonaLabel ?? ""
     const tipo = ev?.resource?._tipoLabel ?? ev?.title ?? ""
     const hora = moment(ev?.start).format("HH:mm")
-    const estado = statusLabel(ev?.resource?.estado_confirmacion ?? "")
+    const estado = eventStatusLabel(ev?.resource)
     return (
       `${t("planningCalendar.tooltip.zone")}: ${zona}\n` +
       `${t("planningCalendar.tooltip.type")}: ${tipo}\n` +
@@ -971,7 +1028,7 @@ function PlanningCalendar() {
 
   return (
     <Container maxW="full" pb={6}>
-      <Flex align="center" justify="space-between" mb={4}>
+      <Flex align="center" justify="space-between" mb={4} gap={3} wrap="wrap">
         <Heading size="lg">
           {t("planningCalendar.title")}
           {isFetching && <Spinner size="sm" ml={3} />}
@@ -979,36 +1036,59 @@ function PlanningCalendar() {
       </Flex>
 
       {/* Filtros + CTA */}
-      <Box mb={3} borderWidth="1px" borderRadius="lg" bg="white">
-        <Box p={3}>
-          <HStack w="full" align="center">
-            <Text color="fg.muted">
+      <Box
+        mb={4}
+        borderWidth="1px"
+        borderRadius="lg"
+        borderColor="gray.200"
+        bg="white"
+        boxShadow="sm"
+        overflow="hidden"
+      >
+        <Flex
+          align="center"
+          justify="space-between"
+          gap={3}
+          px={4}
+          py={3}
+          bg="gray.50"
+          borderBottomWidth="1px"
+          borderBottomColor="gray.200"
+          wrap="wrap"
+        >
+          <Tag.Root size="sm" variant="subtle" colorPalette="gray">
+            <Tag.Label>
               {t("planningCalendar.rangeSummary", {
                 start: ymdRange.start,
                 end: ymdRange.end,
                 defaultValue: `Rango ${ymdRange.start} – ${ymdRange.end}`,
               })}
-            </Text>
+            </Tag.Label>
+          </Tag.Root>
 
-            <Button ml="auto" size="sm" variant="ghost" onClick={() => setFiltersOpen((v) => !v)}>
-              <HStack gap={2}>
-                <Icon as={filtersOpen ? FiEyeOff : FiEye} />
-                <span>
-                  {filtersOpen
-                    ? t("planningCalendar.filters.hide", { defaultValue: "Ocultar filtros" })
-                    : t("planningCalendar.filters.show", { defaultValue: "Mostrar filtros" })}
-                </span>
-              </HStack>
-            </Button>
-          </HStack>
+          <Button size="sm" variant="outline" onClick={() => setFiltersOpen((v) => !v)}>
+            <HStack gap={2}>
+              <Icon as={filtersOpen ? FiEyeOff : FiEye} />
+              <span>
+                {filtersOpen
+                  ? t("planningCalendar.filters.hide", { defaultValue: "Ocultar filtros" })
+                  : t("planningCalendar.filters.show", { defaultValue: "Mostrar filtros" })}
+              </span>
+            </HStack>
+          </Button>
+        </Flex>
+
+        <Box px={4} py={3}>
 
           {(() => {
             const zoneOptions = (zonas ?? []).map((z: any) => ({ id: String(z.id), descripcion: z.nombre }))
             const serviceOptions = (serviciosActivos ?? []).map((s: any) => ({ id: String(s.id), descripcion: s.nombre }))
             const statusOptions = [
-              { id: "pendiente", descripcion: t("planningCalendar.filters.status.options.pendiente") },
-              { id: "confirmado", descripcion: t("planningCalendar.filters.status.options.confirmado") },
-              { id: "realizado", descripcion: t("planningCalendar.filters.status.options.realizado") },
+              { id: "pending", descripcion: t("planningDashboard.cards.pending.title") },
+              { id: "withTeam", descripcion: t("planningDashboard.cards.withTeam.title") },
+              { id: "withoutTeam", descripcion: t("planningDashboard.cards.withoutTeam.title") },
+              { id: "done", descripcion: t("planningDashboard.cards.done.title") },
+              { id: "cancelled", descripcion: t("planningDashboard.cards.cancelled.title") },
             ]
 
             const commonSelect = {
@@ -1056,7 +1136,9 @@ function PlanningCalendar() {
                           placeholder={t("planningCalendar.filters.status.all")}
                           options={statusOptions}
                           value={fDraft.estados}
-                          onChange={(vals) => setFDraft((p) => ({ ...p, estados: vals }))}
+                          onChange={(vals) =>
+                            setFDraft((p) => ({ ...p, estados: vals as StatusFilter[] }))
+                          }
                           minW="220px"
                           {...commonSelect}
                         />
@@ -1107,7 +1189,9 @@ function PlanningCalendar() {
                           placeholder={t("planningCalendar.filters.status.all")}
                           options={statusOptions}
                           value={fDraft.estados}
-                          onChange={(vals) => setFDraft((p) => ({ ...p, estados: vals }))}
+                          onChange={(vals) =>
+                            setFDraft((p) => ({ ...p, estados: vals as StatusFilter[] }))
+                          }
                           minW="unset"
                           {...commonSelect}
                         />
@@ -1127,100 +1211,125 @@ function PlanningCalendar() {
                   </Collapsible.Content>
                 </Collapsible.Root>
 
-                {/* CTA debajo (como dashboard) */}
-                <HStack gap={2} wrap="wrap" mt={3}>
-                  <Button onClick={openOrderWizard} gap={2}>
-                    <FiPlus />
-                    {t("planningCalendar.filters.createOrder")}
-                  </Button>
-                </HStack>
               </>
             )
           })()}
         </Box>
       </Box>
 
-      <DnDCalendar
-        culture={momentLocale}
-        messages={messages as any}
-        localizer={localizer}
-        formats={calendarFormats}
-        events={events}
-        startAccessor="start"
-        endAccessor="end"
-        tooltipAccessor={buildTooltip}
-        style={{ height: "74vh" }}
-        selectable
-        resizable
-        popup={false}
-        views={["month", "week", "day"]}
-        step={15}
-        timeslots={2}
-        onRangeChange={onRangeChange}
-        components={{
-          event: EventComponent,
-          month: {
-            event: MonthEvent,
-            dateHeader: DateHeaderWithLabel as any,
+      <Box
+        borderWidth="1px"
+        borderRadius="lg"
+        borderColor="gray.200"
+        bg="white"
+        boxShadow="sm"
+        overflow="hidden"
+        css={{
+          ".rbc-toolbar": {
+            padding: "10px 12px",
+            marginBottom: "0",
+            borderBottom: "1px solid #e5e7eb",
+            background: "#f8fafc",
           },
+          ".rbc-toolbar button": {
+            borderRadius: "6px",
+            borderColor: "#d1d5db",
+            padding: "4px 10px",
+          },
+          ".rbc-toolbar button.rbc-active": {
+            background: "#e0f2fe",
+            borderColor: "#93c5fd",
+            color: "#0f172a",
+          },
+          ".rbc-time-view, .rbc-month-view": { border: "0" },
+          ".rbc-time-header, .rbc-time-content": { borderTop: "0" },
+          ".rbc-header": { padding: "6px 4px", fontWeight: 600, color: "#475569" },
+          ".rbc-off-range-bg": { backgroundColor: "#f8fafc" },
+          ".rbc-today": { backgroundColor: "#eff6ff" },
         }}
-        eventPropGetter={eventPropGetter}
-        dayPropGetter={(date) => {
-          if (!selectedZona) return {}
-          const h = horarioParaFechaUI(date)
-          if (!h.abierto) {
-            return {
-              className: "rbc-day-closed",
-              style: { backgroundColor: "#f8fafc", opacity: 0.9 },
-            }
-          }
-          return {}
-        }}
-        slotPropGetter={(date) => {
-          if (!selectedZona) return {}
-          const h = horarioParaFechaUI(date)
-          if (!h.abierto || !isWithinHorario(date)) {
-            return {
-              style: {
-                background:
-                  "repeating-linear-gradient(45deg, #fff, #fff 6px, #f1f5f9 6px, #f1f5f9 12px)",
-                pointerEvents: "none",
-              },
-            }
-          }
-          return {}
-        }}
-        onSelectSlot={({ start }) => {
-          if (selectedZona) {
-            const h = horarioParaFechaUI(start)
-            const rLabel = reasonLabel(h.motivo)
-            const reasonSuffix = rLabel ? ` · ${rLabel}` : ""
+      >
+        <DnDCalendar
+          culture={momentLocale}
+          messages={messages as any}
+          localizer={localizer}
+          formats={calendarFormats}
+          events={events}
+          startAccessor="start"
+          endAccessor="end"
+          tooltipAccessor={buildTooltip}
+          style={{ height: "74vh" }}
+          selectable
+          resizable
+          popup={false}
+          views={["month", "week", "day"]}
+          step={15}
+          timeslots={2}
+          onRangeChange={onRangeChange}
+          components={{
+            event: EventComponent,
+            month: {
+              event: MonthEvent,
+              dateHeader: DateHeaderWithLabel as any,
+            },
+          }}
+          eventPropGetter={eventPropGetter}
+          dayPropGetter={(date) => {
+            if (!selectedZona) return {}
+            const h = horarioParaFechaUI(date)
             if (!h.abierto) {
-              showErrorToast(
-                t("planningCalendar.toasts.errors.dayClosed", {
-                  zone: selectedZona.nombre,
-                  reasonSuffix,
-                }),
-              )
-              return
+              return {
+                className: "rbc-day-closed",
+                style: { backgroundColor: "#f8fafc", opacity: 0.9 },
+              }
             }
-            if (!isWithinHorario(start)) {
-              showErrorToast(
-                t("planningCalendar.toasts.errors.outOfSchedule", {
-                  start: h.inicio,
-                  end: h.fin,
-                  zone: selectedZona.nombre,
-                }),
-              )
-              return
+            return {}
+          }}
+          slotPropGetter={(date) => {
+            if (!selectedZona) return {}
+            const h = horarioParaFechaUI(date)
+            if (!h.abierto || !isWithinHorario(date)) {
+              return {
+                style: {
+                  background:
+                    "repeating-linear-gradient(45deg, #fff, #fff 6px, #f1f5f9 6px, #f1f5f9 12px)",
+                  pointerEvents: "none",
+                },
+              }
             }
-          }
-          openCreateAt(start)
-        }}
-        onEventDrop={onEventDrop}
-        onEventResize={onEventResize}
-        onShowMore={onShowMoreRBC}
-      />
+            return {}
+          }}
+          onSelectSlot={({ start }) => {
+            if (selectedZona) {
+              const h = horarioParaFechaUI(start)
+              const rLabel = reasonLabel(h.motivo)
+              const reasonSuffix = rLabel ? ` · ${rLabel}` : ""
+              if (!h.abierto) {
+                showErrorToast(
+                  t("planningCalendar.toasts.errors.dayClosed", {
+                    zone: selectedZona.nombre,
+                    reasonSuffix,
+                  }),
+                )
+                return
+              }
+              if (!isWithinHorario(start)) {
+                showErrorToast(
+                  t("planningCalendar.toasts.errors.outOfSchedule", {
+                    start: h.inicio,
+                    end: h.fin,
+                    zone: selectedZona.nombre,
+                  }),
+                )
+                return
+              }
+            }
+            openCreateAt(start)
+          }}
+          onEventDrop={onEventDrop}
+          onEventResize={onEventResize}
+          onShowMore={onShowMoreRBC}
+        />
+      </Box>
 
       {/* Overlay anclado */}
       {overlay && (
@@ -1316,7 +1425,7 @@ function PlanningCalendar() {
                         </Text>
                         <Text fontSize="xs">
                           {t("planningCalendar.overlay.status")}:{" "}
-                          {statusLabel(ev.resource?.estado_confirmacion ?? "") || "-"}
+                          {eventStatusLabel(ev.resource) || "-"}
                         </Text>
 
                         {ordenId && (

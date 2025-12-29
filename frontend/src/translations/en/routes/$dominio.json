@@ -61,6 +61,38 @@
       "clearFilters": "Clear filters",
       "viewOrder": "View order"
     },
+    "cards": {
+      "percent": {
+        "ofTotal": "% of total orders to execute on the date",
+        "ofConfirmed": "% of confirmed orders to execute on the date",
+        "ofPlanned": "% of planned orders to execute on the date",
+        "na": "N/A"
+      },
+      "pending": {
+        "title": "Pending",
+        "tooltip": "Orders to confirm for the selected date (to be executed the next day) that are still unconfirmed"
+      },
+      "withTeam": {
+        "title": "With team",
+        "tooltip": "Orders to execute on the selected date with a responsible assigned"
+      },
+      "withoutTeam": {
+        "title": "Without team",
+        "tooltip": "Orders to execute on the selected date without a responsible assigned"
+      },
+      "done": {
+        "title": "Executed",
+        "tooltip": "Orders executed on the selected date"
+      },
+      "new": {
+        "title": "New",
+        "tooltip": "Orders registered on the selected date"
+      },
+      "cancelled": {
+        "title": "Cancelled",
+        "tooltip": "Orders scheduled for the selected date that were cancelled"
+      }
+    },
     "kpi": {
       "total": "Total",
       "assignments": "Assignments",
@@ -70,18 +102,22 @@
       "status": "Status"
     },
     "table": {
-      "dayAssignmentsTitle": "Assignments of the day",
+      "dayAssignmentsTitle": "Orders of the day",
       "columns": {
-        "service": "Service",
-        "zone": "Zone",
-        "time": "Time",
+        "color": "Status",
+        "responsible": "Responsible",
+        "createdAt": "Created",
+        "serviceDate": "Service date",
+        "service": "Services",
+        "zone": "Zones",
+        "time": "Times",
         "status": "Status",
         "order": "Order",
         "actions": "Actions"
       },
       "noAssignmentsClosedZoneTitle": "Zone {{zone}} is closed on {{date}}.",
-      "noAssignmentsClosedZoneDescription": "Change the date or select another zone to see assignments.",
-      "noAssignments": "There are no assignments for the selected filters."
+      "noAssignmentsClosedZoneDescription": "Change the date or select another zone to see orders.",
+      "noAssignments": "There are no orders for the selected filters."
     },
     "summaryByZone": {
       "title": "Summary by zone · {{date}}",
@@ -373,6 +409,7 @@
         "address": "Address",
         "creationDateTime": "Creation date/time",
         "services": "Services",
+        "assignmentDateTime": "Assignment date/time",
         "status": "Status",
         "actions": "Actions"
       },

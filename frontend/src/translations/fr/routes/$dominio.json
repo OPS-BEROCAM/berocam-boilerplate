@@ -61,6 +61,38 @@
       "clearFilters": "Réinitialiser les filtres",
       "viewOrder": "Voir la commande"
     },
+    "cards": {
+      "percent": {
+        "ofTotal": "% du total des commandes à exécuter à la date",
+        "ofConfirmed": "% du total des commandes confirmées à exécuter à la date",
+        "ofPlanned": "% du total des commandes planifiées à exécuter à la date",
+        "na": "N/A"
+      },
+      "pending": {
+        "title": "En attente",
+        "tooltip": "Commandes à confirmer pour la date sélectionnée (à exécuter le lendemain) et encore non confirmées"
+      },
+      "withTeam": {
+        "title": "Avec équipe",
+        "tooltip": "Commandes à exécuter à la date sélectionnée avec un responsable assigné"
+      },
+      "withoutTeam": {
+        "title": "Sans équipe",
+        "tooltip": "Commandes à exécuter à la date sélectionnée sans responsable assigné"
+      },
+      "done": {
+        "title": "Réalisées",
+        "tooltip": "Commandes réalisées à la date sélectionnée"
+      },
+      "new": {
+        "title": "Nouvelles",
+        "tooltip": "Commandes enregistrées à la date sélectionnée"
+      },
+      "cancelled": {
+        "title": "Annulées",
+        "tooltip": "Commandes prévues pour la date sélectionnée et annulées"
+      }
+    },
     "kpi": {
       "total": "Total",
       "assignments": "Affectations",
@@ -70,18 +102,22 @@
       "status": "Statut"
     },
     "table": {
-      "dayAssignmentsTitle": "Affectations du jour",
+      "dayAssignmentsTitle": "Commandes du jour",
       "columns": {
-        "service": "Service",
-        "zone": "Zone",
-        "time": "Heure",
+        "color": "État",
+        "responsible": "Responsable",
+        "createdAt": "Création",
+        "serviceDate": "Date de service",
+        "service": "Services",
+        "zone": "Zones",
+        "time": "Heures",
         "status": "Statut",
         "order": "Commande",
         "actions": "Actions"
       },
       "noAssignmentsClosedZoneTitle": "La zone {{zone}} est fermée le {{date}}.",
-      "noAssignmentsClosedZoneDescription": "Changez la date ou sélectionnez une autre zone pour voir les affectations.",
-      "noAssignments": "Aucune affectation pour les filtres sélectionnés."
+      "noAssignmentsClosedZoneDescription": "Changez la date ou sélectionnez une autre zone pour voir les commandes.",
+      "noAssignments": "Aucune commande pour les filtres sélectionnés."
     },
     "summaryByZone": {
       "title": "Résumé par zone · {{date}}",
@@ -373,6 +409,7 @@
         "address": "Adresse",
         "creationDateTime": "Date/heure de création",
         "services": "Services",
+        "assignmentDateTime": "Date/heure d'affectation",
         "status": "Statut",
         "actions": "Actions"
       },
