@@ -497,7 +497,7 @@ const OrdersFilterBar = React.memo(function OrdersFilterBar({
           label={t("planningOrdersIndex.filters.status.label")}
           options={estadosOptions}
           value={v.estado}
-          onChange={(id) => onChange({ ...v, estado: id })}
+          onChange={(id) => onChange({ ...v, estado: id as StatusFilter })}
           minW="140px"
         />
       </Box>

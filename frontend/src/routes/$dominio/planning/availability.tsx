@@ -265,7 +265,6 @@ function PantallaDisponibilidad() {
 
   const opcionServicioId = watch("opcion_servicio_id")
   const [opcionesServicio, setOpcionesServicio] = useState<any[]>([])
-  const [loadingOpciones, setLoadingOpciones] = useState(false)
 
   useEffect(() => {
     let cancel = false
@@ -276,7 +275,6 @@ function PantallaDisponibilidad() {
     if (!tipoServicioId) return
 
       ; (async () => {
-        setLoadingOpciones(true)
         try {
           const data =
             await OpcionesServicioService.opcionesServicioListarOpcionesPorServicio(
@@ -292,8 +290,6 @@ function PantallaDisponibilidad() {
           }
         } catch {
           if (!cancel) setOpcionesServicio([])
-        } finally {
-          if (!cancel) setLoadingOpciones(false)
         }
       })()
 
@@ -302,12 +298,12 @@ function PantallaDisponibilidad() {
     }
   }, [tipoServicioId, setValue, search.opcionId])
 
-  const { data: zonas, isLoading: loadingZonas } = useQuery({
+  const { data: zonas } = useQuery({
     queryKey: ["zonas"],
     queryFn: () => ZonasGeograficasService.zonasGeograficasListarZonas(),
     staleTime: 5 * 60_000,
   })
-  const { data: servicios, isLoading: loadingServicios } = useQuery({
+  const { data: servicios } = useQuery({
     queryKey: ["servicios"],
     queryFn: () => ServiciosService.serviciosListarServicios(),
     staleTime: 5 * 60_000,
