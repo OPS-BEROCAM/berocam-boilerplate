@@ -724,39 +724,6 @@ function PlanningDashboardPage() {
     zonaName,
   ])
 
-  const metrics = useMemo(() => {
-    let pendientes = 0
-    let confirmadasTotal = 0
-    let ejecutadas = 0
-    let conEquipo = 0
-    let sinEquipo = 0
-    let canceladas = 0
-
-    orderRowsBase.forEach((row) => {
-      const estado = row.estadoConfirmacion
-      const isConfirmada = estado === "confirmado" || estado === "realizado"
-      if (estado === "pendiente") pendientes += 1
-      if (estado === "realizado") ejecutadas += 1
-      if (isConfirmada) {
-        confirmadasTotal += 1
-        if (row.hasEquipo) conEquipo += 1
-        else sinEquipo += 1
-      }
-      if (row.estadoOrden === "cancelada") canceladas += 1
-    })
-
-    return {
-      total: orderRowsBase.length,
-      pendientes,
-      confirmadasTotal,
-      ejecutadas,
-      conEquipo,
-      sinEquipo,
-      nuevas: newOrdersFiltered.length,
-      canceladas,
-    }
-  }, [orderRowsBase, newOrdersFiltered])
-
   const orderRowsAll = useMemo(() => {
     const map = new Map<string, OrderRow>()
     orderRowsBase.forEach((row) => {
@@ -767,6 +734,51 @@ function PlanningDashboardPage() {
     })
     return Array.from(map.values())
   }, [orderRowsBase, newOrderRows])
+
+  const resolveRowIndicatorKeyBase = (
+    row: OrderRow,
+  ): Exclude<CardFilter, null> | null => {
+    if (row.estadoOrden === "cancelada") return "cancelled"
+    if (row.estadoConfirmacion === "realizado") return "done"
+    if (row.estadoConfirmacion === "pendiente") return "pending"
+    if (row.estadoConfirmacion === "confirmado") {
+      return row.hasEquipo ? "withTeam" : "withoutTeam"
+    }
+    const created = row.fechaCreacion ? String(row.fechaCreacion).slice(0, 10) : ""
+    if (created && created === fApplied.fecha) return "new"
+    return null
+  }
+
+  const metrics = useMemo(() => {
+    const counts = {
+      pending: 0,
+      withTeam: 0,
+      withoutTeam: 0,
+      done: 0,
+      new: 0,
+      cancelled: 0,
+    }
+
+    orderRowsAll.forEach((row) => {
+      const key = resolveRowIndicatorKeyBase(row)
+      if (key) counts[key] += 1
+    })
+
+    const confirmadasTotal = counts.withTeam + counts.withoutTeam + counts.done
+    const totalPlanificadas =
+      counts.pending + counts.withTeam + counts.withoutTeam + counts.done + counts.cancelled
+
+    return {
+      total: totalPlanificadas,
+      pendientes: counts.pending,
+      confirmadasTotal,
+      ejecutadas: counts.done,
+      conEquipo: counts.withTeam,
+      sinEquipo: counts.withoutTeam,
+      nuevas: counts.new,
+      canceladas: counts.cancelled,
+    }
+  }, [orderRowsAll, fApplied.fecha])
 
   const orderRowsVisible = useMemo(() => {
     if (!cardFilter) return orderRowsAll
@@ -810,18 +822,8 @@ function PlanningDashboardPage() {
     return time ? `${date} - ${time}` : date
   }
 
-  const resolveRowIndicatorKey = (row: OrderRow): Exclude<CardFilter, null> | null => {
-    if (cardFilter) return cardFilter
-    if (row.estadoOrden === "cancelada") return "cancelled"
-    if (row.estadoConfirmacion === "realizado") return "done"
-    if (row.estadoConfirmacion === "pendiente") return "pending"
-    if (row.estadoConfirmacion === "confirmado") {
-      return row.hasEquipo ? "withTeam" : "withoutTeam"
-    }
-    const created = row.fechaCreacion ? String(row.fechaCreacion).slice(0, 10) : ""
-    if (created && created === fApplied.fecha) return "new"
-    return null
-  }
+  const resolveRowIndicatorKey = (row: OrderRow): Exclude<CardFilter, null> | null =>
+    cardFilter ? cardFilter : resolveRowIndicatorKeyBase(row)
 
   const resolveRowIndicatorColor = (row: OrderRow) => {
     const key = resolveRowIndicatorKey(row)
