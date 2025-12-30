@@ -23,6 +23,7 @@ from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensaje
  
 from app.crud.session_state import crud_session_state
 from app.crud.user import has_valid_contact
+from app.core.settings_from_db import SettingsFromDB
 
 # Reutilizamos tools para obtener primer estado
 import app.graph.tools_pkg.direcciones_tool as ADT
@@ -210,6 +211,22 @@ def run_turn(
     #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)
     flags = merge_flags(flags, derived, flags_updates)
+
+    runtime_message = ""
+    try:
+        function_codes = SettingsFromDB.get_empresa_function_codes(db, empresa_id)
+        autoregistro_enabled = "autoregistro" in function_codes
+    except Exception:
+        autoregistro_enabled = True
+        logger.exception("RUNNER: error leyendo funciones de empresa")
+
+    if not autoregistro_enabled and dirs == 0:
+        runtime_message = (
+            "Autoregistro deshabilitado: el cliente no tiene direccion registrada. "
+            "Informa que no puede solicitar servicios por este canal y debe contactar con un "
+            "administrador para registrar su cuenta/direccion."
+        )
+    refs_n["runtime_message"] = runtime_message
 
     # Uso de Timezone para tools
     tz = timezone or (context.get("timezone") if "context" in locals() else None)

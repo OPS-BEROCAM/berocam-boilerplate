@@ -15,6 +15,7 @@ class EmpresaFunctionalityEnum(str, Enum):
     ORDENES = "ordenes"   # base (normalmente todas las empresas)
     ACCESOS = "accesos"
     CUOTAS = "cuotas"
+    AUTOREGISTRO = "autoregistro"
 
 
 class MenuEntryEnum(str, Enum):
@@ -37,6 +38,8 @@ class ToolKeyEnum(str, Enum):
     """
     ACCESOS_CREAR = "crear_acceso_tool"
     ORDENES_CREAR   = "crear_orden_tool"
+    DIRECCION_CREAR = "crear_direccion_tool"
+    CUENTA_CREAR = "crear_cuenta_tool"
 
 
 # ============================================================
@@ -54,6 +57,7 @@ FUNCIONALIDAD_MENU: Dict[EmpresaFunctionalityEnum, List[MenuEntryEnum]] = {
     EmpresaFunctionalityEnum.CUOTAS: [
         MenuEntryEnum.CUOTAS_MAIN,
     ],
+    EmpresaFunctionalityEnum.AUTOREGISTRO: [],
 }
 
 
@@ -73,6 +77,10 @@ FUNCIONALIDAD_TOOLS: Dict[EmpresaFunctionalityEnum, List[ToolKeyEnum]] = {
     ],
     EmpresaFunctionalityEnum.CUOTAS: [
         # ToolKeyEnum.CUOTAS_CONSULTAR,
+    ],
+    EmpresaFunctionalityEnum.AUTOREGISTRO: [
+        ToolKeyEnum.DIRECCION_CREAR,
+        ToolKeyEnum.CUENTA_CREAR,
     ],
 }
 
@@ -97,6 +105,7 @@ FUNCTION_CODE_TO_FUNC: Dict[str, EmpresaFunctionalityEnum] = {
     EmpresaFunctionalityEnum.ORDENES.value: EmpresaFunctionalityEnum.ORDENES,
     EmpresaFunctionalityEnum.ACCESOS.value: EmpresaFunctionalityEnum.ACCESOS,
     EmpresaFunctionalityEnum.CUOTAS.value: EmpresaFunctionalityEnum.CUOTAS,
+    EmpresaFunctionalityEnum.AUTOREGISTRO.value: EmpresaFunctionalityEnum.AUTOREGISTRO,
 }
 
 
