@@ -142,6 +142,7 @@ export default function AssignmentModal({
 
   // Precarga en edición
   const [pendingOpcionId, setPendingOpcionId] = useState<string>("")
+  const [showForceOnConflict, setShowForceOnConflict] = useState(false)
 
   useEffect(() => {
     if (!asignacion) return
@@ -164,7 +165,20 @@ export default function AssignmentModal({
       forzar: false,
     })
     setPendingOpcionId(optId)
+    setShowForceOnConflict(false)
   }, [asignacion, reset])
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShowForceOnConflict(false)
+    }
+  }, [isOpen])
+
+  useEffect(() => {
+    if (isEdit && !showForceOnConflict) {
+      methods.setValue("forzar", false)
+    }
+  }, [isEdit, showForceOnConflict, methods])
 
   // ====== HORAS DISPONIBLES (endpoint /disponibilidad) ======
   const zonaId = watch("zona_id")
@@ -569,23 +583,35 @@ export default function AssignmentModal({
 
   const updateMutation = useMutation({
     mutationFn: (data: FormValues) =>
-      AsignacionesService.asignacionesActualizarAsignacion(asignacionId!, {
-        zona_id: data.zona_id as any,
-        tipo_servicio_id: data.tipo_servicio_id as any,
-        opcion_servicio_id: (data.opcion_servicio_id || null) as any,
-        fecha: data.fecha as any,
-        hora_inicio: (data.hora_inicio + ":00") as any,
-        duracion_total: data.duracion_total,
-        estado_validacion: data.estado_validacion as any,
-        estado_confirmacion: data.estado_confirmacion as any,
-        orden_id: effectiveOrderId as any,
-      }),
+      AsignacionesService.asignacionesActualizarAsignacion(
+        asignacionId!,
+        {
+          zona_id: data.zona_id as any,
+          tipo_servicio_id: data.tipo_servicio_id as any,
+          opcion_servicio_id: (data.opcion_servicio_id || null) as any,
+          fecha: data.fecha as any,
+          hora_inicio: (data.hora_inicio + ":00") as any,
+          duracion_total: data.duracion_total,
+          estado_validacion: data.estado_validacion as any,
+          estado_confirmacion: data.estado_confirmacion as any,
+          orden_id: effectiveOrderId as any,
+        },
+        !!data.forzar,
+      ),
     onSuccess: () => {
       showSuccessToast(t("planningAssignmentModal.toasts.updated"))
       onDone()
     },
-    onError: () =>
-      showErrorToast(t("planningAssignmentModal.toasts.updateError")),
+    onError: (err: any) => {
+      if (err?.status === 409) {
+        setShowForceOnConflict(true)
+        showErrorToast(
+          t("planningAssignmentModal.toasts.updateConflict"),
+        )
+        return
+      }
+      showErrorToast(t("planningAssignmentModal.toasts.updateError"))
+    },
   })
 
   const onSubmit = (values: FormValues) => {
@@ -604,6 +630,8 @@ export default function AssignmentModal({
       (v && v !== "") ||
       t("planningAssignmentModal.validation.selectHour"),
   })
+
+  const showForceCheckbox = !isEdit || showForceOnConflict
 
   const serviceFieldLabel = orderId
     ? t("planningAssignmentModal.fields.serviceTypeWithHint")
@@ -898,7 +926,7 @@ export default function AssignmentModal({
                       </Field>
                     </Flex>
 
-                    {!isEdit && (
+                    {showForceCheckbox && (
                       <Controller
                         control={control}
                         name="forzar"

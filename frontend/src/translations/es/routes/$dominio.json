@@ -1687,7 +1687,8 @@
       "created": "Asignación creada.",
       "createError": "Error creando la asignación.",
       "updated": "Asignación actualizada.",
-      "updateError": "Error actualizando la asignación."
+      "updateError": "Error actualizando la asignación.",
+      "updateConflict": "Asignación en conflicto. Marca \"Forzar asignación\" para guardar igualmente."
     }
   },
   "Administración de prompts": "Administración de prompts",
