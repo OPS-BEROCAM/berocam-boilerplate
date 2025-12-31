@@ -69,7 +69,7 @@ def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optio
 
         # Texto como el que montabas en la tool
         if echo:
-            logger.log("ECHO CONTENIDO: {}", echo)
+            logger.info("ECHO CONTENIDO: %s", echo)
             ord_info = echo.get("orden", {}) or {}
             cuenta_info = echo.get("cuenta", {}) or {}
             dir_info = echo.get("direccion", {}) or {}
