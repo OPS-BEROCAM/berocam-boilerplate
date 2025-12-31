@@ -18,6 +18,23 @@ import re
 from datetime import datetime, date as ddate, time as dtime
 from zoneinfo import ZoneInfo
 
+# Wrapper público derivado del modelo interno para exponerlo al LLM
+class PublicCreateOrdenArgs(CreateOrdenArgs):
+    model_config = ConfigDict(extra="ignore")
+
+    # El LLM NO debe pasar cotizacion; se tomará del contexto seleccionado.
+    cotizacion: Optional[Any] = Field(default=None, exclude=True)
+
+    empresa_id: Optional[str] = Field(
+        default=None,
+        exclude=True,
+        description="Inyectado por el runtime; no lo debe aportar el LLM.",
+    )
+    why: Optional[str] = Field(
+        default=None,
+        description="Motivo técnico de la operación (para logs / auditoría interna).",
+    )
+
 # CRUD / Schemas (create)
 from sqlalchemy.exc import IntegrityError
 from app.schemas.cuenta import CuentaConContactoCreate
@@ -122,7 +139,8 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
                 "precio_unitario": unit if unit not in (None, "") else total,
                 "total": total,
                 "descripcion": (
-                    linea.get("mensaje")
+                    linea.get("explicacion")
+                    or linea.get("mensaje")
                     or linea.get("descripcion")
                     or linea.get("descripcion_opcion")
                     or ""
@@ -759,6 +777,15 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
             servs_from_quote = _servicios_from_cotizacion(o.get("cotizacion"))
             if servs_from_quote:
                 data["servicios"] = servs_from_quote
+
+    # Inyectar cotización desde el contexto si no vino en el payload
+    if not data.get("cotizacion"):
+        refs_n=ctx.get("refs", {}) or {}
+        sel_ctx = dict(refs_n.get("selected_ctx") or {})
+        quote = sel_ctx.get("selected_quotation")
+        if quote:
+            data["cotizacion"] = quote
+
     return data
 
 
@@ -1832,17 +1859,33 @@ class OrdenUpsertTool:
           - (error_payload, None) si faltan datos → status=need_more_data.
           - (None, strict_args) si todo está ok y se puede persistir.
         """
+        # Asegura dicts planos
+        if hasattr(kw, "model_dump"):
+            kw = kw.model_dump(mode="python")
+        if hasattr(kw.get("orden"), "model_dump"):
+            kw["orden"] = kw["orden"].model_dump(mode="python")
+        if hasattr(kw.get("cotizacion"), "model_dump"):
+            kw["cotizacion"] = kw["cotizacion"].model_dump(mode="python")
+        if hasattr(kw.get("cuenta"), "model_dump"):
+            kw["cuenta"] = kw["cuenta"].model_dump(mode="python")
+        if hasattr(kw.get("direccion"), "model_dump"):
+            kw["direccion"] = kw["direccion"].model_dump(mode="python")
+
+        # Fuente de cotizacion: si no viene en args, usar selected_quotation/last_quotation del contexto
+        cot_ctx = None
+        refs_n=self.ctx.get("refs", {}) or {}
+        sel_ctx = dict(refs_n.get("selected_ctx") or {})
+        cot_ctx = sel_ctx.get("selected_quotation")
+        logger.info("COTIZACION: %s",cot_ctx, extra = {"pretty":"True"})
+        logger.info("REFS: %s",refs_n, extra = {"pretty":"True"})
+        
         raw = {
             "cuenta": kw.get("cuenta") or {},
             "direccion": kw.get("direccion") or {},
             "orden": kw.get("orden") or {},
-            # Toma la cotización ESTRUCTURADA del top-level.
-            # Importante: `orden.cotizacion` suele ser *texto* (explicación para el usuario),
-            # así que solo lo usamos como fallback si es un dict.
+            # Toma la cotización ESTRUCTURADA del top-level si viene dict; si no, usa la del contexto.
             "cotizacion": (
-                kw.get("cotizacion")
-                if isinstance(kw.get("cotizacion"), dict)
-                else ((kw.get("orden") or {}).get("cotizacion") if isinstance((kw.get("orden") or {}).get("cotizacion"), dict) else None)
+                cot_ctx
             ),
             # de momento tratamos siempre este flujo como “confirmado”
             "confirmado": True,
@@ -1858,13 +1901,14 @@ class OrdenUpsertTool:
                 if loc and loc != ("__root__",):
                     # p.ej. ('orden','fecha') -> "orden.fecha"
                     missing.append(".".join(str(p) for p in loc))
-
+            
             missing = sorted(set(missing))
+            logger.info("Error al crear la orden:\n%s", e.errors())
             return {
                 "status": "need_more_data",
                 "message": (
                     "Faltan datos obligatorios para crear la orden. "
-                    "Completa los campos indicados y vuelve a intentarlo."
+                    f"Completa los campos indicados y vuelve a intentarlo. Errores: {e.errors()}"
                 ),
                 "missing": missing,
                 "raw_errors": e.errors(),
@@ -1876,6 +1920,9 @@ class OrdenUpsertTool:
         if "kwargs" in kw and isinstance(kw["kwargs"], dict):
             kw = kw["kwargs"]
 
+        # Asegura dict plano aunque venga un BaseModel
+        if hasattr(kw, "model_dump"):
+            kw = kw.model_dump(mode="python")
         # Normalización “sucia” para alias de LLM (fecha → orden.fecha, etc.)
         kw = _pre_normalize_incoming(kw, self.ctx)
 
@@ -1887,7 +1934,7 @@ class OrdenUpsertTool:
 
         # A partir de aquí, SOLO usamos lo que ha pasado por CreateOrdenArgs
         payload = strict_args.model_dump(
-            exclude={"refs", "confirmado"},
+            exclude={"refs"},
             mode="python",
         )
         # Derivar líneas de servicio a partir de la cotización (obligatoria)
@@ -1904,7 +1951,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
 
     common_metadata = {
-        "allow": [[f.ACCOUNT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT]],
+        "allow": [[f.ACCOUNT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT,"confirmed_crear_cotizacion",f.WITH_SERVICE_DATE]],
             
         "forbid": [],
         "policies": [],
@@ -1940,10 +1987,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "SEPÁRALO en fecha + hora_inicio.\n"
         "3) Identidades: `cuenta` y `direccion` DEBEN incluir `id` (UUID). No inventes IDs; "
         "si no los tienes, pide seleccionarlos.\n"
-        "4) Cotización: ES OBLIGATORIA. Envía `cotizacion` exactamente como sale de `crear_cotizacion_tool`. "
-        "Aceptamos `lineas` o `servicios_solicitados` (servicio_id/opcion_servicio_id/cantidad/total/mensaje). "
-        "No envíes `servicios` salvo que el sistema lo proponga como borrador interno.\n"
-        "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. "
+       "5) Si falta algo, la tool responderá `status=need_more_data` con `missing`. "
         "NO afirmes éxito hasta recibir `status=ok`.\n"
         "6) Cuando la orden se crea correctamente, la tool devuelve también `order_number` con el código legible "
         "(ej. NNN--000001). Debes leerlo al usuario explícitamente."
@@ -1957,7 +2001,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         name="crear_orden_tool",
         description=edu_description,
         func=impl.run,
-        args_schema=CreateOrdenArgs,  # usar el esquema estricto como contrato visible al LLM
+        args_schema=PublicCreateOrdenArgs,  # contrato visible derivado del modelo interno
         metadata={**common_metadata,  "intent_object": "crear:orden"}
     )
         

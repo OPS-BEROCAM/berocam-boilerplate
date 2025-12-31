@@ -302,6 +302,7 @@ def get_tool_by_name(name: str, *, module_hint: Optional[str] = None, force_relo
         "user_id": None,
         "policy": {},
         "flags": {},
+        "refs": {},
         "timezone": None,
         "logger": log,
     }
@@ -492,7 +493,8 @@ def make_tools(
     only_modules: Optional[List[str]] = None,   # p.ej. ["upsert_drafts_tools","orden_upsert_tool"]
     allow_tags: Optional[List[str]] = None,     # p.ej. ["read","write"]
     deny_tags: Optional[List[str]] = None,      # p.ej. ["admin"]
-    force_reload: bool = False,                 # hot-reload opcional en dev
+    force_reload: bool = False,     
+    refs:Optional[Dict[str, Any]] = None          # hot-reload opcional en dev
 ):
     """
     Descubre (una vez) y filtra tools basadas en metadata estática;
@@ -581,6 +583,8 @@ def make_tools(
         "timezone": timezone,
         "logger": logger,
         "chat_mode": chat_mode,
+        # refs/selected_ctx pueden ser útiles en tools para obtener cotización o contexto seleccionados
+        "refs": refs
     }
 
     def _instantiate(selected_specs: List[ToolSpec]) -> List[Any]:

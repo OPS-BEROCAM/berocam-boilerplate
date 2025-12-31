@@ -24,7 +24,6 @@ import { Checkbox } from "@/components/ui/checkbox"
 import {
   FiEdit2,
   FiTrash2,
-  FiPlus,
   FiEye,
   FiEyeOff,
   FiChevronDown,
@@ -708,13 +707,6 @@ function PlanningCalendar() {
     navigate({
       to: "/$dominio/planning/orders/$id",
       params: { dominio: dominio!, id: ordenId },
-    })
-
-  const openOrderWizard = () =>
-    navigate({
-      to: "/$dominio/planning/orders/new",
-      params: { dominio: dominio! },
-      search: { zonaId: "", servicioId: "", opcionId: "", fecha: "", hora: "" },
     })
 
   const openCreateAt = (_date: Date) => blockNoOrder()

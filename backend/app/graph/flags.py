@@ -26,8 +26,8 @@ class VALID_FLAGS (StrEnum):
     NEEDS_CONFIRMATION="needs_confirmation"
     QUOTE_ACCPETED="confirmed_crear_cotizacion"
     WITHOUT_QUOTATION="non_confirmed_crear_cotizacion"   
-
-
+    WITH_SERVICE_DATE = "fecha_hora_disponible"
+    WITHOUT_SERVICE_DATE="fecha_hora_disponible"
 
 # ==== Derivadores desde BD (implementa con tus modelos/servicios) ====
 

@@ -17,7 +17,7 @@ from app.utils.logger import logger
 
 # ⬇️ helpers del flujo de confirmación
 from app.graph.utils.confirm_flow import (
-    get_pending, set_pending_collecting_delta, set_pending_confirm_delta,set_pending_accept_delta,
+    get_pending, set_pending_collecting_delta, set_pending_confirm_delta, 
     is_write_tool, validate_args_unified, build_ask_spec_from_schema, canon
 )
 
@@ -476,7 +476,11 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     new_dec = "ask_confirm" if d == "revise" else d
                 elif req_conf == "Acceptance" :
                     if stage_pending == "confirm_acceptance":
-                        new_dec = "yes" if d == "revise" else d
+                        if d == "revise":
+                            new_dec = "yes"
+
+                        else :
+                            new_dec = d
                     else:
                         new_dec = "yes" if d == "revise" else d
                 elif req_conf == "Tool":
@@ -539,13 +543,23 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             
             # Si hay pendiente y es la misma herramienta, continuar
             if pending.get("tool"):
+                pending_info = None
                 if pending.get("tool") == call["args"].get("tool"):
                     logger.info(f"{log_prefix}:wt from pending  2: {reason}")
                     Wtarg2 = call["args"].get("args")
+                    d = _decision(call)
                     nd, ask_spec = _get_new_decission(wt_name, Wtarg2, call, state, id,reason,message,pending.get("stage"))
-                    return nd, None
+                    if nd["args"]["decision"] == "yes" and d == "revise" and pending.get("stage")=="confirm_acceptance":
+                        logger.info(f"{log_prefix}: Degradamos a confirm: {wt_name}")
+                        pending_info = deepcopy(pending)
+                        pending_info["stage"] = "confirm_asked"
+                    if pending_info and nd["args"]["decision"] !="revise":
+                        pending_info["ask_spec"]=ask_spec
+
+
+                    return nd, pending_info
                 else:
-                    logger.info(f"{log_prefix}:wt from  pending tool diferente {pending.get('tool')} vs call tool {call['args'].get('tool')}")
+                    logger.info(f"{log_prefix}:  {pending.get('tool')} vs call tool {call['args'].get('tool')}")
                     wtarg2 = deepcopy(wt_args)
                     wtarg2["tool"] = wt_name
                     reason = _extract_why(call["args"])
@@ -559,7 +573,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                         "name": "apply_write_tool",
                         "args": args_payload,
                         
-                    },None
+                    },pending_info
 
             else:
                 # Creación de PENDING INFO 
@@ -570,9 +584,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 if nd["args"]["decision"] in ("ask_confirm", "yes", "no"):
                     req_conf = is_confirmed(wt_name)
                     logger.info(f"{log_prefix}: Modo de confirmación detectado: {req_conf}")
-                    #if req_conf == "Acceptance":
-                    #    pending_info = set_pending_accept_delta( wt_name, clean_args,"", ask_spec, reason)
-                    #else:
+
                     pending_info = set_pending_confirm_delta( wt_name, clean_args,"", ask_spec, reason)
                 else:
                     pending_info = set_pending_collecting_delta( wt_name, clean_args,"", ask_spec, reason)

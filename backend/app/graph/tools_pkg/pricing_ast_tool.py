@@ -4,7 +4,7 @@ from app.utils.logger import logger
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy.orm import Session
 from langchain_core.tools import StructuredTool
 
@@ -56,48 +56,20 @@ class GetPricingParamsArgs(BaseModel):
     )
 
 
-class CrearCotizacionLineaArgs(BaseModel):
+class PublicCrearCotizacionArgs(CrearCotizacionRequest):
     """
-    Línea de cotización (una opción de servicio a valorar).
+    Contrato expuesto al LLM, derivado del modelo interno de la tool.
+    - `empresa_id` se inyecta en runtime (se marca excluded para el LLM).
+    - Se permite `why`/`refs` para compatibilidad con el grafo.
     """
 
-    servicio_id: str = Field(
-        ...,
-        description="ID del servicio (svc_id) que quieres cotizar en esta línea.",
-    )
-    quantity: int = Field(
-        1,
-        gt=0,
-        description="Cantidad/unidades de esta opción.",
-    )
-    variables: Dict[str, Any] = Field(
-        default_factory=dict,
-        description=(
-            "Valores de las variables de pricing necesarias para esta línea. "
-            "Las claves deben coincidir con los nombres disponibles en <BUSINESS CATALOG>."
-             
-        ),
-    )
+    model_config = ConfigDict(extra="ignore")
 
-
-class CrearCotizacionArgs(BaseModel):
-    """
-    Argumentos de alto nivel para crear una cotización de uno o varios servicios.
-    El LLM ve este modelo (simplificado) y por debajo lo traducimos al
-    CrearCotizacionRequest de la librería de pricing (igual esquema de entrada,
-    salvo que empresa_id lo inyecta el runtime).
-    """
-    currency: str = Field(
-        "EUR",
-        description="Moneda de la cotización (por defecto EUR).",
+    empresa_id: Optional[str] = Field(
+        default=None,
+        exclude=True,
+        description="Inyectado por el runtime; no lo debe aportar el LLM.",
     )
-    servicios_solicitados: List[CrearCotizacionLineaArgs] = Field(
-        ...,
-        description=(
-            "Listado de líneas de servicio a cotizar, cada una con su servicio_id."
-        ),
-    )
-    # Estos dos campos *no* los verá el LLM, pero los puede inyectar el runtime
     why: Optional[str] = Field(
         default=None,
         description="Motivo técnico de la operación (para logs / auditoría interna).",
@@ -168,7 +140,7 @@ class PricingASTTools:
     def crear_cotizacion(
         self,
         currency: str = "EUR",
-        servicios_solicitados: List[CrearCotizacionLineaArgs] = None,
+        servicios_solicitados: List[CrearCotizacionLineaInput] = None,
         refs: Optional[Dict[str, Any]] = None,
         why: Optional[str] = None,
         **_: Any,
@@ -193,11 +165,7 @@ class PricingASTTools:
         lineas_payload: List[CrearCotizacionLineaInput] = []
         for linea in servicios_solicitados:
             lineas_payload.append(
-                CrearCotizacionLineaInput(
-                    servicio_id=linea.servicio_id,
-                    quantity=linea.quantity,
-                    variables=linea.variables,
-                )
+                CrearCotizacionLineaInput.model_validate(linea)
             )
 
         payload = CrearCotizacionRequest(
@@ -259,7 +227,7 @@ class PricingASTTools:
                 "junto con currency, total y un mensaje_resumen listo para mostrar al usuario."
             ),
             func=self.crear_cotizacion,
-            args_schema=CrearCotizacionArgs,
+            args_schema=PublicCrearCotizacionArgs,
 
         )
         t_cot.metadata = {

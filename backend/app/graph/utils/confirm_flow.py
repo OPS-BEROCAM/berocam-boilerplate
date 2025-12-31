@@ -75,25 +75,7 @@ def set_pending_confirm_delta(
     }
     return  pi
 
-def set_pending_accept_delta(
-    tool: str,
-    args: Dict[str, Any],
-    summary: Optional[str] = None,
-    ask_spec: Optional[str] = None,   
-    reason: str = "INTENT=desconocida | OBJECT=- | REASON=-",
-) -> Dict[str, Any]:
-    """
-    Crea un delta de estado que pone pending_info en stage='confirm_asked'.
-    """
-    pi: PendingInfo = {
-        "stage": "confirm_acceptance",
-        "tool": tool,
-        "args": canon(args),
-        "why": reason,
-        "ts": datetime.now(timezone.utc).isoformat(),
-        **({"summary": summary} if summary else {}),
-    }
-    return  pi
+
 
 
 
