@@ -5,6 +5,7 @@ import {
   Box,
   Flex,
   HStack,
+  Icon,
   Table,
   Text,
   Input,
@@ -13,7 +14,7 @@ import {
   VStack,
 } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import { FiRefreshCw } from "react-icons/fi"
+import { FiChevronDown, FiRefreshCw } from "react-icons/fi"
 
 import {
   LlmFunctionsService,
@@ -48,8 +49,9 @@ interface EmpresaFunctionsTabProps {
 }
 
 // columnas soportadas para orden
-type SortColumn = "category" | "code" | "name"
+type SortColumn = "category" | "code" | "name" | "description" | "enabled"
 type SortDirection = "asc" | "desc"
+type SortState = { column: SortColumn; direction: SortDirection } | null
 
 const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
   const { t } = useTranslation("empresaSettings")
@@ -65,27 +67,48 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
   const [onlyEnabled, setOnlyEnabled] = useState(false)
 
   // Estado de orden
-  const [sort, setSort] = useState<{
-    column: SortColumn
-    direction: SortDirection
-  }>({
+  const [sort, setSort] = useState<SortState>({
     column: "category",
     direction: "asc",
   })
 
-  const handleSortClick = (column: SortColumn) => {
+  const toggleSort = (column: SortColumn) => {
     setSort((prev) => {
-      if (prev.column === column) {
-        const nextDir: SortDirection = prev.direction === "asc" ? "desc" : "asc"
-        return { column, direction: nextDir }
-      }
-      return { column, direction: "asc" }
+      if (!prev || prev.column !== column) return { column, direction: "asc" }
+      if (prev.direction === "asc") return { column, direction: "desc" }
+      return null
     })
   }
 
-  const getSortArrow = (column: SortColumn): string => {
-    if (sort.column !== column) return ""
-    return sort.direction === "asc" ? " ▵" : " ▿"
+  const getAriaSort = (column: SortColumn) => {
+    if (!sort || sort.column !== column) return "none"
+    return sort.direction === "asc" ? "ascending" : "descending"
+  }
+
+  const SortHeader = ({ label, sortKey }: { label: string; sortKey: SortColumn }) => {
+    const isActive = sort?.column === sortKey
+    const direction = isActive ? sort.direction : null
+
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        w="full"
+        justifyContent="flex-start"
+        onClick={() => toggleSort(sortKey)}
+        px={1}
+      >
+        <HStack gap={1}>
+          <Text as="span">{label}</Text>
+          <Icon
+            as={FiChevronDown}
+            opacity={isActive ? 1 : 0.35}
+            transform={direction === "asc" ? "rotate(180deg)" : "none"}
+            transition="transform 0.2s, opacity 0.2s"
+          />
+        </HStack>
+      </Button>
+    )
   }
 
   // ------- Query: catálogo global de funciones -------
@@ -135,21 +158,41 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
       list = list.filter((fn) => enabledByFunctionId.get(fn.id) === true)
     }
 
-    list.sort((a, b) => {
+    if (!sort) return list
+
+    return [...list].sort((a, b) => {
       const dir = sort.direction === "asc" ? 1 : -1
 
       const val = (col: SortColumn, fn: LlmFunctionOut) => {
         if (col === "category") return fn.category ?? ""
         if (col === "code") return fn.code ?? ""
-        return fn.name ?? ""
+        if (col === "name") return fn.name ?? ""
+        if (col === "description") return fn.description ?? ""
+        if (col === "enabled") {
+          return enabledByFunctionId.get(fn.id) === true ? 1 : 0
+        }
+        return ""
       }
 
       const va = val(sort.column, a)
       const vb = val(sort.column, b)
-      return va.localeCompare(vb) * dir
+
+      if (typeof va === "number" && typeof vb === "number") {
+        if (va === vb) return 0
+        return (va - vb) * dir
+      }
+
+      return (
+        String(va)
+          .trim()
+          .toLowerCase()
+          .localeCompare(String(vb).trim().toLowerCase(), undefined, {
+            numeric: true,
+            sensitivity: "base",
+          }) * dir
+      )
     })
 
-    return list
   }, [allFunctions, enabledByFunctionId, onlyEnabled, sort])
 
   // Categorías distintas (para el filtro)
@@ -429,40 +472,43 @@ const EmpresaFunctionsTab = ({ empresa }: EmpresaFunctionsTabProps) => {
                 <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                   <Table.Row>
                     {/* Categoría */}
-                    <Table.ColumnHeader
-                      onClick={() => handleSortClick("category")}
-                      cursor="pointer"
-                    >
-                      {t("functionsTab.table.category")}
-                      <Text as="span">{getSortArrow("category")}</Text>
+                    <Table.ColumnHeader aria-sort={getAriaSort("category")}>
+                      <SortHeader
+                        label={t("functionsTab.table.category")}
+                        sortKey="category"
+                      />
                     </Table.ColumnHeader>
 
                     {/* Código */}
-                    <Table.ColumnHeader
-                      onClick={() => handleSortClick("code")}
-                      cursor="pointer"
-                    >
-                      {t("functionsTab.table.code")}
-                      <Text as="span">{getSortArrow("code")}</Text>
+                    <Table.ColumnHeader aria-sort={getAriaSort("code")}>
+                      <SortHeader
+                        label={t("functionsTab.table.code")}
+                        sortKey="code"
+                      />
                     </Table.ColumnHeader>
 
                     {/* Nombre */}
-                    <Table.ColumnHeader
-                      onClick={() => handleSortClick("name")}
-                      cursor="pointer"
-                    >
-                      {t("functionsTab.table.name")}
-                      <Text as="span">{getSortArrow("name")}</Text>
+                    <Table.ColumnHeader aria-sort={getAriaSort("name")}>
+                      <SortHeader
+                        label={t("functionsTab.table.name")}
+                        sortKey="name"
+                      />
                     </Table.ColumnHeader>
 
                     {/* Descripción */}
-                    <Table.ColumnHeader>
-                      {t("functionsTab.table.description")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("description")}>
+                      <SortHeader
+                        label={t("functionsTab.table.description")}
+                        sortKey="description"
+                      />
                     </Table.ColumnHeader>
 
                     {/* Habilitada */}
-                    <Table.ColumnHeader>
-                      {t("functionsTab.table.enabled")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("enabled")}>
+                      <SortHeader
+                        label={t("functionsTab.table.enabled")}
+                        sortKey="enabled"
+                      />
                     </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
