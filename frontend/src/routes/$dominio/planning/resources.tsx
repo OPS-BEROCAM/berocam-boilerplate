@@ -7,6 +7,7 @@ import {
   Flex,
   Heading,
   HStack,
+  Icon,
   IconButton,
   Input,
   Spinner,
@@ -53,6 +54,7 @@ import "react-big-calendar/lib/addons/dragAndDrop/styles.css"
 
 import {
   FiCalendar,
+  FiChevronDown,
   FiChevronLeft,
   FiChevronRight,
   FiEdit2,
@@ -72,6 +74,10 @@ moment.locale("es")
 const localizer = momentLocalizer(moment)
 const DnDCalendar = withDragAndDrop(RBCalendar as any)
 const Select = chakra("select")
+
+type SortDirection = "asc" | "desc"
+type SortKey = "name" | "type" | "personPhone" | "zone" | "period" | "company"
+type SortState = { key: SortKey; direction: SortDirection } | null
 
 export const DominioPlanningResourcesRoute = createRoute({
   path: "/planning/resources",
@@ -798,6 +804,7 @@ function PlanningResourcesPage() {
   const [q, setQ] = useState("")
   const [zonaFilter, setZonaFilter] = useState<string>("__all__")
   const [tipoFilter, setTipoFilter] = useState<string>("__all__")
+  const [sortState, setSortState] = useState<SortState>(null)
 
   const tiposDisponibles = useMemo(() => {
     const set = new Set<string>()
@@ -824,6 +831,54 @@ function PlanningResourcesPage() {
     return list
   }, [recursos, q, zonaFilter, tipoFilter])
 
+  const recursosSorted = useMemo(() => {
+    if (!sortState) return recursosFiltrados
+
+    const direction = sortState.direction === "asc" ? 1 : -1
+    const toDateTs = (value?: string | null) =>
+      value ? parseDateOnly(String(value).slice(0, 10)).getTime() : 0
+
+    const getValue = (r: RecursoRead) => {
+      switch (sortState.key) {
+        case "name":
+          return r.nombre ?? ""
+        case "type":
+          return r.tipo_recurso ?? ""
+        case "personPhone": {
+          const esPersona = Boolean((r as any).es_persona)
+          const telefono = String((r as any).telefono ?? "")
+          return esPersona ? `1-${telefono}` : "0-"
+        }
+        case "zone":
+          return zoneLabel(r.zona_id)
+        case "period":
+          return toDateTs(r.periodo_inicio)
+        case "company":
+          return empresaLabel(r.empresa_id)
+        default:
+          return ""
+      }
+    }
+
+    return [...recursosFiltrados].sort((a, b) => {
+      const aValue = getValue(a)
+      const bValue = getValue(b)
+
+      if (typeof aValue === "number" && typeof bValue === "number") {
+        if (aValue === bValue) return 0
+        return (aValue - bValue) * direction
+      }
+
+      const aText = String(aValue).trim().toLowerCase()
+      const bText = String(bValue).trim().toLowerCase()
+      if (aText === bText) return 0
+      return (
+        aText.localeCompare(bText, undefined, { numeric: true, sensitivity: "base" }) *
+        direction
+      )
+    })
+  }, [recursosFiltrados, sortState, zoneLabel, empresaLabel])
+
   // ABM
   const [isOpen, setIsOpen] = useState(false)
   const [selected, setSelected] = useState<RecursoRead | null>(null)
@@ -842,6 +897,45 @@ function PlanningResourcesPage() {
   const onPrev = () =>
     setCurrentDate((d) => moment(d).subtract(1, "month").toDate())
   const onNext = () => setCurrentDate((d) => moment(d).add(1, "month").toDate())
+
+  const toggleSort = (key: SortKey) => {
+    setSortState((current) => {
+      if (!current || current.key !== key) return { key, direction: "asc" }
+      if (current.direction === "asc") return { key, direction: "desc" }
+      return null
+    })
+  }
+
+  const getAriaSort = (key: SortKey) => {
+    if (!sortState || sortState.key !== key) return "none"
+    return sortState.direction === "asc" ? "ascending" : "descending"
+  }
+
+  const SortHeader = ({ label, sortKey }: { label: string; sortKey: SortKey }) => {
+    const isActive = sortState?.key === sortKey
+    const direction = isActive ? sortState.direction : null
+
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        w="full"
+        justifyContent="flex-start"
+        onClick={() => toggleSort(sortKey)}
+        px={1}
+      >
+        <HStack gap={1}>
+          <Text as="span">{label}</Text>
+          <Icon
+            as={FiChevronDown}
+            opacity={isActive ? 1 : 0.35}
+            transform={direction === "asc" ? "rotate(180deg)" : "none"}
+            transition="transform 0.2s, opacity 0.2s"
+          />
+        </HStack>
+      </Button>
+    )
+  }
 
   return (
     <Container maxW="full" pb={6}>
@@ -963,29 +1057,47 @@ function PlanningResourcesPage() {
             <Table.Root>
               <Table.Header>
                 <Table.Row>
-                  <Table.ColumnHeader>
-                    {t("planningResources.table.headers.name")}
+                  <Table.ColumnHeader aria-sort={getAriaSort("name")}>
+                    <SortHeader
+                      label={t("planningResources.table.headers.name")}
+                      sortKey="name"
+                    />
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader>
-                    {t("planningResources.table.headers.type")}
+                  <Table.ColumnHeader aria-sort={getAriaSort("type")}>
+                    <SortHeader
+                      label={t("planningResources.table.headers.type")}
+                      sortKey="type"
+                    />
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader>
-                    {t("planningResources.table.headers.personPhone")}
+                  <Table.ColumnHeader aria-sort={getAriaSort("personPhone")}>
+                    <SortHeader
+                      label={t("planningResources.table.headers.personPhone")}
+                      sortKey="personPhone"
+                    />
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader>
-                    {t("planningResources.table.headers.zone")}
+                  <Table.ColumnHeader aria-sort={getAriaSort("zone")}>
+                    <SortHeader
+                      label={t("planningResources.table.headers.zone")}
+                      sortKey="zone"
+                    />
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader>
-                    {t("planningResources.table.headers.periodAvailability")}
+                  <Table.ColumnHeader aria-sort={getAriaSort("period")}>
+                    <SortHeader
+                      label={t("planningResources.table.headers.periodAvailability")}
+                      sortKey="period"
+                    />
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader>
-                    {t("planningResources.table.headers.company")}
+                  <Table.ColumnHeader aria-sort={getAriaSort("company")}>
+                    <SortHeader
+                      label={t("planningResources.table.headers.company")}
+                      sortKey="company"
+                    />
                   </Table.ColumnHeader>
                   <Table.ColumnHeader />
                 </Table.Row>
               </Table.Header>
               <Table.Body>
-                {(recursosFiltrados ?? []).map((r) => {
+                {(recursosSorted ?? []).map((r) => {
                   const esPersona = (r as any).es_persona as boolean | undefined
                   const telefono = (r as any).telefono as string | undefined
                   return (
@@ -1065,7 +1177,7 @@ function PlanningResourcesPage() {
               </Table.Body>
             </Table.Root>
 
-            {(recursosFiltrados ?? []).length === 0 && (
+            {(recursosSorted ?? []).length === 0 && (
               <Box p={6}>
                 <Text color="gray.600">
                   {t("planningResources.table.noFiltered")}
