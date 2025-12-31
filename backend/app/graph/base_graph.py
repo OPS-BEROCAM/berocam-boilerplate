@@ -62,6 +62,7 @@ def get_tools_from_state(state: LGState):
         timezone=ctx["timezone"],
         logger=ctx["logger"],
         chat_mode=ctx.get("chat_mode"),
+        refs=state.get("refs"),
     )
 
 

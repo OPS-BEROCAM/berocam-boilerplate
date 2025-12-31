@@ -73,13 +73,17 @@ class DetalleServicioIn(BaseModel):
 
 
 class CotizacionLineaIn(BaseModel):
+    """
+    Línea de cotización de entrada. opcion_servicio_id es opcional
+    para tolerar payloads que no lo traen; se rellenará con la cotización canónica.
+    """
     servicio_id: Union[UUID, str] = Field(
         ...,
         description="UUID del servicio u otro identificador reconocido.",
     )
     opcion_servicio_id: Optional[Union[UUID, str]] = Field(
         default=None,
-        description="Opción de servicio (si aplica).",
+        description="Opción de servicio seleccionada (puede faltar en entrada).",
     )
     cantidad: Optional[int] = Field(
         default=1,
@@ -99,13 +103,7 @@ class CotizacionLineaIn(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _map_aliases(cls, values: Any):
-        """Normaliza posibles alias que devuelve la tool de cotización.
-
-        En algunas ejecuciones, `crear_cotizacion_tool` devuelve líneas con:
-        - `quantity` en vez de `cantidad`
-        - `importe_total`/`costo` en vez de `total`
-        - solo `opcion_servicio_id` (y `servicio_id` viene fuera, en el payload raíz)
-        """
+        """Normaliza posibles alias que devuelve la tool de cotización."""
         if isinstance(values, dict):
             if values.get("cantidad") in (None, "") and values.get("quantity") is not None:
                 values["cantidad"] = values.get("quantity")
@@ -118,9 +116,11 @@ class CotizacionLineaIn(BaseModel):
 
 
 class CotizacionIn(BaseModel):
+    """Cotización de entrada (relajada) para crear orden."""
+
     currency: str = Field(..., description="Moneda de la cotización (p. ej. EUR).")
     total: Union[float, str] = Field(..., description="Total de la cotización.")
-    lineas: List[CotizacionLineaIn] = Field(
+    servicios_solicitados: List[CotizacionLineaIn] = Field(
         ...,
         description="Líneas con servicio/opción y totales.",
     )
@@ -136,14 +136,13 @@ class CotizacionIn(BaseModel):
     def _normalize_payload(cls, values: Any):
         """Alinea variantes de payload de cotización.
 
-        Hemos observado variantes donde la lista de líneas se llama
-        `servicios_solicitados` en vez de `lineas`, y donde `currency`
-        puede venir como `moneda`.
+        Acepta alias `lineas` -> `servicios_solicitados` y `moneda` -> `currency`,
+        e inyecta servicio_id global si falta en alguna línea.
         """
         if isinstance(values, dict):
-            # Alias de `lineas`
-            if "lineas" not in values and values.get("servicios_solicitados") is not None:
-                values["lineas"] = values.get("servicios_solicitados")
+            # Alias de `servicios_solicitados`
+            if "servicios_solicitados" not in values and values.get("lineas") is not None:
+                values["servicios_solicitados"] = values.get("lineas")
 
             # Alias de moneda
             if "currency" not in values and values.get("moneda") is not None:
@@ -155,19 +154,13 @@ class CotizacionIn(BaseModel):
                 or values.get("service_id")
                 or values.get("tipo_servicio_id")
             )
-            lines = values.get("lineas")
+            lines = values.get("servicios_solicitados")
             if fallback_servicio_id and isinstance(lines, list):
                 for line in lines:
                     if isinstance(line, dict) and not line.get("servicio_id"):
                         line["servicio_id"] = fallback_servicio_id
 
         return values
-
-    @model_validator(mode="after")
-    def _require_lineas(self):
-        if not self.lineas:
-            raise ValueError("La cotizacion debe incluir al menos una linea.")
-        return self
 
 
 class OrdenIn(BaseModel):
@@ -262,13 +255,8 @@ class CuentaRef(BaseModel):
 class CreateOrdenArgs(BaseModel):
     """
     Argumentos de la tool `orden_upsert_tool` en modo creación.
-    - confirmado: el LLM debe pedir confirmación humana antes de ejecutar.
     - cuenta (con id), direccion (con id), orden, servicios.
     """
-    confirmado: bool = Field(
-        default=False,
-        description="True si ya hubo confirmación explícita del usuario; por defecto False.",
-    )
     cuenta: CuentaRef = Field(
         ...,
         description="Cuenta de facturación seleccionada (debe incluir `id`).",
@@ -281,10 +269,10 @@ class CreateOrdenArgs(BaseModel):
         ...,
         description="Datos de programación y resumen de la orden.",
     )
-    # cotizacion: Optional[CotizacionIn] = Field(
-    #     ...,
-    #     description="Cotización calculada (obligatoria para crear la orden).",
-    # )
+    cotizacion: Optional[CotizacionIn] = Field(
+        ...,
+        description="Cotización calculada (obligatoria para crear la orden).",
+    )
     refs: Optional[dict[str, Any]] = Field(
         default=None,
         exclude=True,

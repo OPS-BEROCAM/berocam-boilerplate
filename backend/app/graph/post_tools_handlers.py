@@ -330,6 +330,8 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             _remove_flag(flags_n, f.ORDER_NOT_SELECTED.value)   
             _remove_flag(flags_n, f.QUOTE_ACCPETED.value)
             _add_flag(flags_n, f.WITHOUT_QUOTATION.value)
+            _add_flag(flags_n,f.WITHOUT_SERVICE_DATE.value)
+            _remove_flag(flags_n,f.WITH_SERVICE_DATE.value)
 
             refs_n["main_flow"]=   ""
             refs_n["selected_ctx"] = {}
@@ -380,6 +382,11 @@ def on_crear_cotizacion(payload: Dict[str, Any], flags: List[str], refs: Dict[st
         return _ret(flags, refs)
 
     quotation = cot_resp.cotizacion.model_dump()
+    try:
+        # Asegura que selected_quotation queda siempre con el shape exacto de CotizacionOut
+        quotation = cot_resp.cotizacion.__class__.model_validate(quotation).model_dump()
+    except Exception:
+        pass
 
     flags_n = list(flags)
     refs_n: Dict[str, Any] = dict(refs or {})
@@ -404,26 +411,78 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     Solo refleja el payload en flags/refs. No sintetiza ni añade args.
     """
     status = (payload.get("status") or "").lower()
-    flags_n = list(flags)
-    #refs_n = copy.deepcopy(refs)
-    refs_n : Dict[str, Any] = {}    
+    flags_n = list(flags or [])
+    refs_n: Dict[str, Any] = dict(refs or {})
 
-    
+    def _find_order(order_id: str) -> Dict[str, Any]:
+        """
+        Busca la orden seleccionada en las vistas conocidas (order_ctx/order_list u orders_ctx/orders).
+        Devuelve el dict de la orden o {} si no se encuentra.
+        """
+        if not order_id:
+            return {}
+
+        candidates: List[Dict[str, Any]] = []
+        for ctx_key, list_key in (("order_ctx", "order_list"), ("orders_ctx", "orders")):
+            ctx = refs_n.get(ctx_key) or {}
+            if isinstance(ctx, dict) and isinstance(ctx.get(list_key), list):
+                candidates.extend([i for i in ctx[list_key] if isinstance(i, dict)])
+
+        for item in candidates:
+            for k in ("order_id", "orden_id", "id", "id_orden"):
+                if str(item.get(k) or "") == str(order_id):
+                    return item
+        return {}
+
     if status != "already_current":
-        if status =="ok" :
-            _add_flag(flags_n,f.ORDER_SELECTED.value )
-            _remove_flag(flags_n, f.ORDER_HAS_ANY.value)
-            add_ctx = payload.get("selected_ctx", {})
-            refs_n["selected_ctx"] = add_ctx
-            
-        elif refs_n["order_ctx"].get("order_list",{}):
-            add_flag(flags_n,f.ORDER_HAS_ANY.value)
-            _remove_flag(flags_n, f.ORDER_NOT_ANY.value)
+        if status == "ok":
+            _add_flag(flags_n, f.ORDER_SELECTED.value)
+            _remove_flag(flags_n, f.ORDER_NOT_SELECTED.value)
+
+            # Mantén ctx previo y complementa con lo devuelto por la tool.
+            sel_ctx = dict(refs_n.get("selected_ctx") or {})
+            sel_ctx.update(payload.get("selected_ctx") or {})
+            refs_n["selected_ctx"] = sel_ctx
+
+            selected_order_id = sel_ctx.get("selected_order_id")
+            order_info = _find_order(selected_order_id)
+
+            # Propaga cuenta/dirección si están disponibles en la orden.
+            if order_info:
+                acct_id = order_info.get("cuenta_id")
+                addr_id = order_info.get("direccion_id")
+                if acct_id:
+                    sel_ctx["selected_account_id"] = str(acct_id)
+                    _add_flag(flags_n, f.ACCOUNT_SELECTED.value)
+                    _remove_flag(flags_n, f.ACCOUNT_NOT_SELECTED.value)
+                if addr_id:
+                    sel_ctx["selected_address_id"] = str(addr_id)
+                    _add_flag(flags_n, f.ADDR_HAS_SELECTED.value)
+                    _remove_flag(flags_n, f.ADDR_NOT_SELECTED.value)
+
+                quotation = order_info.get("cotizacion") or order_info.get("quotation")
+                if quotation:
+                    sel_ctx["selected_quotation"] = quotation
+                    refs_n["last_quotation"] = quotation
+                    refs_n["last_quotation_ts"] = datetime.utcnow().isoformat()
+
+            refs_n["selected_ctx"] = sel_ctx
+
+            # Si hay lista de órdenes en el contexto, mantenemos ORDER_HAS_ANY.
+            order_list = (refs_n.get("order_ctx") or {}).get("order_list") or (refs_n.get("orders_ctx") or {}).get("orders")
+            if order_list:
+                _add_flag(flags_n, f.ORDER_HAS_ANY.value)
+                _remove_flag(flags_n, f.ORDER_NOT_ANY.value)
         else:
-            _remove_flag(flags_n, f.ORDER_HAS_ANY.value)
-            _add_flag(flags_n,f.ORDER_NOT_ANY.value)
-         
-    return _ret(flags_n, refs_n )
+            order_list = (refs_n.get("order_ctx") or {}).get("order_list") or (refs_n.get("orders_ctx") or {}).get("orders")
+            if order_list:
+                _add_flag(flags_n, f.ORDER_HAS_ANY.value)
+                _remove_flag(flags_n, f.ORDER_NOT_ANY.value)
+            else:
+                _remove_flag(flags_n, f.ORDER_HAS_ANY.value)
+                _add_flag(flags_n, f.ORDER_NOT_ANY.value)
+
+    return _ret(flags_n, refs_n)
 
 ###NO ACTUALIZO, PORQUE NO SE USA.  
 def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:

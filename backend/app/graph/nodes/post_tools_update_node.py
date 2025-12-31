@@ -52,7 +52,6 @@ from app.graph.utils.confirm_flow import get_pending, canon
 from copy import deepcopy
 from app.utils.logger import logger      
 from app.graph.state.pending_info_helpers import PendingInfo, get_pending_info, clear_pending_info_delta,set_pending_info_delta,update_pending_info_delta
-from app.graph.utils.confirm_flow import set_pending_accept_delta
 
 #================== Helpers comunes ==================
 
@@ -110,7 +109,17 @@ def _confirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
         out.append(specific_flag)
 
     return out
+def _unconfirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
+    """Añade flag específico confirmed_<tool_sin_suffix> sin limpiar otros flags."""
+    stripped = tool[:-5] if isinstance(tool, str) and tool.endswith("_tool") else tool
+    specific_flag = f"confirmed_{stripped}"
+    specific_flag_nc = f"non_confirmed_{stripped}"
+    # limpiar la versión nc_ si estuviera presente
+    out = [flag for flag in flags if flag != specific_flag]
+    if specific_flag_nc and specific_flag_nc not in out:
+        out.append(specific_flag_nc)
 
+    return out
 
     
  
@@ -233,6 +242,7 @@ def _extra_tool(
         pending_delta = set_pending_info_delta(pi)
         if f.NEEDS_CONFIRMATION.value in flags:
             flags.append(f.NEEDS_CONFIRMATION.value)
+        flags = _unconfirm_acceptance_tool(flags,tool)
 
     try:
         cap = _capture_indication_from_payload(payload,  name)
@@ -293,7 +303,7 @@ def _pt_apply_write_tool(
     #logger.info("PT_apply_write_tool: payload=%s tool=%s args=%s",payload,tool,args)
     why =  (payload or {}).get("why") or p.get("why")
    
-    if (st == "confirmed_or_cancelled" and  p.get("stage") == "confirm_asked") : # Si venía del nodo de confirm_asked, es confirmed
+    if (st == "confirmed_or_cancelled" and  p.get("stage") in [ "confirm_asked","collecting"]) : # Si venía del nodo de confirm_asked, es confirmed
         pending_tool_calls = _inject_confirmed_tool(tool, args,why)
         logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
         pending_delta = clear_pending_info_delta()

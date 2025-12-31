@@ -10,6 +10,7 @@ from app.graph.utils.gran_hermano import detectar_problema_gran_hermano, constru
 from typing import List,Optional
 from app.graph.make_tools import get_tool_by_name, is_confirmed
 from app.core.container import get_workflow_service
+from app.graph.nodes.post_tools_update_node import _unconfirm_acceptance_tool
 
 
 
@@ -247,9 +248,9 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
     mainflow = (state.get("refs") or {}).get("main_flow") or ""
     
     if ltdn == "apply_write_tool":
-        logger.info(f"LLM POST: última tool es write_apply_tool, '{ltdn}:{ltds}' => evaluar por pending_info")
+        logger.info(f"LLM POST: última tool es apply_write_tool, '{ltdn}:{ltds}' => evaluar por pending_info")
         ltdn = state.get("pending_info", {}).get("tool") or ""
-        ltds = state.get("pending_info", {}).get("tool_status") or ""
+        ltds = state.get("pending_info", {}).get("stage") or ""
         
     
     inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
@@ -415,7 +416,8 @@ def post_invoke_handle_confirmation(
         confirm_mode = is_confirmed(pending.get("tool") or "")
         logger.info(f"{log_prefix}: Modo de confirmación detectado: {confirm_mode}")
         if confirm_mode == "Acceptance":
-            delta = update_pending_info_delta(state, stage="confirm_acceptance")    
+            delta = update_pending_info_delta(state, stage="confirm_acceptance")   
+            flags = _unconfirm_acceptance_tool(flags,pending.get("tool"))
         else:
             delta = update_pending_info_delta(state, stage="confirm_asked")
         
@@ -857,11 +859,19 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 intent_obj = ""
             else:
                 intent_obj = f"{intent}:{obj}"
-
-            if main_flow == intent_obj:
+            main_flow_intent =  (main_flow.split(":", 1)[0] or "").strip() 
+            if main_flow_intent not in ["crear","actualizar","eliminar"]:
+                if  main_flow == intent_obj :
+                    logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
+                else:
+                    logger.info("%s: MAINFLOW actualizado: %s -> %s",log_prefix, main_flow, intent_obj)
+            elif main_flow ==intent_obj or intent not in [ "crear","actualizar","eliminar"]:
                 logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
             else:
                 logger.info("%s: MAINFLOW actualizado: %s -> %s",log_prefix, main_flow, intent_obj)
+                
+
+
             
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
             if intent_obj:
