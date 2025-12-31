@@ -1,5 +1,5 @@
 // components/Functions/FunctionsCatalog.tsx
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Box,
@@ -8,13 +8,14 @@ import {
   Flex,
   HStack,
   IconButton,
+  Icon,
   Input,
   Table,
   Text,
   Textarea,
   VStack,
 } from "@chakra-ui/react"
-import { FiEdit, FiTrash2, FiPlus } from "react-icons/fi"
+import { FiEdit, FiTrash2, FiPlus, FiChevronDown } from "react-icons/fi"
 import { Tooltip } from "@/components/ui/tooltip"
 import { useTranslation } from "react-i18next"
 
@@ -43,6 +44,15 @@ import { Checkbox } from "@/components/ui/checkbox"
 const toBool = (v: unknown): boolean =>
   typeof v === "boolean" ? v : false
 
+type SortDirection = "asc" | "desc"
+
+type FunctionsSortKey = "code" | "name" | "category" | "description" | "active"
+
+type FunctionsSortState = {
+  key: FunctionsSortKey
+  direction: SortDirection
+}
+
 const FunctionsCatalog = () => {
   // Namespace propio del componente
   const { t } = useTranslation("functionsCatalog")
@@ -56,6 +66,7 @@ const FunctionsCatalog = () => {
   const [search, setSearch] = useState("")
   const [categoryFilter, setCategoryFilter] = useState<string>("")
   const [showOnlyActive, setShowOnlyActive] = useState(true)
+  const [sortState, setSortState] = useState<FunctionsSortState | null>(null)
 
   // Dialog alta/edición
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -97,8 +108,45 @@ const FunctionsCatalog = () => {
       functions
         .map((f) => f.category)
         .filter((c): c is string => !!c),
-    ),
+      ),
   )
+
+  const activeYesLabel = tCommon("labels.yes")
+  const activeNoLabel = tCommon("labels.no")
+
+  const sortedFunctions = useMemo(() => {
+    if (!sortState) return functions
+
+    const { key, direction } = sortState
+    const factor = direction === "asc" ? 1 : -1
+
+    const getSortValue = (fn: LlmFunctionOut) => {
+      switch (key) {
+        case "code":
+          return fn.code ?? ""
+        case "name":
+          return fn.name ?? ""
+        case "category":
+          return fn.category ?? ""
+        case "description":
+          return fn.description ?? ""
+        case "active":
+          return fn.is_active ? activeYesLabel : activeNoLabel
+        default:
+          return ""
+      }
+    }
+
+    return [...functions].sort((a, b) => {
+      const aValue = String(getSortValue(a)).trim().toLowerCase()
+      const bValue = String(getSortValue(b)).trim().toLowerCase()
+      if (aValue === bValue) return 0
+      return (
+        aValue.localeCompare(bValue, undefined, { numeric: true, sensitivity: "base" }) *
+        factor
+      )
+    })
+  }, [functions, sortState, activeYesLabel, activeNoLabel])
 
   // Mutations CRUD de funciones
   const createMutation = useMutation({
@@ -198,6 +246,51 @@ const FunctionsCatalog = () => {
     : t("actions.add")
 
   const isBusy = createMutation.isPending || updateMutation.isPending
+
+  const toggleSort = (key: FunctionsSortKey) => {
+    setSortState((current) => {
+      if (!current || current.key !== key) return { key, direction: "asc" }
+      if (current.direction === "asc") return { key, direction: "desc" }
+      return null
+    })
+  }
+
+  const getAriaSort = (key: FunctionsSortKey) => {
+    if (!sortState || sortState.key !== key) return "none"
+    return sortState.direction === "asc" ? "ascending" : "descending"
+  }
+
+  const SortHeader = ({
+    label,
+    sortKey,
+  }: {
+    label: string
+    sortKey: FunctionsSortKey
+  }) => {
+    const isActive = sortState?.key === sortKey
+    const direction = isActive ? sortState.direction : null
+
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        w="full"
+        justifyContent="flex-start"
+        onClick={() => toggleSort(sortKey)}
+        px={1}
+      >
+        <HStack gap={1}>
+          <Text as="span">{label}</Text>
+          <Icon
+            as={FiChevronDown}
+            opacity={isActive ? 1 : 0.35}
+            transform={direction === "asc" ? "rotate(180deg)" : "none"}
+            transition="transform 0.2s, opacity 0.2s"
+          />
+        </HStack>
+      </Button>
+    )
+  }
 
   return (
     <>
@@ -314,20 +407,20 @@ const FunctionsCatalog = () => {
               >
                 <Table.Header position="sticky" top={0} zIndex={1} bg="white">
                   <Table.Row>
-                    <Table.ColumnHeader>
-                      {t("table.code")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("code")}>
+                      <SortHeader label={t("table.code")} sortKey="code" />
                     </Table.ColumnHeader>
-                    <Table.ColumnHeader>
-                      {t("table.name")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("name")}>
+                      <SortHeader label={t("table.name")} sortKey="name" />
                     </Table.ColumnHeader>
-                    <Table.ColumnHeader>
-                      {t("table.category")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("category")}>
+                      <SortHeader label={t("table.category")} sortKey="category" />
                     </Table.ColumnHeader>
-                    <Table.ColumnHeader>
-                      {t("table.description")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("description")}>
+                      <SortHeader label={t("table.description")} sortKey="description" />
                     </Table.ColumnHeader>
-                    <Table.ColumnHeader>
-                      {t("table.active")}
+                    <Table.ColumnHeader aria-sort={getAriaSort("active")}>
+                      <SortHeader label={t("table.active")} sortKey="active" />
                     </Table.ColumnHeader>
                     <Table.ColumnHeader>
                       {t("table.actions")}
@@ -336,7 +429,7 @@ const FunctionsCatalog = () => {
                 </Table.Header>
 
                 <Table.Body>
-                  {functions.map((fn) => (
+                  {sortedFunctions.map((fn) => (
                     <Table.Row
                       key={fn.id}
                       opacity={isPlaceholderData ? 0.5 : 1}

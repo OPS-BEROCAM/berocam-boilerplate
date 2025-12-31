@@ -1690,7 +1690,8 @@
       "created": "Assignment created.",
       "createError": "Error creating assignment.",
       "updated": "Assignment updated.",
-      "updateError": "Error updating assignment."
+      "updateError": "Error updating assignment.",
+      "updateConflict": "Assignment conflict. Check \"Force assignment\" to save anyway."
     }
   },
   "Administración de prompts": "Prompt management",

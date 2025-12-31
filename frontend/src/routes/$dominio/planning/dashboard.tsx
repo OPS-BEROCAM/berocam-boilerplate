@@ -96,6 +96,22 @@ type CardFilter =
   | "cancelled"
   | null
 
+type SortDirection = "asc" | "desc"
+
+type OrderSortKey =
+  | "codigo"
+  | "responsableNombre"
+  | "fechaCreacion"
+  | "servicios"
+  | "zonas"
+  | "servicioFechas"
+  | "estado"
+
+type OrderSortState = {
+  key: OrderSortKey
+  direction: SortDirection
+}
+
 type OrderRow = {
   id: string
   responsableNombre: string
@@ -377,6 +393,7 @@ function PlanningDashboardPage() {
   const HOY = useMemo(() => todayYYYYMMDD(), [])
   const [filtersOpen, setFiltersOpen] = useState(true)
   const [cardFilter, setCardFilter] = useState<CardFilter>(null)
+  const [orderSort, setOrderSort] = useState<OrderSortState | null>(null)
 
   const clampFecha = (value: string) => (value && value < HOY ? HOY : value)
 
@@ -724,39 +741,6 @@ function PlanningDashboardPage() {
     zonaName,
   ])
 
-  const metrics = useMemo(() => {
-    let pendientes = 0
-    let confirmadasTotal = 0
-    let ejecutadas = 0
-    let conEquipo = 0
-    let sinEquipo = 0
-    let canceladas = 0
-
-    orderRowsBase.forEach((row) => {
-      const estado = row.estadoConfirmacion
-      const isConfirmada = estado === "confirmado" || estado === "realizado"
-      if (estado === "pendiente") pendientes += 1
-      if (estado === "realizado") ejecutadas += 1
-      if (isConfirmada) {
-        confirmadasTotal += 1
-        if (row.hasEquipo) conEquipo += 1
-        else sinEquipo += 1
-      }
-      if (row.estadoOrden === "cancelada") canceladas += 1
-    })
-
-    return {
-      total: orderRowsBase.length,
-      pendientes,
-      confirmadasTotal,
-      ejecutadas,
-      conEquipo,
-      sinEquipo,
-      nuevas: newOrdersFiltered.length,
-      canceladas,
-    }
-  }, [orderRowsBase, newOrdersFiltered])
-
   const orderRowsAll = useMemo(() => {
     const map = new Map<string, OrderRow>()
     orderRowsBase.forEach((row) => {
@@ -767,6 +751,51 @@ function PlanningDashboardPage() {
     })
     return Array.from(map.values())
   }, [orderRowsBase, newOrderRows])
+
+  const resolveRowIndicatorKeyBase = (
+    row: OrderRow,
+  ): Exclude<CardFilter, null> | null => {
+    if (row.estadoOrden === "cancelada") return "cancelled"
+    if (row.estadoConfirmacion === "realizado") return "done"
+    if (row.estadoConfirmacion === "pendiente") return "pending"
+    if (row.estadoConfirmacion === "confirmado") {
+      return row.hasEquipo ? "withTeam" : "withoutTeam"
+    }
+    const created = row.fechaCreacion ? String(row.fechaCreacion).slice(0, 10) : ""
+    if (created && created === fApplied.fecha) return "new"
+    return null
+  }
+
+  const metrics = useMemo(() => {
+    const counts = {
+      pending: 0,
+      withTeam: 0,
+      withoutTeam: 0,
+      done: 0,
+      new: 0,
+      cancelled: 0,
+    }
+
+    orderRowsAll.forEach((row) => {
+      const key = resolveRowIndicatorKeyBase(row)
+      if (key) counts[key] += 1
+    })
+
+    const confirmadasTotal = counts.withTeam + counts.withoutTeam + counts.done
+    const totalPlanificadas =
+      counts.pending + counts.withTeam + counts.withoutTeam + counts.done + counts.cancelled
+
+    return {
+      total: totalPlanificadas,
+      pendientes: counts.pending,
+      confirmadasTotal,
+      ejecutadas: counts.done,
+      conEquipo: counts.withTeam,
+      sinEquipo: counts.withoutTeam,
+      nuevas: counts.new,
+      canceladas: counts.cancelled,
+    }
+  }, [orderRowsAll, fApplied.fecha])
 
   const orderRowsVisible = useMemo(() => {
     if (!cardFilter) return orderRowsAll
@@ -795,8 +824,97 @@ function PlanningDashboardPage() {
     })
   }, [cardFilter, orderRowsAll, fApplied.fecha])
 
+  const orderRowsSorted = useMemo(() => {
+    if (!orderSort) return orderRowsVisible
+
+    const key = orderSort.key
+    const direction = orderSort.direction === "asc" ? 1 : -1
+
+    const getSortValue = (row: OrderRow) => {
+      switch (key) {
+        case "codigo":
+          return row.codigo ?? ""
+        case "responsableNombre":
+          return row.responsableNombre ?? ""
+        case "fechaCreacion":
+          return row.fechaCreacion ? String(row.fechaCreacion) : ""
+        case "servicios":
+          return [...row.servicios].sort((a, b) => a.localeCompare(b)).join(" | ")
+        case "zonas":
+          return [...row.zonas].sort((a, b) => a.localeCompare(b)).join(" | ")
+        case "servicioFechas":
+          return row.servicioFechas[0] ?? ""
+        case "estado": {
+          const indicatorKey = resolveRowIndicatorKeyBase(row)
+          return indicatorKey ? t(`planningDashboard.cards.${indicatorKey}.title`) : ""
+        }
+        default:
+          return ""
+      }
+    }
+
+    return [...orderRowsVisible].sort((a, b) => {
+      const aValue = getSortValue(a).trim().toLowerCase()
+      const bValue = getSortValue(b).trim().toLowerCase()
+      if (aValue === bValue) return 0
+      return (
+        aValue.localeCompare(bValue, undefined, { numeric: true, sensitivity: "base" }) *
+        direction
+      )
+    })
+  }, [orderRowsVisible, orderSort, t, fApplied.fecha])
+
   const toggleCardFilter = (id: Exclude<CardFilter, null>) => {
     setCardFilter((current) => (current === id ? null : id))
+  }
+
+  const toggleOrderSort = (key: OrderSortKey) => {
+    setOrderSort((current) => {
+      if (!current || current.key !== key) return { key, direction: "asc" }
+      if (current.direction === "asc") return { key, direction: "desc" }
+      return null
+    })
+  }
+
+  const getAriaSort = (key: OrderSortKey) => {
+    if (!orderSort || orderSort.key !== key) return "none"
+    return orderSort.direction === "asc" ? "ascending" : "descending"
+  }
+
+  const SortHeader = ({
+    label,
+    sortKey,
+    align = "start",
+  }: {
+    label: string
+    sortKey: OrderSortKey
+    align?: "start" | "center" | "end"
+  }) => {
+    const isActive = orderSort?.key === sortKey
+    const direction = isActive ? orderSort.direction : null
+    const justify =
+      align === "center" ? "center" : align === "end" ? "flex-end" : "flex-start"
+
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        w="full"
+        justifyContent={justify}
+        onClick={() => toggleOrderSort(sortKey)}
+        px={1}
+      >
+        <HStack gap={1}>
+          <Text as="span">{label}</Text>
+          <Icon
+            as={FiChevronDown}
+            opacity={isActive ? 1 : 0.35}
+            transform={direction === "asc" ? "rotate(180deg)" : "none"}
+            transition="transform 0.2s, opacity 0.2s"
+          />
+        </HStack>
+      </Button>
+    )
   }
 
   const percentOf = (value: number, totalVal: number) =>
@@ -810,18 +928,8 @@ function PlanningDashboardPage() {
     return time ? `${date} - ${time}` : date
   }
 
-  const resolveRowIndicatorKey = (row: OrderRow): Exclude<CardFilter, null> | null => {
-    if (cardFilter) return cardFilter
-    if (row.estadoOrden === "cancelada") return "cancelled"
-    if (row.estadoConfirmacion === "realizado") return "done"
-    if (row.estadoConfirmacion === "pendiente") return "pending"
-    if (row.estadoConfirmacion === "confirmado") {
-      return row.hasEquipo ? "withTeam" : "withoutTeam"
-    }
-    const created = row.fechaCreacion ? String(row.fechaCreacion).slice(0, 10) : ""
-    if (created && created === fApplied.fecha) return "new"
-    return null
-  }
+  const resolveRowIndicatorKey = (row: OrderRow): Exclude<CardFilter, null> | null =>
+    cardFilter ? cardFilter : resolveRowIndicatorKeyBase(row)
 
   const resolveRowIndicatorColor = (row: OrderRow) => {
     const key = resolveRowIndicatorKey(row)
@@ -1171,26 +1279,48 @@ function PlanningDashboardPage() {
                 <Table.Root>
                   <Table.Header>
                     <Table.Row>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.order")}
+                      <Table.ColumnHeader aria-sort={getAriaSort("codigo")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.order")}
+                          sortKey="codigo"
+                        />
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.responsible")}
+                      <Table.ColumnHeader aria-sort={getAriaSort("responsableNombre")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.responsible")}
+                          sortKey="responsableNombre"
+                        />
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.createdAt")}
+                      <Table.ColumnHeader aria-sort={getAriaSort("fechaCreacion")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.createdAt")}
+                          sortKey="fechaCreacion"
+                        />
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.service")}
+                      <Table.ColumnHeader aria-sort={getAriaSort("servicios")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.service")}
+                          sortKey="servicios"
+                        />
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.zone")}
+                      <Table.ColumnHeader aria-sort={getAriaSort("zonas")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.zone")}
+                          sortKey="zonas"
+                        />
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader>
-                        {t("planningDashboard.table.columns.serviceDate")}
+                      <Table.ColumnHeader aria-sort={getAriaSort("servicioFechas")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.serviceDate")}
+                          sortKey="servicioFechas"
+                        />
                       </Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="center">
-                        {t("planningDashboard.table.columns.color")}
+                      <Table.ColumnHeader textAlign="center" aria-sort={getAriaSort("estado")}>
+                        <SortHeader
+                          label={t("planningDashboard.table.columns.color")}
+                          sortKey="estado"
+                          align="center"
+                        />
                       </Table.ColumnHeader>
                       <Table.ColumnHeader textAlign="center">
                         {t("planningDashboard.table.columns.actions")}
@@ -1199,7 +1329,7 @@ function PlanningDashboardPage() {
                   </Table.Header>
 
                   <Table.Body>
-                    {orderRowsVisible.map((row) => {
+                    {orderRowsSorted.map((row) => {
                       const indicatorKey = resolveRowIndicatorKey(row)
                       const indicatorColor = resolveRowIndicatorColor(row)
                       const indicatorTitle = indicatorKey

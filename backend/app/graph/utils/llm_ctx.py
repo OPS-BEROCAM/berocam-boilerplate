@@ -263,6 +263,13 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
         )
     else:
         last_turn_indication = None
+
+    runtime_message_raw = (state.get("refs") or {}).get("runtime_message")
+    runtime_message = (
+        _sanitize(str(runtime_message_raw), max_str=500)
+        if runtime_message_raw
+        else None
+    )
   
     
     # --- info básica de flujo y usuario ---
@@ -292,6 +299,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
         "pending_info": pending_info,
         "views": views or None,
         "last_turn_indication": last_turn_indication,
+        "runtime_message": runtime_message,
         "last_user_turn": last_user_turn,
         "last_user_message": last_user_message,
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE

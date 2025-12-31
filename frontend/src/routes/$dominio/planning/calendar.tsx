@@ -709,6 +709,7 @@ function PlanningCalendar() {
       params: { dominio: dominio!, id: ordenId },
     })
 
+
   const openCreateAt = (_date: Date) => blockNoOrder()
 
   const openEdit = (event: any) => {

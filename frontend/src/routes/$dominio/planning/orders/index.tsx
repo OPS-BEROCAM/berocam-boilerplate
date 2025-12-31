@@ -4,7 +4,7 @@
 // =============================
 import { createRoute, useNavigate, redirect } from "@tanstack/react-router"
 import { DominioLayoutRoute } from "../../_layout"
-import React, { useMemo, useState, useEffect } from "react"
+import React, { useMemo, useState, useEffect, useCallback } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   Box,
@@ -64,6 +64,22 @@ type OrdersSearch = z.infer<typeof ordersSearchSchema>
 const PER_PAGE = 6
 
 type StatusFilter = "" | "pending" | "withTeam" | "withoutTeam" | "done" | "cancelled"
+
+type SortDirection = "asc" | "desc"
+
+type OrderSortKey =
+  | "codigo"
+  | "cuenta"
+  | "direccion"
+  | "fechaCreacion"
+  | "servicios"
+  | "fechaAsignacion"
+  | "estado"
+
+type OrderSortState = {
+  key: OrderSortKey
+  direction: SortDirection
+}
 
 export const DominioPlanningOrdersListRoute = createRoute({
   path: "/planning/orders",
@@ -150,9 +166,9 @@ const resolveOrderIndicatorKey = (
   return null
 }
 
-const resolveAssignmentDateTime = (asignaciones?: any[]): string => {
+const pickAssignmentForDisplay = (asignaciones?: any[]) => {
   const list = Array.isArray(asignaciones) ? asignaciones : []
-  if (list.length === 0) return "-"
+  if (list.length === 0) return null
 
   const toTS = (a: any) => {
     const fecha = String(a?.fecha ?? "")
@@ -166,7 +182,7 @@ const resolveAssignmentDateTime = (asignaciones?: any[]): string => {
 
   const now = Date.now()
   const withFecha = list.filter((a: any) => a?.fecha)
-  if (withFecha.length === 0) return "-"
+  if (withFecha.length === 0) return null
 
   const todayStr = new Date().toISOString().slice(0, 10)
   const delDia = withFecha.filter((a: any) => String(a?.fecha) === todayStr)
@@ -177,9 +193,8 @@ const resolveAssignmentDateTime = (asignaciones?: any[]): string => {
       return delta < bestDelta ? a : best
     }, delDia[0])
     const fecha = String(chosen?.fecha ?? "").slice(0, 10)
-    const hora = String(chosen?.hora_inicio ?? "").slice(0, 5)
-    if (!fecha) return "-"
-    return hora ? `${fecha} · ${hora}` : fecha
+    if (!fecha) return null
+    return chosen
   }
 
   const sorted = [...withFecha].sort((a, b) => {
@@ -196,9 +211,28 @@ const resolveAssignmentDateTime = (asignaciones?: any[]): string => {
 
   const chosen = sorted[0]
   const fecha = String(chosen?.fecha ?? "").slice(0, 10)
+  if (!fecha) return null
+  return chosen
+}
+
+const resolveAssignmentDateTime = (asignaciones?: any[]): string => {
+  const chosen = pickAssignmentForDisplay(asignaciones)
+  if (!chosen) return "-"
+  const fecha = String(chosen?.fecha ?? "").slice(0, 10)
   const hora = String(chosen?.hora_inicio ?? "").slice(0, 5)
   if (!fecha) return "-"
   return hora ? `${fecha} · ${hora}` : fecha
+}
+
+const resolveAssignmentSortTs = (asignaciones?: any[]): number => {
+  const chosen = pickAssignmentForDisplay(asignaciones)
+  if (!chosen) return 0
+  const fecha = String(chosen?.fecha ?? "").slice(0, 10)
+  if (!fecha) return 0
+  const hora = String(chosen?.hora_inicio ?? "").slice(0, 5)
+  const iso = `${fecha}T${hora || "00:00"}:00`
+  const ts = Date.parse(iso)
+  return Number.isNaN(ts) ? 0 : ts
 }
 
 // ======= SearchableSelect (con textos truncados) =======
@@ -544,6 +578,7 @@ function OrdersListPage() {
   const [filtersOpen, setFiltersOpen] = useState(true)
   const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
   const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
+  const [orderSort, setOrderSort] = useState<OrderSortState | null>(null)
   const [assignModalOpen, setAssignModalOpen] = useState(false)
   const [assignOrderId, setAssignOrderId] = useState<string>("")
 
@@ -585,6 +620,14 @@ function OrdersListPage() {
     [servicios, t],
   )
 
+  const servicioName = useMemo(() => {
+    const map = new Map<string, string>()
+    ;(servicios ?? []).forEach((s: any) =>
+      map.set(String(s.id), s.nombre ?? String(s.id)),
+    )
+    return (id: string) => map.get(String(id)) ?? String(id).slice(0, 6)
+  }, [servicios])
+
   // ====== Helpers fecha/hora sobre fecha_creacion ======
   const toCreationTs = (o: any) => {
     const raw = o?.fecha_creacion
@@ -596,11 +639,17 @@ function OrdersListPage() {
     return { ts: Number.isNaN(tNum) ? 0 : tNum, hhmm }
   }
 
-  const statusLabel = (estado?: string | null) =>
-    estado ? t(`planningOrdersIndex.status.${estado}`, capitalize(estado)) : ""
+  const statusLabel = useCallback(
+    (estado?: string | null) =>
+      estado ? t(`planningOrdersIndex.status.${estado}`, capitalize(estado)) : "",
+    [t],
+  )
 
   // ====== Filtrado cuenta-side ======
   const statusFilter = applied.estado
+  const needsAssignmentsForSort =
+    orderSort?.key === "fechaAsignacion" || orderSort?.key === "estado"
+  const useAssignmentsFromAll = Boolean(statusFilter) || needsAssignmentsForSort
 
   const ordenesBaseFiltered = useMemo(() => {
     const list = ((ordenes ?? []) as any[]).slice()
@@ -645,7 +694,7 @@ function OrdersListPage() {
 
   const { data: asignacionesByOrdenFilter = {} } = useQuery<Record<string, any[]>>({
     queryKey: ["asignaciones-por-orden-filter", baseOrderIds],
-    enabled: Boolean(statusFilter) && baseOrderIds.length > 0,
+    enabled: useAssignmentsFromAll && baseOrderIds.length > 0,
     queryFn: async () => {
       const entries = await Promise.all(
         baseOrderIds.map(async (id) => {
@@ -667,8 +716,70 @@ function OrdersListPage() {
     })
   }, [ordenesBaseFiltered, statusFilter, asignacionesByOrdenFilter])
 
+  const ordenesSorted = useMemo(() => {
+    if (!orderSort) return ordenesFiltradas
+
+    const { key, direction } = orderSort
+    const factor = direction === "asc" ? 1 : -1
+
+    const getSortValue = (o: any) => {
+      switch (key) {
+        case "codigo":
+          return String(o.codigo ?? "")
+        case "cuenta":
+          return cuentaFacturacionNodeYTexto(o?.cuenta ?? {}, t).texto
+        case "direccion":
+          return formatDireccion(o?.direccion)
+        case "fechaCreacion":
+          return toCreationTs(o).ts
+        case "servicios": {
+          const ids = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
+          const names = ids.map((id: string) => servicioName(id)).filter(Boolean)
+          return names.sort((a: string, b: string) => a.localeCompare(b)).join(" | ")
+        }
+        case "fechaAsignacion": {
+          const asignaciones = asignacionesByOrdenFilter[String(o.id)] ?? []
+          return resolveAssignmentSortTs(asignaciones)
+        }
+        case "estado": {
+          const asignaciones = asignacionesByOrdenFilter[String(o.id)] ?? []
+          const indicatorKey = resolveOrderIndicatorKey(o, asignaciones)
+          return indicatorKey
+            ? t(`planningDashboard.cards.${indicatorKey}.title`)
+            : statusLabel(o.estado) || ""
+        }
+        default:
+          return ""
+      }
+    }
+
+    return [...ordenesFiltradas].sort((a, b) => {
+      const aValue = getSortValue(a)
+      const bValue = getSortValue(b)
+
+      if (typeof aValue === "number" && typeof bValue === "number") {
+        if (aValue === bValue) return 0
+        return (aValue - bValue) * factor
+      }
+
+      const aText = String(aValue ?? "").trim().toLowerCase()
+      const bText = String(bValue ?? "").trim().toLowerCase()
+      if (aText === bText) return 0
+      return (
+        aText.localeCompare(bText, undefined, { numeric: true, sensitivity: "base" }) * factor
+      )
+    })
+  }, [
+    ordenesFiltradas,
+    orderSort,
+    t,
+    servicioName,
+    asignacionesByOrdenFilter,
+    statusLabel,
+  ])
+
   // ====== Paginación client-side ======
-  const count = ordenesFiltradas.length
+  const count = ordenesSorted.length
   const totalPages = Math.max(1, Math.ceil(count / PER_PAGE))
   const safePage = Math.min(Math.max(1, page), totalPages)
 
@@ -679,8 +790,8 @@ function OrdersListPage() {
 
   const ordenesPaginadas = useMemo(() => {
     const start = (safePage - 1) * PER_PAGE
-    return ordenesFiltradas.slice(start, start + PER_PAGE)
-  }, [ordenesFiltradas, safePage])
+    return ordenesSorted.slice(start, start + PER_PAGE)
+  }, [ordenesSorted, safePage])
 
   const pageOrderIds = useMemo(
     () => ordenesPaginadas.map((o: any) => String(o.id)),
@@ -689,7 +800,7 @@ function OrdersListPage() {
 
   const { data: asignacionesByOrden = {} } = useQuery<Record<string, any[]>>({
     queryKey: ["asignaciones-por-orden", pageOrderIds],
-    enabled: !statusFilter && pageOrderIds.length > 0,
+    enabled: !useAssignmentsFromAll && pageOrderIds.length > 0,
     queryFn: async () => {
       const entries = await Promise.all(
         pageOrderIds.map(async (id) => {
@@ -706,6 +817,55 @@ function OrdersListPage() {
   const resetFilters = () => {
     setDraft(DEFAULT_FILTERS)
     setApplied(DEFAULT_FILTERS)
+  }
+
+  const toggleOrderSort = (key: OrderSortKey) => {
+    setOrderSort((current) => {
+      if (!current || current.key !== key) return { key, direction: "asc" }
+      if (current.direction === "asc") return { key, direction: "desc" }
+      return null
+    })
+  }
+
+  const getAriaSort = (key: OrderSortKey) => {
+    if (!orderSort || orderSort.key !== key) return "none"
+    return orderSort.direction === "asc" ? "ascending" : "descending"
+  }
+
+  const SortHeader = ({
+    label,
+    sortKey,
+    align = "start",
+  }: {
+    label: string
+    sortKey: OrderSortKey
+    align?: "start" | "center" | "end"
+  }) => {
+    const isActive = orderSort?.key === sortKey
+    const direction = isActive ? orderSort.direction : null
+    const justify =
+      align === "center" ? "center" : align === "end" ? "flex-end" : "flex-start"
+
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        w="full"
+        justifyContent={justify}
+        onClick={() => toggleOrderSort(sortKey)}
+        px={1}
+      >
+        <HStack gap={1}>
+          <Text as="span">{label}</Text>
+          <Icon
+            as={FiChevronDown}
+            opacity={isActive ? 1 : 0.35}
+            transform={direction === "asc" ? "rotate(180deg)" : "none"}
+            transition="transform 0.2s, opacity 0.2s"
+          />
+        </HStack>
+      </Button>
+    )
   }
 
   return (
@@ -782,19 +942,48 @@ function OrdersListPage() {
           <Table.Root>
             <Table.Header>
               <Table.Row>
-                <Table.ColumnHeader>{t("planningOrdersIndex.table.columns.order")}</Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("planningOrdersIndex.table.columns.billingAccount")}
+                <Table.ColumnHeader aria-sort={getAriaSort("codigo")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.order")}
+                    sortKey="codigo"
+                  />
                 </Table.ColumnHeader>
-                <Table.ColumnHeader>{t("planningOrdersIndex.table.columns.address")}</Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("planningOrdersIndex.table.columns.creationDateTime")}
+                <Table.ColumnHeader aria-sort={getAriaSort("cuenta")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.billingAccount")}
+                    sortKey="cuenta"
+                  />
                 </Table.ColumnHeader>
-                <Table.ColumnHeader>{t("planningOrdersIndex.table.columns.services")}</Table.ColumnHeader>
-                <Table.ColumnHeader>
-                  {t("planningOrdersIndex.table.columns.assignmentDateTime")}
+                <Table.ColumnHeader aria-sort={getAriaSort("direccion")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.address")}
+                    sortKey="direccion"
+                  />
                 </Table.ColumnHeader>
-                <Table.ColumnHeader>{t("planningOrdersIndex.table.columns.status")}</Table.ColumnHeader>
+                <Table.ColumnHeader aria-sort={getAriaSort("fechaCreacion")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.creationDateTime")}
+                    sortKey="fechaCreacion"
+                  />
+                </Table.ColumnHeader>
+                <Table.ColumnHeader aria-sort={getAriaSort("servicios")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.services")}
+                    sortKey="servicios"
+                  />
+                </Table.ColumnHeader>
+                <Table.ColumnHeader aria-sort={getAriaSort("fechaAsignacion")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.assignmentDateTime")}
+                    sortKey="fechaAsignacion"
+                  />
+                </Table.ColumnHeader>
+                <Table.ColumnHeader aria-sort={getAriaSort("estado")}>
+                  <SortHeader
+                    label={t("planningOrdersIndex.table.columns.status")}
+                    sortKey="estado"
+                  />
+                </Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="left">
                   {t("planningOrdersIndex.table.columns.actions")}
                 </Table.ColumnHeader>
@@ -808,7 +997,7 @@ function OrdersListPage() {
                 const hora = o.fecha_creacion?.slice(11, 16) ?? ""
                 const serviciosIds = (o.detalles ?? []).map((d: any) => String(d.servicio_id))
                 const { node: cuentaNode } = cuentaFacturacionNodeYTexto(o?.cuenta ?? {}, t)
-                const orderAsignaciones = statusFilter
+                const orderAsignaciones = useAssignmentsFromAll
                   ? asignacionesByOrdenFilter[String(o.id)] ?? []
                   : asignacionesByOrden[String(o.id)] ?? []
                 const indicatorKey = resolveOrderIndicatorKey(o, orderAsignaciones)
@@ -839,8 +1028,7 @@ function OrdersListPage() {
                       <HStack gap={2} wrap="wrap">
                         {serviciosIds.map((sid: string) => (
                           <Tag.Root key={sid} size="sm" variant="subtle">
-                            {((servicios ?? []) as any[]).find((s: any) => String(s.id) === sid)
-                              ?.nombre ?? sid.slice(0, 6)}
+                            {servicioName(sid)}
                           </Tag.Root>
                         ))}
                       </HStack>
