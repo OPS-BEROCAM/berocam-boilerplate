@@ -38,6 +38,36 @@ def _clear_selected_ctx(refs: Dict[str, Any], existing_refs: Dict[str, Any]) -> 
         refs["selected_ctx"] = {}
 
 
+def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any]]:
+    """
+    Limpia el contexto de selección tras crear una orden.
+
+    Devuelve:
+      - flags_before: copia de entrada.
+      - flags_after: flags tras limpiar selecciones y estados de orden/cotización.
+      - refs_delta: refs a aplicar (selected_ctx vacía y main_flow en blanco).
+    """
+    flags_before = list(flags or [])
+    flags_after = list(flags or [])
+
+    _remove_flag(flags_after, "pending_confirmation")
+    _remove_flag(flags_after, "awaiting_user_input")
+    _add_flag(flags_after, f.ACCOUNT_NOT_SELECTED.value)
+    _add_flag(flags_after, f.ADDR_NOT_SELECTED.value)
+    _remove_flag(flags_after, f.ACCOUNT_SELECTED.value)
+    _remove_flag(flags_after, f.ADDR_HAS_SELECTED.value)
+    _add_flag(flags_after, f.ORDER_HAS_ANY.value)
+    _remove_flag(flags_after, f.ORDER_SELECTED.value)
+    _add_flag(flags_after, f.ORDER_NOT_SELECTED.value)
+    _remove_flag(flags_after, f.QUOTE_ACCPETED.value)
+    _add_flag(flags_after, f.WITHOUT_QUOTATION.value)
+    _add_flag(flags_after, f.WITHOUT_SERVICE_DATE.value)
+    _remove_flag(flags_after, f.WITH_SERVICE_DATE.value)
+
+    refs_delta = {"selected_ctx": {} }
+    return flags_before, flags_after, refs_delta
+
+
 def _cleanup_after_write_if_ok(tool_name: str, payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> None:
     """
     Tras ejecutar una WRITE confirmada y exitosa (status='ok'),
@@ -319,22 +349,8 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     elif status in {"ok", "already_current"}:
         has_ids = payload.get("orden_id") and payload.get("cuenta_id") and payload.get("direccion_id")
         if has_ids:
-            _remove_flag(flags_n, "pending_confirmation")
-            _remove_flag(flags_n, "awaiting_user_input")
-            _add_flag(flags_n, f.ACCOUNT_NOT_SELECTED.value)
-            _add_flag(flags_n, f.ADDR_NOT_SELECTED.value)
-            _remove_flag(flags_n, f.ACCOUNT_SELECTED.value)
-            _remove_flag(flags_n, f.ADDR_HAS_SELECTED.value)
-            _add_flag(flags_n, f.ORDER_HAS_ANY.value)
-            _add_flag(flags_n, f.ORDER_SELECTED.value)
-            _remove_flag(flags_n, f.ORDER_NOT_SELECTED.value)   
-            _remove_flag(flags_n, f.QUOTE_ACCPETED.value)
-            _add_flag(flags_n, f.WITHOUT_QUOTATION.value)
-            _add_flag(flags_n,f.WITHOUT_SERVICE_DATE.value)
-            _remove_flag(flags_n,f.WITH_SERVICE_DATE.value)
-
-            refs_n["main_flow"]=   ""
-            refs_n["selected_ctx"] = {}
+            _, flags_n, reset_refs = clear_context(flags_n)
+            refs_n.update(reset_refs)
                       
         #    _set_ref(refs_n, "cuenta_id", payload.get("cuenta_id"))
         #    _set_ref(refs_n, "direccion_id", payload.get("direccion_id"))

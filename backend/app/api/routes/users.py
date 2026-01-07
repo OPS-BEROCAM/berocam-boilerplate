@@ -1,10 +1,10 @@
 import uuid
-from typing import Any, List
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, func, select
+from typing import Any, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import crud
+from app import crud, models
 from app.api.deps import (
     CurrentUser,
     SessionDep,
@@ -14,6 +14,7 @@ from app.api.deps import (
 )
 from app.core.config import settings
 from app.core.security import get_password_hash, verify_password, is_admin
+from app.core.settings_from_db import SettingsFromDB
 from app.models import Item, User
 from app.models.cuenta import Cuenta
 from app.models.contacto import Contacto
@@ -31,13 +32,14 @@ from app.schemas import (
 from app.schemas.cuenta import CuentaOut as ClienteOut
 from app.utils.utils import generate_new_account_email, send_email
 from app.crud import get_default_role, create_user as crud_create_user
+from app.services.user_purge import purge_user_by_canal_id
+from app.utils.logger import logger
 
 Cliente = Cuenta
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
-from fastapi import status
 
 PHONE_FIELD = "telefono_contacto"
 DEFAULT_PHONE_REGION = "ES"  # República Dominicana
@@ -86,15 +88,68 @@ def read_users(
     empresa=Depends(get_empresa_actual),
     skip: int = 0,
     limit: int = 100,
+    q: Optional[str] = Query(None, description="Filtro por nombre, apellidos, email o teléfono"),
 ) -> Any:
+    """
+    Lista usuarios (según rol) con filtro de búsqueda:
+      - nombre / apellidos
+      - email
+      - teléfono de contacto
+      - canal_id en usuarios_canal (email/teléfono)
+    """
+
+    search = (q or "").strip()
+    search_lower = search.lower()
+    phone_digits = "".join(ch for ch in search if ch.isdigit())
+
+    def _normalize_phone_expr(expr):
+        base = func.lower(func.coalesce(expr, ""))
+        base = func.replace(base, "+", "")
+        base = func.replace(base, " ", "")
+        base = func.replace(base, "-", "")
+        base = func.replace(base, "(", "")
+        base = func.replace(base, ")", "")
+        return base
+
+    def _apply_search(stmt):
+        if not search:
+            return stmt
+        like_term = f"%{search_lower}%"
+        search_filters = [
+            func.lower(func.coalesce(User.nombre, "")).like(like_term),
+            func.lower(func.coalesce(User.apellido_1, "")).like(like_term),
+            func.lower(func.coalesce(User.apellido_2, "")).like(like_term),
+            func.lower(func.coalesce(User.email, "")).like(like_term),
+            func.lower(
+                func.concat(
+                    func.coalesce(User.nombre, ""),
+                    " ",
+                    func.coalesce(User.apellido_1, ""),
+                    " ",
+                    func.coalesce(User.apellido_2, ""),
+                )
+            ).like(like_term),
+        ]
+        if phone_digits:
+            search_filters.append(_normalize_phone_expr(User.telefono_contacto).like(f"%{phone_digits}%"))
+
+        canal_filters = [func.lower(func.coalesce(models.UsuarioCanal.canal_id, "")).like(like_term)]
+        if phone_digits:
+            canal_filters.append(_normalize_phone_expr(models.UsuarioCanal.canal_id).like(f"%{phone_digits}%"))
+
+        search_filters.append(
+            exists().where(
+                models.UsuarioCanal.user_id == User.id,
+                models.UsuarioCanal.empresa_id == empresa.id,
+                or_(*canal_filters),
+            )
+        )
+
+        return stmt.where(or_(*search_filters))
+
     # SUPERUSER: todos los usuarios del sistema
     if getattr(current_user, "is_superuser", False):
-        total = session.execute(select(func.count()).select_from(User)).scalar_one()
-        users = (
-            session.execute(select(User).order_by(User.id).offset(skip).limit(limit))
-            .scalars()
-            .all()
-        )
+        stmt = select(User)
 
 # OPERADOR: usuarios ligados a cuentas de su empresa (contacto -> cuenta)
     elif (current_user.role and (current_user.role.name or "").lower() == "operador"):
@@ -106,40 +161,24 @@ def read_users(
             .subquery()
         )
 
-        total = session.execute(
-            select(func.count()).select_from(
-                select(User.id).where(User.id.in_(select(subq.c.user_id))).subquery()
-            )
-        ).scalar_one()
-
-        users = (
-            session.execute(
-                select(User)
-                    .where(User.id.in_(select(subq.c.user_id)))
-                    .order_by(User.id)
-                    .offset(skip)
-                    .limit(limit)
-            )
-            .scalars()
-            .all()
-        )
+        stmt = select(User).where(User.id.in_(select(subq.c.user_id)))
 
     # RESTO DE ROLES: todos los usuarios de su empresa
     else:
-        total = session.execute(
-            select(func.count()).select_from(User).where(User.empresa_id == empresa.id)
-        ).scalar_one()
-        users = (
-            session.execute(
-                select(User)
-                    .where(User.empresa_id == empresa.id)
-                    .order_by(User.id)
-                    .offset(skip)
-                    .limit(limit)
-            )
-            .scalars()
-            .all()
+        stmt = select(User).where(User.empresa_id == empresa.id)
+
+    stmt = _apply_search(stmt)
+
+    total = session.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
+    users = (
+        session.execute(
+            stmt.order_by(User.id)
+            .offset(skip)
+            .limit(limit)
         )
+        .scalars()
+        .all()
+    )
 
     return UsersPublic(
         data=[
@@ -168,23 +207,40 @@ def create_user(
     *,
     session: SessionDep,
     empresa=Depends(get_empresa_actual),
-    user_in: UserCreate
+    user_in: UserCreate,
+    send_email: bool = Query(
+        default=True,
+        description="Si es false, no envía correo de bienvenida. Por defecto envía.",
+    ),
 ) -> Any:
-    user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
-    if user:
-        raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
+    if user_in.email:
+        user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
+        if user:
+            raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
+
+    # Fuerza rol cliente siempre
+    try:
+        user_in.role_id = SettingsFromDB.get_role_id_by_slug(session, "cliente")
+    except Exception as e:
+        logger.warning("No se pudo asignar rol cliente al crear usuario: %s", e)
     
     _normalize_user_phone_or_422(user_in)
     db_obj = crud_create_user(session=session,user_create=user_in,empresa_id=empresa.id)
     #session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
-    if settings.emails_enabled and user_in.email:
+    if send_email and settings.emails_enabled and user_in.email:
         email_data = generate_new_account_email(
             email_to=user_in.email, username=user_in.email, password=user_in.password,
             dominio=empresa.dominio if empresa else "berocam",
         )
-        send_email(email_to=user_in.email, subject=email_data.subject, html_content=email_data.html_content)
+        send_email(
+            email_to=user_in.email,
+            subject=email_data.subject,
+            html_content=email_data.html_content,
+            db=session,
+            empresa_id=empresa.id if empresa else None,
+        )
     return db_obj
 
 
@@ -285,11 +341,15 @@ def register_user(
     session: SessionDep,
     empresa=Depends(get_empresa_actual),
 ) -> Any:
-    user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
-    if user:
-        raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
+    if user_in.email:
+        user = crud.get_user_by_email(session=session, email=user_in.email, empresa_id=empresa.id)
+        if user:
+            raise HTTPException(status_code=400, detail="Ya existe un usuario con este correo electrónico en el sistema.")
      
-    user_in.role_id = get_default_role(session) if get_default_role(session) else None
+    try:
+        user_in.role_id = SettingsFromDB.get_role_id_by_slug(session, "cliente")
+    except Exception as e:
+        logger.warning("No se pudo asignar rol cliente al registrar usuario: %s", e)
     _normalize_user_phone_or_422(user_in)
     db_obj= crud_create_user(session = session, user_create=user_in, empresa_id=empresa.id)
     #session.add(db_obj)
@@ -301,7 +361,13 @@ def register_user(
             email_to=user_in.email, username=user_in.email, password=user_in.password,
             dominio=empresa.dominio if empresa else "berocam",
         )
-        send_email(email_to=user_in.email, subject=email_data.subject, html_content=email_data.html_content)
+        send_email(
+            email_to=user_in.email,
+            subject=email_data.subject,
+            html_content=email_data.html_content,
+            db=session,
+            empresa_id=empresa.id if empresa else None,
+        )
     return db_obj
 
 
@@ -350,6 +416,48 @@ def update_user(
     db_user = crud.update_user(session=session, db_user=db_user, user_in=user_in)
     return db_user
 
+
+@router.delete(
+    "/purge/by-canal/{canal_id}",
+    dependencies=[Depends(get_current_active_superuser)],
+    response_model=Message,
+    operation_id="usersPurgeByCanalId",
+)
+def purge_user_and_related_by_canal_id(
+    canal_id: str,
+    session: SessionDep,
+    empresa=Depends(get_empresa_actual),
+) -> Message:
+    """
+    Elimina un usuario y todos sus datos asociados resolviéndolo por canal_id
+    (primero UsuarioCanal en la empresa; si no existe, por email).
+    Orden: direcciones -> cuentas -> usuario_canal -> usuario.
+    """
+    try:
+        user = purge_user_by_canal_id(session, empresa.id, canal_id)
+        return Message(message=f"Usuario {user.id} y datos asociados eliminados")
+    except HTTPException as e:
+        if e.status_code == status.HTTP_404_NOT_FOUND:
+            # No es error operativo: simplemente no hay usuario para ese canal_id
+            logger.info(
+                "[PURGE_USER_ROUTE] No user found canal_id=%s empresa_id=%s",
+                canal_id,
+                empresa.id,
+            )
+            return Message(message="No se encontró usuario para ese canal_id")
+        # Otros HTTPException: registramos y propagamos
+        logger.exception(
+            "[PURGE_USER_ROUTE] HTTPException canal_id=%s empresa_id=%s", canal_id, empresa.id
+        )
+        raise
+    except Exception:
+        logger.exception(
+            "[PURGE_USER_ROUTE] Error inesperado canal_id=%s empresa_id=%s", canal_id, empresa.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error inesperado al purgar usuario",
+        )
 
 
 @router.delete("/{user_id}", dependencies=[Depends(get_current_active_superuser)], response_model=Message, operation_id="usersDeleteUser")

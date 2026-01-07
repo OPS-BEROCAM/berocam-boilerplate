@@ -136,6 +136,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {"status": "ok|need_more_data", "set": "list", "removed": "list"},
         "intent_object": "actualizar:flags",
+        "allowed_procedures": ["*:*"],
         "final_flags": [],
     }
 

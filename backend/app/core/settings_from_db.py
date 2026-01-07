@@ -23,10 +23,16 @@ class _SettingsFromDBState:
     - empresa_dominio_to_id: cachea ids de empresa por dominio (ej. "nestor").
     - role_slug_to_id: cachea ids de roles por slug (ej. "admin").
     - empresa_id_to_function_codes: cache de funciones por empresa
+    - empresa_id_to_timezone: cache de zona horaria por empresa
+    - empresa_id_to_email_cfg: cache de configuración SMTP/email por empresa
     """
     empresa_dominio_to_id: Dict[str, UUID] = field(default_factory=dict)
     role_slug_to_id: Dict[str, UUID] = field(default_factory=dict)
     empresa_id_to_function_codes: Dict[UUID, List[str]] = field(default_factory=dict)
+    empresa_id_to_timezone: Dict[UUID, str] = field(default_factory=dict)
+    empresa_id_to_email_cfg: Dict[UUID, Dict[str, Optional[str | int | bool]]] = field(
+        default_factory=dict
+    )
 
 
 class SettingsFromDB:
@@ -169,6 +175,89 @@ class SettingsFromDB:
                     "SettingsFromDB: invalidada caché de funciones para empresa_id=%s",
                     empresa_id,
                 )
+
+    # ---------------------------------------------------------
+    # Timezone por empresa
+    # ---------------------------------------------------------
+    @classmethod
+    def get_empresa_timezone(cls, db: Session, empresa_id: UUID) -> str:
+        """
+        Devuelve la zona horaria de la empresa, cacheada. Default a 'UTC'.
+        """
+        cache = cls._state.empresa_id_to_timezone
+        if empresa_id in cache:
+            return cache[empresa_id]
+        with cls._lock:
+            if empresa_id in cache:
+                return cache[empresa_id]
+            tz = db.scalar(select(Empresa.timezone).where(Empresa.id == empresa_id))
+            tz = tz or "UTC"
+            cache[empresa_id] = tz
+            return tz
+
+    @classmethod
+    def invalidate_empresa_timezone(cls, empresa_id: UUID) -> None:
+        with cls._lock:
+            cls._state.empresa_id_to_timezone.pop(empresa_id, None)
+
+    # ---------------------------------------------------------
+    # Configuración email/SMTP por empresa
+    # ---------------------------------------------------------
+    @classmethod
+    def get_empresa_email_config(cls, db: Session, empresa_id: UUID) -> Dict[str, Optional[str | int | bool]]:
+        """
+        Devuelve la configuración de correo de la empresa (overrides SMTP).
+        Campos: smtp_host, smtp_port, smtp_user, smtp_password, smtp_tls, smtp_ssl,
+        emails_from_email, emails_from_name, debug_email_copy, microsoft_client_id,
+        microsoft_client_secret, microsoft_tenant_id.
+        """
+        cache = cls._state.empresa_id_to_email_cfg
+        if empresa_id in cache:
+            return cache[empresa_id]
+        with cls._lock:
+            if empresa_id in cache:
+                return cache[empresa_id]
+            stmt = (
+                select(
+                    Empresa.smtp_host,
+                    Empresa.smtp_port,
+                    Empresa.smtp_user,
+                    Empresa.smtp_password,
+                    Empresa.smtp_tls,
+                    Empresa.smtp_ssl,
+                    Empresa.emails_from_email,
+                    Empresa.emails_from_name,
+                    Empresa.debug_email_copy,
+                    Empresa.microsoft_client_id,
+                    Empresa.microsoft_client_secret,
+                    Empresa.microsoft_tenant_id,
+                )
+                .where(Empresa.id == empresa_id)
+            )
+            row = db.execute(stmt).first()
+            cfg = {}
+            if row:
+                cfg = {
+                    "smtp_host": row[0],
+                    "smtp_port": row[1],
+                    "smtp_user": row[2],
+                    "smtp_password": row[3],
+                    "smtp_tls": row[4],
+                    "smtp_ssl": row[5],
+                    "emails_from_email": row[6],
+                    "emails_from_name": row[7],
+                    "debug_email_copy": row[8],
+                    "microsoft_client_id": row[9],
+                    "microsoft_client_secret": row[10],
+                    "microsoft_tenant_id": row[11],
+                }
+            cache[empresa_id] = cfg
+            return cfg
+
+    @classmethod
+    def invalidate_empresa_email_config(cls, empresa_id: UUID) -> None:
+        with cls._lock:
+            cls._state.empresa_id_to_email_cfg.pop(empresa_id, None)
 
     # ---------------------------------------------------------
     # Utilidades

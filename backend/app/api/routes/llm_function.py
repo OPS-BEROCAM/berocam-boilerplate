@@ -13,6 +13,7 @@ from app.schemas.llm_function import (
     LlmFunctionUpdate,
     LlmFunctionOut,
 )
+from app.utils.datetime_tz import convert_datetimes
 
 router = APIRouter(prefix="/llm-functions", tags=["llm-functions"])
 
@@ -67,7 +68,7 @@ def list_llm_functions(
         limit=limit,
         offset=offset,
     )
-    return items
+    return convert_datetimes(items, "UTC")
 
 
 @router.get("/{id}", response_model=LlmFunctionOut)
@@ -87,7 +88,7 @@ def get_llm_function(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Función no encontrada",
         )
-    return obj
+    return convert_datetimes(obj, "UTC")
 
 
 @router.post(
@@ -117,7 +118,7 @@ def create_llm_function(
         )
 
     obj = crud_llm_function.create(db, obj_in=payload)
-    return obj
+    return convert_datetimes(obj, "UTC")
 
 
 @router.patch("/{id}", response_model=LlmFunctionOut)
@@ -141,7 +142,7 @@ def update_llm_function(
         )
 
     obj = crud_llm_function.update(db, db_obj=db_obj, obj_in=payload)
-    return obj
+    return convert_datetimes(obj, "UTC")
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)

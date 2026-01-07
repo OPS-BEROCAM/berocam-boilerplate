@@ -447,8 +447,11 @@ def build_ask_spec_from_schema(
         # reglas de negocio sin campos → buscar vacíos
         if outcome.reason == "business_rule" and not fields_to_ask:
             empty = [
-                f for f in fields_meta.keys()
-                if f != "_model" and (outcome.args_norm.get(f) in (None, "", []))
+                f
+                for f, meta in fields_meta.items()
+                if f != "_model"
+                and meta.get("required")  # solo campos requeridos
+                and (outcome.args_norm.get(f) in (None, "", []))
             ]
             push(empty)
 

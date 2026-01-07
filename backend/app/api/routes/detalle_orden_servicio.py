@@ -12,6 +12,8 @@ from app.schemas.detalle_orden_servicio import (
     DetalleOrdenServicioUpdate,
 )
 from app.crud.detalle_orden_servicio import crud_detalle_orden_servicio
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import convert_datetimes
 
 router = APIRouter(
     prefix="/ordenes-servicio/detalle",
@@ -31,7 +33,8 @@ def crear_detalle_orden_servicio(
         db, orden_id=detalle_in.orden_id, empresa_id=empresa.id,
         detalles=[detalle_in],
     )
-    return creados[0]
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(creados[0], tz)
 
 # Obtener todos los detalles de una orden concreta
 @router.get("/orden/{orden_id}", response_model=List[DetalleOrdenServicioRead])
@@ -40,7 +43,11 @@ def listar_detalles_por_orden(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
 ):
-    return crud_detalle_orden_servicio.get_by_orden(db, orden_id=orden_id, empresa_id=empresa.id)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(
+        crud_detalle_orden_servicio.get_by_orden(db, orden_id=orden_id, empresa_id=empresa.id),
+        tz,
+    )
 
 # Actualizar un detalle existente
 @router.patch("/{detalle_id}", response_model=DetalleOrdenServicioRead)
@@ -50,7 +57,11 @@ def actualizar_detalle_orden_servicio(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
 ):
-    return crud_detalle_orden_servicio.update(db, detalle_id=detalle_id, obj_in=detalle_in, empresa_id=empresa.id)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(
+        crud_detalle_orden_servicio.update(db, detalle_id=detalle_id, obj_in=detalle_in, empresa_id=empresa.id),
+        tz,
+    )
 
 # Eliminar un detalle
 @router.delete("/{detalle_id}", status_code=204)

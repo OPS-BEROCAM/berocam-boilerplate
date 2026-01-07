@@ -6,8 +6,8 @@ export enum TipoPagoCuota {
     SIN_DEFINIR = 'sin_definir',
     DOMICILIACION = 'domiciliacion',
     TRANSFERENCIA = 'transferencia',
+    BIZUM = 'bizum',
     EFECTIVO = 'efectivo',
     TARJETA = 'tarjeta',
-    BIZUM = 'bizum',
     OTRO = 'otro',
 }

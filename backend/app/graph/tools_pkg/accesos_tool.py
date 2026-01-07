@@ -315,6 +315,8 @@ class CrearAccesoToolFactory:
                         email_to=cuenta_email,
                         subject=f"Nueva gestión de acceso en {edificio_label}",
                         html_content=html_cuenta,
+                        db=db,
+                        empresa_id=empresa_id,
                         inline_images=[
                             {
                                 "cid": qr_cid,
@@ -388,6 +390,8 @@ class CrearAccesoToolFactory:
                         email_to=acceso.email,
                         subject="Acceso autorizado",
                         html_content=html,
+                        db=db,
+                        empresa_id=empresa_id,
                         inline_images=[
                             {
                                 "cid": qr_cid,
@@ -487,6 +491,7 @@ class CrearAccesoToolFactory:
                 "aliases": ["crear_acceso", "autorizacion_acceso", "permiso_entrada"],
                 "level": 1,
                 "intent_object": "crear:acceso",
+                "allowed_procedures": ["crear:acceso"],
                 "final_flags":""
 
             },

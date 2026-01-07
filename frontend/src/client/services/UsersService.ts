@@ -18,14 +18,21 @@ import { request as __request } from '../core/request';
 export class UsersService {
     /**
      * Read Users
+     * Lista usuarios (según rol) con filtro de búsqueda:
+     * - nombre / apellidos
+     * - email
+     * - teléfono de contacto
+     * - canal_id en usuarios_canal (email/teléfono)
      * @param skip
      * @param limit
+     * @param q Filtro por nombre, apellidos, email o teléfono
      * @returns UsersPublic Successful Response
      * @throws ApiError
      */
     public static usersReadUsers(
         skip?: number,
         limit: number = 100,
+        q?: (string | null),
     ): CancelablePromise<UsersPublic> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -33,6 +40,7 @@ export class UsersService {
             query: {
                 'skip': skip,
                 'limit': limit,
+                'q': q,
             },
             errors: {
                 404: `Not found`,
@@ -43,15 +51,20 @@ export class UsersService {
     /**
      * Create User
      * @param requestBody
+     * @param sendEmail Si es false, no envía correo de bienvenida. Por defecto envía.
      * @returns UserPublic Successful Response
      * @throws ApiError
      */
     public static usersCreateUser(
         requestBody: UserCreate,
+        sendEmail: boolean = true,
     ): CancelablePromise<UserPublic> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/users/',
+            query: {
+                'send_email': sendEmail,
+            },
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -228,6 +241,30 @@ export class UsersService {
             url: '/users/{user_id}',
             path: {
                 'user_id': userId,
+            },
+            errors: {
+                404: `Not found`,
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Purge User And Related By Canal Id
+     * Elimina un usuario y todos sus datos asociados resolviéndolo por canal_id
+     * (primero UsuarioCanal en la empresa; si no existe, por email).
+     * Orden: direcciones -> cuentas -> usuario_canal -> usuario.
+     * @param canalId
+     * @returns Message Successful Response
+     * @throws ApiError
+     */
+    public static usersPurgeByCanalId(
+        canalId: string,
+    ): CancelablePromise<Message> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/users/purge/by-canal/{canal_id}',
+            path: {
+                'canal_id': canalId,
             },
             errors: {
                 404: `Not found`,

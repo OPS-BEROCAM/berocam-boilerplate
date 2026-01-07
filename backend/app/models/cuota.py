@@ -32,6 +32,7 @@ class TipoPagoCuota(str, enum.Enum):
     sin_definir = "sin_definir"
     domiciliacion = "domiciliacion"
     transferencia = "transferencia"
+    bizuam = "bizum"
     efectivo = "efectivo"
     tarjeta = "tarjeta"
     otro = "otro"

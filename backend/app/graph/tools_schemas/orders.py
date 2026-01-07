@@ -280,6 +280,29 @@ class CreateOrdenArgs(BaseModel):
     )
     @model_validator(mode="after")
     def _require_quote(self):
+        # Permite reutilizar la cotización ya seleccionada en contexto si no viene en payload
+        if not self.cotizacion:
+            ref_cot = None
+            refs = self.refs or {}
+            if isinstance(refs, dict):
+                sel_ctx = refs.get("selected_ctx") if isinstance(refs.get("selected_ctx"), dict) else {}
+                ref_cot = (
+                    sel_ctx.get("selected_quotation")
+                    or refs.get("last_quotation")
+                )
+
+            if ref_cot:
+                try:
+                    # Normaliza a CotizacionIn si es posible
+                    self.cotizacion = (
+                        CotizacionIn.model_validate(ref_cot)
+                        if hasattr(CotizacionIn, "model_validate")
+                        else CotizacionIn(**ref_cot)
+                    )
+                except Exception:
+                    # si falla, seguirá el control de error estándar
+                    pass
+
         if not self.cotizacion:
             raise ValueError("Debes indicar la cotizacion (obligatoria).")
         return self
@@ -291,6 +314,10 @@ class CreateOrdenArgs(BaseModel):
             return values
 
         cot = values.get("cotizacion")
+        # Considera cotizacion vacía ({}) como ausente para permitir fallback desde refs
+        if isinstance(cot, dict) and len(cot) == 0:
+            values["cotizacion"] = None
+            cot = None
         if not isinstance(cot, dict):
             return values
 

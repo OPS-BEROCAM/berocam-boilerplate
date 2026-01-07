@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import cast
 from app.graph.flags import VALID_FLAGS as f
-from app.graph.make_tools import is_confirmed
+from app.graph.make_tools import is_confirmed,get_tool_by_name
 from app.graph.utils.messages import build_why_string
 
 """
@@ -47,8 +47,13 @@ from datetime import datetime,timezone
 from langchain_core.messages import AIMessage, ToolMessage, BaseMessage
 
 from app.graph.state.state_types import LGState
-from app.graph.post_tools_handlers import POST_TOOL_HANDLERS
-from app.graph.utils.confirm_flow import get_pending, canon
+from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, clear_context
+from app.graph.utils.confirm_flow import (
+    get_pending,
+    canon,
+    validate_args_unified,
+    build_ask_spec_from_schema,
+)
 from copy import deepcopy
 from app.utils.logger import logger      
 from app.graph.state.pending_info_helpers import PendingInfo, get_pending_info, clear_pending_info_delta,set_pending_info_delta,update_pending_info_delta
@@ -56,6 +61,7 @@ from app.graph.state.pending_info_helpers import PendingInfo, get_pending_info, 
 #================== Helpers comunes ==================
 
 def _payload_dict(content: Any) -> Dict[str, Any]:
+    """Devuelve un dict seguro a partir de payload o texto crudo (fallback con status='raw')."""
     if isinstance(content, dict):
         return content
     if isinstance(content, str):
@@ -74,6 +80,7 @@ def _payload_dict(content: Any) -> Dict[str, Any]:
 
 
 def _inject_confirmed_tool(tool: str, args: Dict[str, Any],why) -> List[Dict[str, Any]]:
+    """Construye una tool_call lista para ejecutar inmediatamente tras una confirmación."""
     logger.debug(f"Injecting confirmed tool call: {tool} with args {args}")
     return [{
         "type": "tool",
@@ -99,7 +106,7 @@ def _clean_flags_after_confirm(flags: List[str]) -> List[str]:
     ]
 
 def _confirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
-    """Añade flag específico confirmed_<tool_sin_suffix> sin limpiar otros flags."""
+    """Añade flag confirmed_<tool> y elimina el non_confirmed equivalente, sin tocar otros flags."""
     stripped = tool[:-5] if isinstance(tool, str) and tool.endswith("_tool") else tool
     specific_flag = f"confirmed_{stripped}"
     specific_flag_nc = f"non_confirmed_{stripped}"
@@ -110,7 +117,7 @@ def _confirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
 
     return out
 def _unconfirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
-    """Añade flag específico confirmed_<tool_sin_suffix> sin limpiar otros flags."""
+    """Marca non_confirmed_<tool> eliminando el confirmed previo, sin tocar otros flags."""
     stripped = tool[:-5] if isinstance(tool, str) and tool.endswith("_tool") else tool
     specific_flag = f"confirmed_{stripped}"
     specific_flag_nc = f"non_confirmed_{stripped}"
@@ -124,7 +131,7 @@ def _unconfirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
     
  
 def _capture_indication_from_payload(payload: Dict[str, Any],   tool_name: str):
-    """Si el payload trae 'message', lo persistimos para el siguiente turno."""
+    """Persistir en refs.last_turn_indication un message opcional devuelto por la tool."""
     refs_n = {"last_turn_indication": None} 
     if isinstance(payload, dict) and payload.get("message"):
         refs_n["last_turn_indication"] = {
@@ -136,16 +143,22 @@ def _capture_indication_from_payload(payload: Dict[str, Any],   tool_name: str):
         refs_n["last_turn_indication"] = None
     return refs_n
 
+def _get_tipo_operacion( state: LGState,name: str):
+    """Determina si la tool coincide con el main_flow para decidir post_act (ayuda vs sin ayuda)."""
 
-def _clear_last_turn_indication(refs: Dict[str, Any]) -> Dict[str, Any]:
-    """Pone a None la indicación del turno anterior si existe."""
-    refs_copy = deepcopy(refs)
-    if isinstance(refs, dict) and refs.get("last_turn_indication") is not None:
-        refs_copy = dict(refs_copy)
-        refs_copy["last_turn_indication"] = None
-    return refs_copy
-
-
+    meta = state.get("meta") or {}
+    mainflow = (state.get("refs") or {}).get("main_flow") or ""
+    tool = get_tool_by_name(name)
+    intent_object = getattr(tool, "metadata", {}).get("intent_object") if tool else None
+    logger.info(f"Tipo de operación: intent_object={intent_object} mainflow={mainflow} de {tool}")
+    if intent_object == mainflow:
+       #Si la última tool coincide con main_flow, es tool final, hay que ofrecer ayuda
+       return "operacion_con_ayuda"
+    else:
+       #No es tool final, hay que continuar sin ayuda  
+       return "operacion_sin_ayuda"
+    
+    
 def _extra_tool(
     state: LGState,
     name: str,
@@ -154,16 +167,19 @@ def _extra_tool(
     pending_tool_calls: List[Dict[str, Any]],
 ) -> tuple[List[str], Dict[str, Any], List[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """
-    Manejo genérico de otras tools sin particularizar por tipo de herramienta:
-    No añade/normaliza argumentos según 'tool'; se limita a:
-      - need_more_data  -> pasa a collecting en pending_info
-      - ok,error,alredy_current: limpiar pending info y flags
-      - require_confirmation: 
+    Manejo genérico para tools (no apply_write_tool):
+      - need_more_data → pasa a pending_info.stage=collecting con ask_spec/message existentes.
+      - ok/error/already_current → limpia pending_info y flags de confirmación/params.
+      - require_confirmation → crea pending_info.stage=confirm_asked y activa confirmation flow.
+      - confirm → crea pending_info.stage=confirm_acceptance (solo acceptance).
+    Devuelve flags, refs_delta, pending_tool_calls y pending_delta.
     """
     pending_delta = None
+   
     p = get_pending(state) or {}
     st = (payload or {}).get("status")
     tool = (payload or {}).get("tool") or p.get("tool")
+    tipo_op = _get_tipo_operacion(state,tool)
     args = (payload or {}).get("args") or p.get("args")
     missing = (payload or {}).get("missing") or []
     missing_str = "\n".join(str(x) for x in missing)
@@ -196,11 +212,24 @@ def _extra_tool(
         },
         )
         pending_delta = set_pending_info_delta(pi)
-        
+        refs_n["llm_post_act"]="collecting"
+        refs_n["skip_user_turn"]= False
     elif st in ["ok","error","already_current"]:
         pending_delta = None
         flags = _clean_flags_after_confirm(flags)
-        
+        if st == "error":
+            refs_n["llm_post_act"]="error"
+            refs_n["skip_user_turn"]= False
+        else:
+            if tipo_op == "operacion_con_ayuda":
+                refs_n["llm_post_act"]= "operacion_con_ayuda"
+                refs_n["skip_user_turn"]= False
+                refs_n["main_flow"]= ""
+            else:
+                refs_n["llm_post_act"]= "operacion_sin_ayuda"
+                refs_n["skip_user_turn"]= True
+    
+
     elif st in ["require_confirmation"]:
         pi: PendingInfo = cast(
             PendingInfo,
@@ -209,7 +238,6 @@ def _extra_tool(
                 "tool": tool,
                 "args": canon(args),
                 # campos recomendados aunque sean opcionales en el TypedDict:
-                "ask_spec":ask_spec,                # todavía no has calculado preguntas concretas
                 "summary": None,
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "call_id": None,
@@ -221,7 +249,8 @@ def _extra_tool(
         pending_delta = set_pending_info_delta(pi)
         if f.NEEDS_CONFIRMATION.value in flags:
             flags.append(f.NEEDS_CONFIRMATION.value)
-
+        refs_n["llm_post_act"]="confirm_asked"
+        refs_n["skip_user_turn"]= False
     elif st in ["confirm"]:
         pi: PendingInfo = cast(
             PendingInfo,
@@ -230,7 +259,6 @@ def _extra_tool(
                 "tool": tool,
                 "args": canon(args),
                 # campos recomendados aunque sean opcionales en el TypedDict:
-                "ask_spec":ask_spec,                # todavía no has calculado preguntas concretas
                 "summary": None,
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "call_id": None,
@@ -243,7 +271,8 @@ def _extra_tool(
         if f.NEEDS_CONFIRMATION.value in flags:
             flags.append(f.NEEDS_CONFIRMATION.value)
         flags = _unconfirm_acceptance_tool(flags,tool)
-
+        refs_n["llm_post_act"]="confirm_acceptance"
+        refs_n["skip_user_turn"]= False
     try:
         cap = _capture_indication_from_payload(payload,  name)
         if isinstance(cap, dict):
@@ -265,28 +294,19 @@ def _pt_apply_write_tool(
     message: str="",
 ) -> tuple[List[str], Dict[str, Any], List[Dict[str, Any]]]:
     """
-    Manejo de la respuesta de apply_write_tool y actualización de estado/flags.
-
-    Lógica resumida (según payload.status y pending_info.stage):
-    - stage confirm_asked + status confirmed_or_cancelled:
-        · Inyecta la tool confirmada en pending_tool_calls.
-        · Limpia pending_info y flags relacionados.
-    - stage confirm_acceptance + status confirmed_or_cancelled:
-        · Añade flag confirmed_<tool_sin_sufijo> y limpia pending_info/flags.
-        · Marca skip_user_turn/skip_llm_pt para saltar respuesta al usuario.
-    - status revised o cancelled_or_collecting con stage cancel_asked:
-        · Pasa a stage collecting preservando tool/args/ask_spec/message.
-    - status cancelled_or_collecting con stage confirm_asked/confirm_acceptance:
-        · Limpia pending_info y flags (cancelación).
-    - status error:
-        · Mantiene stage/tool/args/message, incrementa NEEDS_CONFIRMATION si falta.
-
-    Retorna: (flags_n, refs_delta, pending_tool_calls, pending_delta)
-    donde:
-      flags_n      → lista de flags actualizada.
-      refs_delta   → solo contiene las claves nuevas/actualizadas, sin borrar refs previas.
-      pending_tool_calls → lista (posiblemente modificada) de tool calls a ejecutar.
-      pending_delta→ delta para pending_info (o None si no aplica).
+    Gestiona estados de apply_write_tool según payload.status + pending_info.stage:
+      - confirmed_or_cancelled_or_confirm_acceptance:
+          · confirm_asked/collecting → inyecta tool confirmada, limpia flags/pending.
+          · cancel_asked → cancela y limpia.
+          · confirm_acceptance → marca confirmed_<tool>, limpia y puede saltar respuesta.
+      - cancelled_or_collecting_or_cancel_asked:
+          · cancel_asked → vuelve a collecting.
+          · confirm_acceptance → pasa a cancel_asked.
+          · confirm_asked → cancela y limpia.
+      - revised → pasa a collecting guardando ask_spec/message.
+      - confirm_asked / cancel_asked → actualiza pending a esos stages.
+      - error → conserva propuesta, añade NEEDS_CONFIRMATION.
+    Devuelve flags nuevos, refs_delta, pending_tool_calls y pending_delta.
     """
     p = get_pending(state) or {}
     st = (payload or {}).get("status")
@@ -299,54 +319,167 @@ def _pt_apply_write_tool(
     pending_delta = None
     flags_n = list(flags)
     refs_n = {}
+    req_conf = is_confirmed(tool)
+    tipo_op = _get_tipo_operacion(state,tool)
+
+    # Recalcular ask_spec con validación real para evitar opcionales no requeridos
+    tool_obj = get_tool_by_name(tool) if tool else None
+    if tool_obj:
+        outcome = validate_args_unified(tool_obj, args or {}, state)
+        if outcome.ok:
+            ask_spec = None
+        else:
+            ask_spec = build_ask_spec_from_schema(tool_obj, outcome, state)
+
+    def _set_error(p,tool,args,why,message):
+        patch = {"stage": p.get("stage"),"tool":tool, "args": args, "why": why}   
+        if message:
+            patch["message"] = message
+
+         # Mantener tool si viene en payload o en pending_info
+        return update_pending_info_delta(state,**patch)
+        
 
     #logger.info("PT_apply_write_tool: payload=%s tool=%s args=%s",payload,tool,args)
     why =  (payload or {}).get("why") or p.get("why")
    
-    if (st == "confirmed_or_cancelled" and  p.get("stage") in [ "confirm_asked","collecting"]) : # Si venía del nodo de confirm_asked, es confirmed
-        pending_tool_calls = _inject_confirmed_tool(tool, args,why)
-        logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
-        pending_delta = clear_pending_info_delta()
-        flags_n = _clean_flags_after_confirm(flags_n)
-
-    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "confirm_acceptance") : # Si venía del nodo de confirm_asked, es confirmed
-        pending_delta = clear_pending_info_delta()
-        logger.info("post_tools_update: confirm_acceptance %s %s", tool, args)    
-        flags_n = _confirm_acceptance_tool(flags_n, tool)
-        flags_n = _clean_flags_after_confirm(flags_n)
-        pending_delta = clear_pending_info_delta()
-        refs_n["skip_user_turn"]= True
-        refs_n["skip_llm_pt"]= True
-
+    if st == "confirmed_or_cancelled_or_confirm_acceptance" :
+        #Confirmfación caso no Acceptance(c1 - None, c2 - Runtime)    
+        if  p.get("stage") in [ "confirm_asked","collecting"] : # Si venía del nodo de confirm_asked, es confirmed
+            pending_tool_calls = _inject_confirmed_tool(tool, args,why)
+            logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
+            pending_delta = clear_pending_info_delta()
+            flags_n = _clean_flags_after_confirm(flags_n)
+            _, flags_n, reset_refs = clear_context(flags_n)
+            refs_n.update(reset_refs)
+            #refs_n["llm_post_act"]= "operacion"
+             
+           
+        #Cancelación (C3 - Cancelación)
+        elif p.get("stage") == "cancel_asked":
+            pending_delta = clear_pending_info_delta()
+            logger.info("post_tools_update: CANCELLED")
+            flags_n = _clean_flags_after_confirm(flags_n)
+            _, flags_n, reset_refs = clear_context(flags_n)
+            refs_n.update(reset_refs)
+            refs_n["llm_post_act"]= "cancelled"
+            refs_n["skip_user_turn"]= False
         
-    elif st == "revised" or (st == "cancelled_or_collecting" and  p.get("stage") == "cancel_asked") : 
+        #Confirmación en caso Acceptance (C4 - Accptance)
+        elif p.get("stage") == "confirm_acceptance" : # Si venía del nodo de confirm_acceptance es confirmed
+            pending_delta = clear_pending_info_delta()
+            logger.info("post_tools_update: confirm_acceptance %s %s", tool, args)    
+            flags_n = _confirm_acceptance_tool(flags_n, tool)
+            flags_n = _clean_flags_after_confirm(flags_n)
+            pending_delta = clear_pending_info_delta()
+            refs_n["skip_user_turn"]= True
+            refs_n["skip_llm_pt"]= True
+            if tipo_op == "operacion_con_ayuda":
+                refs_n["llm_post_act"]= "operacion_con_ayuda"
+                refs_n["skip_user_turn"]= False
+                refs_n["skip_llm_pt"]= False
+                refs_n["main_flow"]= ""
+             
 
+
+        # #Pet de aceptación en caso Acceptance (C5 - Confirm Acceptance)    
+        # elif p.get("stage") == "collecting" and req_conf == "Acceptance" :
+        #     patch = {"stage": "confirm_acceptance","tool":tool, "args": args, "why": why}   
+        #     logger.info("post_tools_update: REVISE  %s %s", tool, args)
+        #     if message:
+        #         patch["message"] = message
+        #     refs_n["llm_post_act"]= "confirm_acceptance"
+        #     # Mantener tool si viene en payload o en pending_info
+        #     pending_delta = update_pending_info_delta (state,**patch)   
+            
+        else: 
+            pending_delta =  _set_error(p,tool,args,why,message)
+            if not f.NEEDS_CONFIRMATION.value in flags_n:
+                flags_n.append(f.NEEDS_CONFIRMATION.value)
+            refs_n["llm_post_act"]= "error"
+            refs_n["skip_user_turn"]= False  
+
+    elif st == "cancelled_or_collecting_or_cancel_asked" :
+        #c6: Usuario dice no a cancelación
+        if p.get("stage") == "cancel_asked" : 
+            patch = {"stage": "collecting","tool":tool, "args": args, "why": why}   
+            logger.info("post_tools_update: REVISE  %s %s", tool, args)
+            if message:
+                patch["message"] = message
+            # Mantener tool si viene en payload o en pending_info
+            pending_delta = update_pending_info_delta (state,**patch)
+            refs_n["llm_post_act"]= "collecting"
+            refs_n["skip_user_turn"]= False
+        #cc7: Usuario dice no a aceptaciónn
+        elif p.get("stage") == "confirm_acceptance":
+            patch = {"stage": "cancel_asked","tool":tool, "args": args, "why": why}   
+            if message:
+                patch["message"] = message
+            # Mantener tool si viene en payload o en pending_info
+            pending_delta = update_pending_info_delta (state,**patch)
+            refs_n["llm_post_act"]= "cancel_asked"
+            refs_n["skip_user_turn"]= False
+        #c8: Usuario dice no a confirmación
+        elif p.get("stage") == "confirm_asked":
+            pending_delta = clear_pending_info_delta()
+            logger.info("post_tools_update: CANCELLED")
+            flags_n = _clean_flags_after_confirm(flags_n)
+            _, flags_n, reset_refs = clear_context(flags_n)
+            refs_n.update(reset_refs)
+            refs_n["llm_post_act"]= "cancelled"  
+            refs_n["skip_user_turn"]= False
+
+        else:
+            pending_delta =  _set_error(p,tool,args,why,message)
+            if not f.NEEDS_CONFIRMATION.value in flags_n:
+                flags_n.append(f.NEEDS_CONFIRMATION.value)
+            refs_n["llm_post_act"]= "error"  
+            refs_n["skip_user_turn"]= False
+
+    #Estado final COLLECTING
+    elif st == "revised"  : 
+         #c9 yy c10
         patch = {"stage": "collecting","tool":tool, "args": args, "why": why}   
         logger.info("post_tools_update: REVISE  %s %s", tool, args)
         if ask_spec:
             patch["ask_spec"] = ask_spec
         if message:
             patch["message"] = message
-
+        refs_n["llm_post_act"]= "collecting"
+        refs_n["skip_user_turn"]= False
          # Mantener tool si viene en payload o en pending_info
         pending_delta = update_pending_info_delta (state,**patch)
-        
-    elif (st == "confirmed_or_cancelled" and  p.get("stage") == "cancel_asked") or (st == "cancelled_or_collecting" and (p.get("stage") == "confirm_asked" or p.get("stage") == "confirm_acceptance")):
-                                                                                     
-        logger.info("post_tools_update: CANCELLED")
-        flags_n = _clean_flags_after_confirm(flags_n)
-
-        
-    elif st == "error":
-        patch = {"stage": p.get("stage"),"tool":tool, "args": args, "why": why}   
+        #Estado final COLLECTING
+    elif st == "confirm_asked"  : 
+        #C11
+        patch = {"stage": "confirm_asked","tool":tool, "args": args, "why": why}   
+        logger.info("post_tools_update: REVISE  %s %s", tool, args)
         if message:
             patch["message"] = message
-
+        refs_n["llm_post_act"]= "confirm_asked"
          # Mantener tool si viene en payload o en pending_info
-        pending_delta = update_pending_info_delta(state,**patch)
-        
+        pending_delta = update_pending_info_delta (state,**patch)   
+        refs_n["skip_user_turn"]= False
+
+    elif st == "cancel_asked"  : 
+        #C12
+        patch = {"stage": "cancel_asked","tool":tool, "args": args, "why": why}   
+        logger.info("post_tools_update: REVISE  %s %s", tool, args)
+        if message:
+            patch["message"] = message
+        refs_n["llm_post_act"]= "cancel_asked"
+         # Mantener tool si viene en payload o en pending_info
+        pending_delta = update_pending_info_delta (state,**patch)   
+        refs_n["skip_user_turn"]= False
+          
+
+          
+    elif st == "error":
+        pending_delta =  _set_error(p,tool,args,why,message)
         if not f.NEEDS_CONFIRMATION.value in flags_n:
             flags_n.append(f.NEEDS_CONFIRMATION.value)
+        refs_n["llm_post_act"]= "error"  
+        refs_n["skip_user_turn"]= False
 
     try:
         cap = _capture_indication_from_payload(payload, name)
@@ -361,6 +494,17 @@ def _pt_apply_write_tool(
 
 
 def post_tools_update_node(state: LGState) -> Dict[str, Any]:
+    """
+    Nodo que consolida la salida de tools en el estado global.
+
+    Flujo:
+      1) Fast path si meta.last_tool.had_tool_messages: procesa la última tool
+         (apply_write_tool con _pt_apply_write_tool o handler específico) y
+         fusiona flags/refs/pending_tool_calls.
+      2) Si no hubo tools en el turno, busca ToolMessages después del último
+         AIMessage y aplica la misma lógica en orden.
+    Retorna un delta con mensajes inyectados, flags, refs y pending_info actualizado.
+    """
     
     # Copias mutables del estado
     flags: List[str] = list(state.get("flags") or [])

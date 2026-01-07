@@ -15,9 +15,7 @@ if TYPE_CHECKING:
     from .direccion import Direccion
     from .contacto import Contacto
 
-class TipoCuenta(str, enum.Enum):
-    persona = "persona"
-    empresa = "empresa"
+from app.core.enums.cuenta import TipoCuenta
 
 class Cuenta(Base):
     __tablename__ = "cuenta"

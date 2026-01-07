@@ -54,8 +54,15 @@ interface PromptBlocksPageProps {
   empresaId?: string | null
 }
 
-type SortColumn = "pattern" | "agent" | "kind" | "procedimiento"
+type SortColumn = "pattern" | "agent" | "kind" | "procedimiento" | "updated_at"
 type SortDirection = "asc" | "desc"
+const SORT_ORDER: SortColumn[] = [
+  "pattern",
+  "agent",
+  "kind",
+  "procedimiento",
+  "updated_at",
+]
 
 function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProps) {
   const { t } = useTranslation("$dominio")
@@ -87,6 +94,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
     { column: "agent", direction: "asc" },
     { column: "kind", direction: "asc" },
     { column: "procedimiento", direction: "asc" },
+    { column: "updated_at", direction: "desc" },
   ])
 
   const kindFilter = normStr(filters.kind)
@@ -218,14 +226,18 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
       if (col === "pattern") return (pb.pattern ?? "").toString()
       if (col === "agent") return (pb.agent ?? "").toString()
       if (col === "kind") return (pb.kind ?? "").toString()
-      return (pb.procedimiento ?? "").toString()
+      if (col === "procedimiento") return (pb.procedimiento ?? "").toString()
+      return new Date(pb.updated_at).getTime()
     }
     list.sort((a, b) => {
       for (const cfg of sortConfig) {
         const dir = cfg.direction === "asc" ? 1 : -1
         const va = val(a, cfg.column)
         const vb = val(b, cfg.column)
-        const cmp = va.localeCompare(vb)
+        const cmp =
+          typeof va === "number" && typeof vb === "number"
+            ? va - vb
+            : va.toString().localeCompare(vb.toString())
         if (cmp !== 0) return cmp * dir
       }
       return 0
@@ -234,16 +246,25 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
   }, [items, sortConfig])
 
   const handleSortClick = (column: SortColumn) => {
-    setSortConfig((prev) =>
-      prev.map((cfg) =>
-        cfg.column === column
-          ? {
-              column,
-              direction: cfg.direction === "asc" ? "desc" : "asc",
-            }
-          : cfg,
-      ),
-    )
+    setSortConfig((prev) => {
+      const map = new Map<SortColumn, SortDirection>(
+        prev.map((c) => [c.column, c.direction]),
+      )
+      const currentDir = map.get(column) ?? "asc"
+      const newDir = currentDir === "asc" ? "desc" : "asc"
+
+      // Columna clicada primero; las demás siguen el orden visual left→right
+      const ordered: { column: SortColumn; direction: SortDirection }[] = [
+        { column, direction: newDir },
+      ]
+      SORT_ORDER.filter((c) => c !== column).forEach((c) => {
+        ordered.push({
+          column: c,
+          direction: map.get(c) ?? "asc",
+        })
+      })
+      return ordered
+    })
   }
 
   const sortArrow = (column: SortColumn) => {
@@ -649,7 +670,14 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                       <Table.ColumnHeader>{t("Aprobado")}</Table.ColumnHeader>
                       <Table.ColumnHeader>{t("Activo")}</Table.ColumnHeader>
                       <Table.ColumnHeader>
-                        {t("Actualizado")}
+                        <Box
+                          as="button"
+                          onClick={() => handleSortClick("updated_at")}
+                          style={{ fontWeight: "inherit" }}
+                        >
+                          {t("Actualizado")}
+                          {sortArrow("updated_at")}
+                        </Box>
                       </Table.ColumnHeader>
                       <Table.ColumnHeader>{t("Acciones")}</Table.ColumnHeader>
                     </Table.Row>

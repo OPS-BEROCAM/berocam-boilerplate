@@ -441,7 +441,7 @@ class AddressTools:
     # ---------- Exportación como tools ----------
 
     def as_tools(self) -> List[Any]:
-        # list_tool = StructuredTool.from_function(
+       # list_tool = StructuredTool.from_function(
         #     name="tool_list_user_addresses",
         #     description=(
         #         "ENTITY=dirección. Obtiene las direcciones registradas para el usuario actual. "
@@ -467,6 +467,7 @@ class AddressTools:
         #         "level": 1,
         #         "priority": 0,
         #         "confirmation": "Runtime",
+        #         "allowed_procedures": ["seleccionar:direccion", "crear:orden", "actualizar:orden"],
         #     },
         # )
 
@@ -500,6 +501,7 @@ class AddressTools:
                 "write": True,
                 "confirmation": "None",
                 "intent_object": "seleccionar:direccion",
+                "allowed_procedures": ["seleccionar:direccion", "crear:orden", "actualizar:orden"],
                 "final_flags":f.ADDR_HAS_SELECTED.value
             },
         )
@@ -526,6 +528,7 @@ class AddressTools:
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "crear:direccion",
+                "allowed_procedures": ["crear:direccion", "crear:orden", "actualizar:orden"],
                 "final_flags":f.ADDR_HAS_SELECTED.value
 
             },
@@ -561,7 +564,8 @@ class AddressTools:
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "actualizar:direccion",
-"               final_flags":f.ADDR_HAS_SELECTED.value
+                "allowed_procedures": ["actualizar:direccion", "crear:orden", "actualizar:orden"],
+                "final_flags":f.ADDR_HAS_SELECTED.value
             },
         )
 

@@ -23,6 +23,8 @@ from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
 from app.utils.utils import send_email
 from app.services.media import upload_file
 from app.core.config import settings
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import to_utc, convert_datetimes
 from app import crud
 
 router = APIRouter(prefix="/accesos", tags=["accesos"])
@@ -45,11 +47,15 @@ def buscar_accesos(
     estado: Optional[EstadoAcceso] = Query(None),
     q: Optional[str] = Query(None),
 ):
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    desde_utc = to_utc(desde, tz_name)
+    hasta_utc = to_utc(hasta, tz_name)
+
     accesos = crud.crud_acceso.search(
         db,
         empresa_id=empresa.id,
-        desde=desde,
-        hasta=hasta,
+        desde=desde_utc,
+        hasta=hasta_utc,
         edificio_id=edificio_id,
         estado=estado,
         texto=q,
@@ -62,7 +68,7 @@ def buscar_accesos(
 
         qr_value = build_acceso_qr_value(empresa, a)
         qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
-        out = AccesoRead.model_validate(a)
+        out = AccesoRead.model_validate(convert_datetimes(a, tz_name))
         out.qr_value = qr_value
         out.qr_url_operador = qr_url
         res.append(out)
@@ -76,6 +82,8 @@ def crear_acceso(
     empresa: Empresa = Depends(get_empresa_actual),
     user: User = Depends(get_current_user),
 ):
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+
     # normalizar teléfono si viene (autorizado)
     telefono = acceso_in.telefono
     if telefono:
@@ -106,6 +114,10 @@ def crear_acceso(
             ],
         )
 
+    # Normalizar fechas a UTC (considerando TZ de empresa)
+    acceso_in.fecha_hora_entrada = to_utc(acceso_in.fecha_hora_entrada, tz_name)
+    acceso_in.fecha_hora_salida = to_utc(acceso_in.fecha_hora_salida, tz_name)
+
     acceso = crud.crud_acceso.create(
         db,
         empresa_id=empresa.id,
@@ -135,7 +147,7 @@ def crear_acceso(
             # fallback por si no existe el edificio
             edificio_label = str(acceso.edificio_id)
 
-    out = AccesoRead.model_validate(acceso)
+    out = AccesoRead.model_validate(convert_datetimes(acceso, tz_name))
     out.qr_value = qr_value
     out.qr_url_operador = qr_url
 
@@ -237,6 +249,8 @@ def crear_acceso(
                 email_to=cuenta_email,
                 subject=f"Nueva gestión de acceso en {edificio_label}",
                 html_content=html_cuenta,
+                db=db,
+                empresa_id=empresa.id,
                 inline_images=[
                     {
                         "cid": qr_cid,
@@ -321,6 +335,8 @@ def crear_acceso(
                 email_to=acceso.email,
                 subject="Acceso autorizado al edificio {}".format(edificio_label),
                 html_content=html,
+                db=db,
+                empresa_id=empresa.id,
                 inline_images=[
                     {
                         "cid": qr_cid,
@@ -372,10 +388,11 @@ def obtener_acceso(
         raise HTTPException(status_code=404, detail="Acceso no encontrado")
 
     acceso = sync_estado_temporal(db, acceso)
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
 
     qr_value = build_acceso_qr_value(empresa, acceso)
     qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
-    out = AccesoRead.model_validate(acceso)
+    out = AccesoRead.model_validate(convert_datetimes(acceso, tz_name))
     out.qr_value = qr_value
     out.qr_url_operador = qr_url
     return out
@@ -389,17 +406,20 @@ def actualizar_acceso(
     empresa: Empresa = Depends(get_empresa_actual),
     user: User = Depends(get_current_user),
 ):
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     acceso = crud.crud_acceso.get(db, acceso_id, empresa.id)
     if not acceso:
         raise HTTPException(status_code=404, detail="Acceso no encontrado")
 
     # si se actualiza estado o datos, marcamos managed_by
     acceso_in.managed_by = user.id
+    acceso_in.fecha_hora_entrada = to_utc(acceso_in.fecha_hora_entrada, tz_name)
+    acceso_in.fecha_hora_salida = to_utc(acceso_in.fecha_hora_salida, tz_name)
     acceso = crud.crud_acceso.update(db, acceso, acceso_in)
 
     qr_value = build_acceso_qr_value(empresa, acceso)
     qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
-    out = AccesoRead.model_validate(acceso)
+    out = AccesoRead.model_validate(convert_datetimes(acceso, tz_name))
     out.qr_value = qr_value
     out.qr_url_operador = qr_url
     return out
@@ -419,7 +439,8 @@ def cancelar_acceso(
     db.add(acceso)
     db.commit()
     db.refresh(acceso)
-    return acceso
+    tz_name = SettingsFromDB.get_empresa_timezone(db, current_empresa.id)
+    return AccesoRead.model_validate(convert_datetimes(acceso, tz_name))
 
 
 @router.delete("/{acceso_id}", status_code=status.HTTP_204_NO_CONTENT)

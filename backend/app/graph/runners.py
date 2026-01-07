@@ -74,6 +74,7 @@ def run_turn(
     policy_updates=None,
     flags_updates=None,
     first_in_session=True,
+    refs_updates=None,
 ):
     """
     Ejecuta un turno de conversación:
@@ -129,6 +130,10 @@ def run_turn(
     refs_n["address_ctx"]=payload.get("address_ctx",{})
     refs_n["user_ctx"]=user_ctx
     refs_n["account_ctx"]=payload_ctf.get("account_ctx",{})
+
+    # Inyectar refs externos (p.ej., saludo)
+    if refs_updates and isinstance(refs_updates, dict):
+        refs_n.update(refs_updates)
 
     #PENDING ORDERS CTX     
 

@@ -34,6 +34,25 @@ import type {
 // ICONOS
 import { AiOutlineUpload, AiOutlineDelete } from "react-icons/ai"
 
+const TIMEZONE_OPTIONS = [
+  "UTC",
+  "Europe/Madrid",
+  "Europe/Lisbon",
+  "Europe/Paris",
+  "Europe/London",
+  "America/Santo_Domingo",
+  "America/Mexico_City",
+  "America/Bogota",
+  "America/Caracas",
+  "America/Lima",
+  "America/Argentina/Buenos_Aires",
+  "America/Sao_Paulo",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+]
+
 type Props = {
   /** Empresa actual a editar (datos iniciales y logo actual). */
   empresa: EmpresaOut
@@ -47,6 +66,7 @@ type FormValues = {
   nombre: string
   email_contacto?: string | null
   telefono?: string | null
+  timezone: string
   color_primario?: string | null
   restricciones_generales_cobertura?: string | null
   /**
@@ -91,6 +111,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       nombre: "",
       email_contacto: "",
       telefono: "",
+      timezone: "UTC",
       color_primario: empresa.color_primario ?? "#0081FF",
       restricciones_generales_cobertura: "",
       logo_changed: false,
@@ -102,14 +123,35 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
   const logoChanged = watch("logo_changed")
   const colorChanged = watch("color_changed")
   const colorValue = watch("color_primario") ?? "#0081FF"
-
+  const allTimezones = useMemo(() => {
+    try {
+      const supported =
+        typeof Intl !== "undefined" &&
+        typeof (Intl as any).supportedValuesOf === "function"
+          ? (Intl as any).supportedValuesOf("timeZone")
+          : null
+      let list =
+        Array.isArray(supported) && supported.length > 0
+          ? supported
+          : TIMEZONE_OPTIONS
+      if (!list.includes("UTC")) {
+        list = ["UTC", ...list]
+      }
+      return list
+    } catch {
+      return TIMEZONE_OPTIONS
+    }
+  }, [])
   // Sincroniza valores cuando cambia `empresa`
   useEffect(() => {
+    const safeTimezone =
+      allTimezones.includes(empresa.timezone ?? "") ? empresa.timezone ?? "UTC" : "UTC"
     reset({
       dominio: empresa.dominio ?? "",
       nombre: empresa.nombre ?? "",
       email_contacto: empresa.email_contacto ?? "",
       telefono: empresa.telefono ?? "",
+      timezone: safeTimezone,
       color_primario: empresa.color_primario ?? "#0081FF",
       restricciones_generales_cobertura: empresa.restricciones_generales_cobertura ?? "",
       logo_changed: false,
@@ -158,6 +200,8 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       setPendingLogoPreviewUrl(null)
 
       onUpdated?.(updated as unknown as EmpresaOut)
+      // Refresca cache principal por dominio
+      queryClient.setQueryData(["empresa", dominioRuta], updated)
 
       // Resetea flags ocultos
       setValue("logo_changed", false, { shouldDirty: false })
@@ -168,8 +212,8 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
     onError: handleError,
     onSettled: () => {
       // Refresca queries
-      queryClient.invalidateQueries({ queryKey: ["empresa", empresa.id] })
-      queryClient.invalidateQueries({ queryKey: ["empresaByDominio", empresa.dominio] })
+      queryClient.invalidateQueries({ queryKey: ["empresa", dominioRuta] })
+      queryClient.invalidateQueries({ queryKey: ["empresaByDominio", dominioRuta] })
     },
   })
 
@@ -179,6 +223,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       nombre: data.nombre,
       email_contacto: data.email_contacto || null,
       telefono: data.telefono || null,
+      timezone: data.timezone || "UTC",
       color_primario: data.color_primario || null,
       restricciones_generales_cobertura:
         data.restricciones_generales_cobertura || null,
@@ -239,11 +284,18 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
   const canSave = editMode && (isDirty || logoChanged || colorChanged)
 
   return (
-    <Container maxW="full" py={2}>
+    <Container maxW="full" py={2} h="100%" overflowY="auto">
       <Box as="form" onSubmit={handleSubmit(onSubmit)}>
-        <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={4} mt={2}>
+        <Grid
+          templateColumns={{
+            base: "1fr",
+            md: "repeat(3, minmax(0, 1fr))",
+          }}
+          gap={4}
+          mt={2}
+        >
           {/* Dominio */}
-          <GridItem>
+          <GridItem colSpan={{ base: 1, md: 1 }}>
             <Field
               label={t("empresaGeneralBranding.labels.domain")}
               invalid={!!errors.dominio}
@@ -264,7 +316,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
           </GridItem>
 
           {/* Nombre */}
-          <GridItem>
+          <GridItem colSpan={{ base: 1, md: 1 }}>
             <Field
               label={t("empresaGeneralBranding.labels.name")}
               invalid={!!errors.nombre}
@@ -285,7 +337,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
           </GridItem>
 
           {/* Email */}
-          <GridItem>
+          <GridItem colSpan={{ base: 1, md: 1 }}>
             <Field label={t("empresaGeneralBranding.labels.contactEmail")}>
               {editMode ? (
                 <Input {...register("email_contacto")} type="email" />
@@ -299,7 +351,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
           </GridItem>
 
           {/* Teléfono */}
-          <GridItem>
+          <GridItem colSpan={{ base: 1, md: 1 }}>
             <Field label={t("empresaGeneralBranding.labels.phone")}>
               {editMode ? (
                 <Input {...register("telefono")} />
@@ -308,6 +360,46 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
                   {empresa.telefono || t("empresaGeneralBranding.text.na")}
                 </Text>
               )}
+            </Field>
+          </GridItem>
+
+          {/* Timezone */}
+          <GridItem colSpan={{ base: 1, md: 1 }}>
+            <Field
+              label={t("empresaGeneralBranding.timezone", { defaultValue: "Zona horaria" })}
+              invalid={!!errors.timezone}
+              errorText={errors.timezone?.message}
+            >
+              {editMode ? (
+                <>
+                  <Input
+                    list="timezone-options"
+                    {...register("timezone", {
+                      required: t("empresaGeneralBranding.errors.timezoneRequired", {
+                        defaultValue: "La zona horaria es obligatoria",
+                      }),
+                      validate: (val) =>
+                        allTimezones.includes(val) ||
+                        t("empresaGeneralBranding.errors.timezoneInvalid", {
+                          defaultValue: "Elige una zona horaria válida",
+                        }),
+                    })}
+                    placeholder="Selecciona o escribe para buscar"
+                  />
+                  <datalist id="timezone-options">
+                    {allTimezones.map((tz: string) => (
+                      <option key={tz} value={tz} />
+                    ))}
+                  </datalist>
+                </>
+              ) : (
+                <Text py={2}>{empresa.timezone || "UTC"}</Text>
+              )}
+              <Text mt={1} fontSize="xs" color="gray.500">
+                {t("empresaGeneralBranding.timezoneHelper", {
+                  defaultValue: "Usa un identificador IANA, p. ej. America/Santo_Domingo",
+                })}
+              </Text>
             </Field>
           </GridItem>
 

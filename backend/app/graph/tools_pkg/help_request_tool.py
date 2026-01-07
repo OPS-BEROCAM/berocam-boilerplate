@@ -111,7 +111,8 @@ class HelpRequestTools:
                 "priority": 0,
                 "write": True,
                 "confirmation": "Runtime",
-                "intent_object": "crear:solicitud_ayuda",  
+                "intent_object": "crear:solicitud_ayuda",
+                "allowed_procedures": ["crear:solicitud_ayuda", "*:*"],
                 "final_flags":""
 
                 

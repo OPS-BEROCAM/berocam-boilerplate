@@ -7,6 +7,7 @@ export type EmpresaCreate = {
     nombre: string;
     email_contacto?: (string | null);
     telefono?: (string | null);
+    timezone?: string;
     logo_url?: (string | null);
     color_primario?: (string | null);
     restricciones_generales_cobertura?: (string | null);
@@ -18,5 +19,17 @@ export type EmpresaCreate = {
     instagram_account_id?: (string | null);
     instagram_access_token?: (string | null);
     default_language?: string;
+    smtp_host?: (string | null);
+    smtp_port?: (number | null);
+    smtp_user?: (string | null);
+    smtp_password?: (string | null);
+    smtp_tls?: (boolean | null);
+    smtp_ssl?: (boolean | null);
+    emails_from_email?: (string | null);
+    emails_from_name?: (string | null);
+    debug_email_copy?: (string | null);
+    microsoft_client_id?: (string | null);
+    microsoft_client_secret?: (string | null);
+    microsoft_tenant_id?: (string | null);
 };
 

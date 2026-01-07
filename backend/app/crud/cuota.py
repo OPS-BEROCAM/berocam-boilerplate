@@ -250,6 +250,36 @@ class CRUDCuota:
             query = query.limit(limit)
 
         return query.all()
+
+    def remove_by_cuenta(
+        self,
+        db: Session,
+        *,
+        cuenta_id: UUID,
+        empresa_id: UUID,
+    ) -> int:
+        """
+        Elimina todas las cuotas asociadas a una cuenta dentro de la empresa.
+        Devuelve el número de cuotas eliminadas.
+        """
+        cuotas = (
+            db.query(CuotaComunidad)
+            .filter(
+                CuotaComunidad.cuenta_id == cuenta_id,
+                CuotaComunidad.empresa_id == empresa_id,
+            )
+            .all()
+        )
+
+        removed = 0
+        for cuota in cuotas:
+            db.delete(cuota)
+            removed += 1
+
+        if removed:
+            db.commit()
+
+        return removed
     
     # ===== obtener cuotas agrupadas por dirección =====
 

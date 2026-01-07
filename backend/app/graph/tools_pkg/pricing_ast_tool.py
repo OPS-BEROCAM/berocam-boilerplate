@@ -241,6 +241,7 @@ class PricingASTTools:
             "forbid": [],
             "policies": [],
             "intent_object": "crear:cotizacion",
+            "allowed_procedures": ["crear:cotizacion","crear:orden","modificar:orden"],
             "returns": {
                 "empresa_id": "ID de la empresa.",
                 "cotizacion": "Objeto de cotización devuelto por la librería (currency, total, servicios_solicitados, mensaje_resumen).",

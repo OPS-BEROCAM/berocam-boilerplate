@@ -55,6 +55,8 @@ def send_email(
     subject: str = "",
     html_content: str = "",
     inline_images: Optional[Sequence[Mapping[str, Any]]] = None,
+    db=None,
+    empresa_id=None,
 ) -> None:
     """
     Envía un correo HTML.
@@ -67,15 +69,58 @@ def send_email(
     """
     inline_images = list(inline_images or [])
 
+    # Configuración por empresa (si se pasa db+empresa_id)
+    emails_from_email = settings.EMAILS_FROM_EMAIL
+    emails_from_name = settings.EMAILS_FROM_NAME
+    smtp_host = settings.SMTP_HOST
+    smtp_port = settings.SMTP_PORT
+    smtp_user = settings.SMTP_USER
+    smtp_password = settings.SMTP_PASSWORD
+    smtp_tls = settings.SMTP_TLS
+    smtp_ssl = settings.SMTP_SSL
+    ms_client_id = settings.MICROSOFT_CLIENT_ID
+    ms_client_secret = settings.MICROSOFT_CLIENT_SECRET
+    ms_tenant_id = settings.MICROSOFT_TENANT_ID
+
+    if db is not None and empresa_id is not None:
+        try:
+            from app.core.settings_from_db import SettingsFromDB
+            cfg = SettingsFromDB.get_empresa_email_config(db, empresa_id)
+            emails_from_email = cfg.get("emails_from_email") or emails_from_email
+            emails_from_name = cfg.get("emails_from_name") or emails_from_name
+            smtp_host = cfg.get("smtp_host") or smtp_host
+            smtp_port = cfg.get("smtp_port") or smtp_port
+            smtp_user = cfg.get("smtp_user") or smtp_user
+            smtp_password = cfg.get("smtp_password") or smtp_password
+            smtp_tls = cfg.get("smtp_tls") if cfg.get("smtp_tls") is not None else smtp_tls
+            smtp_ssl = cfg.get("smtp_ssl") if cfg.get("smtp_ssl") is not None else smtp_ssl
+            # Para credenciales Graph: si vienen desde la empresa, se usan; si no, no se cae a .env
+            ms_client_id = cfg.get("microsoft_client_id")
+            ms_client_secret = cfg.get("microsoft_client_secret")
+            ms_tenant_id = cfg.get("microsoft_tenant_id")
+        except Exception:
+            logger.exception("[UTILS]: No se pudo cargar configuración SMTP por empresa; se usan valores de entorno")
+
     logger.info(f"[UTILS]: Enviando correo a {email_to} con asunto '{subject}'")
     if (
-        settings.MICROSOFT_CLIENT_ID
-        and settings.MICROSOFT_CLIENT_SECRET
-        and settings.MICROSOFT_TENANT_ID
-        and settings.EMAILS_FROM_EMAIL
+        ms_client_id
+        and ms_client_secret
+        and ms_tenant_id
+        and emails_from_email
     ):
         logger.info("[UTILS]: ✉️ Enviando correo vía Microsoft Graph API")
-        access_token = get_graph_token()
+        def _get_token(ci, cs, tenant):
+            app = ConfidentialClientApplication(
+                client_id=ci,
+                client_credential=cs,
+                authority=f"https://login.microsoftonline.com/{tenant}",
+            )
+            result = app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])
+            if "access_token" in result:
+                return result["access_token"]
+            raise Exception(f"Error obtaining token: {result.get('error_description') or result}")
+
+        access_token = _get_token(ms_client_id, ms_client_secret, ms_tenant_id)
 
         # Adjuntos inline para Graph
         attachments: list[dict[str, Any]] = []
@@ -117,7 +162,7 @@ def send_email(
         }
 
         response = requests.post(
-            f"https://graph.microsoft.com/v1.0/users/{settings.EMAILS_FROM_EMAIL}/sendMail",
+            f"https://graph.microsoft.com/v1.0/users/{emails_from_email}/sendMail",
             headers=headers,
             json=payload,
         )
@@ -131,13 +176,13 @@ def send_email(
 
         logger.info("[UTILS]: ✅ Correo enviado correctamente vía Graph API")
 
-    elif settings.SMTP_HOST and settings.EMAILS_FROM_EMAIL:
+    elif smtp_host and emails_from_email:
         logger.info("[UTILS]: ✉️ Enviando correo vía SMTP clásico")
 
         message = emails.Message(
             subject=subject,
             html=html_content,
-            mail_from=(settings.EMAILS_FROM_NAME, settings.EMAILS_FROM_EMAIL),
+            mail_from=(emails_from_name, emails_from_email),
         )
 
         # Adjuntar imágenes inline (o adjuntos) en SMTP
@@ -162,15 +207,15 @@ def send_email(
             )
 
         smtp_options = {
-            "host": settings.SMTP_HOST,
-            "port": settings.SMTP_PORT,
-            "tls": settings.SMTP_TLS,
-            "ssl": settings.SMTP_SSL,
+            "host": smtp_host,
+            "port": smtp_port,
+            "tls": smtp_tls,
+            "ssl": smtp_ssl,
         }
-        if settings.SMTP_USER:
-            smtp_options["user"] = settings.SMTP_USER
-        if settings.SMTP_PASSWORD:
-            smtp_options["password"] = settings.SMTP_PASSWORD
+        if smtp_user:
+            smtp_options["user"] = smtp_user
+        if smtp_password:
+            smtp_options["password"] = smtp_password
 
         response = message.send(to=email_to, smtp=smtp_options)
 

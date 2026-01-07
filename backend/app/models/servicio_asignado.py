@@ -32,6 +32,10 @@ class ServicioAsignado(Base):
     )
     fecha: Mapped[Date] = mapped_column(Date)
     hora_inicio: Mapped[Time] = mapped_column(Time)
+    # Momento combinado en UTC (fecha + hora_inicio en timezone de la empresa)
+    start_utc: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, comment="Fecha/hora de inicio en UTC"
+    )
     duracion_total: Mapped[int] = mapped_column(Integer)
     estado_validacion: Mapped[EstadoValidacion] = mapped_column(Enum(EstadoValidacion))
     estado_confirmacion: Mapped[EstadoConfirmacion] = mapped_column(Enum(EstadoConfirmacion))

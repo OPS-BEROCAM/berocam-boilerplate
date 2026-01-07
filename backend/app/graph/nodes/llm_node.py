@@ -44,6 +44,7 @@ from app.services.cache_service import CacheCentral
 from pprint import pprint
 from app.graph.state.pending_info_helpers import update_pending_info_delta
 from app.core.settings_from_db import SettingsFromDB
+from openai import BadRequestError
 
 def next_step_for_llm(procedure: str, state_flags: list[str]) -> str | None:
     svc = get_workflow_service()
@@ -94,42 +95,46 @@ def _compute_proc_llmpt(state: LGState,   main_flow: str) -> str:
     """
     Determina el proc_llmpt en función de pending_info y de la última tool ejecutada.
     """
-    
-
-    pi = state.get("pending_info")
-    if pi and pi.get("stage"):
-        stage = pi.get("stage")
-        if stage == "confirm_asked":
-            return "confirm_asked"
-        if stage == "confirm_acceptance":
-            return "confirm_acceptance"
-        if stage == "cancel_asked":
-            return "cancel_asked"
-        if stage == "cancelled":
-            return "cancelled"
-        if stage == "collecting":
-            return "collecting"
+    proc = (state.get("refs") or {}).get("llm_post_act")
+    if  proc:
+        return proc
+    else:
         return "error"
 
-    meta = state.get("meta") or {}
-    last_tool = meta.get("last_tool") or {}
-    llm_name = last_tool.get("last_tool_name") if isinstance(last_tool, dict) else None
-    llm_status = last_tool.get("last_tool_status") if isinstance(last_tool, dict) else None
+    # pi = state.get("pending_info")
+    # if pi and pi.get("stage"):
+    #     stage = pi.get("stage")
+    #     if stage == "confirm_asked":
+    #         return "confirm_asked"
+    #     if stage == "confirm_acceptance":
+    #         return "confirm_acceptance"
+    #     if stage == "cancel_asked":
+    #         return "cancel_asked"
+    #     if stage == "cancelled":
+    #         return "cancelled"
+    #     if stage == "collecting":
+    #         return "collecting"
+    #     return "error"
 
-    tool = get_tool_by_name("crear_cotizacion_tool")
-    intent_object = getattr(tool.metadata, "intent_object", None) if tool else None
+    # meta = state.get("meta") or {}
+    # last_tool = meta.get("last_tool") or {}
+    # llm_name = last_tool.get("last_tool_name") if isinstance(last_tool, dict) else None
+    # llm_status = last_tool.get("last_tool_status") if isinstance(last_tool, dict) else None
 
-    if llm_name and llm_status:
-        if llm_status == "error":
-            return "error"
-        if intent_object == main_flow:
-            #Si la última tool coincide con main_flow, es tool final, hay que ofrecer ayuda
-            return "operacion_con_ayuda"
-        else:
-            #No es tool final, hay que continuar sin ayuda  
-            return "operacion_sin_ayuda"
+    # tool = get_tool_by_name(llm_name)
+    # intent_object = getattr(tool.metadata, "intent_object", None) if tool else None
+
+    # if llm_name and llm_status:
+    #     if llm_status == "error":
+    #         return "error"
+    #     if intent_object == main_flow:
+    #         #Si la última tool coincide con main_flow, es tool final, hay que ofrecer ayuda
+    #         return "operacion_con_ayuda"
+    #     else:
+    #         #No es tool final, hay que continuar sin ayuda  
+    #         return "operacion_sin_ayuda"
     
-    return "error"
+    # return "error"
 
 
 # --------------------------------------------------------------------------- #
@@ -240,32 +245,46 @@ def _intent_object_for_tool(name: str, tools: List[Any]) -> Optional[str]:
 def skip_user_turn(state,  write_tools: List[Any]) -> bool:
     
     
+    val = state.get("refs",{}).get("skip_user_turn",False)
+    logger.info( f"LLM skip_user_turn flag en refs: {val}")     
+
     # Sin sufijo: evaluar por intent_object de la última tool
+    
     ltd = state.get("meta", {}).get("last_tool", {})
     ltdn =  (ltd.get("last_tool_name") or "")
-    ltds =  (ltd.get("last_tool_status") or "")
-
-    mainflow = (state.get("refs") or {}).get("main_flow") or ""
-    
     if ltdn == "apply_write_tool":
-        logger.info(f"LLM POST: última tool es apply_write_tool, '{ltdn}:{ltds}' => evaluar por pending_info")
-        ltdn = state.get("pending_info", {}).get("tool") or ""
-        ltds = state.get("pending_info", {}).get("stage") or ""
+       ltdn = (state.get("pending_info") or {}).get("tool") or ""
+
+    ltds =  (ltd.get("last_tool_status") or "")
+    inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
+    if val:
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+    else:
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+    
+    return val
+    # mainflow = (state.get("refs") or {}).get("main_flow") or ""
+    
+    # if ltdn == "apply_write_tool":
+    #     logger.info(f"LLM POST: última tool es apply_write_tool, '{ltdn}:{ltds}' => evaluar por pending_info")
+    #     ltdn = state.get("pending_info", {}).get("tool") or ""
+    #     stage = state.get("pending_info", {}).get("stage") or ""
+    #     #if 
+
         
     
-    inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
+    # inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
 
-    # En caso de confirmación de aceptación, 
-    if (is_confirmed(ltdn) or "") == "Acceptance":
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
-        return False
+    # # En caso de confirmación de aceptación, 
+    # if (is_confirmed(ltdn) or "") == "Acceptance":
+    #       return False
     
-    if inetne_obj != mainflow and ltds != "error":
-        logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}', MAINFLOW: {mainflow} y última tool '{ltdn}' exitosa.")
-        return True 
-    else:
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' MAINFLOW: {mainflow} y última tool '{ltdn}' con estado '{ltds}'.")
-        return False
+    # if inetne_obj != mainflow and ltds != "error":
+    #     logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}', MAINFLOW: {mainflow} y última tool '{ltdn}' exitosa.")
+    #     return True 
+    # else:
+    #     logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' MAINFLOW: {mainflow} y última tool '{ltdn}' con estado '{ltds}'.")
+    #     return False
 
 
 
@@ -379,6 +398,28 @@ def sanitize_ai_msg_content_on_toolcall(ai_msg: Any) -> Any:
         ai_msg.content = _content_set_text(getattr(ai_msg, "content", ""), "")
     return ai_msg
 
+
+def _strip_empty_tool_calls(messages: List[BaseMessage]) -> List[BaseMessage]:
+    """Elimina tool_calls vacíos de mensajes antes de enviarlos al LLM (evita 400 empty_array)."""
+    cleaned: List[BaseMessage] = []
+    for m in messages:
+        mc = deepcopy(m)
+        try:
+            tc = getattr(mc, "tool_calls", None)
+            if tc == []:
+                mc.tool_calls = None  # type: ignore[attr-defined]
+        except Exception:
+            pass
+        try:
+            kwargs = dict(getattr(mc, "additional_kwargs", {}) or {})
+            if "tool_calls" in kwargs and (kwargs["tool_calls"] in (None, [], "")):
+                kwargs.pop("tool_calls", None)
+                mc.additional_kwargs = kwargs  # type: ignore[attr-defined]
+        except Exception:
+            pass
+        cleaned.append(mc)
+    return cleaned
+
 def post_invoke_handle_confirmation(
     ai_msg: AIMessage, state: Dict[str, Any],log_prefix="LLM"
 ) -> Dict[str, Any] | None:
@@ -459,21 +500,47 @@ PROMPT_POST = ChatPromptTemplate.from_messages([
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import pytz
+from app.core.settings_from_db import SettingsFromDB
+
+def _to_tz(timezone_str: str):
+    try:
+        return ZoneInfo(timezone_str)
+    except Exception:
+        try:
+            return pytz.timezone(timezone_str)
+        except Exception:
+            return ZoneInfo("UTC")
 
 def get_local_datetime_string(timezone_str: str) -> str:
-    try:
-        tz = pytz.timezone(timezone_str)
-    except pytz.UnknownTimeZoneError:
-        raise ValueError(f"Zona horaria no válida: {timezone_str}")
-    
-    from zoneinfo import ZoneInfo
-    #TODO: Implementar selección de zona horaria por empresa
-    #zona_empresa = ZoneInfo(timezone_str) if timezone_str else ZoneInfo("UTC
-    zona_empresa = ZoneInfo("America/Santo_Domingo")
+    """
+    Devuelve marca legible en la TZ indicada. Si es inválida, cae a UTC.
+    """
+    tz = _to_tz(timezone_str)
+    local_dt = datetime.now(tz)
+    return local_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
 
-    local_dt = datetime.now(zona_empresa)
-    
-    return local_dt.strftime("Ultima interacción a las %H:%M:%S del %A %d/%m/%Y en la zona horaria %Z (%z)")
+
+def _timezone_from_state(state: LGState) -> str:
+    """
+    Obtiene la zona horaria de la empresa (cacheada) o del contexto; fallback UTC.
+    """
+    # 1) Intentar la TZ de empresa desde SettingsFromDB
+    try:
+        empresa_id = state.get("empresa_id")
+        db = (state.get("runnable") or {}).get("db")
+        if empresa_id and db:
+            tz = SettingsFromDB.get_empresa_timezone(db, empresa_id)
+            if tz:
+                return tz
+    except Exception:
+        pass
+
+    # 2) Intentar contexto explícito
+    tz_ctx = (state.get("context") or {}).get("timezone") or (state.get("refs") or {}).get("timezone")
+    if tz_ctx:
+        return str(tz_ctx)
+
+    return "UTC"
 
 
 from pprint import pformat
@@ -706,11 +773,64 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                  
         ) 
         
+        timezone_str = _timezone_from_state(state)
+
+        tz_local = _to_tz(timezone_str)
+
+        def _invoke_with_policy_fallback(prompt_messages):
+            """Invoca el modelo y, si salta policy 400, devuelve fallback en idioma del usuario."""
+            try:
+                msg = model.invoke(prompt_messages, config={"callbacks": [collector]})
+                return sanitize_ai_msg_content_on_toolcall(msg), None
+            except BadRequestError as e:
+                if "content management policy" in str(e).lower():
+                    logger.warning("%s: LLM blocked by content policy. Triggering safe fallback.", log_prefix)
+                    human_msgs: list[str] = []
+                    for m in reversed(msgs_all):
+                        if isinstance(m, HumanMessage) and (m.content or "").strip():
+                            human_msgs.append(m.content)
+                            if len(human_msgs) >= 6:
+                                break
+                    lang_hint = " ".join(reversed(human_msgs)).strip()[:500]
+                    base_safe = "No entendí tu última contribución. Por favor reformúlala."
+                    safe_prompt = (
+                        "Genera SOLO este mensaje en el mismo idioma que el texto reciente del usuario.\n"
+                        f"Mensaje base: \"{base_safe}\"\n"
+                        f"Texto del usuario (pista de idioma, puede incluir varios mensajes): '''{lang_hint or base_safe}'''"
+                    )
+                    try:
+                        safe_text = (llm_summarizer or model).invoke(safe_prompt).content
+                    except Exception:
+                        safe_text = base_safe
+
+                    now_dt = datetime.now(tz_local)
+                    loc_time = now_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
+                    loc_time_iso = now_dt.isoformat()
+                    fallback_msg = AIMessage(content=safe_text)
+                    new_refs = {
+                        "last_user_turn": loc_time,
+                        "last_user_turn_iso": loc_time_iso,
+                        "skip_user_turn": False,
+                        "skip_llm_pt": False,
+                        "runtime_message": "",
+                    }
+                    return None, {
+                        "messages": [fallback_msg],
+                        "usage": {},
+                        "model_name": getattr(model, "model_name", None) or getattr(model, "deployment_name", None),
+                        "meta": {"last_node": "llm", "llm_tool_calls": None},
+                        "refs": new_refs,
+                    }
+                raise
+
          # 1) Primera invocación normal al LLM táctico
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
         base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
-        ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
-        ai_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
+
+        prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
+        ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
+        if early_res:
+            return early_res
 
         logger.info("%s: FLAGS:%s", log_prefix, flags)
         logger.info("%s: TOOLS: %s", log_prefix, ", ".join(nombres) if nombres else "<none>")
@@ -750,8 +870,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             )
 
             # 4.2) Reinvocamos al MISMO modelo táctico
-            ai_msg = model.invoke(prompt_msgs, config={"callbacks": [collector]})
-            ai_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
+            prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
+            ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
+            if early_res:
+                return early_res
 
             # 4.3) Volvemos a normalizar y re-chequear
             clean_msg, why_dict, why_text, _ = normalize_ai_message(ai_msg)
@@ -823,7 +945,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
        
         logger.info(f"{log_prefix} RESPUESTA LLM: {ai_msg.content}")
 
-        loc_time =get_local_datetime_string("UTC")
+        now_dt = datetime.now(tz_local)
+        loc_time = now_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
+        loc_time_iso = now_dt.isoformat()
 
                   
         if not allow_tools:
@@ -840,6 +964,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # Siempre actualizamos la marca de tiempo del último turno de usuario
         new_refs["last_user_turn"] = loc_time
+        new_refs["last_user_turn_iso"] = loc_time_iso
         new_refs["skip_user_turn"]= skip_user
         new_refs["skip_llm_pt"]= False
         
@@ -860,12 +985,22 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             else:
                 intent_obj = f"{intent}:{obj}"
             main_flow_intent =  (main_flow.split(":", 1)[0] or "").strip() 
-            if main_flow_intent not in ["crear","actualizar","eliminar"]:
-                if  main_flow == intent_obj :
-                    logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
-                else:
-                    logger.info("%s: MAINFLOW actualizado: %s -> %s",log_prefix, main_flow, intent_obj)
-            elif main_flow ==intent_obj or intent not in [ "crear","actualizar","eliminar"]:
+            # ¿Debe cambiar main_flow?
+            change_main_flow = False
+            if intent_obj and intent_obj != main_flow:
+                # Busca tool permitida con ese intent_object
+                keep_proc = False
+                for t in vals:
+                    meta_t = getattr(t, "metadata", {}) or {}
+                    if meta_t.get("intent_object") != intent_obj:
+                        continue
+                    allowed_procs = meta_t.get("allowed_procedures") or []
+                    if "*:*" in allowed_procs or (main_flow and main_flow in allowed_procs):
+                        keep_proc = True
+                    break
+                change_main_flow = not keep_proc
+
+            if not change_main_flow:
                 logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
             else:
                 logger.info("%s: MAINFLOW actualizado: %s -> %s",log_prefix, main_flow, intent_obj)
@@ -875,7 +1010,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
             if intent_obj:
-                new_refs["main_flow"] = intent_obj
+                if change_main_flow:
+                    new_refs["main_flow"] = intent_obj
 
             new_refs["why"] = why_dict
 

@@ -92,7 +92,8 @@ def build_tools(ctx: Dict[str, Any] ) -> list[StructuredTool]:
                 "priority": 0,
                 "write": True,
                 "confirmation": "Runtime",
-                "intent_object": "obtener_pista:runtime",  
+                "intent_object": "obtener_pista:runtime",
+                "allowed_procedures": ["obtener_pista:runtime"],
             },
     )
     return [tool]

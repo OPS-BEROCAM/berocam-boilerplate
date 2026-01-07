@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, Optional, List, Dict
 
 from sqlalchemy.orm import Session
@@ -56,6 +57,17 @@ def build_orders_ctx(
             )
         )
 
+    # TZ de la empresa para exponer horas locales
+    try:
+        from app.core.settings_from_db import SettingsFromDB
+        tz_name = SettingsFromDB.get_empresa_timezone(db, empresa_id) if empresa_id else "UTC"
+    except Exception:
+        tz_name = "UTC"
+    try:
+        tz_local = ZoneInfo(tz_name)
+    except Exception:
+        tz_local = ZoneInfo("UTC")
+
     # Traemos (orden, asignación) y ordenamos por fecha/hora ascendente
     rows = (
         db.execute(
@@ -74,9 +86,11 @@ def build_orders_ctx(
         if not getattr(asig, "fecha", None) or not getattr(asig, "hora_inicio", None):
             continue
 
-        dt = _combine_utc(asig.fecha, asig.hora_inicio)
-        if dt < now:
+        dt_utc = _combine_utc(asig.fecha, asig.hora_inicio)
+        dt_local = dt_utc.astimezone(tz_local)
+        if dt_utc < now:
             continue  # asignación vencida → fuera
+        dt = dt_utc  # conservar variable usada más abajo
 
         oid = str(orden.id)
         if oid not in grouped:
@@ -98,50 +112,62 @@ def build_orders_ctx(
             except Exception:
                 detalles_list = []
 
-            grouped[oid] = {
-                "id_orden": oid,
-                "orden_id": oid,  # alias
-                "order_id": oid,  # alias
-                "codigo": str(getattr(orden, "codigo", "") or ""),
-                "estado": str(_first_attr(orden, ["estado", "status"]) or ""),
+        grouped[oid] = {
+            "orden_id": oid,
+            "codigo": str(getattr(orden, "codigo", "") or ""),
+            "estado": str(_first_attr(orden, ["estado", "status"]) or ""),
+            "cuenta_id": str(getattr(orden, "cuenta_id", "") or ""),
+            "direccion_id": str(getattr(orden, "direccion_id", "") or ""),
+            "responsable_recurso_id": str(getattr(orden, "responsable_recurso_id", "") or ""),
+            # Bloque alineado con el schema de creación de orden (OrdenIn)
+            "orden": {
                 "metodo_pago": getattr(orden, "metodo_pago", None),
                 "resumen": getattr(orden, "resumen", None),
                 "observaciones": _first_attr(orden, ["observaciones", "notas", "descripcion"]) or "",
-                "cuenta_id": str(getattr(orden, "cuenta_id", "") or ""),
-                "direccion_id": str(getattr(orden, "direccion_id", "") or ""),
-                "responsable_recurso_id": str(getattr(orden, "responsable_recurso_id", "") or ""),
-                "detalles": detalles_list,
-                "servicios_asignados": [],      # se rellenará más abajo
-                "_first_future_dt": dt,         # para ordenar órdenes por la primera futura
-            }
+                "fecha": dt_local.date().isoformat(),
+                "hora_inicio": dt_local.time().strftime("%H:%M:%S"),
+                "zona": str(getattr(asig, "zona_id", "") or ""),
+            },
+            # Líneas de servicio en el mismo formato que usa la creación (DetalleServicioIn)
+            "servicios_solicitados": [
+                {
+                    "servicio_id": d.get("servicio_id"),
+                    "opcion_servicio_id": d.get("opcion_servicio_id"),
+                    "cantidad": d.get("cantidad"),
+                    "precio_unitario": d.get("precio_unitario"),
+                    "total": d.get("total"),
+                    "descripcion": d.get("descripcion"),
+                }
+                for d in detalles_list
+            ],
+            "_first_future_dt": dt,         # para ordenar órdenes por la primera futura
+            "_future_count": 0,
+        }
 
         # Actualiza “primera futura” si esta es más cercana
         if dt < grouped[oid]["_first_future_dt"]:
             grouped[oid]["_first_future_dt"] = dt
+            grouped[oid]["orden"].update(
+                {
+                    "fecha": str(asig.fecha),
+                    "hora_inicio": str(getattr(asig, "hora_inicio", ""))[:8],
+                    "zona": str(zona_id or ""),
+                }
+            )
 
         zona_id = getattr(asig, "zona_id", None)
 
-        grouped[oid]["servicios_asignados"].append({
-            "id": str(getattr(asig, "id", "")),
-            "fecha": str(asig.fecha),                                  # YYYY-MM-DD
-            "hora_inicio": str(getattr(asig, "hora_inicio", ""))[:8],  # HH:MM:SS
-            "duracion_total": int(getattr(asig, "duracion_total", 0) or 0),
-            "zona_id": str(zona_id or ""),
-            "tipo_servicio_id": str(getattr(asig, "tipo_servicio_id", "") or ""),
-            "estado_confirmacion": str(getattr(asig, "estado_confirmacion", "") or ""),
-            "programada_utc": dt.isoformat(),
-        })
+        grouped[oid]["_future_count"] += 1
 
     # Nos quedamos solo con órdenes que tengan al menos una asignación futura
     items = []
     for data in grouped.values():
-        if not data["servicios_asignados"]:
+        if data.get("_future_count", 0) <= 0:
             continue
-        # Ordenar las asignaciones futuras por fecha/hora ascendente
-        data["servicios_asignados"].sort(key=lambda x: x["programada_utc"])
         # Exponemos además la más próxima (útil para ordenación o UI)
         data["proxima_programada_utc"] = data["_first_future_dt"].isoformat()
         data.pop("_first_future_dt", None)
+        data.pop("_future_count", None)
         items.append(data)
 
     # Ordenamos las ÓRDENES por su próxima asignación futura

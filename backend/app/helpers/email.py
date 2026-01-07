@@ -123,6 +123,8 @@ def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optio
                     email_to=email_to,
                     subject="Registro de solicitud de Servicio",
                     html_content=email_data.html_content,
+                    db=db,
+                    empresa_id=empresa_id,
                 )
                 enviados += 1
             except Exception:

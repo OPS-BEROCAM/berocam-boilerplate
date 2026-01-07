@@ -330,27 +330,27 @@ class CuentaTools:
     # -------- tools --------
     def as_tools(self):
         return [
-            StructuredTool.from_function(
-                name="seleccionar_cuenta_tool",
-                description=(
-                    "ENTITY=cuenta. Selecciona una cuenta de facturación del usuario ya existente. "
-                    "Debes pasar el id de la cuenta seleccionada, obteniéndolo de la lista disponible en "
-                    "refs.account_ctx.account_list. No crea ni modifica cuentas, solo selecciona cuál usar."
-                ),
-                func=self._select_account,
-                args_schema=SelectCuentaArgs,
-                tags=["account", "write"],
-                metadata={
-                    "domain": "account",
-                    "allow": [[f.USR_HAS_DATA_CONTACT]],
-                    "policy": [],
-                    "level": 1,
-                    "priority": 2,
-                    "confirmation": "None",
-                    "intent_object": "seleccionar:cuenta",
-                    "final_flags":f.ACCOUNT_SELECTED
-                },
-            ),
+            # StructuredTool.from_function(
+            #     name="seleccionar_cuenta_tool",
+            #     description=(
+            #         "ENTITY=cuenta. Selecciona una cuenta de facturación del usuario ya existente. "
+            #         "Debes pasar el id de la cuenta seleccionada, obteniéndolo de la lista disponible en "
+            #         "refs.account_ctx.account_list. No crea ni modifica cuentas, solo selecciona cuál usar."
+            #     ),
+            #     func=self._select_account,
+            #     args_schema=SelectCuentaArgs,
+            #     tags=["account", "write"],
+            #     metadata={
+            #         "domain": "account",
+            #         "allow": [[f.USR_HAS_DATA_CONTACT]],
+            #         "policy": [],
+            #         "level": 1,
+            #         "priority": 2,
+            #         "confirmation": "None",
+            #         "intent_object": "seleccionar:cuenta",
+            #         "final_flags":f.ACCOUNT_SELECTED
+            #     },
+            # ),
             # StructuredTool.from_function(
             #     name="tool_validate_principal_account",
             #     description=(
@@ -375,8 +375,9 @@ class CuentaTools:
             StructuredTool.from_function(
                 name="actualizar_cuenta_tool",
                 description=(
-                    "ENTITY=cuenta. Actualiza una cuenta de facturación existente. "
-                    "Proporciona únicamente los campos que cambian. El esquema `UpdateCuentaInput` "
+                    "ENTITY=cuenta. Selecciona y/o actualiza una cuenta de facturación existente. "
+                    "Proporciona únicamente los campos que cambian. Sin no hay cambios las cuenta será seleccionada."
+                    "El esquema `UpdateCuentaInput`" 
                     "usará el contexto `refs.account_ctx.account_list_raw` para completar los datos "
                     "y, si la cuenta es principal, validará que no falte ningún dato obligatorio. "
                     "Si el esquema pasa, la actualización no debería fallar por reglas de negocio."
@@ -386,7 +387,7 @@ class CuentaTools:
                 tags=["account", "write"],
                 metadata={
                     "domain": "account",
-                    "allow": [f.USR_HAS_DATA_CONTACT],
+                    "allow": [[f.USR_HAS_DATA_CONTACT.value]],
                     "forbid": [],
                     "write": True,
                     "policy": [],
@@ -394,6 +395,7 @@ class CuentaTools:
                     "priority": 3,
                     "confirmation": "Runtime",
                     "intent_object": "actualizar:cuenta",
+                    "allowed_procedures": ["actualizar:cuenta", "crear:orden", "actualizar:orden"],
                     "final_flags": f.ACCOUNT_SELECTED
                 },
             ),
@@ -417,6 +419,7 @@ class CuentaTools:
                     "priority": 2,
                     "confirmation": "Runtime",
                     "intent_object": "crear:cuenta",
+                    "allowed_procedures": ["crear:cuenta", "crear:orden", "actualizar:orden"],
                     "final_flags":f.ACCOUNT_SELECTED
                 },
             ),

@@ -23,6 +23,8 @@ from app.schemas.cuota import (
 )
 from app.models.cuota import CuotaComunidad
 from app import crud
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import convert_datetimes
 
 router = APIRouter(prefix="/cuotas", tags=["cuotas"])
 
@@ -129,6 +131,7 @@ def buscar_cuotas(
     - estado de pago
     - búsqueda por texto (propietario, dirección, etc.)
     """
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     cuotas = crud.crud_cuota.search(
         db,
         empresa_id=empresa.id,
@@ -145,7 +148,7 @@ def buscar_cuotas(
     res: List[CuotaRead] = []
     for c in cuotas:
         res.append(_to_read_dto(c))
-    return res
+    return convert_datetimes(res, tz)
 
 
 @router.post("/", response_model=CuotaRead, status_code=status.HTTP_201_CREATED)
@@ -203,7 +206,8 @@ def crear_cuota(
         obj_in=cuota_in,
     )
 
-    return _to_read_dto(cuota)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(_to_read_dto(cuota), tz)
 
 
 @router.get("/{cuota_id}", response_model=CuotaRead)
@@ -216,7 +220,8 @@ def obtener_cuota(
     if not cuota:
         raise HTTPException(status_code=404, detail="Cuota no encontrada")
 
-    return _to_read_dto(cuota)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(_to_read_dto(cuota), tz)
 
 
 @router.patch("/{cuota_id}", response_model=CuotaRead)
@@ -277,7 +282,8 @@ def actualizar_cuota(
         cuota=cuota,
         obj_in=cuota_in,
     )
-    return _to_read_dto(cuota)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(_to_read_dto(cuota), tz)
 
 
 @router.post("/{cuota_id}/marcar-pagada", response_model=CuotaRead)
@@ -305,4 +311,5 @@ def marcar_cuota_pagada(
         tipo_pago=payload.tipo_pago,
     )
 
-    return _to_read_dto(cuota)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(_to_read_dto(cuota), tz)

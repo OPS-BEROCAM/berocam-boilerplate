@@ -20,6 +20,7 @@ class ScheduledEventRead(ScheduledEventBase):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     empresa_id: UUID
+    run_dt_utc: datetime
     sent: bool
     sent_at: Optional[datetime]
     user_action: Optional[str]
