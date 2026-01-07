@@ -32,6 +32,18 @@ type FormValues = {
   facebook_access_token?: string
   instagram_account_id?: string
   instagram_access_token?: string
+  smtp_host?: string
+  smtp_port?: number | string
+  smtp_user?: string
+  smtp_password?: string
+  smtp_tls?: boolean
+  smtp_ssl?: boolean
+  emails_from_email?: string
+  emails_from_name?: string
+  debug_email_copy?: string
+  microsoft_client_id?: string
+  microsoft_client_secret?: string
+  microsoft_tenant_id?: string
 }
 
 export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
@@ -55,6 +67,18 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
       facebook_access_token: "",
       instagram_account_id: "",
       instagram_access_token: "",
+      smtp_host: "",
+      smtp_port: "",
+      smtp_user: "",
+      smtp_password: "",
+      smtp_tls: false,
+      smtp_ssl: false,
+      emails_from_email: "",
+      emails_from_name: "",
+      debug_email_copy: "",
+      microsoft_client_id: "",
+      microsoft_client_secret: "",
+      microsoft_tenant_id: "",
     },
   })
 
@@ -69,6 +93,18 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
         facebook_access_token: empresa.facebook_access_token ?? "",
         instagram_account_id: empresa.instagram_account_id ?? "",
         instagram_access_token: empresa.instagram_access_token ?? "",
+        smtp_host: empresa.smtp_host ?? "",
+        smtp_port: empresa.smtp_port ?? "",
+        smtp_user: empresa.smtp_user ?? "",
+        smtp_password: empresa.smtp_password ?? "",
+        smtp_tls: !!empresa.smtp_tls,
+        smtp_ssl: !!empresa.smtp_ssl,
+        emails_from_email: empresa.emails_from_email ?? "",
+        emails_from_name: empresa.emails_from_name ?? "",
+        debug_email_copy: empresa.debug_email_copy ?? "",
+        microsoft_client_id: empresa.microsoft_client_id ?? "",
+        microsoft_client_secret: empresa.microsoft_client_secret ?? "",
+        microsoft_tenant_id: empresa.microsoft_tenant_id ?? "",
       })
     }
   }, [empresa, reset])
@@ -83,10 +119,12 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
       showSuccessToast("Configuración Meta actualizada.")
       setEditMode(false)
       onUpdated?.(updated as unknown as EmpresaOut)
+      // Refresca cache principal por dominio
+      queryClient.setQueryData(["empresa", empresa.dominio], updated)
     },
     onError: handleError,
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["empresa", empresa.id] })
+      queryClient.invalidateQueries({ queryKey: ["empresa", empresa.dominio] })
       queryClient.invalidateQueries({ queryKey: ["empresaByDominio", empresa.dominio] })
     },
   })
@@ -101,6 +139,18 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
       facebook_access_token: data.facebook_access_token || null,
       instagram_account_id: data.instagram_account_id || null,
       instagram_access_token: data.instagram_access_token || null,
+      smtp_host: data.smtp_host || null,
+      smtp_port: data.smtp_port ? Number(data.smtp_port) : null,
+      smtp_user: data.smtp_user || null,
+      smtp_password: data.smtp_password || null,
+      smtp_tls: data.smtp_tls ?? null,
+      smtp_ssl: data.smtp_ssl ?? null,
+      emails_from_email: data.emails_from_email || null,
+      emails_from_name: data.emails_from_name || null,
+      debug_email_copy: data.debug_email_copy || null,
+      microsoft_client_id: data.microsoft_client_id || null,
+      microsoft_client_secret: data.microsoft_client_secret || null,
+      microsoft_tenant_id: data.microsoft_tenant_id || null,
     } as EmpresaUpdate)
   }
 
@@ -141,9 +191,17 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
   )
 
   return (
-    <Container maxW="full" py={2}>
+    <Container maxW="full" py={2} h="100%" overflowY="auto">
       <Box as="form" onSubmit={handleSubmit(onSubmit)}>
-        <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={4} mt={2}>
+        <Grid
+          templateColumns={{
+            base: "1fr",
+            md: "repeat(2, minmax(0, 1fr))",
+            lg: "repeat(3, minmax(0, 1fr))",
+          }}
+          gap={4}
+          mt={2}
+        >
           {renderTextInput("whatsapp_phone_number_id", "WhatsApp Phone Number ID")}
           {renderTextInput("whatsapp_business_account_id", "WhatsApp Business Account ID")}
           {renderTokenInput("whatsapp_access_token", "WhatsApp Access Token")}
@@ -153,6 +211,42 @@ export const EmpresaConfTecnicaForm = ({ empresa, onUpdated }: Props) => {
 
           {renderTextInput("instagram_account_id", "Instagram Account ID")}
           {renderTokenInput("instagram_access_token", "Instagram Access Token")}
+
+          {renderTextInput("smtp_host", "SMTP Host")}
+          <Field label="SMTP Port">
+            <Input
+              {...register("smtp_port")}
+              type="number"
+              readOnly={!editMode}
+              min={1}
+            />
+          </Field>
+          {renderTextInput("smtp_user", "SMTP User")}
+          {renderTokenInput("smtp_password", "SMTP Password")}
+
+          <Field label="TLS">
+            <input
+              type="checkbox"
+              {...register("smtp_tls")}
+              disabled={!editMode}
+              style={{ transform: "scale(1.2)" }}
+            />
+          </Field>
+          <Field label="SSL">
+            <input
+              type="checkbox"
+              {...register("smtp_ssl")}
+              disabled={!editMode}
+              style={{ transform: "scale(1.2)" }}
+            />
+          </Field>
+
+          {renderTextInput("emails_from_email", "From (Email)")}
+          {renderTextInput("emails_from_name", "From (Nombre)")}
+          {renderTextInput("debug_email_copy", "Debug email copy")}
+          {renderTextInput("microsoft_client_id", "Microsoft Client ID")}
+          {renderTokenInput("microsoft_client_secret", "Microsoft Client Secret")}
+          {renderTextInput("microsoft_tenant_id", "Microsoft Tenant ID")}
         </Grid>
 
         <Flex mt={4} gap={3}>

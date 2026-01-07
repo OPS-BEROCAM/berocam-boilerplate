@@ -95,6 +95,8 @@ def get_user_by_id(session: Session, user_id: uuid.UUID) -> bool:
     return user
 
 def get_user_by_email(*, session: Session, email: str, empresa_id: uuid.UUID) -> Optional[User]:
+    if not email:
+        return None
     stmt = select(User).where(User.email == email,User.empresa_id == empresa_id)
     result = session.execute(stmt).scalars().first()
     return result

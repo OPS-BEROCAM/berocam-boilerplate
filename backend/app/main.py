@@ -185,4 +185,3 @@ if settings.USE_REACT_BUILD:
         index_file = os.path.join(frontend_path, "index.html")
         logger.info("🚀 Sirviendo SPA", extra={"index": index_file})
         return FileResponse(index_file)
-

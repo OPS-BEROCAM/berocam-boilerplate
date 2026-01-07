@@ -38,6 +38,8 @@ from app.services.meta_service import send_meta_message
 from app.services.qr_utils import build_access_qr_value, build_operator_qr_url
 
 from app.utils.logger import logger
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import convert_datetimes
 
 router = APIRouter(
     prefix="/ordenes-servicio",
@@ -155,6 +157,7 @@ def crear_orden_servicio(
     orden_in: OrdenServicioCreate,
     forzar: bool = Query(default=False),
 ):
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     servicio_ids = [d.servicio_id for d in getattr(orden_in, "detalles", [])]
     _validar_contexto_orden(
         db=db,
@@ -169,7 +172,10 @@ def crear_orden_servicio(
     )
 
     if not servicio_ids:
-        return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
+        return convert_datetimes(
+            crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id),
+            tz,
+        )
 
     # >>> NUEVO: calcular duración por opción/servicio y usar el "base" coherente
     duracion_total, base_servicio_id, base_opcion_id = _calcular_duracion_orden_por_opcion_o_servicio(
@@ -231,7 +237,10 @@ def crear_orden_servicio(
                 forzar=forzar,                 # respeta “forzar” igual que la base
             )
             
-    return crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id)
+    return convert_datetimes(
+        crud_orden_servicio.get_by_id(db, orden_id=orden.id, empresa_id=empresa.id),
+        tz,
+    )
 
 
 @router.get("/cuenta/{cuenta_id}", response_model=List[OrdenServicioRead])
@@ -240,7 +249,11 @@ def listar_ordenes_por_cuenta(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
 ):
-    return crud_orden_servicio.get_all_by_cuenta(db, cuenta_id=cuenta_id, empresa_id=empresa.id)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(
+        crud_orden_servicio.get_all_by_cuenta(db, cuenta_id=cuenta_id, empresa_id=empresa.id),
+        tz,
+    )
 
 
 @router.get("/", response_model=List[OrdenServicioRead])
@@ -248,7 +261,11 @@ def listar_ordenes_servicio(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
 ):
-    return crud_orden_servicio.get_all_by_empresa(db, empresa_id=empresa.id)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(
+        crud_orden_servicio.get_all_by_empresa(db, empresa_id=empresa.id),
+        tz,
+    )
 
 
 @router.get("/{orden_id}", response_model=OrdenServicioRead)
@@ -257,10 +274,11 @@ def obtener_orden_servicio(
     db: Session = Depends(get_db),
     empresa: Empresa = Depends(get_empresa_actual),
 ):
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     orden = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
     if not orden:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
-    return orden
+    return convert_datetimes(orden, tz)
 
 
 @router.patch("/{orden_id}", response_model=OrdenServicioRead)
@@ -283,7 +301,11 @@ def actualizar_orden_servicio(
             servicio_ids=[d.servicio_id for d in orden_existente.detalles],
         )
 
-    return crud_orden_servicio.update(db, obj_in=orden_in, orden_id=orden_id, empresa_id=empresa.id)
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(
+        crud_orden_servicio.update(db, obj_in=orden_in, orden_id=orden_id, empresa_id=empresa.id),
+        tz,
+    )
 
 
 @router.post("/{orden_id}/enviar-qr-operador", response_model=EnviarQROperadorResponse,
@@ -457,11 +479,15 @@ def cambiar_estado_orden(
     orden = crud_orden_servicio.get_by_id(db, orden_id=orden_id, empresa_id=empresa.id)
     if not orden:
         raise HTTPException(status_code=404, detail="Orden no encontrada")
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa.id)
 
     if cambio.nuevo_estado == EstadoOrden.cancelada:
         if getattr(orden, "asignacion", None):
             crud_servicio_asignado.remove(db, id=orden.asignacion.id)
-        return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
+        return convert_datetimes(
+            crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado),
+            tz,
+        )
 
     if cambio.nuevo_estado == EstadoOrden.reagendada:
         if not (cambio.zona_id and cambio.fecha and cambio.hora_inicio):
@@ -571,6 +597,12 @@ def cambiar_estado_orden(
                     forzar=forzar,
                 )
                 
-        return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
+        return convert_datetimes(
+            crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado),
+            tz,
+        )
 
-    return crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado)
+    return convert_datetimes(
+        crud_orden_servicio.set_estado(db, orden_id=orden_id, estado=cambio.nuevo_estado),
+        tz,
+    )

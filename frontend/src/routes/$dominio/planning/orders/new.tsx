@@ -177,6 +177,8 @@ function SearchableSelect({
   options,
   value,
   onChange,
+  searchValue,
+  onQueryChange,
   minW = "260px",
   disabled = false,
   isLoading = false,
@@ -186,12 +188,29 @@ function SearchableSelect({
   options: { id: string; descripcion: React.ReactNode; searchableText?: string }[]
   value: string
   onChange: (id: string) => void
+  searchValue?: string
+  onQueryChange?: (q: string) => void
   minW?: string | number
   disabled?: boolean
   isLoading?: boolean
 }) {
   const { t } = useTranslation("$dominio")
-  const [query, setQuery] = useState("")
+  const [internalQuery, setInternalQuery] = useState(searchValue ?? "")
+
+  useEffect(() => {
+    if (searchValue !== undefined) {
+      setInternalQuery(searchValue)
+    }
+  }, [searchValue])
+
+  const query = searchValue ?? internalQuery
+
+  const setQuery = (q: string) => {
+    if (searchValue === undefined) {
+      setInternalQuery(q)
+    }
+    onQueryChange?.(q)
+  }
 
   const effectivePlaceholder =
     placeholder ?? t("planningOrdersNew.searchableSelect.placeholder")
@@ -356,6 +375,7 @@ function OrderWizardPage() {
   }
   const preloadHora = (preload.hora || "").slice(0, 5)
   const cameFromDisponibilidad = !!preloadHora // para forzar en 409 si procede
+  const [userSearch, setUserSearch] = useState<string>("")
 
   // -------------------
   // PASO 1: USUARIO
@@ -365,8 +385,8 @@ function OrderWizardPage() {
     isLoading: loadingUsuarios,
     error: errorUsuarios,
   } = useQuery({
-    queryKey: ["usuarios", 0, 200],
-    queryFn: () => UsersService.usersReadUsers(0, 200),
+    queryKey: ["usuarios", 0, 200, userSearch],
+    queryFn: () => UsersService.usersReadUsers(0, 200, userSearch || undefined),
     staleTime: 60_000,
   })
 
@@ -877,7 +897,21 @@ function OrderWizardPage() {
                     placeholder={t("planningOrdersNew.searchableSelect.placeholder")}
                     options={usuarios.map((u: any) => ({
                       id: String(u.id),
-                      descripcion: u.full_name ?? u.name ?? u.email ?? u.username ?? String(u.id),
+                      descripcion: (() => {
+                        const base = u.full_name ?? u.name ?? u.username ?? u.email ?? String(u.id)
+                        const mail = (u.email || "").trim()
+                        const tel = (u.telefono_contacto || "").trim()
+                        const extras = [mail, tel].filter(Boolean).join(" / ")
+                        return extras ? `${base} (${extras})` : base
+                      })(),
+                      searchableText: [
+                        u.full_name,
+                        u.nombre,
+                        u.apellido_1,
+                        u.apellido_2,
+                        u.email,
+                        u.telefono_contacto,
+                      ].filter(Boolean).join(" "),
                     }))}
                     value={userId}
                     onChange={(id) => {
@@ -885,6 +919,8 @@ function OrderWizardPage() {
                       setCuentaId("")
                       setDireccionId("")
                     }}
+                    searchValue={userSearch}
+                    onQueryChange={setUserSearch}
                     minW="320px"
                     disabled={!!errorUsuarios}
                     isLoading={loadingUsuarios}

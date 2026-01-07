@@ -7,8 +7,8 @@ from fastapi.encoders import jsonable_encoder
 from langchain_core.tools import StructuredTool
 
 # ----------------------------------------------------------------------------- 
-# apply_write_tool: tool de SISTEMA para gestioinar el ciclo de vida de las 
-# operaciones de escritura confirmar/cancelar/revisar una acción pendiente.
+# apply_write_tool: tool de SISTEMA para gestionar el ciclo de vida de las
+# operaciones de escritura (confirmar/cancelar/revisar una acción pendiente).
 # - Siempre "read" (no ejecuta nada de negocio).
 # - El plegado del resultado (actualizar flags/pending_info) lo hará post_tools_update.
 # -----------------------------------------------------------------------------
@@ -43,7 +43,7 @@ class ApplyWriteToolArgs(BaseModel):
     """
     Argumentos de la tool 'apply_write_tool'.
 
-    decision: 'yes' | 'no' | 'revise' | 'ask_confirm' | 'continue'
+    decision: 'yes' | 'no' | 'revise' | 'ask_confirm' | 'ask_cancel'
       - yes     → confirma la propuesta vigente (si tool/args vienen, se confirman esos)
       - no      → cancela
       - revise  → actualiza tool/args y seguirá pidiendo confirmación
@@ -99,11 +99,12 @@ def _apply_write_tool_impl(
     Devuelve un payload estable que 'post_tools_update' sabrá interpretar.
 
     Convenciones de salida (status):
-      - "confirmed"  (cuando desde confirm_asked d == "yes")
-      - "cancelled"  (cuando desde confirm_asked d == "no" o desde  canceel_asked d == "yes")
-      - "revised"    (cuando d == "revise")
-      - "confirm_asked"    (cuando d == "ask_confirm")   → mantener/pedir confirmación
-      - "cancel_asked"   (cuando d == "ask_cancel")  → pedir confirmación de cancelación
+      - "confirmed_or_cancelled_or_confirm_acceptance" → d == "yes"; post_tools_update decide si se confirma o cancela op pide aceptación
+      - "cancelled_or_collecting_or_cancel_asked" → d == "no"; se resolverá según el stage actual.
+      - "revised" → d == "revise"; se actualiza la propuesta (tool/args/ask_spec) y se sigue recopilando.
+      - "confirm_asked" → d == "ask_confirm"; pedir confirmación al usuario.
+      - "cancel_asked" → d == "ask_cancel"; pedir confirmación explícita de cancelación.
+      - "error" → decisión desconocida o revise sin datos suficientes.
     Siempre devolvemos 'why' para trazabilidad/post-procesado.
     """
     
@@ -113,10 +114,10 @@ def _apply_write_tool_impl(
     raw_ask_spec = kw.pop("ask_spec", None)
     ask_spec = normalize_ask_spec_value(raw_ask_spec)
 
-    # --- NO / cancelación ---
+    # --- NO: La decisión puede derivar en distintos estados según el stage, se decidirá en post_tool'
     if d == "no":
         return {
-            "status": "cancelled_or_collecting" ,  # se decidirá en post_tools_update si es cancelled o collecting  
+            "status": "cancelled_or_collecting_or_cancel_asked" ,  # se decidirá en post_tools_update si es cancelled o collecting  
             "why": why or "",
         }
 
@@ -143,7 +144,7 @@ def _apply_write_tool_impl(
             out["tool"] = tool
 
         if isinstance(args, dict) and args:
-            out["args"] = canon(args)  # mantenemos tu canon aquí
+            out["args"] = canon(args)  # mantenemos tu canon aquíconfirm_asked
 
         if ask_spec:
             # Lista de strings "campo=... | label=... | instrucciones=..."
@@ -154,10 +155,10 @@ def _apply_write_tool_impl(
 
         return out
 
-    # --- YES: confirmado → tu lógica de siempre ---
+    # --- YES: confirmado, significa distintas cosas según estado de partida. Decidimos en post tools ---  
     if d == "yes":
         out: Dict[str, Any] = {
-            "status": "confirmed_or_cancelled",  # se decidirá en post_tools_update si es confirmed o cancelled
+            "status": "confirmed_or_cancelled_or_confirm_acceptance",  # se decidirá en post_tools_update si es confirmed o cancelled
             "why": why or "",
         }
         if isinstance(tool, str) and tool:
@@ -221,17 +222,18 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     """
     appwrt = StructuredTool.from_function(
         name="apply_write_tool",
-        description=(
-            "Uasala para gestionar el ciclo de vida de la orden de escritura en curso. Partiendoo del estado actual y la decisión que aportes,"
-            "la herramienta define los pasos siguientes a realizar. Las decisiones posibles son:"
-            "yes'|'no' , que reflejan la decisión del usuario cuando se le pide confirmación para realizar la acción, o para cancelar la acción."
-            "'revise': cuando aún no se dispone de toda la información requerida para realizar la acción"
-            "'ask_confirm': cuando debe solicitarse al agente auxiliar que pida confirmación para ejecutar la acción"
-            "'ask_cancel': cuando debe solicitarse al agente auxiliar que pida confirmación para cancelar la acción"
-            "Debes incluir siempre los parámetros tool (tool gestionada) y arg (argumentos de invocación)"  
-            "Cuando te lo indiquen las políticas debes generar incluir también el mensaje que el agente auxilliar debe comunicar, en message"
-            "Incluye siempre why, siguiendo las normas generales"
-        ),
+        description="""
+Gestiona el ciclo de vida de una orden de escritura sin ejecutar negocio.
+Usa la decisión para indicar el siguiente paso:
+- yes: confirma la propuesta vigente (o la que pases en tool/args).
+- no: cancela la propuesta o vuelve a recopilar datos, según el estado previo.
+- revise: actualiza tool/args y/o ask_spec y continúa el flujo de recogida.
+- ask_confirm: pide al agente auxiliar que solicite confirmación de ejecución.
+- ask_cancel: pide confirmación explícita para cancelar.
+Campos opcionales: tool/args/ask_spec/message; solo inclúyelos cuando aporten cambios.
+Campo obligatorio: why (INTENT=<...> | OBJECT=<...> | REASON=<...>).
+Tags: system, read (nunca ejecuta escritura directa).
+        """,
         func=_apply_write_tool_impl,
         args_schema=ApplyWriteToolArgs,
         tags=["system", "read"],

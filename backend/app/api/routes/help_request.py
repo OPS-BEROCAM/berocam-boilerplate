@@ -31,6 +31,8 @@ from app.schemas.help_request import (
     HelpRequestCreate,
     HelpRequestUpdate,      # incluye status? -> se gestiona dentro del PUT
 )
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import to_utc, convert_datetimes
 
 from datetime import date, datetime, time
 from typing import Optional, List, Literal
@@ -91,6 +93,10 @@ def list_help_requests(
     - `not_closed`: si es True y no se pasó `status_in`, excluye `closed`.
     - `date_from` / `date_to`: rango sobre `created_at` (incluyente).
     """
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    created_from = to_utc(_to_dt_start(date_from), tz_name)
+    created_to = to_utc(_to_dt_end(date_to), tz_name)
+
     items, total = crud_help_request.list(
         db,
         empresa_id=empresa.id,
@@ -100,15 +106,18 @@ def list_help_requests(
         status_in=status_in,
         kind_in=kind_in,
         exclude_closed=(not status_in) and bool(not_closed),
-        created_from=_to_dt_start(date_from),
-        created_to=_to_dt_end(date_to),
+        created_from=created_from,
+        created_to=created_to,
         order_by=order_by,
         order_dir=order_dir,
         limit=limit,
         offset=offset,
         with_count=True,
     )
-    return HelpRequestsOut(data=items, count=total)
+    return HelpRequestsOut(
+        data=convert_datetimes(items, tz_name),
+        count=total,
+    )
 
 
 # --------------------------------------------------------------------------- LIST
@@ -135,6 +144,8 @@ def list_help_requests2(
       - `data`: lista de `HelpRequestOut`.
       - `count`: total de filas sin paginar.
     """
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+
     items, total = crud_help_request.list(
         db,
         empresa_id=empresa.id,
@@ -148,7 +159,7 @@ def list_help_requests2(
         offset=offset,
         with_count=True,
     )
-    return HelpRequestsOut(data=items, count=total)
+    return HelpRequestsOut(data=convert_datetimes(items, tz_name), count=total)
 
 
 # ----------------------------------------------------------------------------- GET
@@ -162,7 +173,8 @@ def get_help_request(
     obj = crud_help_request.get(db, help_request_id)
     if not obj or obj.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
-    return obj
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    return convert_datetimes(obj, tz_name)
 
 
 # --------------------------------------------------------------------------- CREATE
@@ -204,6 +216,7 @@ def update_help_request(
       - `pending` o `in_progress`: limpia marcas de cierre.
     Si no llega `status`, actualiza solo los campos generales.
     """
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     obj = crud_help_request.get(db, help_request_id)
     if not obj or obj.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="HelpRequest no encontrado")
@@ -226,13 +239,13 @@ def update_help_request(
                 help_request_id,
                 _UpdateStatus(status=status_in_body),
                 closed_by_id=closed_by_id,
-                closed_at_utc=closed_at,
+                closed_at_utc=to_utc(closed_at, tz_name) if closed_at else None,
             )
-            return updated
+            return convert_datetimes(updated, tz_name)
 
         # sin status: update normal
         updated = crud_help_request.update(db, help_request_id, data)
-        return updated
+        return convert_datetimes(updated, tz_name)
 
     except SQLAlchemyError as e:
         db.rollback()

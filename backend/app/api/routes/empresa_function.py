@@ -14,6 +14,7 @@ from app.schemas.empresa_function import (
     EmpresaFunctionOut,
 )
 from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import convert_datetimes
 
 router = APIRouter(prefix="/empresa-functions", tags=["empresa-functions"])
 
@@ -71,7 +72,8 @@ def list_empresa_functions(
     ensure_can_edit_empresa(empresa_id, current_user, db)
 
     items = crud_empresa_function.list_for_empresa(db, empresa_id=empresa_id)
-    return items
+    tz = SettingsFromDB.get_empresa_timezone(db, empresa_id)
+    return convert_datetimes(items, tz)
 
 
 @router.post(
@@ -108,7 +110,8 @@ def upsert_empresa_function(
     # para que SettingsFromDB.get_empresa_function_codes(...) se recalcule.
     SettingsFromDB.invalidate_empresa_functions_cache(payload.empresa_id)
 
-    return obj
+    tz = SettingsFromDB.get_empresa_timezone(db, payload.empresa_id)
+    return convert_datetimes(obj, tz)
 
 
 @router.delete(

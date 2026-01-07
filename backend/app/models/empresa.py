@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from uuid import UUID   # para evitar confusión
 from typing import TYPE_CHECKING, Optional, List
-from sqlalchemy import String
+from sqlalchemy import String, Integer, Boolean
 from uuid import uuid4
 from app.models import Base
 from typing import Optional, List
@@ -39,6 +39,7 @@ class Empresa(Base):
     nombre: Mapped[str] = mapped_column(String(120), nullable=False)
     email_contacto: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     telefono: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(50), nullable=False, server_default="UTC")
 
 
 
@@ -98,3 +99,18 @@ class Empresa(Base):
         nullable=False,
         server_default="es", 
     )
+
+    # Configuración de correo (por empresa)
+    smtp_host: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    smtp_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    smtp_user: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    smtp_password: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    smtp_tls: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    smtp_ssl: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    emails_from_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    emails_from_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    debug_email_copy: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    # Credenciales Microsoft Graph (opcionales por empresa)
+    microsoft_client_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    microsoft_client_secret: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    microsoft_tenant_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

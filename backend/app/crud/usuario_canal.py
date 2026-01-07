@@ -35,6 +35,21 @@ class CRUDUsuarioCanal:
             query = query.filter(UsuarioCanal.fecha_baja.is_(None))
         return query.all()
 
+    def find_by_canal_id(
+        self, db: Session, empresa_id: UUID, canal_id: str, include_inactivos: bool = False
+    ) -> Optional[UsuarioCanal]:
+        """
+        Busca el primer UsuarioCanal de la empresa que coincida por canal_id,
+        independientemente del canal (web/whatsapp/etc.).
+        """
+        query = db.query(UsuarioCanal).filter(
+            UsuarioCanal.empresa_id == empresa_id,
+            UsuarioCanal.canal_id == canal_id,
+        )
+        if not include_inactivos:
+            query = query.filter(UsuarioCanal.fecha_baja.is_(None))
+        return query.first()
+
     def create(self, db: Session, obj_in: UsuarioCanalCreate, empresa_id: UUID) -> UsuarioCanal:
         data = obj_in.model_dump()
         data["empresa_id"] = empresa_id

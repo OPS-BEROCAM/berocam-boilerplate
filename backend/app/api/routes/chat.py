@@ -32,6 +32,8 @@ from app.services.audio_transcription import transcribir_audio_whatsapp
 from app.services.whatsapp_dedupe import dedupe_service
 from app.services.chatsession import listar_sesiones_unificadas_srv
 from app.utils.logger import logger
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import convert_datetimes, to_utc
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -100,8 +102,9 @@ def get_history(
         )
         user_id = uc.user_id
 
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     sessions = get_user_history(db, user_id=user_id)
-    return [ChatSessionRead.model_validate(s) for s in sessions]
+    return [ChatSessionRead.model_validate(convert_datetimes(s, tz_name)) for s in sessions]
 
 
 # Lista de sesiones por usuario (requiere privilegio de operador/admin)
@@ -112,8 +115,9 @@ def listar_sesiones_por_usuario(
     empresa=Depends(get_empresa_actual),
     current_user: User = Depends(get_current_user),
 ):
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     sesiones = get_user_history(db, user_id=user_id)
-    return [ChatSessionRead.model_validate(s) for s in sesiones]
+    return [ChatSessionRead.model_validate(convert_datetimes(s, tz_name)) for s in sesiones]
 
 
 # Mensajes por sesión concreta
@@ -128,8 +132,9 @@ def listar_mensajes_de_sesion(
     if not ses or ses.empresa_id != empresa.id:
         raise HTTPException(status_code=404, detail="Sesión no encontrada")
 
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     mensajes = get_session_messages(db, session_id=sesion_id)
-    return [ChatMessageRead.model_validate(m) for m in mensajes]
+    return [ChatMessageRead.model_validate(convert_datetimes(m, tz_name)) for m in mensajes]
 
 
 # 📜 Mensajes de la sesión actual de canal
@@ -141,12 +146,14 @@ def get_current_session_history(
     canal: str,
     canal_id: str,
 ):
-    return get_current_session_messages(
+    tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
+    msgs = get_current_session_messages(
         db=db,
         empresa_id=empresa.id,
         canal=canal,
         canal_id=canal_id,
     )
+    return convert_datetimes(msgs, tz_name)
 
 
 @router.post("/clear-session")

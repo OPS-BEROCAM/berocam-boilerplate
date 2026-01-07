@@ -10,6 +10,7 @@ export type ServicioAsignadoRead = {
     opcion_servicio_id?: (string | null);
     fecha: string;
     hora_inicio: string;
+    start_utc?: (string | null);
     duracion_total: number;
     estado_validacion: EstadoValidacion;
     estado_confirmacion: EstadoConfirmacion;

@@ -9,6 +9,8 @@ from app.api.deps import get_db, get_current_user
 from app.models import Item, User
 from app.schemas import ItemCreate, ItemPublic, ItemsPublic, ItemUpdate, Message
 from app.core.security import is_admin
+from app.core.settings_from_db import SettingsFromDB
+from app.utils.datetime_tz import convert_datetimes
 
 router = APIRouter(prefix="/items", tags=["items"])
 
@@ -36,7 +38,13 @@ def read_items(
         ).all()
 
     return ItemsPublic(
-        data=[ItemPublic.model_validate(item, from_attributes=True) for item in items],
+        data=[
+            ItemPublic.model_validate(
+                convert_datetimes(item, SettingsFromDB.get_empresa_timezone(db, getattr(item, "empresa_id", None) or getattr(current_user, "empresa_id", None) or "UTC")),
+                from_attributes=True,
+            )
+            for item in items
+        ],
         count=count,
     )
 
@@ -52,7 +60,8 @@ def read_item(
         raise HTTPException(status_code=404, detail="Elemento no encontrado")
     if not is_admin(current_user, db) and item.owner_id != current_user.id:
         raise HTTPException(status_code=403, detail="No tienes permisos para acceder a este recurso")
-    return item
+    tz = SettingsFromDB.get_empresa_timezone(db, getattr(item, "empresa_id", None) or getattr(current_user, "empresa_id", None) or "UTC")
+    return convert_datetimes(item, tz)
 
 
 @router.post("/", response_model=ItemPublic)
@@ -65,7 +74,8 @@ def create_item(
     db.add(item)
     db.commit()
     db.refresh(item)
-    return item
+    tz = SettingsFromDB.get_empresa_timezone(db, getattr(item, "empresa_id", None) or getattr(current_user, "empresa_id", None) or "UTC")
+    return convert_datetimes(item, tz)
 
 
 @router.put("/{id}", response_model=ItemPublic)
@@ -87,7 +97,8 @@ def update_item(
     db.add(item)
     db.commit()
     db.refresh(item)
-    return item
+    tz = SettingsFromDB.get_empresa_timezone(db, getattr(item, "empresa_id", None) or getattr(current_user, "empresa_id", None) or "UTC")
+    return convert_datetimes(item, tz)
 
 
 @router.delete("/{id}", response_model=Message)

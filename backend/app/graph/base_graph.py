@@ -66,6 +66,31 @@ def get_tools_from_state(state: LGState):
     )
 
 
+    # Filtrado por procedimiento principal (main_flow)
+    refs = state.get("refs") or {}
+    main_flow = refs.get("main_flow")
+
+    def _is_allowed_for_flow(tool):
+        allowed = getattr(tool, "metadata", {}) or {}
+        flows = allowed.get("allowed_procedures")
+        # Sin main_flow o sin lista → no filtramos
+        if not main_flow or not flows:
+            return True
+        return (main_flow in flows) or ("*:*" in flows)
+
+    if main_flow:
+        permitidas = [t for t in permitidas if _is_allowed_for_flow(t)]
+        mandatory = [t for t in mandatory if _is_allowed_for_flow(t)]
+    try:
+        logger.info(
+            "[TOOLS] main_flow=%s permitidas=%s mandatory=%s",
+            main_flow,
+            [getattr(t, "name", "") for t in permitidas],
+            [getattr(t, "name", "") for t in mandatory],
+        )
+    except Exception:
+        pass
+
     return permitidas, prohibidas, mandatory
 
   

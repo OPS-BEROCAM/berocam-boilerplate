@@ -24,6 +24,8 @@ from sqlalchemy.orm import Session
 from app.services.llm_usage_collector import UsageTokenCollector
 import logging
 from app.utils.logger import logger
+from app.core.settings_from_db import SettingsFromDB
+from app.crud.session_state import crud_session_state
 
 
 
@@ -290,19 +292,19 @@ from zoneinfo import ZoneInfo
 import pytz
 
 def get_local_datetime_string(timezone_str: str) -> str:
+    """
+    Marca legible en la zona indicada; si es inválida, cae a UTC.
+    """
     try:
-        tz = pytz.timezone(timezone_str)
-    except pytz.UnknownTimeZoneError:
-        raise ValueError(f"Zona horaria no válida: {timezone_str}")
-    
-    from zoneinfo import ZoneInfo
-    #TODO: Implementar selección de zona horaria por empresa
-    #zona_empresa = ZoneInfo(timezone_str) if timezone_str else ZoneInfo("UTC
-    zona_empresa = ZoneInfo("America/Santo_Domingo")
+        tz = ZoneInfo(timezone_str)
+    except Exception:
+        try:
+            tz = pytz.timezone(timezone_str)
+        except Exception:
+            tz = ZoneInfo("UTC")
 
-    local_dt = datetime.now(zona_empresa)
-    
-    return local_dt.strftime("Son las %H:%M:%S del %A %d/%m/%Y en la zona horaria %Z (%z)")
+    local_dt = datetime.now(tz)
+    return local_dt.strftime("Hora actual: %H:%M:%S del %A %d/%m/%Y")
 
 
 
@@ -387,9 +389,32 @@ def procesar_mensaje_chat(
         # archivo.file.read() si fuera necesario
         pass
     # Construir system preamble solo en el primer turno de la sesión
-    
-    
-    
+
+    # Ajustar timezone usando la configurada en la empresa (cacheada)
+    try:
+        tz_emp = SettingsFromDB.get_empresa_timezone(db, empresa_id)
+        timezone = tz_emp or timezone or "UTC"
+    except Exception:
+        timezone = timezone or "UTC"
+
+    # Detectar si procede saludo según última marca temporal
+    refs_updates = {}
+    try:
+        snap = crud_session_state.get_state(db, session_db.id) or {}
+        last_iso = ((snap.get("refs") or {}).get("last_user_turn_iso")) or None
+        saludo = True
+        if last_iso:
+            try:
+                last_dt = datetime.fromisoformat(last_iso)
+                now_dt = datetime.now(ZoneInfo(timezone))
+                delta = now_dt - last_dt
+                saludo = delta.total_seconds() > 20 * 60
+            except Exception:
+                saludo = True
+        refs_updates["saludo"] = saludo
+    except Exception:
+        refs_updates["saludo"] = True
+
     system_preamble = f"{get_local_datetime_string(timezone)}  "
     #  Políticas y flags (puedes parametrizarlas)
     policy =  []
@@ -423,7 +448,8 @@ def procesar_mensaje_chat(
         ),
         policy_updates=policy,
         flags_updates=flags,
-        first_in_session=is_new_session
+        first_in_session=is_new_session,
+        refs_updates=refs_updates,
     )
     t1 = time.perf_counter()
     latency_ms = int((t1 - t0) * 1000)

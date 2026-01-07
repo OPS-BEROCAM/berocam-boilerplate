@@ -70,11 +70,13 @@ def recover_password(email: str, session: SessionDep,empresa = Depends(get_empre
     email_data = generate_reset_password_email(
         email_to=user.email, email=email, token=password_reset_token,dominio=empresa.dominio if empresa else None
     )
-    logger.info("[UTILS]: 📧 Enviando correo electrónico de recuperación de contraseña:", email_data)
+    logger.info("[UTILS]: 📧 Enviando correo electrónico de recuperación de contraseña: %s", email_data)
     send_email(
         email_to=user.email,
         subject=email_data.subject,
         html_content=email_data.html_content,
+        db=session,
+        empresa_id=empresa.id if empresa else None,
     )
     return Message(message="Envíado correo  electrónico para restablecer la contraseña.")
 

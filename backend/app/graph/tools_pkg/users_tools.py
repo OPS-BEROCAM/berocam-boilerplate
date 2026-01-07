@@ -136,6 +136,7 @@ class UserTools:
                 "level": 0,
                 "priority": 0,
                 "intent_object": "actualizar:usuario",
+                "allowed_procedures": ["*:*"],
                 "final_flags":""
 
             },

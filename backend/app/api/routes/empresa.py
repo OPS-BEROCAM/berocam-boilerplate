@@ -87,4 +87,9 @@ def actualizar_empresa(
                 detail="El dominio ya está en uso por otra empresa",
             )
 
-    return crud_empresa.update(db, empresa, empresa_in)
+    updated = crud_empresa.update(db, empresa, empresa_in)
+    # Invalidar caches relacionadas
+    SettingsFromDB.invalidate_empresa_functions_cache(updated.id)
+    SettingsFromDB.invalidate_empresa_timezone(updated.id)
+    SettingsFromDB.invalidate_empresa_email_config(updated.id)
+    return updated

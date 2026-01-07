@@ -471,6 +471,10 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             flag_conf_required = bool(f.NEEDS_CONFIRMATION    in st)
             logger.info(f"{log_prefix}: {wt_name} Ready:{ready}- Requires Confirm :{req_conf}, LLM decision={d}")
 
+            # Si está listo, no arrastres ask_spec previo
+            if ready:
+                ask_spec = None
+
             if ready:
                 if req_conf == "Runtime" :   
                     new_dec = "ask_confirm" if d == "revise" else d
@@ -516,7 +520,6 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         def _process_apply_write_tool(pending, call, state,message) ->Tuple[ Dict[str, Any], Dict[str, Any]| None]:
             """
             Reconcilia la petición actual de `apply_write_tool` con el pending_info.
-
             - Si hay pending_info para la misma tool, usa sus args/stage para recalcular
               la decisión (ask_confirm/yes/revise/ask_cancel) y devuelve nueva call.
             - Si no hay pending_info, toma tool/args del mensaje actual del LLM.

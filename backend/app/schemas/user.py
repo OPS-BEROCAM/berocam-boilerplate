@@ -5,7 +5,8 @@ from typing import Optional, List
 
 # Base común para usuario
 class UserBase(BaseModel):
-    email: Optional[EmailStr] = Field(..., max_length=255)
+    # email opcional para permitir altas con teléfono; el campo sigue validando formato si viene.
+    email: Optional[EmailStr] = Field(default=None, max_length=255)
     is_active: bool = True
     role_id: Optional[uuid.UUID] = None
     nombre: Optional[str] = None

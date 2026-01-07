@@ -42,7 +42,7 @@ import {
   type EventPropGetter,
 } from "react-big-calendar"
 import withDragAndDrop from "react-big-calendar/lib/addons/dragAndDrop"
-import moment from "moment"
+import moment from "moment-timezone"
 import "moment/locale/es"
 import "moment/locale/fr"
 import "react-big-calendar/lib/css/react-big-calendar.css"
@@ -67,6 +67,7 @@ import {
   mapRawRole,
   getHomeRouteForRole,
 } from "@/security/rolePermissions"
+import { useEmpresa } from "@/hooks/useEmpresa"
 
 type UUID = string
 
@@ -77,7 +78,7 @@ moment.updateLocale("es", {
   weekdaysMin: ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"],
 })
 
-const localizer = momentLocalizer(moment)
+const localizer = momentLocalizer(moment as any)
 const DnDCalendar = withDragAndDrop(RBCalendar as any)
 
 // Flags de activo que pueden venir como true/1/"1"/"true"
@@ -311,6 +312,7 @@ function MultiSelectFilter({
 }
 
 function PlanningCalendar() {
+  const { data: empresa } = useEmpresa()
   const dominio = useDominio()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -386,19 +388,20 @@ function PlanningCalendar() {
   // Base/cred reutilizables
   const base = (OpenAPI as any)?.BASE || ""
   const cred = (OpenAPI as any)?.WITH_CREDENTIALS ? "include" : "same-origin"
+  const timezone = empresa?.timezone || "UTC"
 
   // Rango visible del calendario (para pedir solo lo necesario)
   const [visibleRange, setVisibleRange] = useState<{ start: Date; end: Date }>(() => {
-    const start = moment().startOf("month").startOf("week").toDate()
-    const end = moment().endOf("month").endOf("week").toDate()
+    const start = moment.tz(timezone).startOf("month").startOf("week").toDate()
+    const end = moment.tz(timezone).endOf("month").endOf("week").toDate()
     return { start, end }
   })
 
   const ymdRange = useMemo(() => {
-    const start = moment(visibleRange.start).format("YYYY-MM-DD")
-    const end = moment(visibleRange.end).format("YYYY-MM-DD")
+    const start = moment.tz(visibleRange.start, timezone).format("YYYY-MM-DD")
+    const end = moment.tz(visibleRange.end, timezone).format("YYYY-MM-DD")
     return { start, end }
-  }, [visibleRange])
+  }, [visibleRange, timezone])
 
   const onRangeChange = (range: any) => {
     let start: Date | null = null
@@ -653,6 +656,7 @@ function PlanningCalendar() {
 
   // Eventos (multi filtro en cliente)
   const events = useMemo(() => {
+    const tz = empresa?.timezone || "UTC"
     return (asignaciones ?? [])
       .filter((a: ServicioAsignadoRead) => {
         if (fApplied.zonaIds.length && !fApplied.zonaIds.includes(String(a.zona_id))) return false
@@ -664,8 +668,8 @@ function PlanningCalendar() {
         return true
       })
       .map((a: ServicioAsignadoRead) => {
-        const start = moment(`${a.fecha}T${a.hora_inicio}`).toDate()
-        const end = moment(start).add(a.duracion_total, "minutes").toDate()
+        const start = moment.tz(`${a.fecha}T${a.hora_inicio}`, tz).toDate()
+        const end = moment.tz(start, tz).add(a.duracion_total, "minutes").toDate()
         return {
           id: a.id as unknown as UUID,
           title: servicioName(String(a.tipo_servicio_id)),
@@ -688,6 +692,7 @@ function PlanningCalendar() {
     zonaName,
     servicioName,
     ordersById,
+    empresa?.timezone,
   ])
 
   // --- índice por día para vista Mes ---
@@ -713,8 +718,9 @@ function PlanningCalendar() {
   const openCreateAt = (_date: Date) => blockNoOrder()
 
   const openEdit = (event: any) => {
-    const fecha = moment(event.start).format("YYYY-MM-DD")
-    const hora = moment(event.start).format("HH:mm")
+    const tz = empresa?.timezone || "UTC"
+    const fecha = moment.tz(event.start, tz).format("YYYY-MM-DD")
+    const hora = moment.tz(event.start, tz).format("HH:mm")
     navigate({
       to: "/$dominio/planning/new",
       params: { dominio: dominio! },

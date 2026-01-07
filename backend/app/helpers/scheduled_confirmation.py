@@ -228,9 +228,12 @@ def schedule_pre_confirmation_on_create(db: Session, orden, order_number) -> Opt
 
         channel = _detect_origin_channel(orden)
 
+        run_dt_utc = run_at.astimezone(timezone.utc).replace(tzinfo=None)
+
         ev = ScheduledEvent(
-            run_date=run_at.date(),
-            run_time=_time(hour=run_at.hour, minute=run_at.minute, second=run_at.second),
+            run_date=run_dt_utc.date(),
+            run_time=_time(hour=run_dt_utc.hour, minute=run_dt_utc.minute, second=run_dt_utc.second),
+            run_dt_utc=run_dt_utc,
             event_type="order_pre_confirmation",
             user_id=user_id,
             payload=json.dumps(

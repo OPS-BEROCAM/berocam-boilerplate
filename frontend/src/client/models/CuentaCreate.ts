@@ -3,6 +3,9 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { TipoCuenta } from './TipoCuenta';
+/**
+ * No incluye empresa_id: se inyecta desde la ruta
+ */
 export type CuentaCreate = {
     tipo_documento?: (string | null);
     numero_documento?: (string | null);

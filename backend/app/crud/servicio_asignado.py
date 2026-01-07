@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, and_, or_, func, delete
 from uuid import UUID
 from datetime import datetime, timedelta, date, time
+from zoneinfo import ZoneInfo
 
 from app.models.servicio_asignado import ServicioAsignado
 from app.models.opcion_servicio import OpcionServicio
@@ -16,16 +17,22 @@ from app.schemas.servicio_asignado import (
 )
 from app.services.horario_zona import horario_para_fecha
 from app import crud
+from app.models.empresa import Empresa
+from app.core.settings_from_db import SettingsFromDB
 
 
 class CRUDServicioAsignado:
     def get(self, db: Session, id: UUID):
-        return db.get(ServicioAsignado, id)
+        obj = db.get(ServicioAsignado, id)
+        if obj:
+            self._apply_timezone_fields(db, obj)
+        return obj
 
     def get_multi_by_empresa(self, db: Session, empresa_id: UUID):
-        return db.execute(
+        items = db.execute(
             select(ServicioAsignado).where(ServicioAsignado.empresa_id == empresa_id)
         ).scalars().all()
+        return [self._apply_timezone_fields(db, it) for it in items]
 
     def get_multi_by_empresa_filtered(
         self,
@@ -70,28 +77,39 @@ class CRUDServicioAsignado:
         if limit is not None:
             stmt = stmt.limit(limit)
 
-        return db.execute(stmt).scalars().all()
+        items = db.execute(stmt).scalars().all()
+        return [self._apply_timezone_fields(db, it) for it in items]
 
     def get_by_empresa(self, db: Session, asignacion_id: UUID, empresa_id: UUID) -> ServicioAsignado | None:
-        return db.query(ServicioAsignado).filter(
+        obj = db.query(ServicioAsignado).filter(
             ServicioAsignado.id == asignacion_id,
             ServicioAsignado.empresa_id == empresa_id
         ).first()
+        if obj:
+            self._apply_timezone_fields(db, obj)
+        return obj
         
     def get_by_orden(self, db: Session, orden_id: UUID):
         """Obtener las asignación (si existe) ligada a una orden."""
-        return db.execute(
+        obj = db.execute(
             select(ServicioAsignado).where(ServicioAsignado.orden_id == orden_id)
         ).scalar_one_or_none()
+        return self._apply_timezone_fields(db, obj) if obj else None
 
     def get_all_by_orden(self, db: Session, orden_id: UUID):
-        return db.execute(
+        items = db.execute(
             select(ServicioAsignado).where(ServicioAsignado.orden_id == orden_id)
         ).scalars().all()
+        return [self._apply_timezone_fields(db, it) for it in items]
 
     def create(self, db: Session, obj_in: ServicioAsignadoCreate, empresa_id: UUID) -> ServicioAsignado:
         data = obj_in.model_dump()
         data["empresa_id"] = empresa_id            # <- clave
+        start_utc = self._calc_start_utc(db, empresa_id, obj_in.fecha, obj_in.hora_inicio)
+        data["start_utc"] = start_utc
+        if start_utc:
+            data["fecha"] = start_utc.date()
+            data["hora_inicio"] = start_utc.time().replace(microsecond=0)
         db_obj = ServicioAsignado(**data)
         db.add(db_obj)
         db.commit()
@@ -100,12 +118,49 @@ class CRUDServicioAsignado:
 
     def update(self, db: Session, db_obj: ServicioAsignado, obj_in: ServicioAsignadoUpdate):
         data = obj_in.model_dump()
+        start_utc = self._calc_start_utc(db, db_obj.empresa_id, obj_in.fecha, obj_in.hora_inicio)
+        data["start_utc"] = start_utc
+        if start_utc:
+            data["fecha"] = start_utc.date()
+            data["hora_inicio"] = start_utc.time().replace(microsecond=0)
         for k, v in data.items():
             setattr(db_obj, k, v)
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
         return db_obj
+
+    def _calc_start_utc(self, db: Session, empresa_id: UUID, fecha: date, hora: time) -> datetime | None:
+        """Combina fecha+hora en timezone de empresa y devuelve UTC."""
+        if not fecha or not hora:
+            return None
+        try:
+            # Usa caché de SettingsFromDB si está disponible
+            tz_name = SettingsFromDB.get_empresa_timezone(db, empresa_id) if empresa_id else "UTC"
+            tz = ZoneInfo(tz_name)
+            dt_local = datetime.combine(fecha, hora, tzinfo=tz)
+            return dt_local.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+        except Exception:
+            # fallback: naive combine
+            return datetime.combine(fecha, hora)
+
+    def _apply_timezone_fields(self, db: Session, obj: ServicioAsignado | None) -> ServicioAsignado | None:
+        """
+        Si existe start_utc, recalcula fecha y hora_inicio en la timezone de la empresa
+        para que las respuestas separadas reflejen la zona local.
+        """
+        if not obj:
+            return obj
+        try:
+            tz_name = SettingsFromDB.get_empresa_timezone(db, obj.empresa_id) if obj.empresa_id else "UTC"
+            tz = ZoneInfo(tz_name)
+            if obj.start_utc:
+                dt_local = obj.start_utc.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
+                obj.fecha = dt_local.date()
+                obj.hora_inicio = dt_local.time().replace(second=0, microsecond=0)
+        except Exception:
+            pass
+        return obj
 
     def link_to_orden(self, db: Session, asignacion_id: UUID, orden_id: UUID | None):
         """Asociar (o desasociar) una asignación con una orden."""

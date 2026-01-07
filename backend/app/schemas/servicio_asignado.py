@@ -23,6 +23,7 @@ class ServicioAsignadoBase(BaseModel):
     opcion_servicio_id: Optional[UUID] = None
     fecha: date
     hora_inicio: time
+    start_utc: Optional[datetime] = None
     duracion_total: int
     estado_validacion: EstadoValidacion
     estado_confirmacion: EstadoConfirmacion

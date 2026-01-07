@@ -657,20 +657,10 @@ def _build_explicacion(
             f"El total base ({base_total} {currency}) fue ajustado por reglas posteriores."
         )
 
-    # Añadir descripción del AST (cruda) para que el LLM pueda reformularla
+    # Descripción resumida del cálculo con valores sustituidos (sin mencionar AST)
     rendered = _describe_formula(pf_ast.formula, variables, pf_ast.constants or {}, currency)
     if rendered:
-        lines.append(f"Cálculo AST: {rendered}.")
-    else:
-        try:
-            ast_desc = json.dumps(
-                {"formula": opcion.pricing_formula_ast or {}, "constants": constants, "variables": variables},
-                ensure_ascii=False,
-                sort_keys=True,
-            )
-            lines.append(f"Cálculo AST (raw): {ast_desc}.")
-        except Exception:
-            pass
+        lines.append(f"Cálculo: {rendered}.")
 
     return " ".join(lines)
 
@@ -873,13 +863,24 @@ def crear_cotizacion_tool(
         if post_desc:
             explicacion = f"{explicacion} Ajuste post-pricing: {post_desc}."
 
+        # Mensaje legible con parámetros asignados
+        var_desc = {ps.name: (ps.description or ps.name) for ps in (pricing_params.param_specs or [])}
+        vars_render = []
+        for name in sorted(linea.variables.keys()):
+            label = var_desc.get(name, name)
+            vars_render.append(f"{label}: {linea.variables[name]!r}")
+        if vars_render:
+            mensaje_linea = f"{opcion.descripcion}. Parámetros: {', '.join(vars_render)}."
+        else:
+            mensaje_linea = opcion.descripcion
+
         lineas_out.append(
             CotizacionLineaOut(
                 servicio_id=linea.servicio_id,
                 opcion_servicio_id=str(opcion.id),
                 cantidad=linea.quantity,
                 total=total_line,
-                mensaje=opcion.descripcion,
+                mensaje=mensaje_linea,
                 explicacion=explicacion,
             )
         )

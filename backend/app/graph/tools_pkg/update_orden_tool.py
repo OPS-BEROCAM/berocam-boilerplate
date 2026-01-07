@@ -19,6 +19,7 @@ from app.models.direccion import Direccion
 from app.models.servicio_asignado import ServicioAsignado as ServicioAsignadoModel
 from app.models.detalle_orden_servicio import DetalleOrdenServicio as DetalleOrdenModel
 from app.models.servicio import Servicio
+from app.models.opcion_servicio import OpcionServicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.schemas.servicio_asignado import EstadoValidacion, ServicioAsignadoCreate
 from app.graph.tools_schemas.orders import UpdateOrdenArgs as StrictUpdateOrdenArgs
@@ -392,6 +393,7 @@ class UpdateOrdenToolImpl:
         cantidad: Optional[Union[int, float]],
         precio: Optional[Union[int, float, str]],
         descripcion: Optional[str],
+        opcion_servicio_id: Optional[str],
         updated_fields: List[str],
     ):
         """
@@ -400,7 +402,13 @@ class UpdateOrdenToolImpl:
           - cantidad y precio (opcional, pero si ambos presentes se recalcula total)
         Si no existe detalle, lo crea.
         """
-        if servicio_id is None and cantidad is None and precio is None and descripcion is None:
+        if (
+            servicio_id is None
+            and cantidad is None
+            and precio is None
+            and descripcion is None
+            and opcion_servicio_id is None
+        ):
             return  # nada que hacer
 
         # Si se va a cambiar el servicio, valida que exista y sea de la empresa
@@ -412,6 +420,18 @@ class UpdateOrdenToolImpl:
             svc = self.db.get(Servicio, svc_uuid)
             if not svc or getattr(svc, "empresa_id", None) != self.empresa_id or getattr(svc, "activo", True) is False:
                 raise ValueError("El servicio indicado no existe, no pertenece a la empresa o está inactivo.")
+
+        # Si se va a cambiar/poner opción, valida que pertenezca al servicio (si lo conocemos)
+        opt_uuid = None
+        if opcion_servicio_id is not None:
+            opt_uuid = _to_uuid(opcion_servicio_id)
+            if opt_uuid:
+                opt = self.db.get(OpcionServicio, opt_uuid)
+                if opt and svc_uuid and opt.servicio_id != svc_uuid:
+                    raise ValueError("La opción indicada no pertenece al servicio.")
+                # si no hay svc_uuid, se permite (se validará indirectamente)
+            else:
+                raise ValueError("opcion_servicio_id inválido (no es UUID).")
 
         # Localiza el primer detalle de la orden
         det = (
@@ -436,6 +456,10 @@ class UpdateOrdenToolImpl:
             if svc_uuid is not None and det.servicio_id != svc_uuid:
                 det.servicio_id = svc_uuid
                 updated_fields.append("detalle.servicio_id")
+                touched = True
+            if opt_uuid is not None and getattr(det, "opcion_servicio_id", None) != opt_uuid:
+                det.opcion_servicio_id = opt_uuid
+                updated_fields.append("detalle.opcion_servicio_id")
                 touched = True
             if qty is not None and det.cantidad != qty:
                 det.cantidad = qty
@@ -480,6 +504,7 @@ class UpdateOrdenToolImpl:
                 precio_unitario=p,
                 total=tot,
                 descripcion=descripcion,
+                opcion_servicio_id=opt_uuid,
             )
             self.db.add(det)
             updated_fields.extend(
@@ -493,6 +518,8 @@ class UpdateOrdenToolImpl:
             )
             if descripcion:
                 updated_fields.append("detalle.descripcion")
+            if opt_uuid:
+                updated_fields.append("detalle.opcion_servicio_id")
 
         # Devuelve el servicio_id final (para actualizar asignación)
         return getattr(det, "servicio_id", svc_uuid)
@@ -517,6 +544,7 @@ class UpdateOrdenToolImpl:
         cantidad: Optional[Union[int, float]] = None,
         precio: Optional[Union[int, float, str]] = None,
         descripcion: Optional[str] = None,
+        opcion_servicio_id: Optional[str] = None,
     ) -> Dict[str, Any]:
 
         # Empaquetamos todo en un dict para validación
@@ -537,6 +565,7 @@ class UpdateOrdenToolImpl:
             "cantidad": cantidad,
             "precio": precio,
             "descripcion": descripcion,
+            "opcion_servicio_id": opcion_servicio_id,
         }
 
         # Si viene una cotización y no hay servicios explícitos, derivamos su primera línea
@@ -568,6 +597,9 @@ class UpdateOrdenToolImpl:
                     else first.total
                 )
                 descripcion = first.descripcion
+                opcion_servicio_id = (
+                    str(first.opcion_servicio_id) if getattr(first, "opcion_servicio_id", None) else None
+                )
 
                 kw.update(
                     {
@@ -575,6 +607,7 @@ class UpdateOrdenToolImpl:
                         "cantidad": cantidad,
                         "precio": precio,
                         "descripcion": descripcion,
+                        "opcion_servicio_id": opcion_servicio_id,
                     }
                 )
 
@@ -698,6 +731,7 @@ class UpdateOrdenToolImpl:
                 cantidad=cantidad,
                 precio=precio,
                 descripcion=descripcion,
+                opcion_servicio_id=opcion_servicio_id,
                 updated_fields=updated_fields,
             )
         except ValueError as e:
@@ -1067,6 +1101,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "orden_ctx": "resumen de la orden y asignación tras aplicar los cambios",
         },
         "intent_object": "actualizar:orden",
+        "allowed_procedures": ["actualizar:orden"],
         "final_flags": "",
     }
     return [tool]

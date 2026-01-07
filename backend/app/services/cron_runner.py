@@ -1,7 +1,7 @@
 # app/services/cron_runner.py
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 import json
 import os
@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_, select, func
+from sqlalchemy import and_, select, func
 
 from app.models.scheduled_event import ScheduledEvent
 from app.models.user import User
@@ -19,6 +19,7 @@ from app.models.empresa import Empresa
 
 from app.core.config import settings
 from app.utils.utils import send_email, render_email_template
+from app.core.settings_from_db import SettingsFromDB
 from app.services.action_tokens import create_action_token
 from app.services.meta_service import send_meta_message, send_whatsapp_order_confirmation
 
@@ -49,7 +50,7 @@ def _get_planned_dt(db: Session, orden_id: str) -> Optional[datetime]:
     return datetime.combine(asig.fecha, asig.hora_inicio).replace(tzinfo=ZoneInfo("UTC"))
 
 
-def _format_scheduled_at(dt: Optional[datetime], tz_name: str = "Europe/Madrid") -> str:
+def _format_scheduled_at(dt: Optional[datetime], tz_name: str = "UTC") -> str:
     if not dt:
         return "—"
     try:
@@ -78,18 +79,10 @@ def _due_today_query(db: Session, empresa_id: str, today: date, nowt) -> list[Sc
             and_(
                 ScheduledEvent.empresa_id == empresa_id,
                 ScheduledEvent.sent == False,  # noqa: E712
-                or_(
-                    ScheduledEvent.run_date < today,
-                    and_(
-                        ScheduledEvent.run_date == today,
-                        or_(
-                            ScheduledEvent.run_time == None,   # noqa: E711
-                            ScheduledEvent.run_time <= nowt,
-                        ),
-                    ),
-                ),
+                ScheduledEvent.run_dt_utc <= datetime.utcnow(),
             )
         )
+        .order_by(ScheduledEvent.run_dt_utc.asc())
         .all()
     )
 
@@ -212,6 +205,7 @@ def _build_confirmation_email(
     dominio: str,
     db: Session,
     channel: str = "email",
+    tz_name: str = "UTC",
 ) -> tuple[str, str]:
     """
     Crea asunto+HTML con la plantilla 'confirmacion_orden.html' (usa render_email_template("confirmacion_orden", ...)).
@@ -223,7 +217,7 @@ def _build_confirmation_email(
     texto = payload.get("texto") or payload.get("text") or "Tienes una cita pendiente de confirmación."
 
     planned_dt = _get_planned_dt(db=db, orden_id=order_id)
-    scheduled_at = _format_scheduled_at(planned_dt)
+    scheduled_at = _format_scheduled_at(planned_dt, tz_name=tz_name)
     confirm_url = _build_confirm_url(ev, user, empresa_id, dominio, order_id, channel=channel)
     cancel_url = _build_cancel_url(ev, user, empresa_id, dominio, order_id, channel=channel)
 
@@ -250,6 +244,7 @@ def _build_email(
     empresa_id: str,
     dominio: str,
     db: Session,
+    tz_name: str,
 ) -> tuple[str, str]:
     """
     Construye asunto+HTML genérico o de confirmación (según event_type).
@@ -261,7 +256,7 @@ def _build_email(
 
     etype = (ev.event_type or "").lower().strip()
     if etype in {"order_pre_confirmation", "order_confirmation", "order.confirmation", "confirm_order", "confirmar_orden"}:
-        return _build_confirmation_email(ev=ev, user=user, empresa_id=empresa_id, dominio=dominio, db=db)
+        return _build_confirmation_email(ev=ev, user=user, empresa_id=empresa_id, dominio=dominio, db=db, tz_name=tz_name)
 
     subject = payload.get("subject")
     html = payload.get("html")
@@ -302,10 +297,9 @@ def process_due_events(
     - debug=True: devuelve 'details' con el diagnóstico por evento.
     - dry_run=True: no envía nada ni marca 'sent'; útil para pruebas (implica debug).
     """
-    today = date.today()
-    nowt = datetime.now().time()
+    empresa_tz = SettingsFromDB.get_empresa_timezone(db, empresa_id)
 
-    eventos = _due_today_query(db, empresa_id=empresa_id, today=today, nowt=nowt)
+    eventos = _due_today_query(db, empresa_id=empresa_id, today=None, nowt=None)
     processed = 0
     details: list[dict[str, Any]] = []
 
@@ -326,6 +320,15 @@ def process_due_events(
         }
 
         try:
+            # Ajusta run_date/run_time al TZ de la empresa para trazas y plantillas
+            if getattr(ev, "run_dt_utc", None):
+                try:
+                    local_run = ev.run_dt_utc.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(empresa_tz))
+                except Exception:
+                    local_run = ev.run_dt_utc.replace(tzinfo=timezone.utc)
+                ev.run_date = local_run.date()
+                ev.run_time = local_run.time().replace(microsecond=0)
+
             payload = _parse_payload(ev.payload)
             order_id = str(payload.get("orden_id") or payload.get("order_id") or "")
             order_number = str(payload.get("order_number") or payload.get("codigo") or "")
@@ -359,7 +362,7 @@ def process_due_events(
 
                 if to_phone:
                     planned_dt = _get_planned_dt(db, order_id)
-                    scheduled_at = _format_scheduled_at(planned_dt)
+                    scheduled_at = _format_scheduled_at(planned_dt, tz_name=empresa_tz)
                     confirm_url = _build_confirm_url(ev, user, empresa_id, dominio, order_id, channel="whatsapp")
                     cancel_url = _build_cancel_url(ev, user, empresa_id, dominio, order_id, channel="whatsapp")
 
@@ -521,10 +524,11 @@ def process_due_events(
                 dominio=dominio,
                 db=db,
                 channel=preferred_channel or "email",
+                tz_name=empresa_tz,
             )
 
             if not dry_run:
-                send_email(email_to=to_email, subject=subject, html_content=html)
+                send_email(email_to=to_email, subject=subject, html_content=html, db=db, empresa_id=empresa_id)
                 _maybe_send_dev_copy(subject=subject, html=html, to_hint=to_email)
                 logger.info(f"[CRON] Email → user_id={ev.user_id} email={to_email}")
                 ev.sent = True

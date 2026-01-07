@@ -19,6 +19,7 @@ from app.schemas import (
 )
 from app.core.settings_from_db import SettingsFromDB
 from app.services.prompt_lookup import build_lookup
+from app.utils.datetime_tz import convert_datetimes
 
 from app.core.enums.prompt_patterns import (
     PatronEnum,
@@ -115,6 +116,17 @@ def _build_query(
     )
 
 
+def _resolve_tz(db: Session, empresa_id: Optional[UUID], current_user=None) -> str:
+    if empresa_id:
+        return SettingsFromDB.get_empresa_timezone(db, empresa_id)
+    try:
+        if current_user and getattr(current_user, "empresa_id", None):
+            return SettingsFromDB.get_empresa_timezone(db, current_user.empresa_id)
+    except Exception:
+        pass
+    return "UTC"
+
+
 # ============================================================
 # Configuración de patrones / agentes / bloques
 # ============================================================
@@ -175,7 +187,8 @@ def list_prompt_blocks(
         offset=offset,
     )
     items, _total = crud_prompt_block.list(db, q=q)
-    return items
+    tz = _resolve_tz(db, empresa_id, None)
+    return convert_datetimes(items, tz)
 
 
 @router.get(
@@ -216,7 +229,8 @@ def list_nestor_prompt_blocks(
         offset=offset,
     )
     items, _total = crud_prompt_block.list(db, q=q)
-    return items
+    tz = _resolve_tz(db, nestor_id, current_user)
+    return convert_datetimes(items, tz)
 
 
 @router.get("/count", response_model=int)
@@ -276,7 +290,8 @@ def list_prompt_block_versions(
         procedimiento=procedimiento or "default",
         locale=locale,
     )
-    return blocks
+    tz = _resolve_tz(db, empresa_id, current_user)
+    return convert_datetimes(blocks, tz)
 
 
 @router.get("/{id}", response_model=PromptBlockOut)
@@ -290,7 +305,8 @@ def get_prompt_block(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="PromptBlock no encontrado",
         )
-    return obj
+    tz = _resolve_tz(db, obj.empresa_id, None)
+    return convert_datetimes(obj, tz)
 
 
 @router.post("/", response_model=PromptBlockOut, status_code=status.HTTP_201_CREATED)
@@ -335,7 +351,8 @@ def create_prompt_block(
         obj_in=payload_with_empresa,
         deactivate_previous=deactivate_previous,
     )
-    return obj
+    tz = _resolve_tz(db, obj.empresa_id, current_user)
+    return convert_datetimes(obj, tz)
 
 
 @router.post(
@@ -366,7 +383,8 @@ def create_nestor_prompt_block(
         obj_in=payload_with_empresa,
         deactivate_previous=deactivate_previous,
     )
-    return obj
+    tz = _resolve_tz(db, obj.empresa_id, current_user)
+    return convert_datetimes(obj, tz)
 
 
 @router.patch("/{id}", response_model=PromptBlockOut)
@@ -386,7 +404,8 @@ def update_prompt_block(
     ensure_can_edit_empresa(db_obj.empresa_id, current_user, db)
 
     obj = crud_prompt_block.update(db, db_obj=db_obj, obj_in=payload)
-    return obj
+    tz = _resolve_tz(db, obj.empresa_id, current_user)
+    return convert_datetimes(obj, tz)
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -440,7 +459,8 @@ def create_new_version_from_prompt(
         version_comment=payload.version_comment,
         activate=payload.activate,
     )
-    return new_block
+    tz = _resolve_tz(db, new_block.empresa_id, current_user)
+    return convert_datetimes(new_block, tz)
 
 
 @router.post(
@@ -471,7 +491,8 @@ def activate_prompt_version(
             detail="No se pudo activar la versión",
         )
 
-    return activated
+    tz = _resolve_tz(db, activated.empresa_id, current_user)
+    return convert_datetimes(activated, tz)
 
 
 @router.post(
@@ -508,7 +529,8 @@ def activate_approved_prompt_versions(
         locale=locale,
       
     )
-    return blocks
+    tz = _resolve_tz(db, empresa_id_to_use, current_user)
+    return convert_datetimes(blocks, tz)
 
 
 @router.post(
@@ -535,7 +557,8 @@ def activate_approved_prompt_versions_nestor(
         procedimiento=procedimiento,
         locale=locale,
     )
-    return blocks
+    tz = _resolve_tz(db, nestor_id, current_user)
+    return convert_datetimes(blocks, tz)
 
 
 # ============================================================
@@ -547,4 +570,6 @@ def lookup_prompt_blocks(
     req: PromptLookupRequest,
     db: Session = Depends(get_db),
 ):
-    return build_lookup(db=db, req=req)
+    resp = build_lookup(db=db, req=req)
+    tz = _resolve_tz(db, req.empresa_id, None)
+    return convert_datetimes(resp, tz)

@@ -51,6 +51,7 @@ from app.crud.servicio_asignado import crud_servicio_asignado
 from app.models.orden_servicio import OrdenServicio as OrdenServicioModel
 from app.models.zona_geografica import ZonaGeografica
 from app.models.servicio import Servicio
+from app.models.opcion_servicio import OpcionServicio
 from app.models.cuenta import Cuenta
 from app.models.direccion import Direccion
 from app.models.empresa import Empresa
@@ -886,7 +887,33 @@ def _resolve_servicios_to_detalles(
             or item.get("opcion")
         )
         if raw_opcion:
-            opcion_uuid = _to_uuid(raw_opcion)
+            # Preferimos UUID directo; si viene nombre, intentamos resolver dentro del servicio.
+            if _is_uuid_like(raw_opcion):
+                opcion_uuid = _to_uuid(raw_opcion)
+            elif sid_uuid:
+                opt_name = str(raw_opcion).strip()
+                if opt_name:
+                    opt = (
+                        db.query(OpcionServicio)
+                        .filter(
+                            OpcionServicio.servicio_id == sid_uuid,
+                            OpcionServicio.activo == True,
+                            func.lower(OpcionServicio.descripcion) == func.lower(opt_name),
+                        )
+                        .first()
+                    )
+                    if not opt:
+                        opt = (
+                            db.query(OpcionServicio)
+                            .filter(
+                                OpcionServicio.servicio_id == sid_uuid,
+                                OpcionServicio.activo == True,
+                                OpcionServicio.descripcion.ilike(f"%{opt_name}%"),
+                            )
+                            .first()
+                        )
+                    if opt:
+                        opcion_uuid = opt.id
 
         if not sid_uuid:
             missing.append(
@@ -1654,6 +1681,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             "servicios": [
                 {
                     "servicio_id": str(d.servicio_id),
+                    "opcion_servicio_id": str(getattr(d, "opcion_servicio_id", "") or ""),
                     "cantidad": d.cantidad,
                     "precio_unitario": d.precio_unitario,
                     "total": d.total,
@@ -1793,7 +1821,7 @@ class _SendAccessReaderImpl:
                     "<p>Cuando llegue el equipo de limpieza, abre este enlace para validar su QR de acceso:</p>"
                     f'<p><a href="{reader_url}">{reader_url}</a></p>'
                 )
-                send_email(email_to=email, subject=subject, html_content=html)
+                send_email(email_to=email, subject=subject, html_content=html, db=db, empresa_id=empresa.id if empresa else None)
                 sent_via = "email"
 
             # Fallback: si teníamos teléfono pero no se ha enviado aún
@@ -2002,7 +2030,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         description=edu_description,
         func=impl.run,
         args_schema=PublicCreateOrdenArgs,  # contrato visible derivado del modelo interno
-        metadata={**common_metadata,  "intent_object": "crear:orden"}
+        metadata={**common_metadata,  "intent_object": "crear:orden", "allowed_procedures": ["crear:orden"]}
     )
         
     return [main_tool]
