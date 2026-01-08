@@ -500,6 +500,71 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 
     return _ret(flags_n, refs_n)
 
+def on_eliminar_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para cancelacion de ordenes.
+    Limpia la seleccion de orden y actualiza listas en refs si existen.
+    """
+    status = (payload.get("status") or "").lower()
+    flags_n = list(flags or [])
+    refs_n: Dict[str, Any] = {}
+
+    if status in {"ok", "already_current"}:
+        orden_id = payload.get("orden_id") or payload.get("order_id")
+        sel_ctx = refs.get("selected_ctx") or {}
+        if not orden_id and isinstance(sel_ctx, dict):
+            orden_id = sel_ctx.get("selected_order_id") or sel_ctx.get("orden_id") or sel_ctx.get("order_id")
+        orden_id = str(orden_id) if orden_id else None
+
+        # Limpia la orden seleccionada si coincide (o si no hay id explicito)
+        if isinstance(sel_ctx, dict):
+            sel_ctx_new = dict(sel_ctx)
+            if not orden_id or sel_ctx_new.get("selected_order_id") == orden_id:
+                sel_ctx_new.pop("selected_order_id", None)
+                refs_n["selected_ctx"] = sel_ctx_new
+
+        remaining_counts: List[int] = []
+        if orden_id:
+            for ctx_key, list_key in (("order_ctx", "order_list"), ("orders_ctx", "orders")):
+                ctx = refs.get(ctx_key)
+                if isinstance(ctx, dict) and isinstance(ctx.get(list_key), list):
+                    old_list = ctx.get(list_key) or []
+                    new_list = []
+                    for item in old_list:
+                        item_id = None
+                        if isinstance(item, dict):
+                            for k in ("order_id", "orden_id", "id", "id_orden"):
+                                if item.get(k):
+                                    item_id = str(item.get(k))
+                                    break
+                        else:
+                            try:
+                                item_id = str(item)
+                            except Exception:
+                                item_id = None
+                        if item_id == orden_id:
+                            continue
+                        new_list.append(item)
+                    remaining_counts.append(len(new_list))
+                    if len(new_list) != len(old_list):
+                        ctx_new = dict(ctx)
+                        ctx_new[list_key] = new_list
+                        refs_n[ctx_key] = ctx_new
+
+        if remaining_counts:
+            if any(c > 0 for c in remaining_counts):
+                _add_flag(flags_n, f.ORDER_HAS_ANY.value)
+                _remove_flag(flags_n, f.ORDER_NOT_ANY.value)
+            else:
+                _remove_flag(flags_n, f.ORDER_HAS_ANY.value)
+                _add_flag(flags_n, f.ORDER_NOT_ANY.value)
+
+        _remove_flag(flags_n, f.ORDER_SELECTED.value)
+        _add_flag(flags_n, f.ORDER_NOT_SELECTED.value)
+
+    return _ret(flags_n, refs_n)
+
+
 ###NO ACTUALIZO, PORQUE NO SE USA.  
 def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
@@ -615,6 +680,7 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "crear_orden_tool": on_create_orden,
     "actualizar_orden_tool": on_create_orden,
     "seleccionar_orden_tool": on_orden_select,
+    "eliminar_orden_tool": on_eliminar_orden,
 
     # Cotización
     "crear_cotizacion_tool": on_crear_cotizacion,
