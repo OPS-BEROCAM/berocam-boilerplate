@@ -519,9 +519,12 @@ function OrderDetailPage() {
     mutationKey: ["confirmar-primera-asignacion", id],
     mutationFn: async (input: { a: any; force?: boolean }) => {
       const a = input.a
+      const opcionServicioId =
+        a?.opcion_servicio_id ?? a?.opcion_servicio?.id ?? a?.opcion?.id ?? null
       const payload: any = {
         zona_id: a.zona_id,
         tipo_servicio_id: a.tipo_servicio_id,
+        opcion_servicio_id: opcionServicioId,
         fecha: a.fecha,
         hora_inicio: a.hora_inicio,
         duracion_total: a.duracion_total ?? 60,
@@ -543,7 +546,17 @@ function OrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["orden", id] })
       showSuccessToast(t("planningOrdersId.toasts.assignmentConfirmed"))
     },
-    onError: () => {
+    onError: (err: any, input: any) => {
+      if (err?.status === 409) {
+        const detail = err?.body?.detail || err?.message || ""
+        setForceAsignacion({
+          ...(input?.a ?? {}),
+          ...(detail ? { validacion_mensaje: detail } : {}),
+        })
+        setForceMode("confirmar")
+        setForceDialogOpen(true)
+        return
+      }
       showErrorToast(t("planningOrdersId.toasts.assignmentConfirmError"))
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
       qc.invalidateQueries({ queryKey: ["orden", id] })
@@ -590,9 +603,12 @@ function OrderDetailPage() {
     mutationKey: ["resolver-asignacion-actual", id],
     mutationFn: async (input: { a: any; force?: boolean }) => {
       const a = input.a
+      const opcionServicioId =
+        a?.opcion_servicio_id ?? a?.opcion_servicio?.id ?? a?.opcion?.id ?? null
       const payload: ServicioAsignadoUpdate = {
         zona_id: a.zona_id,
         tipo_servicio_id: a.tipo_servicio_id,
+        opcion_servicio_id: opcionServicioId,
         fecha: a.fecha,
         hora_inicio: a.hora_inicio,
         duracion_total: a.duracion_total ?? 60,
@@ -614,7 +630,17 @@ function OrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["orden", id] })
       showSuccessToast(t("planningOrdersId.toasts.assignmentResolved"))
     },
-    onError: () => {
+    onError: (err: any, input: any) => {
+      if (err?.status === 409) {
+        const detail = err?.body?.detail || err?.message || ""
+        setForceAsignacion({
+          ...(input?.a ?? {}),
+          ...(detail ? { validacion_mensaje: detail } : {}),
+        })
+        setForceMode("finalizar")
+        setForceDialogOpen(true)
+        return
+      }
       showErrorToast(t("planningOrdersId.toasts.assignmentResolveError"))
       qc.invalidateQueries({ queryKey: ["asignaciones-orden", id] })
       qc.invalidateQueries({ queryKey: ["orden", id] })
