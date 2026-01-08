@@ -252,10 +252,14 @@ export default function AssignmentModal({
   // catálogo de opciones del servicio seleccionado
   const [opcionesServicio, setOpcionesServicio] = useState<any[]>([])
   const [loadingOpciones, setLoadingOpciones] = useState(false)
+  const [opcionesServicioLoadedFor, setOpcionesServicioLoadedFor] = useState<string>("")
+  const opcionesServicioLoaded =
+    !tipoServicioId || opcionesServicioLoadedFor === String(tipoServicioId)
 
   useEffect(() => {
     let cancel = false
     setOpcionesServicio([])
+    setOpcionesServicioLoadedFor("")
     if (!tipoServicioId) {
       methods.setValue("opcion_servicio_id", "")
       return
@@ -300,7 +304,10 @@ export default function AssignmentModal({
           setOpcionesServicio([])
         }
       } finally {
-        if (!cancel) setLoadingOpciones(false)
+        if (!cancel) {
+          setLoadingOpciones(false)
+          setOpcionesServicioLoadedFor(String(tipoServicioId))
+        }
       }
     })()
     return () => {
@@ -400,7 +407,8 @@ export default function AssignmentModal({
   // --- HORAS DISPONIBLES usando hook useDisponibilidad + caché compartida ---
   const preferHora = (horaSeleccionada || "").slice(0, 5)
 
-  // Paso 2: si el servicio tiene opciones, sólo consultamos disponibilidad cuando haya una opción elegida
+  // Paso 2: si el servicio tiene opciones, sólo consultamos disponibilidad cuando
+  // haya una opción elegida y ya tengamos el catálogo cargado.
   const hasOpcionesForServicio = (opcionesServicio ?? []).length > 0
 
   const {
@@ -417,10 +425,12 @@ export default function AssignmentModal({
     // sólo consultamos si hay zona + fecha + tipo_servicio,
     // la zona no está cerrada y, si el servicio tiene opciones, hay opción seleccionada
     enabled:
+      isOpen &&
       !!zonaId &&
       !!fechaSel &&
       !!tipoServicioId &&
       !isZonaCerrada &&
+      opcionesServicioLoaded &&
       (!hasOpcionesForServicio || !!opcionServicioId),
   })
 
