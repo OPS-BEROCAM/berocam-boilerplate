@@ -642,8 +642,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 write_tools.append(t)
         
 
-        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]  
-        skip_user = False
+        nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]
+          
+        #Obetiene si la últiama tool pidió saltar turno usuario
+        skip_user = skip_user_turn(state, write_tools)
+
         if allow_tools:
             logger.info("%s: BOUND TOOLS: %s",log_prefix, ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
             logger.info("%s: TOOLS IN CATALOG:%s",log_prefix, nombres_wt)
@@ -653,8 +656,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             logger.info(f"{log_prefix} WRITE-CATALOG: {count_cat} elementos.\n{write_catalog_json}",extra ={"topic":"write_cat"})
 
         else:
-            # En post-tools: inyectar solo el esquema de la última tool funcional ejecutada
-            skip_user = skip_user_turn(state, write_tools)
+
             target_tool_name = None
             # meta.llm_last_tool compacta
             lt_meta = {}
@@ -684,12 +686,45 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         
 
-        msgs_all: List[BaseMessage] = list (state["messages"])
-        
-        
+        msgs_all: List[BaseMessage] = list(state["messages"])
+
+        flags = state.get("flags") or []
+        main_flow = (state.get("refs") or {}).get("main_flow") or ""
+        why_old = (state.get("refs") or {}).get("why") or ""
+        logger.info("%s: main_flow_old: %s why_old: %s ", log_prefix, main_flow, why_old)
+
+        next_step = ""
+        if allow_tools:
+            next_step = next_step_for_llm(main_flow, flags)
+            if not next_step:
+                next_step = main_flow
+            logger.info(
+                "%s: next_step para main_flow '%s' y flags %s es '%s'",
+                log_prefix,
+                main_flow,
+                flags,
+                next_step,
+            )
+
+        refs_for_ctx = dict(state.get("refs") or {})
+        prev_runtime_proc = refs_for_ctx.get("last_runtime_proc")
+        if not prev_runtime_proc:
+            prev_runtime_proc = refs_for_ctx.get("last_prompt_proc") or ""
+        if allow_tools and next_step:
+            if next_step != prev_runtime_proc:
+                refs_for_ctx["runtime_message"] = (
+                    f"Procedimiento actual: {next_step}. "
+                    "Ignora contexto anterior y decide solo con este procedimiento."
+                )
+                refs_for_ctx["last_runtime_proc"] = next_step
+
+        runtime_message_text = (refs_for_ctx.get("runtime_message") or "").strip()
+        if runtime_message_text:
+            refs_for_ctx["runtime_message"] = ""
+
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
         ctx_txt = _render_context(state.get("context", {}))
-        llm_ctx = build_llm_ctx(state, skip_user)  
+        llm_ctx = build_llm_ctx({**state, "refs": refs_for_ctx}, skip_user)
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
@@ -716,11 +751,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         collector = UsageTokenCollector()
         # Importante: pasamos callbacks por config para este run
 
-        flags = state.get("flags") or []
         pi = llm_ctx.get("pending_info")
-        main_flow = (state.get("refs") or {}).get("main_flow") or ""
-        why_old  = (state.get("refs") or {}).get("why") or ""
-        logger.info("%s: main_flow_old: %s why_old: %s ",log_prefix,main_flow,why_old)
 
 
         # 6. Construcción del prompt y llamada al LLM
@@ -748,14 +779,6 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         else:
             proc_llmpt = "base"
 
-        next_step = ""
-        if allow_tools:
-            next_step=next_step_for_llm(main_flow, flags)
-            if not next_step: 
-                next_step=main_flow
-            logger.info(f"{log_prefix}: next_step para main_flow '{main_flow}' y flags {flags} es '{next_step}'")
-        
-                
         vars = build_prompt_vars(
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
@@ -767,7 +790,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             business_catalog_text=(prompt_servicios if allow_tools else ""),
             llm_ctx_text=sys_llmctx,
             summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
-            cache_ttl_seconds=3600,
+            cache_ttl_seconds=86400,
             hints="",
             procedimiento= next_step if allow_tools else proc_llmpt
                  
@@ -825,6 +848,20 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
          # 1) Primera invocación normal al LLM táctico
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
+        sys_injected = []
+        if runtime_message_text:
+            sys_injected.append(SystemMessage(content=runtime_message_text))
+        if skip_user:
+            sys_injected.append(
+                SystemMessage(
+                    content=(
+                        f"Operación realizada correctamente. Determina el siguiente paso con el procedimiento {next_step or ''} "
+                        f"Si no puedes determinar paso siguiente pregunta al usuario como quiere continuar. "
+                    )
+                )
+            )
+        if sys_injected:
+            prompt_msgs = sys_injected + prompt_msgs
         base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
 
         prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
@@ -916,6 +953,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # --- RESULTADOS DEL LLM ------------------------------------------------------
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
+        if allow_tools and not tool_calls:
+            skip_user = False
         logger.info("%s: TOOL CALLS  %s",log_prefix, json.dumps(tool_calls, ensure_ascii=False))
         logger.info("%s: PENDING_INFO: %s",log_prefix, state.get("pending_info", "{}"),extra={"pretty":True})
         
@@ -995,7 +1034,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                     if meta_t.get("intent_object") != intent_obj:
                         continue
                     allowed_procs = meta_t.get("allowed_procedures") or []
-                    if "*:*" in allowed_procs or (main_flow and main_flow in allowed_procs):
+                    step_prefix = f"{intent_obj}:"
+                    if "*:*" in allowed_procs or any(
+                        ap == intent_obj or ap.startswith(step_prefix) for ap in allowed_procs
+                    ):
                         keep_proc = True
                     break
                 change_main_flow = not keep_proc
@@ -1014,6 +1056,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                     new_refs["main_flow"] = intent_obj
 
             new_refs["why"] = why_dict
+            if next_step:
+                new_refs["last_prompt_proc"] = next_step
+                new_refs["last_runtime_proc"] = next_step
 
         else:
             # Auxiliar: no puede cambiar main_flow ni why, solo skip_user_turn, cuando aplique

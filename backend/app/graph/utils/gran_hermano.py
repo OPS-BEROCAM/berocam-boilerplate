@@ -361,7 +361,7 @@ def construir_prompt_gran_hermano(
             "Debes rehacer completamente la respuesta cumpliendo:\n"
             "1) Incluye un bloque [why] bien formado.\n"
             "2) Además del WHY, genera texto claro para el usuario y/o tool_calls "
-            "válidos, según corresponda.\n"
+            "siguiendo el prompt vigente.\n"
             "3) No menciones que estás corrigiendo nada."
         )
 

@@ -105,6 +105,12 @@ def _get_db_blocks_cached(
     key = _cache_key(empresa_id, locale, patron, agente, procedimiento)
 
     def _compute():
+        logger.info(
+            "[prompt_vars] Cache miss: building prompt blocks for procedure=%s (ttl=%s, key=%s)",
+            procedimiento,
+            ttl_seconds,
+            key,
+        )
         req = PromptLookupRequest(
             empresa_id=empresa_id,
             locale=locale,
@@ -164,8 +170,11 @@ def compose_block(
         )
 
         text = pkg.get(kind, "") or ""
+        if text.strip():
+            logger.info("[prompt_vars] Procedimiento encontrado: %s (kind=%s)", proc, kind)
         # Fallback: si es un procedimiento 02:<...> sin bloque, intenta 02:base
         if not text.strip() and proc.startswith("02:") and proc != "02:base":
+            logger.info("[prompt_vars] Procedimiento sin bloque, usando fallback a 02:base: %s (kind=%s)", proc, kind)
             pkg_base = _get_db_blocks_cached(
                 db,
                 empresa_id=empresa_id,
@@ -176,6 +185,8 @@ def compose_block(
                 ttl_seconds=ttl_seconds,
             )
             text = pkg_base.get(kind, "") or ""
+            if text.strip():
+                logger.info("[prompt_vars] Fallback encontrado: 02:base (kind=%s)", kind)
 
         if text.strip():
             parts.append(text.strip())
@@ -306,6 +317,7 @@ def build_prompt_vars(
         procedimientos_list: list[str] = ["01:reglas"]
         if procedimiento:
             procedimientos_list.append(f"02:{procedimiento}")
+            logger.info("[prompt_vars] Usando procedimiento táctico específico: %s", procedimiento) 
         else:
             procedimientos_list.append("02:base")
         procedimientos_list.append("03:reglas")
@@ -318,17 +330,25 @@ def build_prompt_vars(
             agente=agente,
             kind=BloqueEnum.TACTICAL.value,
             procedimientos=procedimientos_list,
+            ttl_seconds=cache_ttl_seconds,
         )
 
         if hints:
             hint_block = f"[HINT MAXIMA PRIORIDAD]\n{hints}\n"
             tactical_block = _concat(hint_block, tactical_block)
 
+        if tactical_block.strip():
+            logger.debug(
+                "[prompt_vars] Tactical block final (chars=%s): %s",
+                len(tactical_block),
+                (tactical_block[:10000] + "...") if len(tactical_block) > 10000 else tactical_block,
+            )
+
     # 🔹 INTENT_OBJECT_CANON dinámico SOLO si el agente usa táctica
     if usa_tactical:
         try:
             intent_object_canon = get_intent_object_canon(logger=logger)
-            logger.info("Canon intent-object: %s.", intent_object_canon)
+            #logger.info("Canon intent-object: %s.", intent_object_canon)
         except Exception:
             logger.exception(
                 "Error obteniendo intent_object_canon; se omite el bloque dinámico."
@@ -344,7 +364,7 @@ def build_prompt_vars(
                 "NUNCA inventes nuevos INTENT ni nuevos OBJECT.\n"
             )
             tactical_block = _concat(tactical_block, extra_tactical)
-            logger.info("LLM:INTENT_OBJECT_CANON:%s",canon_str,extra={"pretty":"True"})
+            #logger.info("LLM:INTENT_OBJECT_CANON:%s",canon_str,extra={"pretty":"True"})
 
     # 4) catálogos (entradas) — independientes del agente/patrón
     tools_catalog_block = (tools_catalog_text or "").strip()

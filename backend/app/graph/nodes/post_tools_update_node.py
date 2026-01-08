@@ -192,6 +192,13 @@ def _extra_tool(
         ask_spec = f"{message2}:{missing_str}"
     else:
         ask_spec = None
+    tool_obj = get_tool_by_name(tool) if tool else None
+    if tool_obj:
+        outcome = validate_args_unified(tool_obj, args or {}, state)
+        if outcome.ok:
+            ask_spec = None
+        else:
+            ask_spec = build_ask_spec_from_schema(tool_obj, outcome, state)
     why_dict = (state.get("refs") or{}).get("why") or {}
     refs_n = {}
     if st == "need_more_data":        
@@ -350,8 +357,8 @@ def _pt_apply_write_tool(
             logger.info("post_tools_update: confirmed with explicit proposal %s %s", tool, args)
             pending_delta = clear_pending_info_delta()
             flags_n = _clean_flags_after_confirm(flags_n)
-            _, flags_n, reset_refs = clear_context(flags_n)
-            refs_n.update(reset_refs)
+            #_, flags_n, reset_refs = clear_context(flags_n)
+            #refs_n.update(reset_refs)
             #refs_n["llm_post_act"]= "operacion"
              
            

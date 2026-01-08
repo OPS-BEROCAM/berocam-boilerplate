@@ -558,6 +558,9 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                         pending_info["stage"] = "confirm_asked"
                     if pending_info and nd["args"]["decision"] !="revise":
                         pending_info["ask_spec"]=ask_spec
+                    if pending_info is None and pending.get("ask_spec") != ask_spec:
+                        pending_info = deepcopy(pending)
+                        pending_info["ask_spec"] = ask_spec
 
 
                     return nd, pending_info
@@ -882,7 +885,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 gated.append(result)
                 gated_count += 1
 
-        changed_calls = (len(gated) != len(filtered_by_name)) or any(
+        filtered_changed = (filtered_by_name != tcalls) or bool(ignored_writes or blocked_tools)
+        changed_calls = filtered_changed or (len(gated) != len(filtered_by_name)) or any(
             a.get("name") != b.get("name") or canon(a.get("args")) != canon(b.get("args"))
             for a, b in zip(gated, filtered_by_name)
         )
