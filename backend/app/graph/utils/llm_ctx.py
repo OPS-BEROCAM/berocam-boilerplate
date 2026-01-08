@@ -234,6 +234,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
       - last_user_message: último mensaje de usuario en texto plano
       - last_tool: bloque compacto con la última tool para el LLM (si existe)
       - main_flow: cadena INTENT:OBJECT del flujo principal actual
+      - saludo: flag para saludo inicial/retoma
       - flags: lista de flags de estado
     """
     
@@ -275,6 +276,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
     # --- info básica de flujo y usuario ---
     last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
     main_flow =str(((state.get("refs") or {}).get("main_flow")) or "")
+    saludo = (state.get("refs") or {}).get("saludo")
     
     # Último mensaje humano del historial, para que el auxiliar
     # sepa qué se le pidió sin ver toda la conversación.
@@ -304,6 +306,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
         "last_user_message": last_user_message,
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
         "main_flow": main_flow,
+        "saludo": saludo,
         "skip_user_turn": str(skip_user), 
         "flags": list(state.get("flags") or []),
     }

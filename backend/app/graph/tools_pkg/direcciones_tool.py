@@ -501,7 +501,7 @@ class AddressTools:
                 "write": True,
                 "confirmation": "None",
                 "intent_object": "seleccionar:direccion",
-                "allowed_procedures": ["seleccionar:direccion", "crear:orden", "actualizar:orden"],
+                "allowed_procedures": ["seleccionar:direccion", "crear:orden:address", "actualizar:orden:address"],
                 "final_flags":f.ADDR_HAS_SELECTED.value
             },
         )
@@ -528,7 +528,7 @@ class AddressTools:
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "crear:direccion",
-                "allowed_procedures": ["crear:direccion", "crear:orden", "actualizar:orden"],
+                "allowed_procedures": ["crear:direccion", "crear:orden:address", "actualizar:orden:address"],
                 "final_flags":f.ADDR_HAS_SELECTED.value
 
             },
@@ -564,7 +564,7 @@ class AddressTools:
                 "priority": 2,
                 "confirmation": "Runtime",
                 "intent_object": "actualizar:direccion",
-                "allowed_procedures": ["actualizar:direccion", "crear:orden", "actualizar:orden"],
+                "allowed_procedures": ["actualizar:direccion", "crear:orden:address", "actualizar:orden:address"],
                 "final_flags":f.ADDR_HAS_SELECTED.value
             },
         )

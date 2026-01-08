@@ -111,7 +111,7 @@ class CreateDireccionArgs(BaseModel):
     )
     zona_asignada: Optional[UUID] = Field(
         None,
-        description="Identificador de zona geográfica asignada (si aplica).",
+        description="ID (UUID) de la zona geografica asignada (si aplica). Debes calcularla según la ubicación o la zona que te especifican.",
     )
     cuenta_id: Optional[UUID] = Field(
         None,
@@ -231,7 +231,7 @@ class UpdateDireccionArgs(BaseModel):
     )
     zona_asignada: Optional[UUID] = Field(
         None,
-        description="Zona geográfica asignada (UUID) si aplica.",
+        description="ID (UUID) de la zona geografica asignada (si aplica).",
     )
 
     # Mover a otra cuenta del usuario (opcional)
