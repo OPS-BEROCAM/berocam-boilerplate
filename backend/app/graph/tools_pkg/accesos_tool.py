@@ -447,7 +447,7 @@ class CrearAccesoToolFactory:
         tool = StructuredTool.from_function(
             name="crear_acceso_tool",
             description=(
-                "Crea una nueva gestión de ACCESO.\n\n"
+            "Crea una nueva gestión de ACCESO.\n\n"
             "En el escenario actual cada empresa tiene un único edificio principal, "
             "y la herramienta RESUELVE automáticamente el edificio asociado a la empresa. "
             "Por tanto, normalmente NO debes preguntar al usuario qué edificio usar ni "
@@ -464,8 +464,10 @@ class CrearAccesoToolFactory:
             "5) Teléfono móvil de la persona autorizada (si quiere facilitarlo).\n"
             "6) Matrícula del vehículo (si procede).\n"
             "7) Número de acompañantes.\n"
-            "8) Fecha y hora de entrada.\n"
-            "9) Fecha y hora de salida.\n"
+            "8) Fecha y hora de entrada (el usuario puede decirlo en lenguaje natural, ej: "
+            "\"mañana a las 07.00\"; tú debes convertirlo al formato ISO que espera la tool: YYYY-MM-DDTHH:MM).\n"
+            "9) Fecha y hora de salida (igual: puede ser lenguaje natural o relativo, ej: "
+            "\"24 horas más tarde\"; tú debes calcularla y pasarla también como ISO YYYY-MM-DDTHH:MM).\n"
             "10) Margen de entrada (minutos) y margen de salida (minutos).\n"
             "11) Si desea que enviemos el QR directamente al autorizado por email/WhatsApp "
             "(campo enviar_autorizado: sí/no).\n\n"
