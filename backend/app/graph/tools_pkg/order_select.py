@@ -203,7 +203,11 @@ def build_tools(ctx: Dict[str, Any]):
         "policies": [],
         "returns": {"status": "ok|error"},
         "intent_object": "seleccionar:orden",
-        "allowed_procedures": ["seleccionar:orden", "eliminar:orden"],
+        "allowed_procedures": [
+            "seleccionar:orden",
+            "eliminar:orden",
+            "eliminar:orden:seleccionar",
+        ],
         "final_flags":f.ORDER_SELECTED
 
 

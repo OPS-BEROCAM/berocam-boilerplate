@@ -7,7 +7,11 @@ WORKFLOW_SEED: list[WorkflowCreate] = [
     WorkflowCreate(procedure="crear:orden", flags=["without_address_selected"], priority=4, next_step="crear:orden:address"),
     WorkflowCreate(procedure="crear:orden", flags=["without_User_contact"], priority=1, next_step="crear:orden:contact"),
     WorkflowCreate(procedure="crear:orden", flags=["account_not_selected"], priority=0, next_step="crear:orden:account"),
-    WorkflowCreate(procedure="crear:orden", flags=["confirmed_crear_cotizacion", "account_selected","address_selected","fecha_hora_disponible"], priority=5, next_step="crear:orden:execute"),]
+    WorkflowCreate(procedure="crear:orden", flags=["confirmed_crear_cotizacion", "account_selected","address_selected","fecha_hora_disponible"], priority=5, next_step="crear:orden:execute"),
+    WorkflowCreate(procedure="eliminar:orden", flags=["without_orders"], priority=3, next_step="eliminar:orden:no_orders"),
+    WorkflowCreate(procedure="eliminar:orden", flags=["with_orders", "without_order_selected"], priority=2, next_step="eliminar:orden:seleccionar"),
+    WorkflowCreate(procedure="eliminar:orden", flags=["order_selected"], priority=1, next_step="eliminar:orden:ejecutar"),
+]
 
 def seed_workflow() -> None:
     for row in WORKFLOW_SEED:
