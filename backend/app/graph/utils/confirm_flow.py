@@ -192,7 +192,10 @@ def autofill_args_from_meta(tool_obj: Any, args: Dict[str, Any], state: Dict) ->
     Rellena campos ausentes con rutas declaradas en 'autofill' del schema.
     No sobrescribe valores ya presentes.
     """
-    out = {**(args or {})}
+    if isinstance(args, dict):
+        out = dict(args)
+    else:
+        out = {}
     # schema_cls = tool_args_schema(tool_obj)
     # fields = extract_field_meta(schema_cls)
     # for fname, info in fields.items():
@@ -296,7 +299,10 @@ def validate_args_unified(tool_obj: Any, args: Dict[str, Any], state: Dict) -> V
 
         return messages
 
-    out = {**(args or {})}
+    if isinstance(args, dict):
+        out = dict(args)
+    else:
+        out = {}
     filled = canon(out)
     schema = tool_args_schema(tool_obj)
     if not schema:

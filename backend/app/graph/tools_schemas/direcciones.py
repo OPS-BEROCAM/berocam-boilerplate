@@ -107,15 +107,15 @@ class CreateDireccionArgs(BaseModel):
     )
     descripcion: Optional[str] = Field(
         None,
-        description="Descripción libre de la dirección (notas adicionales).",
+        description="Notas adicionales que el usuario quiera apaortar sobra la dirección: tamaño, características, etc..",
     )
     zona_asignada: Optional[UUID] = Field(
         None,
-        description="ID (UUID) de la zona geografica asignada (si aplica). Debes calcularla según la ubicación o la zona que te especifican.",
+        description="ID (UUID) de la zona geografica asignada (si aplica). Infierela si es posible de los datos de dirección y calcula el id correspondiente.",
     )
     cuenta_id: Optional[UUID] = Field(
         None,
-        description="ID de cuenta para asociar la dirección. Si no se indica, se usará la primera del usuario.",
+        description="ID de cuenta para asociar la dirección. Nunca solicitar explícitamente al cliente.",
     )
 
     # --- Normalización de strings opcionales (trim + "" -> None) ---

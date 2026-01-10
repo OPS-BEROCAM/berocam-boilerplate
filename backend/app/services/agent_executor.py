@@ -343,15 +343,6 @@ def procesar_mensaje_chat(
         uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id)
         user_id = uc.user_id
 
-    #prompt_servicios = build_llm_catalog_readable(db,empresa_id)
-    # cache_service = HybridCacheService()
-    # prompt_servicios = cache_service.get_or_set(
-    #     db=db,
-    #     key=f"Catalogo{empresa_id if empresa_id else 'anon'}",
-    #     compute_fn=lambda uid=empresa_id: build_llm_catalog_readable(db, uid) if uid else "empresa anónimo",
-    #     ttl=3600,  # Tiempo de vida en caché, opcional
-    #     model=None  # Si no estás usando un modelo Pydantic, deja None
-    # )
     
     # Obtener o crear sesión
     session_db,is_new_session = get_or_create_session_for_today(
@@ -401,19 +392,24 @@ def procesar_mensaje_chat(
     refs_updates = {}
     try:
         snap = crud_session_state.get_state(db, session_db.id) or {}
+        snap_refs = (snap.get("refs") or {}) if isinstance(snap, dict) else {}
+        if "main_flow" not in snap_refs:
+            refs_updates["main_flow"] = "determinar:procedimiento"
+        if "saludo" not in snap_refs:
+            refs_updates["saludo"] = 1
         last_iso = ((snap.get("refs") or {}).get("last_user_turn_iso")) or None
-        saludo = True
+        saludo = 1
         if last_iso:
             try:
                 last_dt = datetime.fromisoformat(last_iso)
                 now_dt = datetime.now(ZoneInfo(timezone))
                 delta = now_dt - last_dt
-                saludo = delta.total_seconds() > 20 * 60
+                saludo = 0 if delta.total_seconds() <= 20 * 60 else 2
             except Exception:
-                saludo = True
+                saludo = 1
         refs_updates["saludo"] = saludo
     except Exception:
-        refs_updates["saludo"] = True
+        refs_updates["saludo"] = 1
 
     system_preamble = f"{get_local_datetime_string(timezone)}  "
     #  Políticas y flags (puedes parametrizarlas)
@@ -428,7 +424,7 @@ def procesar_mensaje_chat(
      # Ejecutar el grafo (midiendo latencia total de la interacción con el LLM)
 
     t0 = time.perf_counter()
-    final_state = run_turn(
+    final_state = run_turn(  #evitar_rl#
         db=db,
         session_id=session_db.id,
         empresa_id=empresa_id,
@@ -450,9 +446,39 @@ def procesar_mensaje_chat(
         flags_updates=flags,
         first_in_session=is_new_session,
         refs_updates=refs_updates,
-    )
-    t1 = time.perf_counter()
-    latency_ms = int((t1 - t0) * 1000)
+    )  #evitar_rl#
+    # t1 = time.perf_counter()  #evitar_rl#
+    # latency_ms = int((t1 - t0) * 1000)  #evitar_rl#
+
+    max_auto_turns = 3  #evitar_rl#
+    auto_turns = 0  #evitar_rl#
+    while (final_state.get("refs") or {}).get("skip_user_turn") and auto_turns < max_auto_turns:  #evitar_rl#
+        auto_turns += 1  #evitar_rl#
+        final_state = run_turn(  #evitar_rl#
+            db=db,
+            session_id=session_db.id,
+            empresa_id=empresa_id,
+            canal=str(canal),
+            user_text="",
+            lang="es",
+            user_id=user_id,
+            timezone=timezone,
+            system_preamble=system_preamble,
+            context_updates=(
+                {
+                    "timezone": timezone,
+                    "chat_mode": "test",
+                }
+                if mode == "test"
+                else {"timezone": timezone}
+            ),
+            policy_updates=policy,
+            flags_updates=flags,
+            first_in_session=False,
+            refs_updates=refs_updates,
+        )  #evitar_rl#
+    t1 = time.perf_counter()  #evitar_rl#
+    latency_ms = int((t1 - t0) * 1000)  #evitar_rl#
 
     #mensaje_llm = respuesta_final["output"] if isinstance(respuesta_final, dict) else str(respuesta_final)
 

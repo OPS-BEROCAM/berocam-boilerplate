@@ -377,7 +377,7 @@ def build_prompt_vars(
     # 6) Wrapping opcional
     if wrap_tags:
         if tools_catalog_block:
-            tools_catalog_block = _wrap("TOOLS_CATALOG", tools_catalog_block)
+            tools_catalog_block =   tools_catalog_block
         if knowledge_block:
             knowledge_block = _wrap("KNOWLEDGE", knowledge_block)
         if llm_ctx_block:

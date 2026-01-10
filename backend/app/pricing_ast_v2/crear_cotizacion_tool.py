@@ -675,7 +675,7 @@ def get_service_ctx(
     empresa_id: str,
     db: Session,
     local_cache: Optional[Dict[str, Dict[str, Any]]] = None,
-    ttl: int = 3600,
+    ttl: int = 31_536_000,  # 1 año
 ) -> Dict[str, Any]:
     """
     Carga el contexto de pricing de un servicio con caché híbrida (memoria + persistente).

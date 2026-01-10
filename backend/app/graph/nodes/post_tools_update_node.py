@@ -174,6 +174,8 @@ def _extra_tool(
       - confirm → crea pending_info.stage=confirm_acceptance (solo acceptance).
     Devuelve flags, refs_delta, pending_tool_calls y pending_delta.
     """
+
+    
     pending_delta = None
    
     p = get_pending(state) or {}
@@ -201,6 +203,10 @@ def _extra_tool(
             ask_spec = build_ask_spec_from_schema(tool_obj, outcome, state)
     why_dict = (state.get("refs") or{}).get("why") or {}
     refs_n = {}
+    refs_n["skip_user_turn"] =False
+    refs_n["skip_llm_pt"]= False
+    refs_n["llm_post_act"]= "error"  
+    
     if st == "need_more_data":        
         pi: PendingInfo = cast(
         PendingInfo,
@@ -231,7 +237,7 @@ def _extra_tool(
             if tipo_op == "operacion_con_ayuda":
                 refs_n["llm_post_act"]= "operacion_con_ayuda"
                 refs_n["skip_user_turn"]= False
-                refs_n["main_flow"]= ""
+                refs_n["main_flow"]= "determinar:procedimiento"
             else:
                 refs_n["llm_post_act"]= "operacion_sin_ayuda"
                 refs_n["skip_user_turn"]= True
@@ -326,7 +332,10 @@ def _pt_apply_write_tool(
     pending_delta = None
     flags_n = list(flags)
     refs_n = {}
-    req_conf = is_confirmed(tool)
+    refs_n["skip_user_turn"] =False
+    refs_n["skip_llm_pt"]= False
+    refs_n["llm_post_act"]= "error"  
+
     tipo_op = _get_tipo_operacion(state,tool)
 
     # Recalcular ask_spec con validación real para evitar opcionales no requeridos
@@ -385,7 +394,7 @@ def _pt_apply_write_tool(
                 refs_n["llm_post_act"]= "operacion_con_ayuda"
                 refs_n["skip_user_turn"]= False
                 refs_n["skip_llm_pt"]= False
-                refs_n["main_flow"]= ""
+                refs_n["main_flow"]= "determinar:procedimiento"
              
 
 
@@ -698,11 +707,22 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 flags=flags_new,
                 payload=payload,
                 pending_tool_calls=pending_tool_calls)
-            if isinstance(pending_delta, dict):
-                if isinstance(new_refs, dict):
-                    refs_delta.update(pending_delta)
-            else:
-                refs_delta = new_refs
+            
+            
+            
+            # if isinstance(pending_delta, dict):
+            #     if isinstance(new_refs, dict):
+            #         refs_delta.update(pending_delta)
+            # else:
+            #     refs_delta = new_refs
+
+
+
+            if isinstance(new_refs, dict):
+                if isinstance(refs_delta, dict):
+                    refs_delta.update(new_refs)
+                else:
+                    refs_delta = new_refs
             
     
     meta_in = state.get("meta") or {}

@@ -138,6 +138,39 @@ def on_actualizar_flags(payload: Dict[str, Any], flags: List[str], refs: Dict[st
 
     return _ret(flags_n, {})
 
+# ================== Refs ==================
+
+def on_actualizar_refs(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """Aplica cambios de refs emitidos por actualizar_refs_tool.
+
+    Espera payload:
+      {
+        "status": "ok",
+        "kind": "refs_update",
+        "set": [{"key": "x", "value": ...}, ...]
+      }
+    """
+    status = (payload.get("status") or "").lower()
+    if status != "ok":
+        return {}
+
+    refs_n: Dict[str, Any] = {}
+    items = payload.get("set") or payload.get("changes") or []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        key = item.get("key")
+        if isinstance(key, str) and key.strip():
+            refs_n[key.strip()] = item.get("value")
+            continue
+        # Soporte a formato {"mi_ref": "valor"} en listas
+        if len(item) == 1:
+            k, v = next(iter(item.items()))
+            if isinstance(k, str) and k.strip():
+                refs_n[k.strip()] = v
+
+    return _ret(list(flags or []), refs_n)
+
 # ================== Handlers por tool ==================
 
 def on_update_user(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
@@ -597,6 +630,7 @@ def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any]], Dict[str, Dict[str, Any]]]] = {
     # Flags / workflows
     "actualizar_flags_tool": on_actualizar_flags,
+    "actualizar_refs_tool": on_actualizar_refs,
     # Usuario
     "actualizar_usuario_tool": on_update_user,
     # Direcciones

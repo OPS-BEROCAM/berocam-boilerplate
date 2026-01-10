@@ -138,7 +138,7 @@ def build_llm_catalog_readable(
 
     # 0) Intro corta
     intro_lines = [
-        "[BUSSINESS CATALOG]"
+        "[BUSINESS CATALOG]"
         "La cobertura de servicios puede ser distinta por zona; es necesaria la zona asociada a la dirección de servicio para tarificar.",
         "Las restricciones de cobertura indican zonas excluidas u horarios restringidos por zona.",
         "Las condiciones especiales deben considerarse en el cálculo de precios.",
@@ -246,7 +246,7 @@ def build_llm_catalog_pricing_params2(
     """
     out_lines: List[str] = []
     intro_lines = [
-        "[BUSSINESS CATALOG - PRICING PARAMS v2]",
+        "[BUSINESS CATALOG]",
         "Solo se listan los servicios con sus pricing_params declarados.",
         "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuario y obtener cotización",
         "++",

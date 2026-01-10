@@ -101,40 +101,7 @@ def _compute_proc_llmpt(state: LGState,   main_flow: str) -> str:
     else:
         return "error"
 
-    # pi = state.get("pending_info")
-    # if pi and pi.get("stage"):
-    #     stage = pi.get("stage")
-    #     if stage == "confirm_asked":
-    #         return "confirm_asked"
-    #     if stage == "confirm_acceptance":
-    #         return "confirm_acceptance"
-    #     if stage == "cancel_asked":
-    #         return "cancel_asked"
-    #     if stage == "cancelled":
-    #         return "cancelled"
-    #     if stage == "collecting":
-    #         return "collecting"
-    #     return "error"
-
-    # meta = state.get("meta") or {}
-    # last_tool = meta.get("last_tool") or {}
-    # llm_name = last_tool.get("last_tool_name") if isinstance(last_tool, dict) else None
-    # llm_status = last_tool.get("last_tool_status") if isinstance(last_tool, dict) else None
-
-    # tool = get_tool_by_name(llm_name)
-    # intent_object = getattr(tool.metadata, "intent_object", None) if tool else None
-
-    # if llm_name and llm_status:
-    #     if llm_status == "error":
-    #         return "error"
-    #     if intent_object == main_flow:
-    #         #Si la última tool coincide con main_flow, es tool final, hay que ofrecer ayuda
-    #         return "operacion_con_ayuda"
-    #     else:
-    #         #No es tool final, hay que continuar sin ayuda  
-    #         return "operacion_sin_ayuda"
-    
-    # return "error"
+   
 
 
 # --------------------------------------------------------------------------- #
@@ -256,35 +223,13 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
        ltdn = (state.get("pending_info") or {}).get("tool") or ""
 
     ltds =  (ltd.get("last_tool_status") or "")
-    inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
+    intent_obj= _intent_object_for_tool(ltdn, write_tools) or ""
     if val:
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{intent_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
     else:
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{intent_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
     
     return val
-    # mainflow = (state.get("refs") or {}).get("main_flow") or ""
-    
-    # if ltdn == "apply_write_tool":
-    #     logger.info(f"LLM POST: última tool es apply_write_tool, '{ltdn}:{ltds}' => evaluar por pending_info")
-    #     ltdn = state.get("pending_info", {}).get("tool") or ""
-    #     stage = state.get("pending_info", {}).get("stage") or ""
-    #     #if 
-
-        
-    
-    # inetne_obj= _intent_object_for_tool(ltdn, write_tools) or ""
-
-    # # En caso de confirmación de aceptación, 
-    # if (is_confirmed(ltdn) or "") == "Acceptance":
-    #       return False
-    
-    # if inetne_obj != mainflow and ltds != "error":
-    #     logger.info( f"LLM pidió salto de turno usuario por intent_object:'{inetne_obj}', MAINFLOW: {mainflow} y última tool '{ltdn}' exitosa.")
-    #     return True 
-    # else:
-    #     logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{inetne_obj}' MAINFLOW: {mainflow} y última tool '{ltdn}' con estado '{ltds}'.")
-    #     return False
 
 
 
@@ -394,6 +339,9 @@ def sanitize_ai_msg_content_on_toolcall(ai_msg: Any) -> Any:
     Compatible con mensajes tipo LangChain (AIMessage) u objetos similares.
     """
     tool_calls = getattr(ai_msg, "tool_calls", None) or []
+    if not tool_calls:
+        add = getattr(ai_msg, "additional_kwargs", None) or {}
+        tool_calls = add.get("tool_calls") or []
     if tool_calls:
         ai_msg.content = _content_set_text(getattr(ai_msg, "content", ""), "")
     return ai_msg
@@ -607,7 +555,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             db=db,
             key=cache_key,
             compute_fn=lambda uid=empresa_cache_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
-            ttl=3600,  # Tiempo de vida en caché, opcional
+            ttl=86400,  # Tiempo de vida en caché, opcional
             model=None  # Si no estás usando un modelo Pydantic, deja None
         )
 
@@ -644,7 +592,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]
           
-        #Obetiene si la últiama tool pidió saltar turno usuario
+        #Obtiene si la últiama tool pidió saltar turno usuario
         skip_user = skip_user_turn(state, write_tools)
 
         if allow_tools:
@@ -835,7 +783,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                         "last_user_turn_iso": loc_time_iso,
                         "skip_user_turn": False,
                         "skip_llm_pt": False,
-                        "runtime_message": "",
+                         "runtime_message": "",
                     }
                     return None, {
                         "messages": [fallback_msg],
@@ -953,8 +901,6 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # --- RESULTADOS DEL LLM ------------------------------------------------------
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
-        if allow_tools and not tool_calls:
-            skip_user = False
         logger.info("%s: TOOL CALLS  %s",log_prefix, json.dumps(tool_calls, ensure_ascii=False))
         logger.info("%s: PENDING_INFO: %s",log_prefix, state.get("pending_info", "{}"),extra={"pretty":True})
         
@@ -989,13 +935,22 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         loc_time_iso = now_dt.isoformat()
 
                   
+        full_prompt_text = render_prompt_for_logging(prompt_msgs, hidden_tags=set())
+
         if not allow_tools:
-            #viewer = render_prompt_for_logging(prompt_msgs,hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"}, )
-            logger.info("%s PROMPT AGENTE AUXILIAR\n%s",log_prefix,prompt_msgs,extra={"pretty": True, "topic": "full_prompt_aux"},)
+            logger.info(
+                "%s PROMPT COMPLETO\n%s",
+                log_prefix,
+                full_prompt_text,
+                extra={"force_multiline": True},
+            )
         else:
-            viewer = render_prompt_for_logging(
-            prompt_msgs,hidden_tags={"TOOLS_CATALOG", "KNOWLEDGE"},)
-            logger.info( "%s PROMPT COMPLETO\n%s",log_prefix,prompt_msgs,extra={"pretty": True,"topic": "full_prompt","force_multiline": True}) ,
+            logger.info(
+                "%s PROMPT COMPLETO\n%s",
+                log_prefix,
+                full_prompt_text,
+                extra={"force_multiline": True},
+            )
             
         # Construcción de refs sin pisar claves previas, solo actualizando las necesarias
         
@@ -1070,8 +1025,14 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if skip_user:
             sys_msg = SystemMessage(content="Operación realizada correctamente. Continua con el procedimiento si procede o ofrece ayuda en caso contrario.")
             messages_out = [clean_msg,sys_msg]
+          
+            
         else:
             messages_out = [clean_msg]
+
+
+        if allow_tools:
+              new_refs["skip_user_turn"]= False
 
         result = {
             "messages": messages_out if not allow_tools else [clean_msg],

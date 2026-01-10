@@ -412,7 +412,7 @@ class CuentaTools:
                 tags=["account", "write"],
                 metadata={
                     "domain": "account",
-                    "allow": [[f.USR_HAS_DATA_CONTACT, f.PRINCIPAL_VALIDATED]],
+                    "allow": [[f.USR_HAS_DATA_CONTACT.value]],
                     "forbid": [],
                     "policy": [],
                     "level": 1,

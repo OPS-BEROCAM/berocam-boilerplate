@@ -2004,7 +2004,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
 
     # DESCRIPCIÓN EDUCATIVA — usada por el LLM para formar los args
     edu_description = (
-        "ENTITY=orden. Tool de órdenes para crear o actualizar una orden de servicio. "
+        "Tool de órdenes para crear o actualizar una orden de servicio. "
         "REGLAS para preparar los argumentos (LEER ANTES DE INVOCAR):\n"
         "0) Asegúrate de incluir la zona en `orden.zona`; si no la tienes explícita, "
         "puedes deducirla a partir de la dirección según tus conocimientos.\n"
@@ -2030,7 +2030,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         description=edu_description,
         func=impl.run,
         args_schema=PublicCreateOrdenArgs,  # contrato visible derivado del modelo interno
-        metadata={**common_metadata,  "intent_object": "crear:orden", "allowed_procedures": ["crear:orden"]}
+        metadata={**common_metadata,  "intent_object": "crear:orden", "allowed_procedures": ["crear:orden:execute","crear:orden"]},
     )
         
     return [main_tool]

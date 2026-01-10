@@ -583,7 +583,15 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             else:
                 # Creación de PENDING INFO 
-                clean_args = dict(wt_args or {})  
+                if isinstance(wt_args, dict):
+                    clean_args = dict(wt_args)
+                elif isinstance(wt_args, list):
+                    try:
+                        clean_args = dict(wt_args)
+                    except Exception:
+                        clean_args = {}
+                else:
+                    clean_args = {}
                 clean_args.pop("refs", None)
                 nd, ask_spec = _get_new_decission(wt_name, wt_args,call, state, id,reason,"","")
                 
@@ -601,7 +609,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         gen_int = ""
         gen_obj = ""
-        main_flow = ""
+        main_flow = "determinar:procedimiento"
         pending_info= None
         msgs: List[BaseMessage] = state.get("messages", [])
         if not msgs or not isinstance(msgs[-1], AIMessage):
@@ -934,7 +942,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             )
         ]
 
-        if main_flow:
+        if main_flow != "determinar:procedimiento": 
             logger.info("%s:MAIN_FLOW:%s,%s",log_prefix,main_flow,(state.get("refs") or {}).get("main_flow") or "")
             new_refs["main_flow"] = main_flow
         

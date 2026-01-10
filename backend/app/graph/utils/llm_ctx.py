@@ -307,7 +307,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
         "main_flow": main_flow,
         "saludo": saludo,
-        "skip_user_turn": str(skip_user), 
+        #"skip_user_turn": str(skip_user), 
         "flags": list(state.get("flags") or []),
     }
 

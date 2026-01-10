@@ -22,7 +22,7 @@ def render_prompt_for_logging(
     - hidden_tags: conjunto de tags (sin corchetes) a ocultar por completo
       en el log. Por defecto: TOOLS_CATALOG, KNOWLEDGE.
     """
-    hidden_tags = hidden_tags or {"TOOLS_CATALOG", "KNOWLEDGE"}
+    hidden_tags = hidden_tags   
     hidden_roles = {r.lower() for r in (hidden_roles or set())}
 
     def _to_text(m: BaseMessage) -> str:

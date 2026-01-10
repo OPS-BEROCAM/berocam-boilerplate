@@ -165,8 +165,9 @@ def build_graph( ):
     g.add_edge("llm_after_tools", "summary")
     g.add_edge("summary", "persist")
     #g.add_edge("persist",END )
-    g.add_conditional_edges(
-        "persist",     lambda state: "llm" if state.get("refs", {}).get("skip_user_turn")  else END)
+    # g.add_conditional_edges(  #evitar_rl#
+    #     "persist",     lambda state: "llm" if state.get("refs", {}).get("skip_user_turn")  else END)  #evitar_rl#
+    g.add_edge("persist", END)  #evitar_rl#
 
     #g.add_edge("persist", END)
 
