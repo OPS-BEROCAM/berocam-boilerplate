@@ -116,13 +116,22 @@ class CRUDServicioAsignado:
         db.refresh(db_obj)
         return db_obj
 
-    def update(self, db: Session, db_obj: ServicioAsignado, obj_in: ServicioAsignadoUpdate):
-        data = obj_in.model_dump()
-        start_utc = self._calc_start_utc(db, db_obj.empresa_id, obj_in.fecha, obj_in.hora_inicio)
-        data["start_utc"] = start_utc
-        if start_utc:
-            data["fecha"] = start_utc.date()
-            data["hora_inicio"] = start_utc.time().replace(microsecond=0)
+    def update(self, db: Session, db_obj: ServicioAsignado, obj_in: ServicioAsignadoUpdate | dict):
+        if hasattr(obj_in, "model_dump"):
+            data = obj_in.model_dump()
+        elif hasattr(obj_in, "dict"):
+            data = obj_in.dict()
+        else:
+            data = dict(obj_in)
+
+        fecha = data.get("fecha")
+        hora_inicio = data.get("hora_inicio")
+        if fecha and hora_inicio:
+            start_utc = self._calc_start_utc(db, db_obj.empresa_id, fecha, hora_inicio)
+            data["start_utc"] = start_utc
+            if start_utc:
+                data["fecha"] = start_utc.date()
+                data["hora_inicio"] = start_utc.time().replace(microsecond=0)
         for k, v in data.items():
             setattr(db_obj, k, v)
         db.add(db_obj)

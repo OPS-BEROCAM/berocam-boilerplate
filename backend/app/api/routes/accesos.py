@@ -1,5 +1,6 @@
 # app/api/routes/accesos.py
-from fastapi import APIRouter, Depends, HTTPException, Query, logger, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.logger import logger
 from sqlalchemy.orm import Session
 from uuid import UUID
 from datetime import datetime

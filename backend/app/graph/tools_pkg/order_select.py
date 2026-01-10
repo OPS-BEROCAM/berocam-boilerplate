@@ -28,9 +28,17 @@ def _extract_order_list(ctx: Dict[str, Any]) -> Optional[List[str]]:
     """
     Intenta extraer una lista de order_ids desde varias rutas posibles:
     - ctx["llm_ctx"]["refs"]["order_ctx"]["order_list"]
+    - ctx["llm_ctx"]["refs"]["orders_ctx"]["orders"]
+    - ctx["llm_ctx"]["refs"]["orders_ctx"]["orders_list"]
     - ctx["llm_ctx"]["order_ctx"]["order_list"]
+    - ctx["llm_ctx"]["orders_ctx"]["orders"]
+    - ctx["llm_ctx"]["orders_ctx"]["orders_list"]
     - ctx["refs"]["order_ctx"]["order_list"]
+    - ctx["refs"]["orders_ctx"]["orders"]
+    - ctx["refs"]["orders_ctx"]["orders_list"]
     - ctx["order_ctx"]["order_list"]
+    - ctx["orders_ctx"]["orders"]
+    - ctx["orders_ctx"]["orders_list"]
 
     La lista puede venir como:
       - List[str | UUID]
@@ -38,16 +46,31 @@ def _extract_order_list(ctx: Dict[str, Any]) -> Optional[List[str]]:
     Devuelve una lista de strings (UUID normalizados) o None si no existe.
     """
     candidates = [
-        (ctx.get("llm_ctx", {}).get("refs", {}).get("order_ctx", {}) if isinstance(ctx.get("llm_ctx", {}), dict) else {}),
-        (ctx.get("llm_ctx", {}).get("order_ctx", {}) if isinstance(ctx.get("llm_ctx", {}), dict) else {}),
-        ctx.get("refs", {}).get("order_ctx", {}) if isinstance(ctx.get("refs", {}), dict) else {},
-        ctx.get("order_ctx", {}) if isinstance(ctx.get("order_ctx", {}), dict) else {},
+        ctx.get("llm_ctx", {}).get("refs", {}) if isinstance(ctx.get("llm_ctx", {}), dict) else {},
+        ctx.get("llm_ctx", {}) if isinstance(ctx.get("llm_ctx", {}), dict) else {},
+        ctx.get("refs", {}) if isinstance(ctx.get("refs", {}), dict) else {},
+        ctx,
     ]
 
     order_list: Optional[Iterable[Any]] = None
-    for d in candidates:
-        if isinstance(d, dict) and "order_list" in d:
-            order_list = d.get("order_list")
+    for base in candidates:
+        if not isinstance(base, dict):
+            continue
+        if "order_list" in base:
+            order_list = base.get("order_list")
+            if order_list is not None:
+                break
+        for ctx_key, list_key in (
+            ("order_ctx", "order_list"),
+            ("orders_ctx", "orders"),
+            ("orders_ctx", "orders_list"),
+        ):
+            sub = base.get(ctx_key)
+            if isinstance(sub, dict) and list_key in sub:
+                order_list = sub.get(list_key)
+                if order_list is not None:
+                    break
+        if order_list is not None:
             break
 
     if order_list is None:
@@ -165,7 +188,7 @@ def build_tools(ctx: Dict[str, Any]):
         name="seleccionar_orden_tool",
         description=(
             "ENTITY=orden. Selecciona una orden existente a partir de su 'order_id'. "
-            "Debes obtener el id de la lista llm_ctx.views.order.order_list, que contiene "
+            "Debes obtener el id de la lista llm_ctx.views.orders.orders (o orders_list), que contiene "
             "las órdenes disponibles para el usuario. "
             "Esta tool no crea ni modifica órdenes; solo identifica cuál de las órdenes existentes "
             "se está utilizando para cambios, cancelaciones o consultas."
@@ -176,11 +199,15 @@ def build_tools(ctx: Dict[str, Any]):
     tool.metadata = {
         "write": True,
         "confirmation": "Runtime",
-        "allow": [ [f.USR_HAS_DATA_CONTACT,f.ORDER_HAS_ANY  ]],
+        "allow": [ [f.USR_HAS_DATA_CONTACT,f.ORDER_HAS_ANY]],
         "policies": [],
         "returns": {"status": "ok|error"},
         "intent_object": "seleccionar:orden",
-        "allowed_procedures": ["seleccionar:orden"],
+        "allowed_procedures": [
+            "seleccionar:orden",
+            "eliminar:orden",
+            "eliminar:orden:seleccionar",
+        ],
         "final_flags":f.ORDER_SELECTED
 
 
