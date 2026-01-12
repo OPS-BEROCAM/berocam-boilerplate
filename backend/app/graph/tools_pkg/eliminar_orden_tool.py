@@ -205,6 +205,7 @@ def build_tools(ctx: Dict[str, Any]):
             "estado": "cancelada",
         },
         "intent_object": "eliminar:orden",
+        "allowed_procedures": ["eliminar:orden", "eliminar:orden:ejecutar"],
         "final_flags": "",
     }
 

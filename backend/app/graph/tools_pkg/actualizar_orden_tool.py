@@ -1101,7 +1101,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "orden_ctx": "resumen de la orden y asignación tras aplicar los cambios",
         },
         "intent_object": "actualizar:orden",
-        "allowed_procedures": ["actualizar:orden"],
+        "allowed_procedures": ["actualizar:orden", "actualizar:orden:ejecutar"],
         "final_flags": "",
     }
     return [tool]
