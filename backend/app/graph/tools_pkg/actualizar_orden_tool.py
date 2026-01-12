@@ -347,7 +347,7 @@ class UpdateOrdenToolImpl:
         # ¿Hay cambios "estructurados" que afecten a agenda/servicios/zona/observaciones?
         has_structured_change = any(
             kw.get(field) not in (None, [], {}, "")
-            for field in ("servicios", "fecha", "hora", "zona", "notas", "observaciones")
+            for field in ("fecha", "hora", "zona", "notas", "observaciones", "cotizacion", "servicio_id", "cantidad", "precio", "opcion_servicio_id")
         )
         if not has_structured_change:
             # p.ej. solo cambia cuenta/direccion/estado → dejamos pasar sin schema estricto
@@ -355,13 +355,13 @@ class UpdateOrdenToolImpl:
 
         raw = {
             "orden_id": kw.get("orden_id"),
-            "servicios": kw.get("servicios") or [],
             "fecha": kw.get("fecha"),
             # el schema estricto espera 'hora_inicio'
             "hora_inicio": kw.get("hora") or kw.get("hora_inicio"),
             "zona": kw.get("zona"),
             # mapeamos notas → observaciones de dominio
             "observaciones": kw.get("notas") or kw.get("observaciones"),
+            "cotizacion": kw.get("cotizacion"),
         }
 
         try:
@@ -584,32 +584,6 @@ class UpdateOrdenToolImpl:
             if strict.orden_id is not None:
                 orden_id = str(strict.orden_id)
                 kw["orden_id"] = orden_id
-
-            # Si manda servicios estructurados, tomamos el PRIMERO
-            if strict.servicios:
-                first = strict.servicios[0]
-                servicio_id = str(first.servicio_id)
-                cantidad = first.cantidad
-                # Preferimos precio_unitario; si no viene, usamos total
-                precio = (
-                    first.precio_unitario
-                    if first.precio_unitario not in (None, "")
-                    else first.total
-                )
-                descripcion = first.descripcion
-                opcion_servicio_id = (
-                    str(first.opcion_servicio_id) if getattr(first, "opcion_servicio_id", None) else None
-                )
-
-                kw.update(
-                    {
-                        "servicio_id": servicio_id,
-                        "cantidad": cantidad,
-                        "precio": precio,
-                        "descripcion": descripcion,
-                        "opcion_servicio_id": opcion_servicio_id,
-                    }
-                )
 
             # Reprogramación / zona / observaciones
             if strict.fecha is not None:
