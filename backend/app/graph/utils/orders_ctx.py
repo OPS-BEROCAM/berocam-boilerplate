@@ -20,9 +20,14 @@ def _first_attr(obj: Any, names: list[str]) -> Optional[Any]:
     return None
 
 
-def _combine_utc(fecha, hora) -> datetime:
-    # Asumimos fechas/horas almacenadas como UTC (naive). Ajusta si tu BBDD usa otra TZ.
-    return datetime.combine(fecha, hora).replace(tzinfo=timezone.utc)
+def _local_and_utc(fecha, hora, tz_local: ZoneInfo) -> tuple[datetime, datetime]:
+    """
+    Combina fecha+hora asumiendo que están guardadas en la TZ de la empresa,
+    devolviendo (dt_local, dt_utc).
+    """
+    dt_local = datetime.combine(fecha, hora, tzinfo=tz_local)
+    dt_utc = dt_local.astimezone(timezone.utc)
+    return dt_local, dt_utc
 
 
 def build_orders_ctx(
@@ -86,8 +91,7 @@ def build_orders_ctx(
         if not getattr(asig, "fecha", None) or not getattr(asig, "hora_inicio", None):
             continue
 
-        dt_utc = _combine_utc(asig.fecha, asig.hora_inicio)
-        dt_local = dt_utc.astimezone(tz_local)
+        dt_local, dt_utc = _local_and_utc(asig.fecha, asig.hora_inicio, tz_local)
         if dt_utc < now:
             continue  # asignación vencida → fuera
         dt = dt_utc  # conservar variable usada más abajo
@@ -98,11 +102,15 @@ def build_orders_ctx(
             detalles_list = []
             try:
                 for det in getattr(orden, "detalles", []) or []:
+                    servicio_nombre = getattr(getattr(det, "servicio", None), "nombre", None)
+                    opcion_nombre = getattr(getattr(det, "opcion_servicio", None), "nombre", None)
                     detalles_list.append(
                         {
                             "detalle_id": str(getattr(det, "id", "") or ""),
                             "servicio_id": str(getattr(det, "servicio_id", "") or ""),
+                            "servicio_nombre": servicio_nombre,
                             "opcion_servicio_id": str(getattr(det, "opcion_servicio_id", "") or ""),
+                            "opcion_servicio_nombre": opcion_nombre,
                             "cantidad": getattr(det, "cantidad", None),
                             "precio_unitario": getattr(det, "precio_unitario", None),
                             "total": getattr(det, "total", None),
@@ -149,8 +157,8 @@ def build_orders_ctx(
             grouped[oid]["_first_future_dt"] = dt
             grouped[oid]["orden"].update(
                 {
-                    "fecha": str(asig.fecha),
-                    "hora_inicio": str(getattr(asig, "hora_inicio", ""))[:8],
+                    "fecha": dt_local.date().isoformat(),
+                    "hora_inicio": dt_local.time().strftime("%H:%M:%S"),
                     "zona": str(zona_id or ""),
                 }
             )
