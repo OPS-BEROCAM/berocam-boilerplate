@@ -126,6 +126,19 @@ const opcionRepTextRobusto = (o?: any, t?: TFn) => {
     : ""
 }
 
+// Normaliza una asignación asegurando fecha/hora_inicio (prefiere campos explícitos)
+const normalizeAsignacion = (a: any) => {
+  if (!a) return a
+  if (a.fecha && a.hora_inicio) return a
+  const startUtc = a.start_utc || a.startUtc
+  if (!startUtc) return a
+  const d = new Date(startUtc)
+  if (Number.isNaN(d.getTime())) return a
+  const fecha = d.toISOString().slice(0, 10)
+  const hora = d.toISOString().slice(11, 16) // HH:MM en UTC
+  return { ...a, fecha: a.fecha || fecha, hora_inicio: a.hora_inicio || `${hora}:00` }
+}
+
 // === helpers de color y formateo (como en dashboard) ===
 const confirmacionColors: Record<string, string> = {
   pendiente: "#fef3c7", // ámbar claro
@@ -272,6 +285,8 @@ function OrderDetailPage() {
   const { data: orden, isLoading, error } = useQuery({
     queryKey: ["orden", id],
     queryFn: () => OrdenServicioService.ordenServicioObtenerOrdenServicio(id),
+    staleTime: 0,
+    refetchOnMount: "always",
   })
 
   // Asignaciones de la orden (leer SIEMPRE por orden_id)
@@ -283,9 +298,11 @@ function OrderDetailPage() {
       if (!direct) {
         throw new Error("No existe endpoint para listar asignaciones por orden_id")
       }
-      return (await direct(id)) ?? []
+      const data = (await direct(id)) ?? []
+      return Array.isArray(data) ? data.map(normalizeAsignacion) : []
     },
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnMount: "always",
   })
 
   // --- Helper: fecha+hora -> timestamp

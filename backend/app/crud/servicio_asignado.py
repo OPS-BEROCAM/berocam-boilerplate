@@ -124,9 +124,10 @@ class CRUDServicioAsignado:
         else:
             data = dict(obj_in)
 
-        fecha = data.get("fecha")
-        hora_inicio = data.get("hora_inicio")
-        if fecha and hora_inicio:
+        # Si cambian fecha u hora, recalculamos start_utc usando el valor nuevo + el existente
+        fecha = data.get("fecha", db_obj.fecha)
+        hora_inicio = data.get("hora_inicio", db_obj.hora_inicio)
+        if fecha and hora_inicio and (("fecha" in data) or ("hora_inicio" in data)):
             start_utc = self._calc_start_utc(db, db_obj.empresa_id, fecha, hora_inicio)
             data["start_utc"] = start_utc
             if start_utc:
@@ -161,6 +162,9 @@ class CRUDServicioAsignado:
         if not obj:
             return obj
         try:
+            # Si ya hay fecha y hora_inicio guardadas, priorizar esas (evita pisar con start_utc desactualizado)
+            if obj.fecha and obj.hora_inicio:
+                return obj
             tz_name = SettingsFromDB.get_empresa_timezone(db, obj.empresa_id) if obj.empresa_id else "UTC"
             tz = ZoneInfo(tz_name)
             if obj.start_utc:

@@ -235,6 +235,19 @@ const resolveAssignmentSortTs = (asignaciones?: any[]): number => {
   return Number.isNaN(ts) ? 0 : ts
 }
 
+// Normaliza una asignación para garantizar fecha/hora_inicio (prefiere campos explícitos)
+const normalizeAsignacion = (a: any) => {
+  if (!a) return a
+  if (a.fecha && a.hora_inicio) return a
+  const startUtc = a.start_utc || a.startUtc
+  if (!startUtc) return a
+  const d = new Date(startUtc)
+  if (Number.isNaN(d.getTime())) return a
+  const fecha = d.toISOString().slice(0, 10)
+  const hora = d.toISOString().slice(11, 16)
+  return { ...a, fecha: a.fecha || fecha, hora_inicio: a.hora_inicio || `${hora}:00` }
+}
+
 // ======= SearchableSelect (con textos truncados) =======
 type Opt = { id: string; descripcion: string; searchableText?: string }
 
@@ -571,7 +584,8 @@ function OrdersListPage() {
   const { data: ordenes, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["ordenes"],
     queryFn: () => OrdenServicioService.ordenServicioListarOrdenesServicio(),
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnMount: "always",
   })
 
   // ====== Filtros: draft vs applied (estables) ======
@@ -699,12 +713,16 @@ function OrdersListPage() {
       const entries = await Promise.all(
         baseOrderIds.map(async (id) => {
           const asignaciones = await AsignacionesService.asignacionesListarPorOrden(id)
-          return [id, asignaciones ?? []] as const
+          const norm = Array.isArray(asignaciones)
+            ? asignaciones.map(normalizeAsignacion)
+            : []
+          return [id, norm] as const
         }),
       )
       return Object.fromEntries(entries)
     },
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnMount: "always",
   })
 
   const ordenesFiltradas = useMemo(() => {
@@ -805,12 +823,16 @@ function OrdersListPage() {
       const entries = await Promise.all(
         pageOrderIds.map(async (id) => {
           const asignaciones = await AsignacionesService.asignacionesListarPorOrden(id)
-          return [id, asignaciones ?? []] as const
+          const norm = Array.isArray(asignaciones)
+            ? asignaciones.map(normalizeAsignacion)
+            : []
+          return [id, norm] as const
         }),
       )
       return Object.fromEntries(entries)
     },
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnMount: "always",
   })
 
   const applyFilters = () => setApplied(draft)
