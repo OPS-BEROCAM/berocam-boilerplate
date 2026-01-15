@@ -1449,8 +1449,9 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             return {"status": "error", "message": "La cuenta indicada no existe o no pertenece a la empresa."}
 
         direccion = db.get(Direccion, _to_uuid(provided_direccion_id))
-        if not direccion or direccion.empresa_id != empresa_id or direccion.cuenta_id != cuenta.id:
-            return {"status": "error", "message": "La dirección indicada no existe o no pertenece a la cuenta."}
+        # Validación desactivada: pertenencia dirección->cuenta.
+        # if not direccion or direccion.empresa_id != empresa_id or direccion.cuenta_id != cuenta.id:
+        #     return {"status": "error", "message": "La dirección indicada no existe o no pertenece a la cuenta."}
 
         zona_raw = (
             ord_in.get("zona")

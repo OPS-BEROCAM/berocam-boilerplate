@@ -49,7 +49,7 @@ def set_pending_collecting_delta(
         "ask_spec": "\n".join(missing),
         "why": reason,
         "ts": datetime.now(timezone.utc).isoformat(),
-        **({"summary": summary} if summary else {}),
+        # **({"summary": summary} if summary else {}),
     }
    
     return  pi
@@ -71,7 +71,7 @@ def set_pending_confirm_delta(
         "args": canon(args),
         "why": reason,
         "ts": datetime.now(timezone.utc).isoformat(),
-        **({"summary": summary} if summary else {}),
+        # **({"summary": summary} if summary else {}),
     }
     return  pi
 

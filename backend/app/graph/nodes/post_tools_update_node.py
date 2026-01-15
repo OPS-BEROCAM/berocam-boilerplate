@@ -216,7 +216,7 @@ def _extra_tool(
             "args": canon(args),
             # campos recomendados aunque sean opcionales en el TypedDict:
             "ask_spec": ask_spec,                
-            "summary": None,
+            # "summary": None,
             "ts": datetime.now(timezone.utc).isoformat(),
             "call_id": None,
             "message": None,
@@ -247,16 +247,16 @@ def _extra_tool(
         pi: PendingInfo = cast(
             PendingInfo,
             {
-                "stage": "confirm_asked",
-                "tool": tool,
-                "args": canon(args),
-                # campos recomendados aunque sean opcionales en el TypedDict:
-                "summary": None,
-                "ts": datetime.now(timezone.utc).isoformat(),
-                "call_id": None,
-                "message": None,
-                 "why": build_why_string(why_dict),
-                "error_count": 0,
+            "stage": "confirm_asked",
+            "tool": tool,
+            "args": canon(args),
+            # campos recomendados aunque sean opcionales en el TypedDict:
+            # "summary": None,
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "call_id": None,
+            "message": None,
+             "why": build_why_string(why_dict),
+            "error_count": 0,
                 },
             )
         pending_delta = set_pending_info_delta(pi)
@@ -268,16 +268,16 @@ def _extra_tool(
         pi: PendingInfo = cast(
             PendingInfo,
             {
-                "stage": "confirm_acceptance",
-                "tool": tool,
-                "args": canon(args),
-                # campos recomendados aunque sean opcionales en el TypedDict:
-                "summary": None,
-                "ts": datetime.now(timezone.utc).isoformat(),
-                "call_id": None,
-                "message": None,
-                 "why": build_why_string(why_dict),
-                "error_count": 0,
+            "stage": "confirm_acceptance",
+            "tool": tool,
+            "args": canon(args),
+            # campos recomendados aunque sean opcionales en el TypedDict:
+            # "summary": None,
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "call_id": None,
+            "message": None,
+             "why": build_why_string(why_dict),
+            "error_count": 0,
                 },
             )
         pending_delta = set_pending_info_delta(pi)

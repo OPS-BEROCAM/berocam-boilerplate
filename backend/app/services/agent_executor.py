@@ -447,6 +447,7 @@ def procesar_mensaje_chat(
         first_in_session=is_new_session,
         refs_updates=refs_updates,
     )  #evitar_rl#
+    refs_updates = {}
     # t1 = time.perf_counter()  #evitar_rl#
     # latency_ms = int((t1 - t0) * 1000)  #evitar_rl#
 
@@ -454,6 +455,7 @@ def procesar_mensaje_chat(
     auto_turns = 0  #evitar_rl#
     while (final_state.get("refs") or {}).get("skip_user_turn") and auto_turns < max_auto_turns:  #evitar_rl#
         auto_turns += 1  #evitar_rl#
+        flags = []
         final_state = run_turn(  #evitar_rl#
             db=db,
             session_id=session_db.id,
@@ -475,8 +477,10 @@ def procesar_mensaje_chat(
             policy_updates=policy,
             flags_updates=flags,
             first_in_session=False,
-            refs_updates=refs_updates,
-        )  #evitar_rl#
+            
+        ) 
+       
+         #evitar_rl#
     t1 = time.perf_counter()  #evitar_rl#
     latency_ms = int((t1 - t0) * 1000)  #evitar_rl#
 

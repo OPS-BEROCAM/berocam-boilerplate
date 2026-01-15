@@ -285,7 +285,8 @@ def build_hint_or_disallowed_message(ai: AIMessage, state: Dict[str, Any], gen_i
             )
 
         # Hint específica por (intent_object, flag) o fallback por flag
-        hint = build_hint_for_intent_and_flag(intent_object, missing_flag)
+        #hint = build_hint_for_intent_and_flag(intent_object, missing_flag)
+        hint = "Sigue estrictamente las normas del bloque [BLOQUE: TACTICAL]."
         if not hint:
             hint = (
                 f"Indica  al usuario que tienes problemas para atender su solicitud y ofrécele  contactar con una persona. Lanaz help_request_tool "
@@ -798,6 +799,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             SystemMessage(content=supervisor_text),
             ]
             logger.info(f"{log_prefix}: Mensaje de supervisor construido: {supervisor_text}",extra={"pretty":True})     
+            new_refs["runtime_message"] = supervisor_text
             delta["messages"] =  messages
             
             if pending_info is not None:

@@ -1,7 +1,7 @@
 # app/services/servicio_catalog_readable.py
 from __future__ import annotations
 
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timezone, time
 from typing import Optional, List
 from uuid import UUID
 import json
@@ -41,6 +41,11 @@ def _fmt_fecha(d: Optional[date | datetime]) -> Optional[str]:
         d = d.date()
     return d.isoformat()
 
+def _fmt_time(tval: Optional[time]) -> str:
+    if not tval:
+        return "—"
+    return tval.strftime("%H:%M")
+
 def _utc_today_date() -> date:
     """Fecha actual UTC como DATE (para comparar de forma portable con SQL Server)."""
     return datetime.now(timezone.utc).date()
@@ -65,7 +70,7 @@ def _render_zonas(db: Session, empresa_id: UUID) -> List[str]:
 
     lines: List[str] = []
     lines.append("───────────────────────────────")
-    lines.append("Zonas de combertura:")
+    lines.append("Zonas de cobertura:")
     if not zonas:
         lines.append("  — No hay zonas registradas.")
         lines.append("")  # línea en blanco final del bloque
@@ -75,6 +80,19 @@ def _render_zonas(db: Session, empresa_id: UUID) -> List[str]:
         nombre = _nz(z.nombre)
         desc = _nz(z.descripcion) or "—"
         lines.append(f"  - {nombre}: {desc}")
+        lines.append(f"    Horario L-V: {_fmt_time(z.jornada_inicio)} a {_fmt_time(z.jornada_fin)}")
+        if z.sabado_habil:
+            lines.append(f"    Sabado: {_fmt_time(z.sabado_inicio)} a {_fmt_time(z.sabado_fin)}")
+        else:
+            lines.append("    Sabado: no habil")
+        if z.domingo_habil:
+            lines.append(f"    Domingo: {_fmt_time(z.domingo_inicio)} a {_fmt_time(z.domingo_fin)}")
+        else:
+            lines.append("    Domingo: no habil")
+        if z.festivo_habil:
+            lines.append(f"    Festivo: {_fmt_time(z.festivo_inicio)} a {_fmt_time(z.festivo_fin)}")
+        else:
+            lines.append("    Festivo: no habil")
 
     lines.append("Verifica por tu conocimiento que las direcciones proporcionadas por el usuario estén dentro de las zonas de cobertura registradas.")   
     lines.append("Si no estás seguro puedes pedir al usuario que confirme la zona asociada a su dirección.")   
@@ -247,9 +265,7 @@ def build_llm_catalog_pricing_params2(
     out_lines: List[str] = []
     intro_lines = [
         "[BUSINESS CATALOG]",
-        "Solo se listan los servicios con sus pricing_params declarados.",
-        "NO se incluyen opciones ni reglas de precio. Será necesario interpretar los pricing_params para preguntar al usuario y obtener cotización",
-        "++",
+        "Se incluyen los serviciosd disponibles  y  sus pricing_params declarados."
     ]
     out_lines.extend(intro_lines)
 
@@ -291,6 +307,8 @@ def build_llm_catalog_pricing_params2(
         pricing_str = json.dumps(pricing_params, ensure_ascii=True) if pricing_params else "—"
         post_params = getattr(s, "post_pricing_params", None)
         post_params_str = json.dumps(post_params, ensure_ascii=True) if post_params else "—"
+        tipo_facturacion = _nz(getattr(s, "tipo_facturacion", None)) or "—"
+        cobertura = _nz(getattr(s, "restricciones_cobertura", None)) or "—"
 
         bloque: List[str] = []
         bloque.append("+-+")
@@ -298,6 +316,8 @@ def build_llm_catalog_pricing_params2(
         bloque.append(f"Descripción: {_nz(getattr(s, 'descripcion', None)) or '—'}")
         if vigencia:
             bloque.append(f"Vigencia: {vigencia}")
+        bloque.append(f"Tipo facturacion: {tipo_facturacion}")
+        bloque.append(f"Cobertura: {cobertura}")
         bloque.append("pricing_params (parámetros para pricing en JSON declarativo):")
         bloque.append(f"  payload: {pricing_str}")
         bloque.append("post_pricing_params (parámetros para condiciones especiales en JSON declarativo:")

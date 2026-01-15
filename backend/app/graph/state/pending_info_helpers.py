@@ -67,11 +67,9 @@ class PendingInfo(TypedDict, total=False):
     que faltan y cómo solicitarlos. Ej.: "direccion_id: ¿Cuál es la dirección?"
     """
 
-    summary: Optional[str]
-    """
-    Texto breve que resume el estado o la operación pendiente.
-    Suele generarse automáticamente para mostrar al usuario un resumen antes de confirmar.
-    """
+    # summary: Optional[str]
+    # Texto breve que resume el estado o la operación pendiente.
+    # Suele generarse automáticamente para mostrar al usuario un resumen antes de confirmar.
 
     ts: str
     """
@@ -180,4 +178,3 @@ def update_pending_info_delta(
     current["ts"] = datetime.now(timezone.utc).isoformat()
 
     return   cast(PendingInfo, current)
-

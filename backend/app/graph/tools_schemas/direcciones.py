@@ -65,12 +65,12 @@ class CreateDireccionArgs(BaseModel):
     unidad: Optional[str] = Field(
         None,
         max_length=64,
-        description="Unidad dentro del edificio/bloque (apartamento, piso, etc.).",
+        description="Unidad dentro del edificio/bloque (apartamento, piso, etc.). Pídela al usuario, auqnue puede estar vacía,",
     )
     nombre_edificio: Optional[str] = Field(
         None,
         max_length=128,
-        description="Nombre del edificio, torre, o bloque, si aplica.",
+        description="Nombre del edificio, torre, o bloque, si aplica. ^pídela al usuario, aunque puede estar vacía.",
     )
     numero_calle: Optional[int] = Field(
         None,
@@ -111,11 +111,11 @@ class CreateDireccionArgs(BaseModel):
     )
     zona_asignada: Optional[UUID] = Field(
         None,
-        description="ID (UUID) de la zona geografica asignada (si aplica). Infierela si es posible de los datos de dirección y calcula el id correspondiente.",
+        description="ID (UUID) de la zona geografica asignada (si aplica). Infierela si es posible de los datos de dirección y calcula el id correspondiente. Nunca pedir al usaurio.",
     )
     cuenta_id: Optional[UUID] = Field(
         None,
-        description="ID de cuenta para asociar la dirección. Nunca solicitar explícitamente al cliente.",
+        description="ID de cuenta para asociar la dirección. Nunca solicitar explícitamente al usuario.",
     )
 
     # --- Normalización de strings opcionales (trim + "" -> None) ---

@@ -38,7 +38,9 @@ def _wrap(tag: str, content: Optional[str]) -> str:
     Envuelve un bloque de texto en una etiqueta [TAG] si tiene contenido.
     """
     c = (content or "").strip()
-    return f"[{tag}]\n{c}" if c else ""
+    if not c:
+        return ""
+    return f"[BLOQUE: {tag}]\n{c}\n[/BLOQUE: {tag}]"
 
 
 def _cache_key(
@@ -378,6 +380,8 @@ def build_prompt_vars(
     if wrap_tags:
         if tools_catalog_block:
             tools_catalog_block =   tools_catalog_block
+        if tactical_block:
+            tactical_block = _wrap("TACTICAL", tactical_block)
         if knowledge_block:
             knowledge_block = _wrap("KNOWLEDGE", knowledge_block)
         if llm_ctx_block:

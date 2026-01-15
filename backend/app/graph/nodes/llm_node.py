@@ -735,7 +735,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             locale="",
             chat_mode=(state.get("context") or {}).get("chat_mode"),
             tools_catalog_text= sys_catalog, #f allow_tools else "",
-            business_catalog_text=(prompt_servicios if allow_tools else ""),
+            business_catalog_text=(prompt_servicios if allow_tools and main_flow != "determinar:proedimiento" else ""),
             llm_ctx_text=sys_llmctx,
             summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
             cache_ttl_seconds=86400,
@@ -803,7 +803,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             sys_injected.append(
                 SystemMessage(
                     content=(
-                        f"Operación realizada correctamente. Determina el siguiente paso con el procedimiento {next_step or ''} "
+                        f"Operación realizada correctamente. Determina el siguiente paso del flujo  {main_flow or ''} sin mirar mensajes ni toolcalls, sigue instrucciones en [BLOQUE: TACTICAL]. "
                         f"Si no puedes determinar paso siguiente pregunta al usuario como quiere continuar. "
                     )
                 )
@@ -816,7 +816,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
         if early_res:
             return early_res
-
+ 
         logger.info("%s: FLAGS:%s", log_prefix, flags)
         logger.info("%s: TOOLS: %s", log_prefix, ", ".join(nombres) if nombres else "<none>")
 
@@ -1023,9 +1023,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # Añade mensaje de sistema para indicar al LLM principal que continúe
         if skip_user:
-            sys_msg = SystemMessage(content="Operación realizada correctamente. Continua con el procedimiento si procede o ofrece ayuda en caso contrario.")
+            sys_msg = SystemMessage(content="Operación realizada correctamente. Continua con el procedimiento si procede o ofrece ayuda en caso contrario, usa [BLOQUE: TACTICAL].")
             messages_out = [clean_msg,sys_msg]
-          
             
         else:
             messages_out = [clean_msg]
