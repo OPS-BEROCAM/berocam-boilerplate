@@ -2,6 +2,8 @@ from pydantic import BaseModel, ConfigDict
 from typing import Optional
 from uuid import UUID
 
+from app.schemas.opcion_servicio import OpcionServicioRead
+
 # Base común
 class DetalleOrdenServicioBase(BaseModel):
     servicio_id: UUID
@@ -36,4 +38,4 @@ class DetalleOrdenServicioRead(DetalleOrdenServicioBase):
     total: float
     
     opcion_servicio_id: Optional[UUID] = None
-
+    opcion_servicio: Optional[OpcionServicioRead] = None

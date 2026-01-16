@@ -89,23 +89,38 @@ class CRUDOrdenServicio:
 
     # ---------- Listar por empresa ----------
     def get_all_by_empresa(self, db: Session, empresa_id: UUID) -> List[OrdenServicio]:
-        return db.query(OrdenServicio).options(selectinload(OrdenServicio.cuenta),    # cuenta.nombre
-                  selectinload(OrdenServicio.direccion),  # direccion.etiqueta
-                  selectinload(OrdenServicio.detalles),   # si lo muestras en dashboard
-                  # selectinload(OrdenServicio.asignacion), # opcional)
-            ).filter(OrdenServicio.empresa_id == empresa_id).all()
+        return (
+            db.query(OrdenServicio)
+            .options(
+                selectinload(OrdenServicio.cuenta),  # cuenta.nombre
+                selectinload(OrdenServicio.direccion),  # direccion.etiqueta
+                selectinload(OrdenServicio.detalles).selectinload(
+                    DetalleOrdenServicio.opcion_servicio
+                ),
+                # selectinload(OrdenServicio.asignacion), # opcional)
+            )
+            .filter(OrdenServicio.empresa_id == empresa_id)
+            .all()
+        )
 
     # ---------- Obtener por id+empresa ----------
     def get_by_id(self, db: Session, orden_id: UUID, empresa_id: UUID) -> Optional[OrdenServicio]:
-        return db.query(OrdenServicio).options(
-                  selectinload(OrdenServicio.cuenta),
-                  selectinload(OrdenServicio.direccion),
-                  selectinload(OrdenServicio.detalles),
-                  # selectinload(OrdenServicio.asignacion), # opcional
-              ).filter(
-            OrdenServicio.id == orden_id,
-            OrdenServicio.empresa_id == empresa_id,
-        ).first()
+        return (
+            db.query(OrdenServicio)
+            .options(
+                selectinload(OrdenServicio.cuenta),
+                selectinload(OrdenServicio.direccion),
+                selectinload(OrdenServicio.detalles).selectinload(
+                    DetalleOrdenServicio.opcion_servicio
+                ),
+                # selectinload(OrdenServicio.asignacion), # opcional
+            )
+            .filter(
+                OrdenServicio.id == orden_id,
+                OrdenServicio.empresa_id == empresa_id,
+            )
+            .first()
+        )
 
     # ---------- Update ----------
     def update(
@@ -181,8 +196,7 @@ class CRUDOrdenServicio:
             setattr(orden, field, value)
 
         db.commit()
-        db.refresh(orden)
-        return orden
+        return self.get_by_id(db, orden_id=orden.id, empresa_id=empresa_id)
 
     # ---------- Set estado ----------
     def set_estado(self, db: Session, orden_id: UUID, estado: EstadoOrden) -> OrdenServicio:
@@ -203,10 +217,21 @@ class CRUDOrdenServicio:
 
     # ---------- Listar por cuenta ----------
     def get_all_by_cuenta(self, db: Session, cuenta_id: UUID, empresa_id: UUID) -> List[OrdenServicio]:
-        return db.query(OrdenServicio).filter(
-            OrdenServicio.cuenta_id == cuenta_id,
-            OrdenServicio.empresa_id == empresa_id,
-        ).all()
+        return (
+            db.query(OrdenServicio)
+            .options(
+                selectinload(OrdenServicio.cuenta),
+                selectinload(OrdenServicio.direccion),
+                selectinload(OrdenServicio.detalles).selectinload(
+                    DetalleOrdenServicio.opcion_servicio
+                ),
+            )
+            .filter(
+                OrdenServicio.cuenta_id == cuenta_id,
+                OrdenServicio.empresa_id == empresa_id,
+            )
+            .all()
+        )
 
 
 crud_orden_servicio = CRUDOrdenServicio()

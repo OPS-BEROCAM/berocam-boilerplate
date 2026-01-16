@@ -169,8 +169,10 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
     """Deriva servicios mínimos a partir de una cotización calculada."""
     if not isinstance(cot, dict):
         return []
+    # Acepta tanto "lineas" como "servicios_solicitados" (forma típica del pricing AST)
+    lineas = cot.get("lineas") or cot.get("servicios_solicitados") or []
     servicios: List[Dict[str, Any]] = []
-    for linea in cot.get("lineas") or []:
+    for linea in lineas:
         if not isinstance(linea, dict):
             continue
         sid = (
@@ -298,6 +300,9 @@ class UpdateOrdenArgsLoose(BaseModel):
     )
 
     echo: Optional[Dict[str, Any]] = Field(None, description="Objeto para eco/debug")
+    refs: Optional[Dict[str, Any]] = Field(
+        default=None, description="Contexto interno (estado del grafo); se inyecta en runtime.", exclude=True
+    )
 
     @field_validator("orden_id", mode="before")
     @classmethod
@@ -344,12 +349,22 @@ class UpdateOrdenToolImpl:
           - (None, None) si solo se están cambiando cuenta/direccion/estado
             y no aplicamos validación estricta.
         """
-        # ¿Hay cambios "estructurados" que afecten a agenda/servicios/zona/observaciones?
+        # Cambios de agenda/zona/observaciones (validación estricta).
         has_structured_change = any(
             kw.get(field) not in (None, [], {}, "")
-            for field in ("fecha", "hora", "zona", "notas", "observaciones", "cotizacion", "servicio_id", "cantidad", "precio", "opcion_servicio_id")
+            for field in ("fecha", "hora", "zona", "notas", "observaciones", "cotizacion")
         )
+        # Cambios de detalle de servicio (se validan aparte en esta tool).
+        has_service_change = any(
+            kw.get(field) not in (None, [], {}, "")
+            for field in ("servicio_id", "cantidad", "precio", "opcion_servicio_id", "servicios")
+        )
+
+        # Si solo se cambia el servicio (sin fecha/hora/zona/observaciones/cotización),
+        # no pasamos por el schema estricto; se validará más adelante.
         if not has_structured_change:
+            if has_service_change:
+                return None, None
             # p.ej. solo cambia cuenta/direccion/estado → dejamos pasar sin schema estricto
             return None, None
 
@@ -376,12 +391,24 @@ class UpdateOrdenToolImpl:
                     missing.append(".".join(str(p) for p in loc))
             missing = sorted(set(missing))
 
-            return {
-                "status": "need_more_data",
-                "message": (
+            # Caso especial: cambio de servicio sin cotización ni opción → guiar qué falta
+            if not missing:
+                if kw.get("servicio_id") and not kw.get("cotizacion") and not kw.get("opcion_servicio_id"):
+                    missing = ["cotizacion", "opcion_servicio_id"]
+
+            msg = (
+                "Para cambiar el servicio necesito la cotización del nuevo servicio "
+                "o al menos la opcion_servicio_id asociada."
+                if missing == ["cotizacion", "opcion_servicio_id"]
+                else (
                     "Faltan datos o tienen un formato inválido para modificar la orden. "
                     "Revisa los campos indicados e inténtalo de nuevo."
-                ),
+                )
+            )
+
+            return {
+                "status": "need_more_data",
+                "message": msg,
                 "missing": missing,
                 "raw_errors": e.errors(),
             }, None
@@ -538,6 +565,7 @@ class UpdateOrdenToolImpl:
         total: Optional[Union[int, float, str]] = None,  # ignorado (se recalcula)
         echo: Optional[Dict[str, Any]] = None,
         cotizacion: Optional[Dict[str, Any]] = None,
+        refs: Optional[Dict[str, Any]] = None,
 
         # NUEVOS
         servicio_id: Optional[str] = None,
@@ -566,13 +594,63 @@ class UpdateOrdenToolImpl:
             "precio": precio,
             "descripcion": descripcion,
             "opcion_servicio_id": opcion_servicio_id,
+            "refs": refs,
         }
+
+        # Si no viene cotizacion/servicios pero hay una cotización seleccionada en refs, úsala
+        if not kw.get("cotizacion") and not kw.get("servicios"):
+            ctx_refs = kw.get("refs") or self.ctx.get("refs") or {}
+            sel_ctx = ctx_refs.get("selected_ctx") if isinstance(ctx_refs, dict) else {}
+            cot_ctx = (
+                (sel_ctx or {}).get("selected_quotation")
+                or ctx_refs.get("last_quotation")
+            )
+            if cot_ctx:
+                kw["cotizacion"] = cot_ctx
+                cotizacion = cot_ctx
 
         # Si viene una cotización y no hay servicios explícitos, derivamos su primera línea
         if not kw.get("servicios") and cotizacion:
             servicios_from_quote = _servicios_from_cotizacion(cotizacion)
             if servicios_from_quote:
                 kw["servicios"] = servicios_from_quote
+
+        # Si hay cotización/servicios, usa la primera línea como valores por defecto
+        # para servicio/opción/cantidad/precio/descripcion cuando no se enviaron explícitamente.
+        if isinstance(kw.get("servicios"), list) and kw["servicios"]:
+            first = kw["servicios"][0] if isinstance(kw["servicios"][0], dict) else None
+            if first:
+                if servicio_id is None and first.get("servicio_id"):
+                    servicio_id = first.get("servicio_id")
+                    kw["servicio_id"] = servicio_id
+                if opcion_servicio_id is None and first.get("opcion_servicio_id"):
+                    opcion_servicio_id = first.get("opcion_servicio_id")
+                    kw["opcion_servicio_id"] = opcion_servicio_id
+                if cantidad is None and first.get("cantidad") is not None:
+                    cantidad = first.get("cantidad")
+                    kw["cantidad"] = cantidad
+                if precio is None:
+                    precio_cot = first.get("precio_unitario")
+                    if precio_cot is None:
+                        precio_cot = first.get("total")
+                    if precio_cot is not None:
+                        precio = precio_cot
+                        kw["precio"] = precio
+                if descripcion is None and first.get("descripcion"):
+                    descripcion = first.get("descripcion")
+                    kw["descripcion"] = descripcion
+
+        # Bloqueo: si se cambia de servicio pero no hay cotización ni opción asociada,
+        # obliga a pasar primero por la tool de pricing.
+        precio_val = _coerce_amount(kw.get("precio"))
+        if kw.get("servicio_id") and (precio_val is None or precio_val <= 0) and not (
+            kw.get("cotizacion") or kw.get("opcion_servicio_id") or kw.get("servicios")
+        ):
+            return {
+                "status": "need_more_data",
+                "message": "Antes de actualizar el servicio calcula la cotización con `crear_cotizacion_tool` (o envía la opcion_servicio_id).",
+                "missing": ["cotizacion", "opcion_servicio_id"],
+            }
 
         # Validación con schema estricto (solo si hay cambios de agenda/servicios/zona/obs)
         error_payload, strict = self._validate_update_args(kw)
@@ -949,9 +1027,19 @@ class UpdateOrdenToolImpl:
                         )
 
         if not updated_fields:
+            missing: List[str] = []
+            # Si no llegó ninguna cotización/servicio/opción, guía al LLM a pedirlos
+            if not (cotizacion or servicio_id or opcion_servicio_id or servicios):
+                missing.extend(["cotizacion", "servicio_id", "opcion_servicio_id"])
+
             return {
-                "status": "already_current",
-                "message": "No se proporcionaron campos a actualizar.",
+                "status": "need_more_data",
+                "message": (
+                    "Debes indicar algún cambio real (cotización/servicio, fecha/hora, zona u observaciones)."
+                    if missing
+                    else "No se proporcionaron campos a actualizar."
+                ),
+                "missing": missing or ["cambio"],
             }
 
         # ---- Persistencia

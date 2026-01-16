@@ -656,7 +656,6 @@ function PlanningCalendar() {
 
   // Eventos (multi filtro en cliente)
   const events = useMemo(() => {
-    const tz = empresa?.timezone || "UTC"
     return (asignaciones ?? [])
       .filter((a: ServicioAsignadoRead) => {
         if (fApplied.zonaIds.length && !fApplied.zonaIds.includes(String(a.zona_id))) return false
@@ -668,8 +667,20 @@ function PlanningCalendar() {
         return true
       })
       .map((a: ServicioAsignadoRead) => {
-        const start = moment.tz(`${a.fecha}T${a.hora_inicio}`, tz).toDate()
-        const end = moment.tz(start, tz).add(a.duracion_total, "minutes").toDate()
+        // Usa fecha/hora declaradas en la asignación; si faltan, cae a start_utc
+        const fecha = (a as any).fecha_inicio ?? (a as any).fecha
+        const hora = (a as any).hora ?? (a as any).hora_inicio
+        const horaStr = hora ? String(hora).slice(0, 8) : ""
+        const baseIso = fecha && horaStr ? `${fecha}T${horaStr}` : null
+        const startUtc = (a as any).start_utc ?? (a as any).startUtc
+        const startMoment =
+          baseIso && moment(baseIso, moment.ISO_8601, true).isValid()
+            ? moment(baseIso)
+            : startUtc && moment.utc(startUtc).isValid()
+              ? moment.utc(startUtc)
+              : moment()
+        const start = startMoment.toDate()
+        const end = startMoment.clone().add(a.duracion_total, "minutes").toDate()
         return {
           id: a.id as unknown as UUID,
           title: servicioName(String(a.tipo_servicio_id)),
@@ -692,7 +703,6 @@ function PlanningCalendar() {
     zonaName,
     servicioName,
     ordersById,
-    empresa?.timezone,
   ])
 
   // --- índice por día para vista Mes ---
@@ -718,9 +728,10 @@ function PlanningCalendar() {
   const openCreateAt = (_date: Date) => blockNoOrder()
 
   const openEdit = (event: any) => {
-    const tz = empresa?.timezone || "UTC"
-    const fecha = moment.tz(event.start, tz).format("YYYY-MM-DD")
-    const hora = moment.tz(event.start, tz).format("HH:mm")
+    const fechaRaw = (event?.resource as any)?.fecha_inicio ?? (event?.resource as any)?.fecha
+    const horaRaw = (event?.resource as any)?.hora ?? (event?.resource as any)?.hora_inicio
+    const fecha = fechaRaw ? String(fechaRaw).slice(0, 10) : moment(event.start).format("YYYY-MM-DD")
+    const hora = horaRaw ? String(horaRaw).slice(0, 5) : moment(event.start).format("HH:mm")
     navigate({
       to: "/$dominio/planning/new",
       params: { dominio: dominio! },
