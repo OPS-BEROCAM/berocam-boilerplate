@@ -344,13 +344,8 @@ class AddressTools:
         if not self.empresa_id:
             return {"status": "error", "kind": "address_create", "error_code": "empresa_id_missing", "error": "Falta empresa_id en el contexto"}
 
-        # Tomar la cuenta indicada o la PRIMERA del usuario
-        if args.cuenta_id:
-            if not self._cuenta_belongs_to_user(args.cuenta_id):
-                return {"status": "error", "kind": "address_create", "error_code": "account_not_owned_by_user", "error": "La cuenta indicada no pertenece al usuario"}
-            cuenta_id = args.cuenta_id
-        else:
-            cuenta_id = self._get_first_cuenta_id_for_user()
+        # Tomar la PRIMERA cuenta del usuario (cuenta_id no se expone en el schema)
+        cuenta_id = self._get_first_cuenta_id_for_user()
         if not cuenta_id:
             return {"status": "error", "kind": "address_create", "error_code": "no_account_for_user", "error": "El usuario no tiene cuentas asociadas"}
 

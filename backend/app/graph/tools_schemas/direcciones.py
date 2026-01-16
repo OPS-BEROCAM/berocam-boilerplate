@@ -111,12 +111,9 @@ class CreateDireccionArgs(BaseModel):
     )
     zona_asignada: Optional[UUID] = Field(
         None,
-        description="ID (UUID) de la zona geografica asignada (si aplica). Infierela si es posible de los datos de dirección y calcula el id correspondiente. Nunca pedir al usaurio.",
+        description="ID (UUID) de la zona geografica asignada (si aplica). Inferirlo del contexto y datos de direccion; nunca pedir al usuario. Si no se puede inferir, omitir.",
     )
-    cuenta_id: Optional[UUID] = Field(
-        None,
-        description="ID de cuenta para asociar la dirección. Nunca solicitar explícitamente al usuario.",
-    )
+    # cuenta_id se asocia internamente a la cuenta principal; no se expone en el schema.
 
     # --- Normalización de strings opcionales (trim + "" -> None) ---
     @field_validator(
