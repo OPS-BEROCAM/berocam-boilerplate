@@ -447,7 +447,9 @@ class CrearAccesoToolFactory:
         tool = StructuredTool.from_function(
             name="crear_acceso_tool",
             description=(
-            "Crea una nueva gestión de ACCESO.\n\n"
+            "Crea una nueva gestión de ACCESO (también llamado pase para invitados, "
+            "gestión de invitados, acceso de invitados, pase de invitados, pase de acceso, "
+            "permiso de acceso, registro de visitantes o pase temporal).\n\n"
             "En el escenario actual cada empresa tiene un único edificio principal, "
             "y la herramienta RESUELVE automáticamente el edificio asociado a la empresa. "
             "Por tanto, normalmente NO debes preguntar al usuario qué edificio usar ni "
@@ -488,7 +490,28 @@ class CrearAccesoToolFactory:
                 "confirmation": "Runtime",
                 "is_visible": True,
                 "tags": ["accesos", "qr", "autorizaciones"],
-                "aliases": ["crear_acceso", "autorizacion_acceso", "permiso_entrada"],
+                "aliases": [
+                    "crear_acceso",
+                    "autorizacion_acceso",
+                    "permiso_entrada",
+                    "pase_invitados",
+                    "pase_de_invitados",
+                    "pase_para_invitados",
+                    "gestion_invitados",
+                    "acceso_invitados",
+                    "acceso_de_invitados",
+                    "pase_acceso",
+                    "pase_temporal",
+                    "permiso_acceso",
+                    "permiso_de_acceso",
+                    "gestion_de_acceso",
+                    "gestion_acceso",
+                    "control_accesos",
+                    "registro_visitantes",
+                    "gestion_visitantes",
+                    "acceso_visitantes",
+                    "acceso_de_visitantes",
+                ],
                 "level": 1,
                 "intent_object": "crear:acceso",
                 "allowed_procedures": ["crear:acceso"],
