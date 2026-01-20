@@ -735,7 +735,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             locale="",
             chat_mode=(state.get("context") or {}).get("chat_mode"),
             tools_catalog_text= sys_catalog, #f allow_tools else "",
-            business_catalog_text=(prompt_servicios if allow_tools and main_flow != "determinar:proedimiento" else ""),
+            business_catalog_text=(
+                prompt_servicios
+                if allow_tools and main_flow != "determinar:procedimiento" 
+                else ""
+            ),
             llm_ctx_text=sys_llmctx,
             summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
             cache_ttl_seconds=86400,
