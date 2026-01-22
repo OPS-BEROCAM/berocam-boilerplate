@@ -110,6 +110,7 @@ AGENTE_SLOTS = {
         "knowledge_block",
         "llm_ctx_block",
         "summary_block",
+        "runtime_guardrail_block",
         "render_block",
     ],
     AgenteEnum.AUX_EJECUCION: [
@@ -119,6 +120,7 @@ AGENTE_SLOTS = {
         "tools_catalog_block",
         "llm_ctx_block",
         "summary_block",
+        "runtime_guardrail_block",
         "render_block",
     ],
     AgenteEnum.ORQUESTADOR: [
@@ -127,6 +129,7 @@ AGENTE_SLOTS = {
         "tools_catalog_block",
         "llm_ctx_block",
         "summary_block",
+        "runtime_guardrail_block",
         "render_block",
     ],
     AgenteEnum.INTERLOCUTOR: [
@@ -135,6 +138,7 @@ AGENTE_SLOTS = {
         "knowledge_block",
         "llm_ctx_block",
         "summary_block",
+        "runtime_guardrail_block",
         "render_block",
     ],
 
