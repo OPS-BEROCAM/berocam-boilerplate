@@ -214,6 +214,7 @@ def build_prompt_vars(
     wrap_tags: bool = True,
     hints: Optional[str] = None,
     procedimiento: Optional[str] = None,          # indica el procedimiento táctico a cargar
+    sys_injected: Optional[list[str]] = None,
 ) -> Dict[str, str]:
     """
     Construye los slots del prompt para un agente específico dentro de un patrón.
@@ -402,6 +403,7 @@ def build_prompt_vars(
         "knowledge_block":     knowledge_block,
         "llm_ctx_block":       llm_ctx_block,
         "summary_block":       summary_block,
+        "runtime_guardrail_block": sys_injected,
         "render_block":       render_block,  # Placeholder para futuro bloque de rendering    
     }
 

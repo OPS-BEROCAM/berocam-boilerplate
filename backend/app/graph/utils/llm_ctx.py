@@ -276,6 +276,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
     # --- info básica de flujo y usuario ---
     last_user_turn = ((state.get("refs") or {}).get("last_user_turn")) or ""
     main_flow =str(((state.get("refs") or {}).get("main_flow")) or "")
+    main_flow_candidate =str(((state.get("refs") or {}).get("main_flow_candidate")) or "")
     saludo = (state.get("refs") or {}).get("saludo")
     
     # Último mensaje humano del historial, para que el auxiliar
@@ -307,6 +308,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
         "last_user_message": last_user_message,
         "last_tool": llm_last_tool,    # LLM_LAST_TOOL_META_CHANGE
         "main_flow": main_flow,
+        "main_flow_candidate": main_flow_candidate,
         "saludo": saludo,
         #"skip_user_turn": str(skip_user), 
         "flags": list(state.get("flags") or []),

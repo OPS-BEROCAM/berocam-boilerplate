@@ -431,6 +431,7 @@ PROMPT_WITH_TOOLS = ChatPromptTemplate.from_messages([
     ("system", "{style_block}"),
     ("system", "{tactical_block}"),
     MessagesPlaceholder("messages"),
+    ("system", "{runtime_guardrail_block}"),
     # 🔴 Render block (lo último que lee antes de escribir)
     ("system", "{render_block}"),
     
@@ -444,6 +445,7 @@ PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system",  "A el idioima definido en LANG para generar la respuesta visible al al usuario, excepto para el bloque [why]."),  # táctica pre-tools
     ("user",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
     MessagesPlaceholder("messages"),
+    ("system", "{runtime_guardrail_block}"),
     # 🔴 Render block (lo último que lee antes de escribir)
     ("system", "{render_block}"),
                
@@ -644,21 +646,33 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         flags = state.get("flags") or []
         main_flow = (state.get("refs") or {}).get("main_flow") or ""
+        main_flow_candidate = (state.get("refs") or {}).get("main_flow_candidate") or ""
         why_old = (state.get("refs") or {}).get("why") or ""
         logger.info("%s: main_flow_old: %s why_old: %s ", log_prefix, main_flow, why_old)
 
         next_step = ""
         if allow_tools:
-            next_step = next_step_for_llm(main_flow, flags)
-            if not next_step:
-                next_step = main_flow
-            logger.info(
-                "%s: next_step para main_flow '%s' y flags %s es '%s'",
-                log_prefix,
-                main_flow,
-                flags,
-                next_step,
-            )
+            # Determinar si hay una potencial intención de cambio de procedimiento
+            if main_flow_candidate and main_flow_candidate != main_flow:
+                next_step = "determinar:procedimiento"
+                logger.info(
+                    "%s: potencial cambio de procedimiento para main_flow '%s' y flags %s es '%s'",
+                    log_prefix,
+                    main_flow,
+                    flags,
+                    next_step,
+                )
+            else:
+                next_step = next_step_for_llm(main_flow, flags)
+                if not next_step:
+                    next_step = main_flow
+                logger.info(
+                    "%s: next_step para main_flow '%s' y flags %s es '%s'",
+                    log_prefix,
+                    main_flow,
+                    flags,
+                    next_step,
+                )
 
         refs_for_ctx = dict(state.get("refs") or {})
         prev_runtime_proc = refs_for_ctx.get("last_runtime_proc")
@@ -733,6 +747,22 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         else:
             proc_llmpt = "base"
 
+        
+        sys_injected_parts = []
+        if runtime_message_text:
+            sys_injected_parts.append(runtime_message_text)
+        if skip_user:
+            sys_injected_parts.append(
+                (
+                    f"Operación realizada correctamente. Determina el siguiente paso del flujo  {main_flow or ''} sin mirar mensajes ni toolcalls, sigue instrucciones en [BLOQUE: TACTICAL]. "
+                    f"Si no puedes determinar paso siguiente pregunta al usuario como quiere continuar. "
+                )
+            )
+        if sys_injected_parts:
+            sys_injected = "\n\n".join(sys_injected_parts)
+        else:   
+            sys_injected = ""   
+
         vars = build_prompt_vars(
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
@@ -750,7 +780,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
             cache_ttl_seconds=86400,
             hints="",
-            procedimiento= next_step if allow_tools else proc_llmpt
+            procedimiento= next_step if allow_tools else proc_llmpt,
+            sys_injected=sys_injected,
                  
         ) 
         
@@ -806,22 +837,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
          # 1) Primera invocación normal al LLM táctico
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
-        sys_injected = []
-        last_user_msg = (llm_ctx.get("last_user_message") or "").strip()
-
-        if runtime_message_text:
-            sys_injected.append(SystemMessage(content=runtime_message_text))
-        if skip_user:
-            sys_injected.append(
-                SystemMessage(
-                    content=(
-                        f"Operación realizada correctamente. Determina el siguiente paso del flujo  {main_flow or ''} sin mirar mensajes ni toolcalls, sigue instrucciones en [BLOQUE: TACTICAL]. "
-                        f"Si no puedes determinar paso siguiente pregunta al usuario como quiere continuar. "
-                    )
-                )
-            )
-        if sys_injected:
-            prompt_msgs = sys_injected + prompt_msgs
+        
         base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
 
         prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
@@ -993,11 +1009,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 intent_obj = ""
             else:
                 intent_obj = f"{intent}:{obj}"
-            main_flow_intent =  (main_flow.split(":", 1)[0] or "").strip() 
             # ¿Debe cambiar main_flow?
             change_main_flow = False
             if intent_obj and intent_obj != main_flow:
-                # Busca tool permitida con ese intent_object
+                # Busca tools permitidas con ese intent_object
                 keep_proc = False
                 for t in vals:
                     meta_t = getattr(t, "metadata", {}) or {}
@@ -1015,15 +1030,18 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             if not change_main_flow:
                 logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
             else:
-                logger.info("%s: MAINFLOW actualizado: %s -> %s",log_prefix, main_flow, intent_obj)
-                
 
-
-            
+                logger.info("%s: MAINFLOW con cambio potencial  %s -> %s",log_prefix, main_flow, intent_obj)
+                      
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
             if intent_obj:
                 if change_main_flow:
                     new_refs["main_flow"] = intent_obj
+                    new_refs["main_flow_candidate"]= intent_obj
+                else:
+                    new_refs["main_flow_candidate"] = intent_obj
+            else:
+                new_refs["main_flow_candidate"] = main_flow
 
             new_refs["why"] = why_dict
             if next_step:
