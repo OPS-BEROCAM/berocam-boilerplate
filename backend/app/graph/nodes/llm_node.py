@@ -431,6 +431,8 @@ PROMPT_WITH_TOOLS = ChatPromptTemplate.from_messages([
     ("system", "{style_block}"),
     ("system", "{tactical_block}"),
     MessagesPlaceholder("messages"),
+    # 🔴 Render block (lo último que lee antes de escribir)
+    ("system", "{render_block}"),
     
 ])
 
@@ -439,8 +441,12 @@ PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system", "{tools_catalog_block}"),
     ("system", "{style_block}"),
     ("system", "{tactical_block}"),
+    ("system",  "A el idioima definido en LANG para generar la respuesta visible al al usuario, excepto para el bloque [why]."),  # táctica pre-tools
     ("user",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
-    MessagesPlaceholder("messages"),           
+    MessagesPlaceholder("messages"),
+    # 🔴 Render block (lo último que lee antes de escribir)
+    ("system", "{render_block}"),
+               
 ])
 
 
@@ -801,6 +807,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
          # 1) Primera invocación normal al LLM táctico
         prompt_msgs = prompt_tmpl.format_messages(**vars, messages=msgs_for_prompt)
         sys_injected = []
+        last_user_msg = (llm_ctx.get("last_user_message") or "").strip()
+
         if runtime_message_text:
             sys_injected.append(SystemMessage(content=runtime_message_text))
         if skip_user:
@@ -825,7 +833,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         logger.info("%s: TOOLS: %s", log_prefix, ", ".join(nombres) if nombres else "<none>")
 
         # 2) Normalizamos (asumo que normalize_ai_message devuelve: clean_msg, why_text, why_dict, extras)
-        clean_msg,  why_dict, why_text, _ = normalize_ai_message(ai_msg)
+        clean_msg,  why_dict, why_text, _, lang = normalize_ai_message(ai_msg)
         clean_msg = sanitize_ai_msg_content_on_toolcall(clean_msg)
 
         # 3) Comprobamos si hay algún problema estructural
@@ -865,7 +873,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 return early_res
 
             # 4.3) Volvemos a normalizar y re-chequear
-            clean_msg, why_dict, why_text, _ = normalize_ai_message(ai_msg)
+            clean_msg, why_dict, why_text, _, lang = normalize_ai_message(ai_msg)
             clean_msg = sanitize_ai_msg_content_on_toolcall(clean_msg)
 
             issue = detectar_problema_gran_hermano(
@@ -876,6 +884,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # 5) Si todavía hay issue → escalamos a humano (help_request) y salimos
         if issue:
+            tool_calls = getattr(ai_msg, "tool_calls", None) or []
+            logger.info("%s: TOOL CALLS ERROR  %s",log_prefix, json.dumps(tool_calls, ensure_ascii=False))
+        
             logger.error(
                 "%s[GRAN HERMANO]: agotados intentos de reparación (%s). "
                 "Escalando a help_request humano. Motivo: %s",
@@ -1044,6 +1055,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
             "refs": new_refs,
         }
+        if allow_tools and lang:
+            result["lang"] = lang
 
 
         if new_pending:

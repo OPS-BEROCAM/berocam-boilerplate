@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { OpcionServicioRead } from './OpcionServicioRead';
 export type DetalleOrdenServicioRead = {
     servicio_id: string;
     descripcion?: (string | null);
@@ -12,5 +13,6 @@ export type DetalleOrdenServicioRead = {
     precio_unitario: number;
     total: number;
     opcion_servicio_id?: (string | null);
+    opcion_servicio?: (OpcionServicioRead | null);
 };
 

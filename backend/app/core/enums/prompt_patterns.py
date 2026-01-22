@@ -33,6 +33,7 @@ class BloqueEnum(str, Enum):
     SYSTEM_CORE = "system_core"
     STYLE = "style"
     TACTICAL = "tactical"
+    RENDER = "rendering"
 
 
 # ============================================================
@@ -54,6 +55,7 @@ PATRON_AGENTES = {
         AgenteEnum.ORQUESTADOR,
         AgenteEnum.INTERLOCUTOR,
         AgenteEnum.AUX_EJECUCION,
+        
     ],
 }
 
@@ -71,24 +73,28 @@ AGENTE_BLOQUES = {
     # Patrón 1
     AgenteEnum.ORQUESTADOR_INTERLOCUTOR: [
         BloqueEnum.SYSTEM_CORE,
-        BloqueEnum.STYLE,
         BloqueEnum.TACTICAL,
+        BloqueEnum.STYLE,
+        BloqueEnum.RENDER,
     ],
     AgenteEnum.AUX_EJECUCION: [
         BloqueEnum.SYSTEM_CORE,
         BloqueEnum.TACTICAL,
         BloqueEnum.STYLE,
+        BloqueEnum.RENDER,
     ],
 
     # Patrón 2
     AgenteEnum.ORQUESTADOR: [
         BloqueEnum.SYSTEM_CORE,
         BloqueEnum.TACTICAL,
+        BloqueEnum.RENDER,
     ],
     AgenteEnum.INTERLOCUTOR: [
         BloqueEnum.SYSTEM_CORE,
         BloqueEnum.TACTICAL,
         BloqueEnum.STYLE,
+        BloqueEnum.RENDER,
     ],
 
 }
@@ -104,6 +110,7 @@ AGENTE_SLOTS = {
         "knowledge_block",
         "llm_ctx_block",
         "summary_block",
+        "render_block",
     ],
     AgenteEnum.AUX_EJECUCION: [
         "system_core",
@@ -112,6 +119,7 @@ AGENTE_SLOTS = {
         "tools_catalog_block",
         "llm_ctx_block",
         "summary_block",
+        "render_block",
     ],
     AgenteEnum.ORQUESTADOR: [
         "system_core",
@@ -119,6 +127,7 @@ AGENTE_SLOTS = {
         "tools_catalog_block",
         "llm_ctx_block",
         "summary_block",
+        "render_block",
     ],
     AgenteEnum.INTERLOCUTOR: [
         "system_core",
@@ -126,6 +135,7 @@ AGENTE_SLOTS = {
         "knowledge_block",
         "llm_ctx_block",
         "summary_block",
+        "render_block",
     ],
 
 }

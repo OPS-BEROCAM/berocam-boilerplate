@@ -272,6 +272,7 @@ def build_prompt_vars(
     usa_system_core = BloqueEnum.SYSTEM_CORE in bloques_agente
     usa_style = BloqueEnum.STYLE in bloques_agente
     usa_tactical = BloqueEnum.TACTICAL in bloques_agente
+    usa_render = BloqueEnum.RENDER in bloques_agente
 
     # 2) Obtener bloques desde BBDD (cacheados), para SYSTEM y STYLE (procedimiento base)
     db_blocks = _get_db_blocks_cached(
@@ -312,6 +313,12 @@ def build_prompt_vars(
         style_block = db_blocks.get(BloqueEnum.STYLE.value, "")
     else:
         style_block = ""
+
+    # STYLE
+    if usa_render:
+        render_block = db_blocks.get(BloqueEnum.RENDER.value, "")
+    else:
+        render_block = ""
 
     # TACTICAL
     tactical_block = ""
@@ -395,6 +402,7 @@ def build_prompt_vars(
         "knowledge_block":     knowledge_block,
         "llm_ctx_block":       llm_ctx_block,
         "summary_block":       summary_block,
+        "render_block":       render_block,  # Placeholder para futuro bloque de rendering    
     }
 
     # 7) Selección final de slots según el agente

@@ -42,6 +42,7 @@ const KIND_IDS = [
   "knowledge",
   "style",
   "tactical",
+  "rendering",
 ] as const
 
 type KindId = (typeof KIND_IDS)[number]

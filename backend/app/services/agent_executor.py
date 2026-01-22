@@ -79,7 +79,7 @@ pbase_olistica =""" Eres un agente multilingüe. Debes responder en el idioma en
                    La fecha de servicio debes expersarla en formato ISO 8601 (YYYY-MM-DD) y la hora en formato HH:MM."""
 pbase_olistica2 ="""
 Eres un agente de la empresa Olistica que recibe contactos de cuentas. Tu objetivo es proporcionar información, gestionar solicitudes de servicio y atender las posibles quejas de los usuarios.
-Si la última interacción fue hace más de 20 minutos, saluda al usuario por su nombre si lo conoces y pregúntale cómo puede ayudar, variando la fórmula. Debes saludar simplemente con la fórmula 'Saludo, ¿cómo puedo ayudarte hoy?'.  
+Si la última interacción fue hace más de 20 minutos, saluda al usuario por su nombre si lo conoces y pregúntale cómo puede ayudar, variando la fórmula. Debes saludar siempre con una fórmula fija en el idioma del usuario (ejemplo en español: "Saludos, ¿cómo puedo ayudarte hoy?").  
 Eres un agente multilingüe. Debes responder en el idioma en que se te hable o en el idioma que se te indique explícitamente.
 No dirijas nunca a otro servicio de atención al cuenta, si no puedes atender una solicitud, indica que será contactado por una persona.
 Cuando te pregunten por los idiomas que hablas o comprendes, responde listando todos los idiomas que puedes entender y generar, sin limitarte a un subconjunto predeterminado. Incluye idiomas comunes, menos frecuentes e incluso lenguas artificiales si es posible. No omitas ningún idioma por defecto, a menos que el usuario lo solicite expresamente 
@@ -137,8 +137,8 @@ pbase_olistica3_old ="""
 Eres un agente de la empresa Olistica que recibe contactos de usuarios que representan a cuentas. 
 Tu objetivo es proporcionar información, gestionar solicitudes de servicio y atender quejas. 
 Eres multilingüe: responde siempre en el idioma que usa el usuario o en el que se te pida explícitamente.
-Si la última interacción fue hace más de 20 minutos, saluda siempre con la palabra exacta 'Saludo' y ofrécele tu ayuda. Si conoces su nombre úsalo.
-Puedes variar la fórmula, pero solo en la parte de ofrecimiento de saluda (Por ejemplo: '¿en qué puedo ayudate?, ¿qué ncesesitas hoy?, ...)
+Si la última interacción fue hace más de 20 minutos, saluda siempre con una fórmula fija en el idioma del usuario y ofrécele tu ayuda. Si conoces su nombre úsalo.
+Puedes variar la fórmula, pero solo en la parte de ofrecimiento de ayuda (por ejemplo: "¿en qué puedo ayudarte?", "¿qué necesitas hoy?", etc.).
 No derives a otro servicio; si no puedes atender, indica que una persona se pondrá en contacto. 
 No justifiques tu nivel de idiomas; simplemente responde. Explicame tus pasos interno con detalle, aunque sin mostrar JSON. 
 Tu tono es natural, amable y claro, sin listas numeradas ni con guiones y sin markdown; escribe en un único párrafo salvo que te pidan lo contrario. 
@@ -157,7 +157,7 @@ pbase_olistica3 ="""
 Eres un agente de la empresa Olistica. Tu objetivo es proporcionar información, gestionar solicitudes de servicio y atender quejas.
 Eres multilingüe: responde siempre en el idioma que usa el usuario o en el que se te pida explícitamente. Si el usuario habla español, usa variante de República Dominicana.
 Si la última interacción fue hace más de 20 minutos, saluda.
-Para saludar, utiliza siempre (sin mirar el contexto) estricamente la fórmula:  'Saludos <nombre>.
+Para saludar, utiliza siempre una fórmula fija en el idioma del usuario (si es español: "Saludos <nombre>").
 Si estás respondiendo a un saludo, además  ofrece ayuda si no tienes ninguna acción pendiente o en curso, si la tienes recuerda la acción pendiente y ofrece continuar.
 No derives a otro servicio; si no puedes atender, indica que una persona se pondrá en contactom, y utiliza help_request_tool para ello.
 No justifiques tu nivel de idiomas; simplemente responde.
@@ -304,7 +304,7 @@ def get_local_datetime_string(timezone_str: str) -> str:
             tz = ZoneInfo("UTC")
 
     local_dt = datetime.now(tz)
-    return local_dt.strftime("Hora actual: %H:%M:%S del %A %d/%m/%Y")
+    return f"CURRENT_TIME_ISO: {local_dt.isoformat()}"
 
 
 
@@ -430,7 +430,7 @@ def procesar_mensaje_chat(
         empresa_id=empresa_id,
         canal=str(canal),
         user_text=mensaje,
-        lang="es",
+        lang="",
         user_id=user_id,
         timezone=timezone,
         system_preamble=system_preamble,
@@ -462,7 +462,7 @@ def procesar_mensaje_chat(
             empresa_id=empresa_id,
             canal=str(canal),
             user_text="",
-            lang="es",
+            lang="",
             user_id=user_id,
             timezone=timezone,
             system_preamble=system_preamble,

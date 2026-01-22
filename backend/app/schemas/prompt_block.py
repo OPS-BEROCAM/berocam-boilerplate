@@ -18,6 +18,7 @@ PBKind = Literal[
     "tactical",
     "service_catalog",
     "tools_catalog",
+    "rendering",
     "system_extra",
 ]
 

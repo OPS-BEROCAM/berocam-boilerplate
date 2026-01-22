@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from json import tool
 import re
 import json
 from dataclasses import dataclass
@@ -85,7 +86,10 @@ def is_valid_why_text(raw: str) -> bool:
     """
     parsed = parse_why(raw)
     required = {"INTENT", "OBJECT", "REASON"}
-    return required.issubset(parsed.keys())
+    if not required.issubset(parsed.keys()):
+        return False
+    reason = parsed.get("REASON", "")
+    return bool(re.search(r"(?:^|\\s)LANG=[A-Za-z0-9_-]+", reason))
 
 
 def split_body_and_why(ai: AIMessage) -> tuple[str, str]:
@@ -188,6 +192,7 @@ def check_tools_why(ai_msg: AIMessage) -> Optional[Dict[str, Any]]:
         if not is_valid_why_text(str(raw_why)):
             return {
                 "tool_name": name,
+                "why": str(raw_why),    
                 "reason": f"tool '{name}' tiene parámetro 'why' mal formateado",
             }
 
@@ -548,8 +553,8 @@ def crear_help_request_por_error(
 
     # 3) WHY canónico para este caso de escalado
     why_text = (
-        "INTENT=crear | OBJECT=help_request | "
-        "REASON=escalar por error interno | DECISION=no_tool"
+        "INTENT=crear | OBJECT=solicitud_ayuda | "
+        "REASON=LANG=es escalar por error interno | DECISION=no_tool"
     )
 
     ai_msg = AIMessage(

@@ -218,7 +218,7 @@ def _simplify_tool_calls(tool_calls: List[Any]) -> List[Dict[str, Any]]:
 
 def normalize_ai_message(
     ai_msg: AIMessage,
-) -> Tuple[AIMessage, Optional[Dict[str, str]], Optional[str], Dict[str, Any]]:
+) -> Tuple[AIMessage, Optional[Dict[str, str]], Optional[str], Dict[str, Any], Optional[str]]:
     """
     Normaliza un AIMessage usando los criterios de tu runtime:
 
@@ -233,6 +233,7 @@ def normalize_ai_message(
         why:           dict con intent/object/reason/stage, o None
         why_text:      WHY en texto plano (formato [why]...[/] o interior), o None
         clean_msg_dict dict {"role": "assistant", "content": "..."}
+        lang:          código LANG extraído de REASON (o None)
     """
     if not isinstance(ai_msg, AIMessage):
         raise TypeError(
@@ -270,6 +271,15 @@ def normalize_ai_message(
     # Solo usamos el WHY del content si no lo habíamos encontrado ya en tools
     if why is None and why_from_content:
         why = why_from_content
+    lang: Optional[str] = None
+    if why is not None:
+        reason = (why.get("reason") or "").strip()
+        if "LANG=" not in reason:
+            why["reason"] = f"{reason} LANG=und".strip()
+            reason = why["reason"]
+        m = re.search(r"(?:^|\\s)LANG=([A-Za-z0-9_-]+)", reason)
+        if m:
+            lang = m.group(1)
     if why is not None:
         # Reconstruye un texto canónico a partir del dict (o el bruto si ya venía de content)
         if why_from_content:
@@ -300,7 +310,7 @@ def normalize_ai_message(
     if clean_content_str:
         clean_msg_dict["content"] = clean_content_str
 
-    return clean_ai_msg, why, why_text, clean_msg_dict
+    return clean_ai_msg, why, why_text, clean_msg_dict, lang
 
 
 

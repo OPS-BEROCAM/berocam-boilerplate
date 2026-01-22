@@ -67,7 +67,7 @@ def run_turn(
     empresa_id,
     canal,
     user_text,
-    lang="es",
+    lang="",
     user_id=None,
     timezone=None,
     system_preamble=None,

@@ -223,7 +223,7 @@ Devuelve EXCLUSIVAMENTE un JSON válido con el formato:
     {
       "kind": "missing_help_request" | "missing_order" | "other",
       "severity": "low" | "medium" | "high",
-      "summary": "Resumen corto en español (1-2 frases).",
+      "summary": "Resumen corto en el idioma predominante del usuario (1-2 frases).",
       "details": "Explicación algo más larga de la anomalía.",
       "needs_human": true | false
     }
