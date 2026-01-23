@@ -52,11 +52,13 @@ def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any
 
     _remove_flag(flags_after, "pending_confirmation")
     _remove_flag(flags_after, "awaiting_user_input")
+    _remove_flag(flags_after, f.NEEDS_CONFIRMATION.value)
     _add_flag(flags_after, f.ACCOUNT_NOT_SELECTED.value)
     _add_flag(flags_after, f.ADDR_NOT_SELECTED.value)
     _remove_flag(flags_after, f.ACCOUNT_SELECTED.value)
     _remove_flag(flags_after, f.ADDR_HAS_SELECTED.value)
     _add_flag(flags_after, f.ORDER_HAS_ANY.value)
+    _remove_flag(flags_after, f.ORDER_NOT_ANY.value)
     _remove_flag(flags_after, f.ORDER_SELECTED.value)
     _add_flag(flags_after, f.ORDER_NOT_SELECTED.value)
     _remove_flag(flags_after, f.QUOTE_ACCPETED.value)
