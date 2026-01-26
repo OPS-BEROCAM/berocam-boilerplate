@@ -6,7 +6,7 @@ from app.core.settings_from_db import SettingsFromDB
 import json
 
 from sqlalchemy.orm import Session
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, or_
 
 from app.models import PromptBlock  # ORM
 from app.schemas import PromptLookupRequest, MergeMode
@@ -79,6 +79,62 @@ def _get_active_block(
         if obj:
             return obj
     return None
+
+
+def _get_active_blocks_for_kinds(
+    db: Session,
+    *,
+    empresa_id: Optional[UUID],
+    kinds: List[str],
+    locale: Optional[str],
+    pattern: str,
+    agent: Optional[str],
+    procedimiento: Optional[str],
+) -> Dict[str, Optional[PromptBlock]]:
+    """
+    Devuelve un bloque activo por kind, respetando prioridad de locale y version.
+    """
+    if not kinds:
+        return {}
+
+    locales = _locale_candidates(locale)
+    non_null_locales = [l for l in locales if l is not None]
+    locale_filter = None
+    if non_null_locales and None in locales:
+        locale_filter = or_(PromptBlock.locale.in_(non_null_locales), PromptBlock.locale.is_(None))
+    elif non_null_locales:
+        locale_filter = PromptBlock.locale.in_(non_null_locales)
+    else:
+        locale_filter = PromptBlock.locale.is_(None)
+
+    stmt = (
+        select(PromptBlock)
+        .where(
+            and_(
+                (PromptBlock.empresa_id.is_(empresa_id) if empresa_id is None else PromptBlock.empresa_id == empresa_id),
+                PromptBlock.kind.in_(kinds),
+                PromptBlock.pattern == pattern,
+                PromptBlock.procedimiento == (procedimiento or "base"),
+                (PromptBlock.agent.is_(agent) if agent is None else PromptBlock.agent == agent),
+                locale_filter,
+                PromptBlock.is_active == True,
+            )
+        )
+        .order_by(PromptBlock.version.desc())
+    )
+    rows = list(db.execute(stmt).scalars().all())
+
+    out: Dict[str, Optional[PromptBlock]] = {k: None for k in kinds}
+    for kind in kinds:
+        for loc in locales:
+            candidates = [
+                r for r in rows
+                if r.kind == kind and (r.locale == loc or (loc is None and r.locale is None))
+            ]
+            if candidates:
+                out[kind] = candidates[0]
+                break
+    return out
 
 
 # ----- Merge helpers -----
@@ -211,13 +267,28 @@ def build_lookup(
 
     nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
     
+    base_blocks = _get_active_blocks_for_kinds(
+        db,
+        empresa_id=nestor_id,
+        kinds=kinds,
+        locale=locale,
+        pattern=pattern,
+        agent=agent,
+        procedimiento=procedimiento,
+    )
+    cmp_blocks = _get_active_blocks_for_kinds(
+        db,
+        empresa_id=empresa_id,
+        kinds=kinds,
+        locale=locale,
+        pattern=pattern,
+        agent=agent,
+        procedimiento=procedimiento,
+    )
+
     for kind in kinds:
-        base_blk = _get_active_block(
-            db, empresa_id=nestor_id, kind=kind, locale=locale, pattern=pattern, agent=agent, procedimiento=procedimiento
-        )
-        cmp_blk = _get_active_block(
-            db, empresa_id=empresa_id, kind=kind, locale=locale, pattern=pattern, agent=agent, procedimiento=procedimiento
-        )
+        base_blk = base_blocks.get(kind)
+        cmp_blk = cmp_blocks.get(kind)
 
         content = _resolve_kind(
             kind=kind,

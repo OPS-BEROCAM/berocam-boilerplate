@@ -99,6 +99,7 @@ def _build_query(
     locale: Optional[str],
     is_active: Optional[bool],
     is_approved: Optional[bool],
+    content_query: Optional[str],
     limit: int,
     offset: int,
 ) -> PromptBlockQuery:
@@ -111,6 +112,7 @@ def _build_query(
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
+        content_query=content_query,
         limit=limit,
         offset=offset,
     )
@@ -165,6 +167,7 @@ def list_prompt_blocks(
     pattern: Optional[str] = Query(None),
     procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
+    content_query: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
     limit: int = Query(100, gt=0, le=500),
@@ -183,6 +186,7 @@ def list_prompt_blocks(
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
+        content_query=content_query,
         limit=limit,
         offset=offset,
     )
@@ -202,6 +206,7 @@ def list_nestor_prompt_blocks(
     pattern: Optional[str] = Query(None),
     procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
+    content_query: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
     limit: int = Query(100, gt=0, le=500),
@@ -225,6 +230,7 @@ def list_nestor_prompt_blocks(
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
+        content_query=content_query,
         limit=limit,
         offset=offset,
     )
@@ -241,6 +247,7 @@ def count_prompt_blocks(
     pattern: Optional[str] = Query(None),
     procedimiento: Optional[str] = Query(None),
     locale: Optional[str] = Query(None),
+    content_query: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     is_approved: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
@@ -257,6 +264,7 @@ def count_prompt_blocks(
         locale=locale,
         is_active=is_active,
         is_approved=is_approved,
+        content_query=content_query,
         limit=1,
         offset=0,
     )

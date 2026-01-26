@@ -1533,6 +1533,8 @@
       "all": "Todos",
       "locale": "Locale",
       "localePlaceholder": "es-DO, es, en-US...",
+      "content": "Contenido",
+      "contentPlaceholder": "Buscar en contenido…",
       "onlyActive": "Solo activos",
       "agent": "Agente",
       "onlyApproved": "Solo aprobados",

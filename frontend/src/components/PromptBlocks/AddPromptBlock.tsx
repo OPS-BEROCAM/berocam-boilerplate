@@ -243,6 +243,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
               agent, // agent
               pattern, // pattern
               procedimiento, // procedimiento
+              null, // content_query
               null, // locale (no usamos)
               null, // isActive
               null, // isApproved
@@ -255,6 +256,7 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
               agent, // agent
               pattern, // pattern
               procedimiento, // procedimiento
+              null, // content_query
               null, // locale (no usamos)
               null, // isActive
               null, // isApproved

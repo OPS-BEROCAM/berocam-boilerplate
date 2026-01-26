@@ -9,6 +9,7 @@ import json
 from sqlalchemy import select, or_, and_, true, cast, Date
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.empresa import Empresa
 from app.models.servicio import Servicio
 from app.models.opcion_servicio import OpcionServicio
 from app.models.zona_geografica import ZonaGeografica
@@ -49,6 +50,18 @@ def _fmt_time(tval: Optional[time]) -> str:
 def _utc_today_date() -> date:
     """Fecha actual UTC como DATE (para comparar de forma portable con SQL Server)."""
     return datetime.now(timezone.utc).date()
+
+def _render_info_general(db: Session, empresa_id: UUID) -> List[str]:
+    info = db.execute(
+        select(Empresa.info_general).where(Empresa.id == empresa_id)
+    ).scalar_one_or_none()
+    info_text = (info or "").strip()
+    lines: List[str] = []
+    lines.append("[EMPRESA_INFO_GENERAL]")
+    lines.append("Informacion general de la empresa:")
+    lines.append(info_text or "—")
+    lines.append("")
+    return lines
 
 
 # ---------------------------
@@ -264,6 +277,7 @@ def build_llm_catalog_pricing_params2(
     """
     out_lines: List[str] = []
     intro_lines = [
+        *(_render_info_general(db, empresa_id)),
         "[BUSINESS CATALOG]",
         "Se incluyen los serviciosd disponibles  y  sus pricing_params declarados."
     ]

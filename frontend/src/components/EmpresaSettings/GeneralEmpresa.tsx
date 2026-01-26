@@ -68,7 +68,7 @@ type FormValues = {
   telefono?: string | null
   timezone: string
   color_primario?: string | null
-  restricciones_generales_cobertura?: string | null
+  info_general?: string | null
   /**
    * Flags ocultos para habilitar "Guardar" aunque no se hayan tocado otros inputs:
    * - logo_changed: el usuario seleccionó un nuevo logo (preview local).
@@ -113,7 +113,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       telefono: "",
       timezone: "UTC",
       color_primario: empresa.color_primario ?? "#0081FF",
-      restricciones_generales_cobertura: "",
+      info_general: "",
       logo_changed: false,
       color_changed: false,
     },
@@ -153,7 +153,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       telefono: empresa.telefono ?? "",
       timezone: safeTimezone,
       color_primario: empresa.color_primario ?? "#0081FF",
-      restricciones_generales_cobertura: empresa.restricciones_generales_cobertura ?? "",
+      info_general: empresa.info_general ?? "",
       logo_changed: false,
       color_changed: false,
     })
@@ -225,8 +225,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
       telefono: data.telefono || null,
       timezone: data.timezone || "UTC",
       color_primario: data.color_primario || null,
-      restricciones_generales_cobertura:
-        data.restricciones_generales_cobertura || null,
+      info_general: data.info_general || null,
       // logo_url se resuelve en la mutación tras posible subida
     } as EmpresaUpdate)
   }
@@ -523,7 +522,7 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
             </Field>
           </GridItem>
 
-          {/* Restricciones de cobertura */}
+          {/* Info general */}
           <GridItem colSpan={{ base: 1, md: 2 }}>
             <Field
               label={t(
@@ -532,12 +531,12 @@ export const EmpresaGeneralBrandingForm = ({ empresa, onUpdated }: Props) => {
             >
               {editMode ? (
                 <Textarea
-                  {...register("restricciones_generales_cobertura")}
+                  {...register("info_general")}
                   rows={4}
                 />
               ) : (
                 <Text py={2}>
-                  {empresa.restricciones_generales_cobertura?.trim() ||
+                  {empresa.info_general?.trim() ||
                     t("empresaGeneralBranding.text.na")}
                 </Text>
               )}

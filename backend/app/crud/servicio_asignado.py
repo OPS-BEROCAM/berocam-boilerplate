@@ -114,7 +114,7 @@ class CRUDServicioAsignado:
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
-        return db_obj
+        return self._apply_timezone_fields(db, db_obj)
 
     def update(self, db: Session, db_obj: ServicioAsignado, obj_in: ServicioAsignadoUpdate | dict):
         if hasattr(obj_in, "model_dump"):
@@ -138,7 +138,7 @@ class CRUDServicioAsignado:
         db.add(db_obj)
         db.commit()
         db.refresh(db_obj)
-        return db_obj
+        return self._apply_timezone_fields(db, db_obj)
 
     def _calc_start_utc(self, db: Session, empresa_id: UUID, fecha: date, hora: time) -> datetime | None:
         """Combina fecha+hora en timezone de empresa y devuelve UTC."""
@@ -162,15 +162,13 @@ class CRUDServicioAsignado:
         if not obj:
             return obj
         try:
-            # Si ya hay fecha y hora_inicio guardadas, priorizar esas (evita pisar con start_utc desactualizado)
-            if obj.fecha and obj.hora_inicio:
+            if not obj.start_utc:
                 return obj
             tz_name = SettingsFromDB.get_empresa_timezone(db, obj.empresa_id) if obj.empresa_id else "UTC"
             tz = ZoneInfo(tz_name)
-            if obj.start_utc:
-                dt_local = obj.start_utc.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
-                obj.fecha = dt_local.date()
-                obj.hora_inicio = dt_local.time().replace(second=0, microsecond=0)
+            dt_local = obj.start_utc.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
+            obj.fecha = dt_local.date()
+            obj.hora_inicio = dt_local.time().replace(second=0, microsecond=0)
         except Exception:
             pass
         return obj

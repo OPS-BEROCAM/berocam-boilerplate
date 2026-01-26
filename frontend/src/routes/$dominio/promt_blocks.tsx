@@ -45,6 +45,7 @@ type PBFilters = {
   agent?: string
   pattern?: string
   procedimiento?: string
+  contentQuery?: string
   onlyApproved?: boolean
   onlyActive?: boolean
 }
@@ -83,6 +84,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
     agent: "",
     pattern: "",
     procedimiento: "",
+    contentQuery: "",
     onlyApproved: false,
     onlyActive: true,
   })
@@ -101,11 +103,13 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
   const agentFilter = normStr(filters.agent)
   const patternFilter = normStr(filters.pattern)
   const procedimientoFilter = normStr(filters.procedimiento)
+  const contentFilter = normStr(filters.contentQuery)
   // Usa null para no forzar el default "default" del backend
   const kindParam = kindFilter || null
   const agentParam = agentFilter || null
   const patternParam = patternFilter || null
   const procedimientoParam = procedimientoFilter || null
+  const contentParam = contentFilter || null
   // Para empresa settings podemos forzar empresaId; en nestor ignoramos
   const empresaIdForScope = scope === "nestor" ? null : empresaId ?? undefined
   const isApprovedFilter = filters.onlyApproved ? true : undefined
@@ -183,6 +187,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         agent: agentFilter ?? "",
         pattern: patternFilter ?? "",
         procedimiento: procedimientoFilter ?? "",
+        content: contentFilter ?? "",
         onlyApproved: !!filters.onlyApproved,
         onlyActive: !!filters.onlyActive,
         empresaId: empresaIdForScope ?? "auto",
@@ -196,6 +201,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
           agentParam,
           patternParam,
           procedimientoParam,
+          contentParam,
           undefined,
           isActiveFilter ?? null,
           isApprovedFilter ?? null,
@@ -210,6 +216,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         agentParam,
         patternParam, // null = no filtro por pattern
         procedimientoParam,
+        contentParam,
         null,
         isActiveFilter ?? null,
         isApprovedFilter ?? null,
@@ -291,6 +298,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
           null, // agent
           null, // pattern
           null, // procedimiento
+          null, // content_query
           undefined, // locale
           false, // is_active
           true, // is_approved
@@ -305,6 +313,7 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         null, // agent
         null, // pattern
         null, // procedimiento
+        null, // content_query
         null, // locale
         false, // is_active
         true, // is_approved
@@ -531,6 +540,35 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                 />
               </Box>
 
+              {/* CONTENIDO */}
+              <Box minW={{ base: "100%", md: "280px" }}>
+                <Text
+                  mb={1}
+                  fontSize="sm"
+                  fontWeight="semibold"
+                  color="gray.700"
+                >
+                  {t("promptBlocks.filters.content", "Contenido")}
+                </Text>
+                <input
+                  value={filters.contentQuery ?? ""}
+                  onChange={(e) =>
+                    setFilters((prev) => ({ ...prev, contentQuery: e.target.value }))
+                  }
+                  placeholder={t(
+                    "promptBlocks.filters.contentPlaceholder",
+                    "Buscar en contenido…",
+                  )}
+                  style={{
+                    width: "100%",
+                    padding: "6px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--chakra-colors-gray-200)",
+                    fontSize: "0.875rem",
+                  }}
+                />
+              </Box>
+
               <HStack>
                 <Checkbox
                   checked={!!filters.onlyApproved}
@@ -570,6 +608,8 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
                       kind: "",
                       agent: "",
                       pattern: "",
+                      procedimiento: "",
+                      contentQuery: "",
                       onlyApproved: false,
                       onlyActive: true,
                     })

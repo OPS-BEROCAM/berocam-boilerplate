@@ -25,6 +25,10 @@ class ActualizarFlagsArgs(BaseModel):
         ),
     )
     echo: Optional[Dict[str, Any]] = Field(default=None, description="Eco opcional para debug")
+    message_to_user: Optional[str] = Field(
+        default=None,
+        description="Mensaje opcional para mostrar al usuario tras actualizar flags.",
+    )
     refs: Optional[Dict[str, Any]] = Field(default=None, exclude=True)
 
 
@@ -79,6 +83,7 @@ class ActualizarFlagsToolImpl:
         self,
         changes: List[Dict[str, Any]],
         echo: Optional[Dict[str, Any]] = None,
+        message_to_user: Optional[str] = None,
         refs: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         ops = _normalize_changes(changes)
@@ -88,6 +93,7 @@ class ActualizarFlagsToolImpl:
                 "kind": "flags_update",
                 "message": "No se recibieron cambios de flags válidos.",
                 "missing": ["changes"],
+                "message_to_user": message_to_user or "",
             }
 
         # "last write wins" preservando el orden de la última aparición
@@ -111,6 +117,7 @@ class ActualizarFlagsToolImpl:
             "set": set_flags,
             "removed": removed_flags,
             "echo": echo or {},
+            "message_to_user": message_to_user or "",
         }
 
 
@@ -136,7 +143,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {"status": "ok|need_more_data", "set": "list", "removed": "list"},
         "intent_object": "actualizar:flags",
-        "allowed_procedures": ["*:*"],
+        "allowed_procedures": ["crear:orden:*"],
         "final_flags": [],
     }
 

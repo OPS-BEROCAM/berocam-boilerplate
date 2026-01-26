@@ -33,8 +33,9 @@ from app.graph.utils.messages import normalize_ai_message
 from app.graph.utils.llm_ctx import build_llm_ctx
 from pydantic import BaseModel
 from app.graph.utils.confirm_flow import   is_write_tool
-from app.utils.logger import logger 
+from app.utils.logger import logger, set_trace_id
 from app.graph.utils.prompt_vars   import  build_prompt_vars
+from uuid import uuid4
 from app.services.servicio_catalog_readable import (
     build_llm_catalog_readable,
     build_llm_catalog_pricing_params2,
@@ -213,7 +214,7 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
     
     
     val = state.get("refs",{}).get("skip_user_turn",False)
-    logger.info( f"LLM skip_user_turn flag en refs: {val}")     
+
 
     # Sin sufijo: evaluar por intent_object de la última tool
     
@@ -225,13 +226,11 @@ def skip_user_turn(state,  write_tools: List[Any]) -> bool:
     ltds =  (ltd.get("last_tool_status") or "")
     intent_obj= _intent_object_for_tool(ltdn, write_tools) or ""
     if val:
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{intent_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        logger.info( f"LLM pidió salto de turno anterior")
     else:
-        logger.info( f"LLM NO pidió salto de turno usuario por intent_object:'{intent_obj}' y última tool '{ltdn}' con estado '{ltds}'.")
+        logger.info( f"LLM NO pidió salto de turno en turno anterior")
     
     return val
-
-
 
  
 def build_write_tool_catalog(allowed_tools,flags) -> str:
@@ -445,7 +444,7 @@ PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system",  "A el idioima definido en LANG para generar la respuesta visible al al usuario, excepto para el bloque [why]."),  # táctica pre-tools
     ("user",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
     MessagesPlaceholder("messages"),
-    ("system", "{runtime_guardrail_block}"),
+   # ("system", "{runtime_guardrail_block}"),
     # 🔴 Render block (lo último que lee antes de escribir)
     ("system", "{render_block}"),
                
@@ -550,11 +549,13 @@ def dump_llm_object(obj, depth: int = 2) -> str:
 def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allow_tools: bool = True) -> Callable[[LGState], dict]:
  
     def _llm_node(state: LGState) -> dict:
-       
+
         db = state["runnable"]["db"]
         empresa_id = state["empresa_id"]
         log_prefix = "LLM:" if allow_tools else "LLM PT:"
         cache = CacheCentral
+        current_trace_id = uuid4().hex
+        set_trace_id(current_trace_id)
 
         # Catálogo de servicios cacheado para la empresa (solo pricing_params)
         empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
@@ -625,9 +626,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 n = lt_meta.get("last_tool_name") or ""
                 target_tool_name = n
             
-
             logger.info(f"{log_prefix} WRITE-CATALOG POST: última tool funcional: {target_tool_name}, {pi}, {lt_meta}")
             logger.info("%s: TOOLS IN CATALOG:%s",log_prefix, nombres_wt)            # Si encontramos la tool, construimos catálogo solo para ella
+            
             if target_tool_name:
                 chosen = [t for t in write_tools if getattr(t, "name", "") == target_tool_name]
                 if chosen:
@@ -782,6 +783,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             hints="",
             procedimiento= next_step if allow_tools else proc_llmpt,
             sys_injected=sys_injected,
+            trace_id=current_trace_id,
                  
         ) 
         
@@ -841,8 +843,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
 
         prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
+        logger.info("%s CALL LLM trace_id=%s", log_prefix, current_trace_id)
         ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
         if early_res:
+            set_trace_id(None)
             return early_res
  
         logger.info("%s: FLAGS:%s", log_prefix, flags)
@@ -884,8 +888,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
             # 4.2) Reinvocamos al MISMO modelo táctico
             prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
+            current_trace_id = uuid4().hex
+            set_trace_id(current_trace_id)
+            logger.info("%s CALL LLM trace_id=%s", log_prefix, current_trace_id)
             ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
             if early_res:
+                set_trace_id(None)
                 return early_res
 
             # 4.3) Volvemos a normalizar y re-chequear
@@ -919,6 +927,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             )
             # En este punto YA hemos generado mensaje para el usuario + help_request.
             # Lo normal es que devuelvas `fallback` directamente desde el nodo.
+            set_trace_id(None)
             return fallback
 
         # 6) Caso normal: no hay issue o se ha corregido bien
@@ -959,7 +968,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             or getattr(model, "deployment_name", None)
         )
        
-        logger.info(f"{log_prefix} RESPUESTA LLM: {ai_msg.content}")
+        logger.info("%s RESPUESTA LLM trace_id=%s: %s", log_prefix, current_trace_id, ai_msg.content)
 
         now_dt = datetime.now(tz_local)
         loc_time = now_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
@@ -968,20 +977,13 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                   
         full_prompt_text = render_prompt_for_logging(prompt_msgs, hidden_tags=set())
 
-        if not allow_tools:
-            logger.info(
-                "%s PROMPT COMPLETO\n%s",
-                log_prefix,
-                full_prompt_text,
-                extra={"force_multiline": True},
-            )
-        else:
-            logger.info(
-                "%s PROMPT COMPLETO\n%s",
-                log_prefix,
-                full_prompt_text,
-                extra={"force_multiline": True},
-            )
+        logger.info(
+            "%s PROMPT COMPLETO trace_id=%s\n%s",
+            log_prefix,
+            current_trace_id,
+            full_prompt_text,
+            extra={"force_multiline": True, "prompt_log": True, "trace_id": current_trace_id},
+        )
             
         # Construcción de refs sin pisar claves previas, solo actualizando las necesarias
         
@@ -1036,10 +1038,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
             if intent_obj:
                 if change_main_flow:
-                    new_refs["main_flow"] = intent_obj
+                   #new_refs["main_flow"] = intent_obj
                     new_refs["main_flow_candidate"]= intent_obj
                 else:
-                    new_refs["main_flow_candidate"] = intent_obj
+                    new_refs["main_flow_candidate"] = main_flow
             else:
                 new_refs["main_flow_candidate"] = main_flow
 
@@ -1075,13 +1077,16 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         }
         if allow_tools and lang:
             result["lang"] = lang
-
+        else:
+            result["lang"] = state.get("lang")
+ 
 
         if new_pending:
             result["pending_info"] = new_pending.get("pending_info") or {}
             result["flags"] = new_pending.get("flags") or state.get("flags") or []
             logger.info("%s: UPDATED PENDING INFO POST LLM: %s",log_prefix,new_pending.get("pending_info") or {},extra={"pretty":True})
         
+        set_trace_id(None)
         return result
        
     return _llm_node

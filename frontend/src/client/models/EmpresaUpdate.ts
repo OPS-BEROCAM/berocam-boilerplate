@@ -10,7 +10,7 @@ export type EmpresaUpdate = {
     timezone?: (string | null);
     logo_url?: (string | null);
     color_primario?: (string | null);
-    restricciones_generales_cobertura?: (string | null);
+    info_general?: (string | null);
     whatsapp_phone_number_id?: (string | null);
     whatsapp_business_account_id?: (string | null);
     whatsapp_access_token?: (string | null);

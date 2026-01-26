@@ -9,7 +9,7 @@
  *  - Editor embebido (EditPromptBlock)
  */
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Badge,
@@ -33,6 +33,7 @@ import type { ApiError } from "@/client/core/ApiError"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 import { Field } from "@/components/ui/field"
+import { Checkbox } from "@/components/ui/checkbox"
 import PendingItems from "@/components/Pending/PendingItems"
 import {
   DialogBody,
@@ -61,6 +62,7 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
   const { showSuccessToast } = useCustomToast()
 
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null)
+  const [selectedVersionIds, setSelectedVersionIds] = useState<string[]>([])
 
   // Control del editor (EditPromptBlock)
   const [editOpen, setEditOpen] = useState(false)
@@ -112,6 +114,16 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
   }, [versions, selectedVersionId])
 
   const viewerContent = selectedVersion?.content ?? block.content ?? ""
+
+  useEffect(() => {
+    if (!versions.length) {
+      setSelectedVersionIds([])
+      return
+    }
+    setSelectedVersionIds((prev) =>
+      prev.filter((id) => versions.some((v) => v.id === id)),
+    )
+  }, [versions])
 
   // -------------------------------
   // 🟦 Mutación: aprobar / desaprobar
@@ -183,6 +195,39 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
     onError: (err: ApiError) => handleError(err),
   })
 
+  // --------------------------------------------
+  // 🟦 Mutación: borrar versiones seleccionadas
+  // --------------------------------------------
+  const deleteSelectedMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await PromptBlocksService.promptBlocksDeletePromptBlock(id)
+      }
+    },
+    onSuccess: (_resp, ids) => {
+      showSuccessToast(t("Versiones eliminadas correctamente."))
+      setSelectedVersionIds([])
+      if (selectedVersionId && ids.includes(selectedVersionId)) {
+        setSelectedVersionId(null)
+      }
+      queryClient.invalidateQueries({
+        queryKey: [
+          "promptBlockVersions",
+          block.empresa_id ?? "null",
+          block.kind,
+          block.pattern ?? "default",
+          block.procedimiento ?? "base",
+          block.locale ?? "",
+        ],
+      })
+      queryClient.invalidateQueries({ queryKey: ["promptBlockVersions"] })
+      refetchVersions()
+      queryClient.invalidateQueries({ queryKey: ["promptBlocks"] })
+      queryClient.invalidateQueries({ queryKey: ["promptBlocksNestor"] })
+    },
+    onError: (err: ApiError) => handleError(err),
+  })
+
   // -------------------------------
   // 🔧 Handlers UI
   // -------------------------------
@@ -200,6 +245,18 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
     if (!selectedVersion) return
     setEditTarget(selectedVersion)
     setEditOpen(true)
+  }
+
+  const handleToggleSelection = (id: string) => {
+    setSelectedVersionIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  const hasSelections = selectedVersionIds.length > 0
+  const hasAllSelected = versions.length > 0 && selectedVersionIds.length === versions.length
+  const handleToggleAll = () => {
+    setSelectedVersionIds(hasAllSelected ? [] : versions.map((v) => v.id))
   }
 
   const approveButtonLabel = selectedVersion?.is_approved
@@ -221,7 +278,12 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
         size="full"
         placement="center"
         open={isOpen}
-        onOpenChange={({ open }) => setIsOpen(open)}
+        onOpenChange={({ open }) => {
+          setIsOpen(open)
+          if (!open) {
+            setSelectedVersionIds([])
+          }
+        }}
       >
         <DialogTrigger asChild>
           <Button
@@ -395,11 +457,25 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                   flexDirection="column"
                   minH={0}
                 >
-                  <Text mb={2} fontWeight="medium">
-                    {t("Historial de versiones ({{count}})", {
-                      count: versions.length,
-                    })}
-                  </Text>
+                  <HStack mb={2} justify="space-between" align="center">
+                    <Text fontWeight="medium">
+                      {t("Historial de versiones ({{count}})", {
+                        count: versions.length,
+                      })}
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="solid"
+                      colorPalette="red"
+                      disabled={!hasSelections}
+                      loading={deleteSelectedMutation.isPending}
+                      onClick={() =>
+                        deleteSelectedMutation.mutate(selectedVersionIds)
+                      }
+                    >
+                      {t("Eliminar")}
+                    </Button>
+                  </HStack>
 
                   {versions.length === 0 ? (
                     <Text color="gray.500">
@@ -410,6 +486,12 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                       <Table.Root size="sm" tableLayout="auto">
                         <Table.Header>
                           <Table.Row>
+                            <Table.ColumnHeader>
+                              <Checkbox
+                                checked={hasAllSelected}
+                                onCheckedChange={handleToggleAll}
+                              />
+                            </Table.ColumnHeader>
                             <Table.ColumnHeader>{t("Versión")}</Table.ColumnHeader>
                             <Table.ColumnHeader>{t("Nombre")}</Table.ColumnHeader>
                             <Table.ColumnHeader>{t("Estado")}</Table.ColumnHeader>
@@ -431,6 +513,15 @@ const PromptBlockVersions = ({ block }: PromptBlockVersionsProps) => {
                                   bg: isSelected ? "blue.100" : "gray.50",
                                 }}
                               >
+                                <Table.Cell onClick={(e) => e.stopPropagation()}>
+                                  <Checkbox
+                                    checked={selectedVersionIds.includes(v.id)}
+                                    onCheckedChange={() =>
+                                      handleToggleSelection(v.id)
+                                    }
+                                  />
+                                </Table.Cell>
+
                                 <Table.Cell>
                                   v{v.version ?? "?"}
                                 </Table.Cell>

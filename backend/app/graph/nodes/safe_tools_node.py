@@ -603,6 +603,8 @@ def safe_tools_node_factory(get_tools_from_state):
                 "last_tool_name": last_tool_name,
                 "last_tool_payload": last_tool_payload,
                 "last_tool_status": last_tool_status,
+                "last_tool_args": last_tool_args or {},
+                "message_to_user": last_tool_payload["message_to_user"]
             }
         }
         

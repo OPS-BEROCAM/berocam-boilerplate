@@ -1,0 +1,21 @@
+-- Optional index guidance for prompt_block content search (SQL Server)
+-- NOTE: LIKE '%term%' on content will not use a normal index.
+-- Consider enabling Full-Text Search and creating a full-text index on prompt_block.content.
+--
+-- Example (replace PK index name if needed):
+--
+-- IF NOT EXISTS (SELECT 1 FROM sys.fulltext_catalogs WHERE name = 'ft_prompt_block')
+--     CREATE FULLTEXT CATALOG ft_prompt_block;
+-- GO
+--
+-- DECLARE @pk_index sysname;
+-- SELECT @pk_index = i.name
+-- FROM sys.indexes i
+-- JOIN sys.objects o ON i.object_id = o.object_id
+-- WHERE o.name = 'prompt_block' AND i.is_primary_key = 1;
+--
+-- IF NOT EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID('dbo.prompt_block'))
+-- BEGIN
+--     EXEC('CREATE FULLTEXT INDEX ON dbo.prompt_block(content LANGUAGE 0) KEY INDEX ' + @pk_index + ' WITH CHANGE_TRACKING AUTO');
+-- END
+-- GO

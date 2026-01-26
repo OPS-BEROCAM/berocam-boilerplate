@@ -100,6 +100,13 @@ class PromptBlockCRUD:
         if q.pattern is not None:
             query = query.filter(self.model.pattern == q.pattern)
 
+        if getattr(q, "content_query", None) is not None:
+            term = (q.content_query or "").strip()
+            if term:
+                query = query.filter(
+                    func.lower(self.model.content).like(f"%{term.lower()}%")
+                )
+
         if getattr(q, "procedimiento", None) is not None:
             proc = (q.procedimiento or "").strip()
             if proc:

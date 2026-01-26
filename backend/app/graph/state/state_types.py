@@ -40,6 +40,13 @@ DEFAULT_REPLACE_PATHS: Set[Tuple[str, ...]] = {
     # ("views", "accounts"),
 }
 
+# Rutas de meta que deben REEMPLAZARSE por completo (evita arrastre entre turnos)
+DEFAULT_META_REPLACE_PATHS: Set[Tuple[str, ...]] = {
+    ("last_tool",),
+    ("llm_last_tool",),
+    ("llm_tool_calls",),
+}
+
 
 def deep_merge(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(a)
@@ -49,6 +56,37 @@ def deep_merge(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
         else:
             out[k] = v
     return out
+
+
+def merge_meta(
+    old: Optional[Dict[str, Any]],
+    new: Optional[Dict[str, Any]],
+    *,
+    replace_paths: Iterable[Tuple[str, ...]] = DEFAULT_META_REPLACE_PATHS,
+    _path: Tuple[str, ...] = (),
+) -> Dict[str, Any]:
+    """
+    Deep-merge con REEMPLAZO TOTAL para ciertas rutas de meta.
+    Evita que last_tool/llm_last_tool arrastren campos antiguos.
+    """
+    if not new:
+        return dict(old or {})
+
+    res: Dict[str, Any] = dict(old or {})
+    replace_set = set(replace_paths)
+
+    for k, v in new.items():
+        path = _path + (k,)
+        if path in replace_set:
+            res[k] = v
+            continue
+
+        ov = res.get(k)
+        if isinstance(ov, dict) and isinstance(v, dict):
+            res[k] = merge_meta(ov, v, replace_paths=replace_set, _path=path)
+        else:
+            res[k] = v
+    return res
 
 
 # =========================================
@@ -234,9 +272,37 @@ def merge_refs(
         return dict(old or {})
 
     res: Dict[str, Any] = dict(old or {})
+    ops = new.get("__refs_ops__") if isinstance(new, dict) else None
+    if isinstance(ops, dict):
+        for path in ops.get("delete", []) or []:
+            if not isinstance(path, (list, tuple)) or not path:
+                continue
+            cur = res
+            for key in path[:-1]:
+                if not isinstance(cur, dict) or key not in cur:
+                    cur = None
+                    break
+                cur = cur.get(key)
+            if isinstance(cur, dict):
+                cur.pop(path[-1], None)
+        for item in ops.get("set", []) or []:
+            if not isinstance(item, dict):
+                continue
+            path = item.get("path")
+            if not isinstance(path, (list, tuple)) or not path:
+                continue
+            cur = res
+            for key in path[:-1]:
+                if not isinstance(cur.get(key), dict):
+                    cur[key] = {}
+                cur = cur[key]
+            cur[path[-1]] = item.get("value")
+
     replace_set = set(replace_paths)
 
     for k, v in new.items():
+        if k == "__refs_ops__":
+            continue
         path = _path + (k,)
         if path in replace_set:
             res[k] = v                      # <-- REPLACE total de la rama
@@ -274,7 +340,7 @@ class LGState(TypedDict, total=False):
 
     # Contexto para el LLM (lo que necesita saber del usuario)
     context: Annotated[Dict[str, Any], deep_merge]   # p.ej. {"contact_info": {...}, "timezone": "Europe/Madrid"}
-    meta:    Annotated[Dict[str, Any], deep_merge]   # metadatos de traza/diagnóstico
+    meta:    Annotated[Dict[str, Any], merge_meta]   # metadatos de traza/diagnóstico
     memory:  Annotated[Dict[str, Any], deep_merge]   # memoria a largo plazo (rolling_summary, etc)
 
     # Políticas dinámicas (controlan el gating de tools)

@@ -119,7 +119,7 @@ def create_empresa(db: Session):
             telefono=None,
             logo_url=None,
             color_primario=None,
-            restricciones_generales_cobertura=None,
+            info_general=None,
             whatsapp_phone_number_id=None,
             whatsapp_business_account_id=None,
             whatsapp_access_token=None,

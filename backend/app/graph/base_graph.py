@@ -83,11 +83,29 @@ def get_tools_from_state(state: LGState):
         # Sin main_flow o sin lista → no filtramos
         if not det_flow or not flows:
             return True
-        return (det_flow in flows) or ("*:*" in flows)  
+        if (det_flow in flows) or ("*:*" in flows):
+            return True
+        if ":" in det_flow:
+            base_flow = ":".join(det_flow.split(":")[:2])
+            if f"{base_flow}:*" in flows:
+                return True
+        return False
     
     if det_flow:
         permitidas = [t for t in permitidas if _is_allowed_for_flow(t)]
         mandatory = [t for t in mandatory if _is_allowed_for_flow(t)]
+
+    # Filtrado por pending_info: solo permitir la tool pendiente
+    pending = state.get("pending_info") or {}
+    pending_tool = pending.get("tool")
+    if pending_tool:
+        allow_names = {pending_tool, "apply_write_tool"}
+        permitidas = [t for t in permitidas if getattr(t, "name", "") in allow_names]
+        mandatory = [t for t in mandatory if getattr(t, "name", "") in allow_names]
+        try:
+            logger.info("[TOOLS] pending_info.tool=%s (filtro estricto)", pending_tool)
+        except Exception:
+            pass
     try:
         logger.info(
             "[TOOLS] main_flow=%s permitidas=%s mandatory=%s",

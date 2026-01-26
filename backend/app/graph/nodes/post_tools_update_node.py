@@ -105,6 +105,24 @@ def _clean_flags_after_confirm(flags: List[str]) -> List[str]:
         )
     ]
 
+
+def _normalize_selected_flags(flags: List[str]) -> List[str]:
+    """
+    Evita inconsistencias selected/not_selected en flags.
+    Si existe selected, elimina not_selected correspondiente.
+    Si no existe selected, deja not_selected si estaba presente.
+    """
+    flags_n = list(dict.fromkeys(flags or []))
+    pairs = [
+        (f.ADDR_HAS_SELECTED.value, f.ADDR_NOT_SELECTED.value),
+        (f.ACCOUNT_SELECTED.value, f.ACCOUNT_NOT_SELECTED.value),
+        (f.ORDER_SELECTED.value, f.ORDER_NOT_SELECTED.value),
+    ]
+    for selected, not_selected in pairs:
+        if selected in flags_n and not_selected in flags_n:
+            flags_n = [fl for fl in flags_n if fl != not_selected]
+    return flags_n
+
 def _confirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
     """Añade flag confirmed_<tool> y elimina el non_confirmed equivalente, sin tocar otros flags."""
     stripped = tool[:-5] if isinstance(tool, str) and tool.endswith("_tool") else tool
@@ -180,9 +198,16 @@ def _extra_tool(
    
     p = get_pending(state) or {}
     st = (payload or {}).get("status")
-    tool = (payload or {}).get("tool") or p.get("tool")
+    meta_last = (state.get("meta") or {}).get("last_tool") or {}
+    last_tool_args = meta_last.get("last_tool_args") if isinstance(meta_last, dict) else None
+
+    tool = (payload or {}).get("tool") or p.get("tool") or name
     tipo_op = _get_tipo_operacion(state,tool)
-    args = (payload or {}).get("args") or p.get("args")
+    args = (payload or {}).get("args")
+    if args is None:
+        args = p.get("args")
+    if args is None and isinstance(last_tool_args, dict):
+        args = last_tool_args
     missing = (payload or {}).get("missing") or []
     missing_str = "\n".join(str(x) for x in missing)
     message2 = (payload or {}).get("message") or ""
@@ -396,18 +421,7 @@ def _pt_apply_write_tool(
                 refs_n["skip_llm_pt"]= False
                 refs_n["main_flow"]= "determinar:procedimiento"
              
-
-
-        # #Pet de aceptación en caso Acceptance (C5 - Confirm Acceptance)    
-        # elif p.get("stage") == "collecting" and req_conf == "Acceptance" :
-        #     patch = {"stage": "confirm_acceptance","tool":tool, "args": args, "why": why}   
-        #     logger.info("post_tools_update: REVISE  %s %s", tool, args)
-        #     if message:
-        #         patch["message"] = message
-        #     refs_n["llm_post_act"]= "confirm_acceptance"
-        #     # Mantener tool si viene en payload o en pending_info
-        #     pending_delta = update_pending_info_delta (state,**patch)   
-            
+ 
         else: 
             pending_delta =  _set_error(p,tool,args,why,message)
             if not f.NEEDS_CONFIRMATION.value in flags_n:
@@ -575,14 +589,6 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 logger.error(f"No specific handler for tool {name}")
                 flags_new =list(flags)
                 
-                # # Mapeo genérico de errores si no hay handler específico
-                # if isinstance(payload, dict) and payload.get("status") == "error":
-                #     try:
-                #         flags, refs = _handle_generic_tool_error(name, payload, flags, refs)
-                #     except Exception:
-                #         logger.exception("[post_tools_update][fast] generic error mapping failed for %s", name)
-
-            
             # Capturar indicación genérica si la tool devolvió 'message'
              
             flags_save, refs_save, pending_tool_calls,pending_delta = _extra_tool(
@@ -603,7 +609,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
          
         meta_in = state.get("meta") or {}
         delta: Dict[str, Any] = {
-            "flags": flags_save,
+            "flags": _normalize_selected_flags(flags_save),
             "refs": refs_delta,
             # Limpia last_tool pero preserva el llm_last_tool del turno recién ejecutado
             "meta": {"last_tool": {}, "llm_last_tool": meta_in.get("llm_last_tool", {})},
@@ -665,12 +671,12 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
         payload = _payload_dict(tm.content)
         if not isinstance(payload, dict):
             continue
-        flags_deta = None
+        flags_delta = None
         pending_delta = None    
         if name == "apply_write_tool":
             
 
-            flags_deta, refs_delta, ptc , pending_delta = _pt_apply_write_tool(
+            flags_delta, refs_delta, ptc , pending_delta = _pt_apply_write_tool(
                 state=state,
                 name=name,
                 flags=flags,
@@ -709,15 +715,6 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
                 pending_tool_calls=pending_tool_calls)
             
             
-            
-            # if isinstance(pending_delta, dict):
-            #     if isinstance(new_refs, dict):
-            #         refs_delta.update(pending_delta)
-            # else:
-            #     refs_delta = new_refs
-
-
-
             if isinstance(new_refs, dict):
                 if isinstance(refs_delta, dict):
                     refs_delta.update(new_refs)
@@ -727,7 +724,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
     
     meta_in = state.get("meta") or {}
     delta: Dict[str, Any] = {
-        "flags": flags_save,
+        "flags": _normalize_selected_flags(flags_save),
         "refs": refs_delta,
         # Limpia last_tool pero preserva el llm_last_tool del turno recién ejecutado
         "meta": {"last_tool": {}, "llm_last_tool": meta_in.get("llm_last_tool", {})},
@@ -741,11 +738,7 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             delta["pending_info"] = None
         else:
             delta["pending_info"] = pending_delta
-    #cambio incorrrecto
-    #if pending_delta is not None:
-    #    # pending_delta ya viene con la clave "pending_info"
-    #    delta.update(pending_delta)
-
+    
     logger.info(
         "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",
         delta["flags"], list(delta["refs"].keys()), len(pending_tool_calls)

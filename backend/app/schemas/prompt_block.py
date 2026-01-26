@@ -282,6 +282,10 @@ class PromptBlockQuery(BaseModel):
         None,
         description="Filtrar por patrón/langraph asociado",
     )
+    content_query: Optional[str] = Field(
+        None,
+        description="Buscar texto dentro del contenido del promptblock",
+    )
     limit: int = Field(100, gt=0, le=500)
     offset: int = Field(0, ge=0)
 
@@ -312,6 +316,14 @@ class PromptBlockQuery(BaseModel):
     @field_validator("procedimiento")
     @classmethod
     def normalize_procedimiento(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
+    @field_validator("content_query")
+    @classmethod
+    def normalize_content_query(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
             return None
         v = v.strip()

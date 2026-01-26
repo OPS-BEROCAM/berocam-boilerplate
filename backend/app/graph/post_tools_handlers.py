@@ -21,8 +21,9 @@ def _add_flag(flags: List[str], flag: str) -> None:
 
 
 def _remove_flag(flags: List[str], flag: str) -> None:
-    if flag in flags:
-        flags.remove(flag)
+    if not flags:
+        return
+    flags[:] = [f for f in flags if f != flag]
 
 
 def _set_ref(refs: Dict[str, Any], key: str, value: Any) -> None:
@@ -64,7 +65,7 @@ def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any
     _add_flag(flags_after, f.WITHOUT_SERVICE_DATE.value)
     _remove_flag(flags_after, f.WITH_SERVICE_DATE.value)
 
-    refs_delta = {"selected_ctx": {} }
+    refs_delta = {"__refs_ops__": {"delete": [["selected_ctx"]]}}
     return flags_before, flags_after, refs_delta
 
 
@@ -201,6 +202,49 @@ def on_update_user(payload: Dict[str, Any], flags: List[str], refs: Dict[str, An
     return _ret(flags_n, refs_n)
 
 
+def on_crear_fechahora(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """Marca fecha/hora de servicio como disponible tras crear_fechahora_tool."""
+    status = (payload.get("status") or "").lower()
+    if status != "ok":
+        return {}
+
+    flags_n = list(flags or [])
+    _add_flag(flags_n, f.WITH_SERVICE_DATE.value)
+    _remove_flag(flags_n, f.WITHOUT_SERVICE_DATE.value)
+    return _ret(flags_n, {})
+
+
+def on_cancelar_procedimiento(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """Cancela el procedimiento actual y limpia contexto de selección."""
+    status = (payload.get("status") or "").lower()
+    if status != "ok":
+        return {}
+
+    _, flags_after, refs_delta = clear_context(flags)
+    # Limpieza defensiva: evita coexistencia de flags selected y not_selected
+    flags_after = [
+        fl for fl in (flags_after or [])
+        if fl not in {
+            f.ADDR_HAS_SELECTED.value,
+            f.ACCOUNT_SELECTED.value,
+            f.ORDER_SELECTED.value,
+        }
+    ]
+    for fl in (
+        f.ADDR_NOT_SELECTED.value,
+        f.ACCOUNT_NOT_SELECTED.value,
+        f.ORDER_NOT_SELECTED.value,
+    ):
+        if fl not in flags_after:
+            flags_after.append(fl)
+
+    refs_n = dict(refs_delta or {})
+    refs_n["main_flow"] = "determinar:procedimiento"
+    refs_n["main_flow_candidate"] = "determinar:procedimiento"
+    refs_n["__refs_ops__"] = {"delete": [["selected_ctx"]]}
+    return _ret(flags_after, refs_n)
+
+
 def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"address_ctx","address_ctx":{"address_list":[...], ...}}
@@ -241,6 +285,7 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
      
 
     status = payload.get("status") 
+    #Recibe selected_address de selected_ctx
     add_ctx = payload.get("selected_ctx", {}) 
     logger.info("status:%s,selected_ctx:%s-payload:%s",status,add_ctx,payload,extra={"pretty":True})
 
@@ -696,6 +741,8 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     # Flags / workflows
     "actualizar_flags_tool": on_actualizar_flags,
     "actualizar_refs_tool": on_actualizar_refs,
+    "crear_fechahora_tool": on_crear_fechahora,
+    "cancelar_procedimiento_tool": on_cancelar_procedimiento,
     # Usuario
     "actualizar_usuario_tool": on_update_user,
     # Direcciones

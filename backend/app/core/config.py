@@ -207,6 +207,7 @@ class Settings(BaseSettings):
     LOG_COLOR: bool = False               # 1 = usa colorlog para formato coloreado
     LOG_USE_ROOT: bool = False            # Opción B: el logger central gestiona handlers
     LOG_FILE: str | None  = None          # p.ej. "logs/app.log"
+    LOG_PROMPTS_FILE: str | None = None   # p.ej. "logs/prompts.log"
     LOG_MAX_BYTES: int = 10_485_760       # 10MB
     LOG_BACKUPS: int = 5
     LOG_TRUNCATE_CHARS: int = 0          # 0 = sin límite (no truncar pretty logs)

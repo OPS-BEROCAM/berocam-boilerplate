@@ -66,6 +66,7 @@ export namespace PromptBlockOut {
         TACTICAL = 'tactical',
         SERVICE_CATALOG = 'service_catalog',
         TOOLS_CATALOG = 'tools_catalog',
+        RENDERING = 'rendering',
         SYSTEM_EXTRA = 'system_extra',
     }
 }

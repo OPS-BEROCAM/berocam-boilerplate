@@ -168,6 +168,7 @@ def to_snapshot_dict(
     memory: Dict[str, Any] | None = None,
     pending_tool_calls: list[dict[str, Any]]| None = None,
     pending_info: Dict[str, Any]| None = None,
+    lang: str | None = None,
 ) -> Dict[str, Any]:
     """
     Convierte el estado vivo (con mensajes-objeto) a un dict serializable.
@@ -182,19 +183,20 @@ def to_snapshot_dict(
         "refs": refs or {},
         "memory": memory or {   },
         "pending_tool_calls": pending_tool_calls or [],
-        "pending_info": pending_info or {}
-    }
+        "pending_info": pending_info or {},
+        "lang": lang  ,   
+    }   
 
 
 def from_snapshot_dict(
     snap: Optional[Dict[str, Any]]
-) -> Tuple[List[BaseMessage], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any],list[Dict[str,Any]], Dict[str,Any]]:
+) -> Tuple[List[BaseMessage], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any],list[Dict[str,Any]], Dict[str,Any], str|None]:
     """
     Reconstruye el estado vivo desde el dict que devuelve el CRUD.
     Devuelve: (messages, context, policy, flags, meta)
     """
     if not snap:
-        return [], {}, {}, {}, {}, {}, {},[],{}
+        return [], {}, {}, {}, {}, {}, {},[],{}, None
     messages = _messages_from_wire(snap.get("messages", []))
     context  = dict(snap.get("context", {}))
     policy   = dict(snap.get("policy",  {}))
@@ -204,7 +206,8 @@ def from_snapshot_dict(
     memory   = dict(snap.get("memory",   {}))
     pending_tool_calls  = list(snap.get("pending_tool_calls",[]))
     pending_info = dict(snap.get("pending_info", {}))
-    return messages, context, policy, flags, meta, refs, memory, pending_tool_calls,pending_info
+    lang = snap.get("lang", "")
+    return messages, context, policy, flags, meta, refs, memory, pending_tool_calls,pending_info,lang
  
 
 from copy import deepcopy

@@ -946,7 +946,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
         if main_flow != "determinar:procedimiento": 
             logger.info("%s:MAIN_FLOW:%s,%s",log_prefix,main_flow,(state.get("refs") or {}).get("main_flow") or "")
-            new_refs["main_flow"] = main_flow
+            new_refs["main_flow_candidate"] = main_flow
         
             # Si después de strip/gating no queda ninguna tool a ejecutar,
             # construimos el supervisor para cortar el bucle.

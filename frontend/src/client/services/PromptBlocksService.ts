@@ -33,6 +33,7 @@ export class PromptBlocksService {
      * @param agent
      * @param pattern
      * @param procedimiento
+     * @param contentQuery
      * @param locale
      * @param isActive
      * @param isApproved
@@ -47,6 +48,7 @@ export class PromptBlocksService {
         agent?: (string | null),
         pattern?: (string | null),
         procedimiento?: (string | null),
+        contentQuery?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -62,6 +64,7 @@ export class PromptBlocksService {
                 'agent': agent,
                 'pattern': pattern,
                 'procedimiento': procedimiento,
+                'content_query': contentQuery,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -108,6 +111,7 @@ export class PromptBlocksService {
      * @param agent
      * @param pattern
      * @param procedimiento
+     * @param contentQuery
      * @param locale
      * @param isActive
      * @param isApproved
@@ -121,6 +125,7 @@ export class PromptBlocksService {
         agent?: (string | null),
         pattern?: (string | null),
         procedimiento?: (string | null),
+        contentQuery?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -135,6 +140,7 @@ export class PromptBlocksService {
                 'agent': agent,
                 'pattern': pattern,
                 'procedimiento': procedimiento,
+                'content_query': contentQuery,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,
@@ -180,6 +186,7 @@ export class PromptBlocksService {
      * @param agent
      * @param pattern
      * @param procedimiento
+     * @param contentQuery
      * @param locale
      * @param isActive
      * @param isApproved
@@ -192,6 +199,7 @@ export class PromptBlocksService {
         agent?: (string | null),
         pattern?: (string | null),
         procedimiento?: (string | null),
+        contentQuery?: (string | null),
         locale?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
@@ -205,6 +213,7 @@ export class PromptBlocksService {
                 'agent': agent,
                 'pattern': pattern,
                 'procedimiento': procedimiento,
+                'content_query': contentQuery,
                 'locale': locale,
                 'is_active': isActive,
                 'is_approved': isApproved,

@@ -43,6 +43,19 @@ def _wrap(tag: str, content: Optional[str]) -> str:
     return f"[BLOQUE: {tag}]\n{c}\n[/BLOQUE: {tag}]"
 
 
+def _prompt_extra(trace_id: Optional[str]) -> dict:
+    extra = {"prompt_log": True}
+    if trace_id:
+        extra["trace_id"] = trace_id
+    return extra
+
+
+def _pmsg(msg: str, trace_id: Optional[str]) -> str:
+    if trace_id:
+        return f"[trace_id={trace_id}] {msg}"
+    return msg
+
+
 def _cache_key(
     empresa_id: Optional[str],
     locale: Optional[str],
@@ -86,6 +99,7 @@ def _get_db_blocks_cached(
     procedimiento: str = "base",
     ttl_seconds: int,
     include_service_catalog: bool = False,
+    trace_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """
     Recupera desde caché (o computa si no existe) el paquete de prompt_blocks
@@ -108,10 +122,11 @@ def _get_db_blocks_cached(
 
     def _compute():
         logger.info(
-            "[prompt_vars] Cache miss: building prompt blocks for procedure=%s (ttl=%s, key=%s)",
+            _pmsg("[prompt_vars] Cache miss: building prompt blocks for procedure=%s (ttl=%s, key=%s)", trace_id),
             procedimiento,
             ttl_seconds,
             key,
+            extra=_prompt_extra(trace_id),
         )
         req = PromptLookupRequest(
             empresa_id=empresa_id,
@@ -141,6 +156,7 @@ def compose_block(
     kind: str,
     procedimientos: list[str],
     ttl_seconds: int = 300,
+    trace_id: Optional[str] = None,
 ) -> str:
     """
     Construye un único bloque de tipo `kind` (p.ej. 'tactical') combinando
@@ -169,14 +185,25 @@ def compose_block(
             agente=agente,
             procedimiento=proc,
             ttl_seconds=ttl_seconds,
+            trace_id=trace_id,
         )
 
         text = pkg.get(kind, "") or ""
         if text.strip():
-            logger.info("[prompt_vars] Procedimiento encontrado: %s (kind=%s)", proc, kind)
+            logger.info(
+                _pmsg("[prompt_vars] Procedimiento encontrado: %s (kind=%s)", trace_id),
+                proc,
+                kind,
+                extra=_prompt_extra(trace_id),
+            )
         # Fallback: si es un procedimiento 02:<...> sin bloque, intenta 02:base
         if not text.strip() and proc.startswith("02:") and proc != "02:base":
-            logger.info("[prompt_vars] Procedimiento sin bloque, usando fallback a 02:base: %s (kind=%s)", proc, kind)
+            logger.info(
+                _pmsg("[prompt_vars] Procedimiento sin bloque, usando fallback a 02:base: %s (kind=%s)", trace_id),
+                proc,
+                kind,
+                extra=_prompt_extra(trace_id),
+            )
             pkg_base = _get_db_blocks_cached(
                 db,
                 empresa_id=empresa_id,
@@ -185,10 +212,15 @@ def compose_block(
                 agente=agente,
                 procedimiento="02:base",
                 ttl_seconds=ttl_seconds,
+                trace_id=trace_id,
             )
             text = pkg_base.get(kind, "") or ""
             if text.strip():
-                logger.info("[prompt_vars] Fallback encontrado: 02:base (kind=%s)", kind)
+                logger.info(
+                    _pmsg("[prompt_vars] Fallback encontrado: 02:base (kind=%s)", trace_id),
+                    kind,
+                    extra=_prompt_extra(trace_id),
+                )
 
         if text.strip():
             parts.append(text.strip())
@@ -215,6 +247,7 @@ def build_prompt_vars(
     hints: Optional[str] = None,
     procedimiento: Optional[str] = None,          # indica el procedimiento táctico a cargar
     sys_injected: Optional[list[str]] = None,
+    trace_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """
     Construye los slots del prompt para un agente específico dentro de un patrón.
@@ -284,6 +317,7 @@ def build_prompt_vars(
         agente=agente,
         procedimiento="base",
         ttl_seconds=cache_ttl_seconds,
+        trace_id=trace_id,
     )
 
     # 3) Construcción de bloques system/style/tactical (base + BBDD) según agente
@@ -301,10 +335,14 @@ def build_prompt_vars(
                 agente=agente,
                 procedimiento="consultor",
                 ttl_seconds=cache_ttl_seconds,
+                trace_id=trace_id,
             )
             consultor_block = db_blocks_consultor.get(BloqueEnum.SYSTEM_CORE.value, None)
             if consultor_block:
-                logger.info("[prompt_vars] Usando system_core consultor (chat_mode=test)")
+                logger.info(
+                    _pmsg("[prompt_vars] Usando system_core consultor (chat_mode=test)", trace_id),
+                    extra=_prompt_extra(trace_id),
+                )
                 system_core = consultor_block or system_core
     else:
         system_core = ""
@@ -326,8 +364,16 @@ def build_prompt_vars(
     if usa_tactical:
         procedimientos_list: list[str] = ["01:reglas"]
         if procedimiento:
-            procedimientos_list.append(f"02:{procedimiento}")
-            logger.info("[prompt_vars] Usando procedimiento táctico específico: %s", procedimiento) 
+            proc = procedimiento.strip()
+            if proc.count(":") >= 2:
+                proc_base = ":".join(proc.split(":")[:2])
+                procedimientos_list.append(f"02:{proc_base}")
+            procedimientos_list.append(f"02:{proc}")
+            logger.info(
+                _pmsg("[prompt_vars] Usando procedimiento táctico específico: %s", trace_id),
+                procedimiento,
+                extra=_prompt_extra(trace_id),
+            )
         else:
             procedimientos_list.append("02:base")
         procedimientos_list.append("03:reglas")
@@ -341,6 +387,7 @@ def build_prompt_vars(
             kind=BloqueEnum.TACTICAL.value,
             procedimientos=procedimientos_list,
             ttl_seconds=cache_ttl_seconds,
+            trace_id=trace_id,
         )
 
         if hints:
@@ -349,9 +396,10 @@ def build_prompt_vars(
 
         if tactical_block.strip():
             logger.debug(
-                "[prompt_vars] Tactical block final (chars=%s): %s",
+                _pmsg("[prompt_vars] Tactical block final (chars=%s): %s", trace_id),
                 len(tactical_block),
                 (tactical_block[:10000] + "...") if len(tactical_block) > 10000 else tactical_block,
+                extra=_prompt_extra(trace_id),
             )
 
     # 🔹 INTENT_OBJECT_CANON dinámico SOLO si el agente usa táctica

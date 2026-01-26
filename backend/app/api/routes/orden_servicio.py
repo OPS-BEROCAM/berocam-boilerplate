@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
-from typing import List, Optional, Tuple, Sequence
+from typing import List
 from uuid import UUID
 from datetime import date
 
@@ -30,12 +30,11 @@ from app.crud.cuenta import crud_cuenta
 from app.crud.direccion import crud_direccion
 from app.crud.servicio import crud_servicio
 from app.crud.opcion_servicio import crud_opcion_servicio
-from app.crud.tipo_servicio_recurso import crud_tipo_servicio_recurso
-
 from app.core.config import settings
 from app.services.recurrencia import expandir_recurrencia_asignacion
 from app.services.meta_service import send_meta_message
 from app.services.qr_utils import build_access_qr_value, build_operator_qr_url
+from app.services.orden_duracion import calcular_duracion_orden_por_opcion_o_servicio
 
 from app.utils.logger import logger
 from app.core.settings_from_db import SettingsFromDB
@@ -68,49 +67,6 @@ def _validar_contexto_orden(
         s = crud_servicio.get(db, sid)
         if not s or s.empresa_id != empresa_id:
             raise HTTPException(status_code=400, detail=f"Servicio {sid} inválido para esta empresa")
-
-
-def _calcular_duracion_orden_por_opcion_o_servicio(
-    db: Session,
-    detalles: Sequence[object],
-) -> Tuple[int, Optional[UUID], Optional[UUID]]:
-    """
-    Calcula la duración total (duración + buffer) tomando, para cada línea,
-    los requisitos de la **opción** elegida (si existe), y si no, los del **tipo de servicio**.
-    Devuelve (max_duracion, servicio_id_que_manda, opcion_id_que_manda).
-    """
-    max_duracion = 0
-    base_servicio_id: Optional[UUID] = None
-    base_opcion_id: Optional[UUID] = None
-
-    get_by_opcion = getattr(crud_tipo_servicio_recurso, "get_by_opcion", None)
-
-    for det in detalles or []:
-        servicio_id: Optional[UUID] = getattr(det, "servicio_id", None)
-        opcion_id: Optional[UUID] = getattr(det, "opcion_servicio_id", None)
-
-        reqs = []
-        if opcion_id and callable(get_by_opcion):
-            # Preferir requisitos por opción, si el CRUD lo soporta
-            reqs = get_by_opcion(db, opcion_id)
-
-        if not reqs and servicio_id:
-            # Fallback: requisitos por tipo de servicio
-            reqs = crud_tipo_servicio_recurso.get_by_servicio(db, servicio_id)
-
-        dur_local = 0
-        for r in reqs or []:
-            d = int(getattr(r, "duracion", 0) or 0)
-            b = int(getattr(r, "buffer", 0) or 0)
-            if d + b > dur_local:
-                dur_local = d + b
-
-        if dur_local > max_duracion:
-            max_duracion = dur_local
-            base_servicio_id = servicio_id
-            base_opcion_id = opcion_id
-
-    return max(max_duracion, 0), base_servicio_id, base_opcion_id
 
 
 def _obtener_recurrencia_desde_opcion(
@@ -178,7 +134,7 @@ def crear_orden_servicio(
         )
 
     # >>> NUEVO: calcular duración por opción/servicio y usar el "base" coherente
-    duracion_total, base_servicio_id, base_opcion_id = _calcular_duracion_orden_por_opcion_o_servicio(
+    duracion_total, base_servicio_id, base_opcion_id = calcular_duracion_orden_por_opcion_o_servicio(
         db, getattr(orden_in, "detalles", [])
     )
 
@@ -496,7 +452,7 @@ def cambiar_estado_orden(
         servicio_ids = [d.servicio_id for d in orden.detalles]
 
         # >>> NUEVO: coherente con creación: calcular por opción/servicio y usar base
-        duracion_total, base_servicio_id, base_opcion_id = _calcular_duracion_orden_por_opcion_o_servicio(
+        duracion_total, base_servicio_id, base_opcion_id = calcular_duracion_orden_por_opcion_o_servicio(
             db, orden.detalles
         )
 

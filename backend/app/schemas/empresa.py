@@ -12,7 +12,7 @@ class EmpresaBase(BaseModel):
     timezone: str = Field("UTC", max_length=50)
     logo_url: Optional[str] = None
     color_primario: Optional[str] = None
-    restricciones_generales_cobertura: Optional[str] = None
+    info_general: Optional[str] = None
     whatsapp_phone_number_id: Optional[str] = None
     whatsapp_business_account_id: Optional[str] = None
     whatsapp_access_token: Optional[str] = None
@@ -53,7 +53,7 @@ class EmpresaUpdate(BaseModel):
     timezone: Optional[str] = Field(None, max_length=50)
     logo_url: Optional[str] = None
     color_primario: Optional[str] = None
-    restricciones_generales_cobertura: Optional[str] = None
+    info_general: Optional[str] = None
     whatsapp_phone_number_id: Optional[str] = None
     whatsapp_business_account_id: Optional[str] = None
     whatsapp_access_token: Optional[str] = None

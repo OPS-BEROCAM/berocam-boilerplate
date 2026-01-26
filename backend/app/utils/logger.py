@@ -33,6 +33,8 @@ import logging
 import sys
 import json
 import ast
+import os
+from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 from typing import Any, Dict, Optional, Set, Iterable
 from datetime import datetime
@@ -98,6 +100,22 @@ def _has_log_file() -> bool:
     return bool(getattr(settings, "LOG_FILE", None))
 
 
+def _has_prompts_log_file() -> bool:
+    return bool(_prompts_log_file())
+
+
+def _prompts_log_file() -> Optional[str]:
+    custom = getattr(settings, "LOG_PROMPTS_FILE", None)
+    if custom:
+        return custom
+    log_file = getattr(settings, "LOG_FILE", None)
+    if not log_file:
+        return None
+    base = os.path.basename(log_file)
+    base_dir = os.path.dirname(log_file)
+    return os.path.join(base_dir, "prompts", base)
+
+
 # =========================
 #   Deny-list de topics
 # =========================
@@ -136,6 +154,37 @@ class TopicSilenceFilter(logging.Filter):
         if topic is None:
             topic = getattr(record, "_topic", None)  # compat anterior
         return not (topic is not None and str(topic) in _SILENCED)
+
+
+class PromptOnlyFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:  # type: ignore[override]
+        return bool(getattr(record, "prompt_log", False))
+
+
+class ExcludePromptFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:  # type: ignore[override]
+        return not bool(getattr(record, "prompt_log", False))
+
+
+TRACE_ID_VAR: ContextVar[Optional[str]] = ContextVar("trace_id", default=None)
+
+
+def set_trace_id(trace_id: Optional[str]) -> None:
+    TRACE_ID_VAR.set(trace_id)
+
+
+def get_trace_id() -> Optional[str]:
+    return TRACE_ID_VAR.get()
+
+
+class TraceIdFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:  # type: ignore[override]
+        if getattr(record, "trace_id", None):
+            return True
+        trace_id = TRACE_ID_VAR.get()
+        if trace_id:
+            record.trace_id = trace_id
+        return True
 
 
 # =========================
@@ -372,7 +421,9 @@ def _render_pretty_placeholders(msg_template: str, args_iter: Iterable[Any]) -> 
 class HumanFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         ts = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
-        head = f"{ts} [{record.levelname}] {record.name}: "
+        trace_id = getattr(record, "trace_id", None)
+        trace_txt = f" [trace_id={trace_id}]" if trace_id else ""
+        head = f"{ts} [{record.levelname}] {record.name}{trace_txt}: "
 
         if getattr(record, "single_line", False):
             return f"{head}{record.getMessage()}"
@@ -419,6 +470,8 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
         }
+        if getattr(record, "trace_id", None):
+            payload["trace_id"] = record.trace_id
 
         if getattr(record, "single_line", False):
             payload["message"] = record.getMessage()
@@ -545,6 +598,9 @@ def _build_console_handler() -> logging.Handler:
     h = logging.StreamHandler(sys.stdout)
     h.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
     h.addFilter(TopicSilenceFilter())
+    h.addFilter(TraceIdFilter())
+    if _has_prompts_log_file():
+        h.addFilter(ExcludePromptFilter())
     if getattr(settings, "LOG_JSON", False):
         h.setFormatter(JsonFormatter())
     else:
@@ -569,6 +625,29 @@ def _build_file_handler() -> Optional[logging.Handler]:
     )
     h.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
     h.addFilter(TopicSilenceFilter())
+    h.addFilter(TraceIdFilter())
+    if _has_prompts_log_file():
+        h.addFilter(ExcludePromptFilter())
+    h.setFormatter(JsonFormatter() if getattr(settings, "LOG_JSON", False) else HumanFormatter())
+    return h
+
+
+def _build_prompts_file_handler() -> Optional[logging.Handler]:
+    log_file = _prompts_log_file()
+    if not log_file:
+        return None
+
+    os.makedirs(os.path.dirname(log_file), exist_ok=True)
+    h = RotatingFileHandler(
+        filename=log_file,
+        maxBytes=getattr(settings, "LOG_MAX_BYTES", 5_000_000),
+        backupCount=getattr(settings, "LOG_BACKUPS", 3),
+        encoding="utf-8",
+    )
+    h.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
+    h.addFilter(TopicSilenceFilter())
+    h.addFilter(TraceIdFilter())
+    h.addFilter(PromptOnlyFilter())
     h.setFormatter(JsonFormatter() if getattr(settings, "LOG_JSON", False) else HumanFormatter())
     return h
 
@@ -582,6 +661,9 @@ def _ensure_logger() -> logging.Logger:
         fh = _build_file_handler()
         if fh:
             logger.addHandler(fh)
+        ph = _build_prompts_file_handler()
+        if ph:
+            logger.addHandler(ph)
         logger.propagate = False
     return logger
 
@@ -611,6 +693,9 @@ def reload_logger() -> None:
     fh = _build_file_handler()
     if fh:
         logger.addHandler(fh)
+    ph = _build_prompts_file_handler()
+    if ph:
+        logger.addHandler(ph)
     logger.propagate = False
 
 

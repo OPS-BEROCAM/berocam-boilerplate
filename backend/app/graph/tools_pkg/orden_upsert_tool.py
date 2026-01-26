@@ -707,13 +707,25 @@ def _pre_normalize_incoming(kw: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str
                     tot = it.get("total") or it.get("costo") or it.get("importe_total")
                     if isinstance(tot, str):
                         tot = _coerce_amount(tot)
+                    opcion_id = (
+                        it.get("opcion_servicio_id")
+                        or it.get("opcion_id")
+                        or it.get("opcion")
+                    )
+                    desc = (
+                        it.get("descripcion")
+                        or it.get("mensaje")
+                        or it.get("explicacion")
+                        or it.get("descripcion_opcion")
+                    )
                     norm.append(
                         {
                             "servicio_id": sid,
                             "cantidad": int(
                                 it.get("cantidad") or it.get("habitaciones") or 1
                             ),
-                            "descripcion": it.get("descripcion"),
+                            "descripcion": desc,
+                            "opcion_servicio_id": opcion_id,
                             "precio_unitario": pu,
                             "total": tot,
                         }
@@ -1682,7 +1694,6 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             "servicios": [
                 {
                     "servicio_id": str(d.servicio_id),
-                    "opcion_servicio_id": str(getattr(d, "opcion_servicio_id", "") or ""),
                     "cantidad": d.cantidad,
                     "precio_unitario": d.precio_unitario,
                     "total": d.total,

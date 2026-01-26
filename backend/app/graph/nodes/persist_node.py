@@ -27,6 +27,7 @@ def persist_node_factory():
         context=state.get("context"),   
         policy=state.get("policy"),
         flags=state.get("flags"),
+        
         pending_info=state.get("pending_info") or {},
         meta={
             "model": state.get("model_name"),
@@ -34,7 +35,9 @@ def persist_node_factory():
             "latency_ms": state.get("latency_ms"),
             "last_node": "persist",
         } |  (state.get("meta") or {}),
-        pending_tool_calls=state.get("pending_tool_calls") or []
+        pending_tool_calls=state.get("pending_tool_calls") or [],
+        lang=state.get("lang") or None
+           
         )
         payload = SessionStateCreate(
             session_id=state["session_id"],

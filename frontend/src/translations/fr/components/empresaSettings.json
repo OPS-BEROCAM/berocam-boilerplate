@@ -8,7 +8,7 @@
       "phone": "Téléphone",
       "logo": "Logo de l'entreprise",
       "primaryColor": "Couleur principale",
-      "coverageRestrictions": "Restrictions générales de couverture"
+      "coverageRestrictions": "Informations générales"
     },
     "text": {
       "noLogo": "Aucun logo.",

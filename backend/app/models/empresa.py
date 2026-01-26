@@ -4,6 +4,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from uuid import UUID   # para evitar confusión
 from typing import TYPE_CHECKING, Optional, List
 from sqlalchemy import String, Integer, Boolean
+from sqlalchemy.dialects.mssql import VARCHAR
 from uuid import uuid4
 from app.models import Base
 from typing import Optional, List
@@ -46,7 +47,7 @@ class Empresa(Base):
     # Branding / configuración básica
     logo_url: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
     color_primario: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # Ej: "#0066cc"
-    restricciones_generales_cobertura: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    info_general: Mapped[Optional[str]] = mapped_column(VARCHAR(None), nullable=True)
     
     # Relaciones con otras entidades
     usuarios: Mapped[List["User"]] = relationship(back_populates="empresa", cascade="all, delete-orphan")

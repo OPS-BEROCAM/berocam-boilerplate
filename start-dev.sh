@@ -54,12 +54,15 @@ source venv/bin/activate
 # Backend
 cd backend
 mkdir -p logs
+mkdir -p logs/prompts
 LOG_FILE="$(pwd)/logs/backend_$(date +'%Y-%m-%d_%H-%M-%S').log"
 : > "$LOG_FILE"
 echo "📜 Guardando logs del backend en: $LOG_FILE"
+# Emparejar logs de prompts con el mismo nombre base
+PROMPTS_LOG_FILE="$(pwd)/logs/prompts/$(basename "$LOG_FILE")"
 
 # Lanzar backend en su propio grupo y SIN stdin del TTY
-setsid bash -lc 'exec uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 >> "'"$LOG_FILE"'" 2>&1' </dev/null &
+setsid bash -lc 'LOG_PROMPTS_FILE="'"$PROMPTS_LOG_FILE"'" LOG_FILE="" exec uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 >> "'"$LOG_FILE"'" 2>&1' </dev/null &
 BACKEND_PID=$!
 
 cd ..

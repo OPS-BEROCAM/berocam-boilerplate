@@ -25,6 +25,12 @@ Number = Union[int, float]
 logger = logging.getLogger(__name__)
 
 
+def _humanize_param_name(name: str) -> str:
+    if not name:
+        return ""
+    return name.replace("_", " ").strip().capitalize()
+
+
 @dataclass
 class ServicioLigero:
     id: str
@@ -636,10 +642,13 @@ def _build_explicacion(
             lines.append(f"Se aplica cuando: {'; '.join(conds)}.")
 
     # Variables usadas con descripciones del catálogo
-    var_desc = {ps.name: (ps.description or ps.name) for ps in pricing_params.param_specs or []}
+    var_desc = {
+        ps.name: (ps.description or _humanize_param_name(ps.name))
+        for ps in pricing_params.param_specs or []
+    }
     vars_render = []
     for name in sorted(variables.keys()):
-        label = var_desc.get(name, name)
+        label = var_desc.get(name, _humanize_param_name(name))
         vars_render.append(f"{label}: {variables[name]!r}")
     if vars_render:
         lines.append(f"Parámetros de precio: {', '.join(vars_render)}.")
@@ -864,10 +873,13 @@ def crear_cotizacion_tool(
             explicacion = f"{explicacion} Ajuste post-pricing: {post_desc}."
 
         # Mensaje legible con parámetros asignados
-        var_desc = {ps.name: (ps.description or ps.name) for ps in (pricing_params.param_specs or [])}
+        var_desc = {
+            ps.name: (ps.description or _humanize_param_name(ps.name))
+            for ps in (pricing_params.param_specs or [])
+        }
         vars_render = []
         for name in sorted(linea.variables.keys()):
-            label = var_desc.get(name, name)
+            label = var_desc.get(name, _humanize_param_name(name))
             vars_render.append(f"{label}: {linea.variables[name]!r}")
         if vars_render:
             mensaje_linea = f"{opcion.descripcion}. Parámetros: {', '.join(vars_render)}."

@@ -67,7 +67,6 @@ def run_turn(
     empresa_id,
     canal,
     user_text,
-    lang="",
     user_id=None,
     timezone=None,
     system_preamble=None,
@@ -87,7 +86,7 @@ def run_turn(
 
     # Cargar snapshot previo (estado serializado)
     snap = crud_session_state.get_state(db, session_id)
-    messages_snap, context, policy, flags, meta, refs, memory, pdt,pending_info = from_snapshot_dict(snap)
+    messages_snap, context, policy, flags, meta, refs, memory, pdt,pending_info ,lang= from_snapshot_dict(snap)
     refs_n = deepcopy(refs)
 
     if first_in_session:

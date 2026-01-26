@@ -25,6 +25,10 @@ class ActualizarRefsArgs(BaseModel):
         ),
     )
     echo: Optional[Dict[str, Any]] = Field(default=None, description="Eco opcional para debug")
+    message_to_user: Optional[str] = Field(
+        default=None,
+        description="Mensaje opcional para mostrar al usuario tras actualizar refs.",
+    )
     refs: Optional[Dict[str, Any]] = Field(default=None, exclude=True)
 
 
@@ -69,6 +73,7 @@ class ActualizarRefsToolImpl:
         self,
         changes: List[Dict[str, Any]],
         echo: Optional[Dict[str, Any]] = None,
+        message_to_user: Optional[str] = None,
         refs: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         ops = _normalize_changes(changes)
@@ -78,6 +83,7 @@ class ActualizarRefsToolImpl:
                 "kind": "refs_update",
                 "message": "No se recibieron cambios de refs válidos.",
                 "missing": ["changes"],
+                "message_to_user": message_to_user or "",
             }
 
         # "last write wins" preservando el orden de la última aparición
@@ -99,6 +105,7 @@ class ActualizarRefsToolImpl:
             "kind": "refs_update",
             "set": set_refs,
             "echo": echo or {},
+            "message_to_user": message_to_user or "",
         }
 
 
@@ -123,7 +130,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {"status": "ok|need_more_data", "set": "list"},
         "intent_object": "actualizar:refs",
-        "allowed_procedures": ["*:*"],
+        "allowed_procedures": ["determinar:procedimiento"],
         "final_flags": [],
     }
 
