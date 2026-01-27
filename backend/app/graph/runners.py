@@ -14,7 +14,7 @@ from app.graph.state.state_types import LGState
 from app.graph.utils.llm_ctx import get_user_ctx
 from app.graph.utils.orders_ctx import build_orders_ctx
 
-from app.graph.flags import derive_flags_from_db, merge_flags, VALID_FLAGS as f
+from app.graph.flags import merge_flags, VALID_FLAGS as f
 from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
 from app.graph.state.state_io import from_snapshot_dict
