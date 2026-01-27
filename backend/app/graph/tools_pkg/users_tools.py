@@ -52,6 +52,7 @@ class UserTools:
             "apellido_1": data.get("apellido_1"),
             "apellido_2": data.get("apellido_2"),
             "email":      data.get("email"),
+            "telefono_contacto": data.get("telefono_contacto"),
         }
 
         # 3) Regla rápida de protección (por si alguien saltase validación)
@@ -92,7 +93,8 @@ class UserTools:
                  "nombre": getattr(payload,"nombre",db_user.nombre),
                  "email": getattr(payload,"email",db_user.email),
                  "apellido_1":getattr(payload,"apellido_1",db_user.apellido_1),
-                 "apellido_2":getattr(payload,"apellido_2",db_user.apellido_2)
+                 "apellido_2":getattr(payload,"apellido_2",db_user.apellido_2),
+                 "telefono_contacto":getattr(payload,"telefono_contacto",db_user.telefono_contacto)
             },
             "updated_fields":updated_fields
         }
@@ -109,7 +111,7 @@ class UserTools:
             name="actualizar_usuario_tool",   # ← nombre visible para el LLM
             description=(
                 "ENTITY=usuario. Crea o actualiza los datos de contacto del usuario "
-                "(nombre, apellidos, email). "
+                "(nombre, apellidos, email, telefono). "
                 "Se utiliza cuando el usuario habla de su nombre o sus datos de contacto. "
                 "El usuario no puede contratar si no dispone de datos de contacto válidos, "
                 "pero esta operación no crea direcciones, cuentas ni órdenes por sí misma. "

@@ -37,6 +37,12 @@ class UpdateUserArgs(BaseModel):
         format= "correo electrónico"
         
     )
+    telefono_contacto: Optional[str] = Field(
+        default=None,
+        description="Número de teléfono de contacto del usuario.",
+        label="telefono",
+        format="tel"
+    )
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
@@ -46,11 +52,13 @@ class UpdateUserArgs(BaseModel):
         Regla de negocio de cara a la tool:
         - Exigimos que llegue al menos un campo útil (excepto apellido_2, que es informativo).
         """
-        if not any([self.nombre, self.apellido_1, self.email,self.apellido_2]):
-            raise ValueError("Debes aportar al menos un campo a actualizar (nombre, apellido_1, apellido_2 o email).")
+        if not any([self.nombre, self.apellido_1, self.email, self.apellido_2, self.telefono_contacto]):
+            raise ValueError(
+                "Debes aportar al menos un campo a actualizar (nombre, apellido_1, apellido_2, email o telefono)."
+            )
         return self
 
-    @field_validator("nombre", "apellido_1","email", mode="before")
+    @field_validator("nombre", "apellido_1", "email", "telefono_contacto", mode="before")
     @classmethod
     def _non_empty(cls, v):
         v = v.strip() if isinstance(v, str) else v

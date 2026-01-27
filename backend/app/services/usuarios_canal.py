@@ -35,7 +35,7 @@ def get_or_create_usuario_canal(
         new_user = UserCreate(
             id=uuid4(),
             email=canal_id if canal == 'web' else None,
-            numero_telefono=None if canal == 'web' else canal_id,
+            telefono_contacto=None if canal == 'web' else canal_id,
             empresa_id=empresa_id,
             role_id=get_default_role(db),
             password=canal_id,  # No se usará, pero requiere un valor

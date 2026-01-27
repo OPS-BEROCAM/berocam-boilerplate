@@ -103,7 +103,7 @@ class HelpRequestTools:
                     "cooldown_seconds": 120,    # 2 min
                     "success_statuses": ["ok"],
                 },
-                "allow": [[f.USR_HAS_DATA_CONTACT]],
+                "allow": [ ],
                 "forbid": [],  # p.ej. [["no_empresa_ctx"]]
                 "policies": [[f.USR_HAS_DATA_CONTACT]],
                 "aliases": ["help_request_tool"],
