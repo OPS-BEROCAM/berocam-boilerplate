@@ -47,7 +47,7 @@ def derive_flags_from_db(db: Session, *, user_id: UUID, session_id: UUID) -> dic
     """
     return {
         "with_user_contact" if has_valid_contact(db, user_id) else "without_user_contact",
-        "has_address" if _has_active_address(db, user_id) else "without_address",
+        "with_address" if _has_active_address(db, user_id) else "without_address",
         # Añadir aquí más flags derivados
     }
 
@@ -99,4 +99,3 @@ def del_flag(state: Dict, flag: str) -> None:
 
  
  
-
