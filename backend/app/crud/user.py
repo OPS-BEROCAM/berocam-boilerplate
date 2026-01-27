@@ -11,6 +11,7 @@ from app.schemas.cuenta import CuentaCreate
 from app.schemas.contacto import ContactoCreate
 from app.crud.cuenta import crud_cuenta
 from app.crud.contacto import  crud_contacto
+from app.models.contacto import Contacto
 
 def create_user(*, session: Session, user_create: UserCreate,empresa_id: uuid.UUID) -> User:
     
@@ -70,6 +71,45 @@ def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> User
         data["hashed_password"] = get_password_hash(data.pop("password"))
     for field, value in data.items():
         setattr(db_user, field, value)
+
+    # Sincroniza datos de contacto básicos con la cuenta principal y su contacto asociado
+    principal_cuenta = None
+    if db_user.empresa_id:
+        principal_cuenta = crud_cuenta.get_principal_by_user_id(
+            session, user_id=db_user.id, empresa_id=db_user.empresa_id
+        )
+
+    if principal_cuenta:
+        def _fill_if_empty(obj, attr, new_val):
+            if new_val is None:
+                return False
+            current = getattr(obj, attr, None)
+            if current:
+                return False
+            setattr(obj, attr, new_val)
+            return True
+
+        # Rellena campos vacíos de la cuenta principal
+        _fill_if_empty(principal_cuenta, "nombre", db_user.nombre)
+        _fill_if_empty(principal_cuenta, "apellido_1", db_user.apellido_1)
+        _fill_if_empty(principal_cuenta, "apellido_2", db_user.apellido_2)
+        _fill_if_empty(principal_cuenta, "email", db_user.email)
+        _fill_if_empty(principal_cuenta, "telefono", db_user.telefono_contacto)
+
+        # Rellena campos vacíos del contacto principal vinculado a la cuenta
+        contacto_principal = (
+            session.query(Contacto)
+            .filter(
+                Contacto.user_id == db_user.id,
+                Contacto.cuenta_id == principal_cuenta.id,
+            )
+            .order_by(Contacto.principal.desc())
+            .first()
+        )
+        if contacto_principal:
+            _fill_if_empty(contacto_principal, "email", db_user.email)
+            _fill_if_empty(contacto_principal, "telefono", db_user.telefono_contacto)
+
     session.commit()
     session.refresh(db_user)
     return db_user
