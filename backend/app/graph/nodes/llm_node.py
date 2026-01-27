@@ -910,6 +910,23 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if issue:
             tool_calls = getattr(ai_msg, "tool_calls", None) or []
             logger.info("%s: TOOL CALLS ERROR  %s",log_prefix, json.dumps(tool_calls, ensure_ascii=False))
+            if issue.kind == "why_not_first_line":
+                content_raw = ai_msg.content or ""
+                if isinstance(content_raw, list):
+                    parts: List[str] = []
+                    for seg in content_raw:
+                        if isinstance(seg, dict) and seg.get("type") == "text":
+                            t = seg.get("text", "")
+                            if isinstance(t, str):
+                                parts.append(t)
+                    content_str = "\n".join(parts)
+                else:
+                    content_str = str(content_raw)
+                logger.error(
+                    "%s[GRAN HERMANO]: respuesta LLM con WHY fuera de primera línea:\n%s",
+                    log_prefix,
+                    content_str,
+                )
         
             logger.error(
                 "%s[GRAN HERMANO]: agotados intentos de reparación (%s). "

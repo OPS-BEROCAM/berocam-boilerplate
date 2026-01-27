@@ -256,6 +256,10 @@ def detectar_problema_gran_hermano(
     else:
         content_str = str(content_raw)
 
+    # Ignora espacios y saltos de línea iniciales antes de validar posición del WHY
+    content_str = content_str.lstrip()
+    content_str_norm = content_str.lower()
+
     # ---- Caso 1: mensaje completamente vacío ----
     if not has_body and not has_tools and not has_why_any:
         return GranHermanoIssue(
@@ -289,7 +293,7 @@ def detectar_problema_gran_hermano(
         )
 
     # ---- Caso 3b: WHY existe pero no es primera linea ----
-    if has_body and has_why_in_text and not content_str.startswith("[why]"):
+    if has_why_in_text and not content_str_norm.startswith("[why]"):
         return GranHermanoIssue(
             kind="why_not_first_line",
             ai_msg=ai_msg,
