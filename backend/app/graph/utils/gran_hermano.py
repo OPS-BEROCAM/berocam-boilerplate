@@ -113,6 +113,7 @@ IssueKind = Literal[
     "only_why_no_tools",           # Solo hay WHY en texto, sin cuerpo y sin tools
     "empty_no_text_no_tools",      # Mensaje completamente vacío
     "invalid_or_missing_tool_why", # Alguna tool sin parámetro why válido
+    "why_not_first_line",          # WHY existe pero no es la primera linea del texto
 ]
 
 
@@ -242,6 +243,19 @@ def detectar_problema_gran_hermano(
     has_why_in_text = bool(why_block.strip())
     has_why_any = bool(why_text.strip()) or has_why_in_text
 
+    # Texto "plano" para verificar posicion del WHY
+    content_raw = ai_msg.content or ""
+    if isinstance(content_raw, list):
+        parts: List[str] = []
+        for seg in content_raw:
+            if isinstance(seg, dict) and seg.get("type") == "text":
+                t = seg.get("text", "")
+                if isinstance(t, str) and t.strip():
+                    parts.append(t)
+        content_str = "\n".join(parts)
+    else:
+        content_str = str(content_raw)
+
     # ---- Caso 1: mensaje completamente vacío ----
     if not has_body and not has_tools and not has_why_any:
         return GranHermanoIssue(
@@ -272,6 +286,19 @@ def detectar_problema_gran_hermano(
             why_text=why_text,
             why_dict=parsed_why,
             reason="Solo hay WHY en el texto, sin cuerpo ni tool_calls",
+        )
+
+    # ---- Caso 3b: WHY existe pero no es primera linea ----
+    if has_body and has_why_in_text and not content_str.startswith("[why]"):
+        return GranHermanoIssue(
+            kind="why_not_first_line",
+            ai_msg=ai_msg,
+            why_text=why_text,
+            why_dict=parsed_why,
+            reason=(
+                "WHY presente pero no es la primera linea del texto "
+                "(posible espacio en blanco antes de [why])"
+            ),
         )
 
     # ---- Caso 4: hay tools → validar parámetro 'why' de cada tool ----
@@ -389,6 +416,15 @@ def construir_prompt_gran_hermano(
             " 2) Ese 'why' está bien formateado, con INTENT, OBJECT y REASON.\n"
             " 3) Si además hay texto para el usuario, el texto incluye bloque [why] "
             "... [/]."
+        )
+    elif issue.kind == "why_not_first_line":
+        contenido_system = (
+            f"INTENTO #{attempt}: Tu última respuesta incluye un bloque [why], "
+            "pero NO está en la primera linea del texto.\n\n"
+            "Debes rehacer la respuesta asegurando que:\n"
+            "1) El bloque [why] sea la primera linea, sin texto ni espacios antes.\n"
+            "2) El resto del mensaje sigue despues del WHY.\n"
+            "3) Si hay tools, cada tool_call tiene 'why' bien formateado."
         )
 
     else:
