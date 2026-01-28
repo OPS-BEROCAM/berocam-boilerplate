@@ -440,6 +440,11 @@ def construir_prompt_gran_hermano(
             " - Nunca devuelves solo WHY sin texto ni tools."
         )
 
+    # 3b) Remite a la regla canónica de idioma del prompt base
+    contenido_system += (
+        "\n\nIdioma: aplica la [REGLA CANÓNICA PARA LA DETERMINACION DEL IDIOMA]."
+    )
+
     if tool_calls_summary:
         contenido_system += (
             "\n\nNota: se han eliminado las tool_calls del último mensaje para evitar errores de formato, "

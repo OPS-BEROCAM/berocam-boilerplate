@@ -77,7 +77,8 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
             "nombre",
             "email",
             "apellido_1",
-            "apellido_2"
+            "apellido_2",
+            "telefono_contacto",
              },
          "caps":{}
     

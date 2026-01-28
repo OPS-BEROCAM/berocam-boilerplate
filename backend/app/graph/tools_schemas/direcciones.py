@@ -53,9 +53,7 @@ class CreateDireccionArgs(BaseModel):
         None,
         max_length=120,
         description=(
-            "Etiqueta visible para identificar la dirección (no vacía). La tiene que proporciona el usuario. Si la infieres debes pedir confimración.",
-            
-        ),
+            "Etiqueta visible para identificar la dirección. No la solicites al usuario. Propónla tu a partir de los datos de dirección que te proporcione el usuario."         ),
     )
     calle: Optional[str] = Field(
         None,
@@ -70,7 +68,7 @@ class CreateDireccionArgs(BaseModel):
     nombre_edificio: Optional[str] = Field(
         None,
         max_length=128,
-        description="Nombre del edificio, torre, o bloque, si aplica. ^pídela al usuario, aunque puede estar vacía.",
+        description="Nombre del edificio, torre, o bloque, si aplica. Pídela al usuario, aunque puede estar vacía.",
     )
     numero_calle: Optional[int] = Field(
         None,

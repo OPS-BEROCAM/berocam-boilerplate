@@ -833,7 +833,66 @@ def crear_cotizacion_tool(
             missing_all.append((linea.servicio_id, missing_vars))
             continue
 
-        opcion, pf_ast = select_unique_option(opciones_with_ast, linea.variables)
+        try:
+            opcion, pf_ast = select_unique_option(opciones_with_ast, linea.variables)
+        except PricingNoMatchError:
+            currency = currency or payload.currency or "EUR"
+            param_specs = pricing_params.param_specs or []
+            ask_fields = [ps.name for ps in param_specs if getattr(ps, "name", None)]
+            if not ask_fields:
+                ask_fields = sorted(set(linea.variables.keys()) or required_vars)
+            ask_items = [
+                f"servicio={linea.servicio_id} | campo={name} | instrucciones=Indica un valor válido para {name}"
+                for name in ask_fields
+            ]
+            msg = (
+                "Ninguna opción de pricing coincide con las variables proporcionadas para el servicio "
+                f"{linea.servicio_id}. Revisa los valores e indícalos de nuevo."
+            )
+            cot_out = CotizacionOut(
+                currency=currency,
+                total=0,
+                servicios_solicitados=[],
+                mensaje_resumen=None,
+            )
+            return CrearCotizacionResponse(
+                status="need_more_data",
+                empresa_id=empresa_id,
+                cotizacion=cot_out,
+                message_to_user=msg,
+                message=msg,
+                ask_spec="\n".join(ask_items) if ask_items else None,
+                missing=ask_fields,
+            )
+        except PricingAmbiguousError as e:
+            currency = currency or payload.currency or "EUR"
+            param_specs = pricing_params.param_specs or []
+            ask_fields = [ps.name for ps in param_specs if getattr(ps, "name", None)]
+            if not ask_fields:
+                ask_fields = sorted(set(linea.variables.keys()) or required_vars)
+            ask_items = [
+                f"servicio={linea.servicio_id} | campo={name} | instrucciones=Aclara el valor de {name}"
+                for name in ask_fields
+            ]
+            msg = (
+                "Hay más de una opción de pricing posible con las variables actuales para el servicio "
+                f"{linea.servicio_id}. Aclara los valores para desambiguar. Detalle: {e}"
+            )
+            cot_out = CotizacionOut(
+                currency=currency,
+                total=0,
+                servicios_solicitados=[],
+                mensaje_resumen=None,
+            )
+            return CrearCotizacionResponse(
+                status="need_more_data",
+                empresa_id=empresa_id,
+                cotizacion=cot_out,
+                message_to_user=msg,
+                message=msg,
+                ask_spec="\n".join(ask_items) if ask_items else None,
+                missing=ask_fields,
+            )
 
         base_formula = ServicePricingFormula(
             currency=pf_ast.currency,

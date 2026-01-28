@@ -39,17 +39,7 @@ def _has_active_address(db: Session, user_id: UUID) -> bool:
 
     return False
 
-# ==== API pública del módulo ====
 
-def derive_flags_from_db(db: Session, *, user_id: UUID, session_id: UUID) -> dict[str, bool]:
-    """
-    Calculo de flags “duros” desde la Base de Datos. Se llama SIEMPRE al inicio del turno.
-    """
-    return {
-        "with_user_contact" if has_valid_contact(db, user_id) else "without_user_contact",
-        "has_address" if _has_active_address(db, user_id) else "without_address",
-        # Añadir aquí más flags derivados
-    }
 
 
 

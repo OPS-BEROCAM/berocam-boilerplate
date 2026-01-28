@@ -504,7 +504,7 @@ class AddressTools:
         create_tool = StructuredTool.from_function(
             name="crear_direccion_tool",
             description=(
-                "ENTITY=dirección. Crea una nueva dirección de servicio para el usuario. "
+                "Crea una nueva dirección de servicio para el usuario. "
                 "Úsala SOLO si el usuario pide explícitamente crear una nueva dirección o si no hay ninguna "
                 "dirección registrada adecuada. Es un dato de soporte necesario para algunos servicios, "
                 "pero no crea órdenes ni completa por sí misma la contratación."
@@ -532,9 +532,9 @@ class AddressTools:
         update_tool = StructuredTool.from_function(
             name="actualizar_direccion_tool",
             description=(
-                "ENTITY=dirección. Actualiza los datos de una dirección previamente registrada del usuario. "
+                "Actualiza los datos de una dirección previamente registrada del usuario. "
                 "Debes pasar 'direccion_id' tomando el valor del campo id del elemento de "
-                "llm_ctx.views.address.address_list que la cuenta haya seleccionado. "
+                "llm_ctx.views.address.address_list que se haya seleccionado. "
                 "No crea nuevas direcciones; solo modifica una existente. "
                 "Esta tool no debe utilizarse cuando la cuenta quiera cambiar de dirección de servicio, sino para actualizar los datos de una dirección. "
             ),

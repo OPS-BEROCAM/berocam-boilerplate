@@ -856,13 +856,15 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         clean_msg,  why_dict, why_text, _, lang = normalize_ai_message(ai_msg)
         clean_msg = sanitize_ai_msg_content_on_toolcall(clean_msg)
 
-        # 3) Comprobamos si hay algún problema estructural
-        issue = detectar_problema_gran_hermano(
-            ai_msg=ai_msg,
-            why_text=why_text,
-            parsed_why=why_dict,
-        )
-
+        # 3) Comprobamos si hay algún problema estructural en la respuesta del llm
+        if allow_tools:
+            issue = detectar_problema_gran_hermano(
+                ai_msg=ai_msg,
+                why_text=why_text,
+                parsed_why=why_dict,
+            )
+        else:
+            issue = None
         attempts = 0
         mini_model = llm_summarizer
 

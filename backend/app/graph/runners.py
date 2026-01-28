@@ -14,7 +14,7 @@ from app.graph.state.state_types import LGState
 from app.graph.utils.llm_ctx import get_user_ctx
 from app.graph.utils.orders_ctx import build_orders_ctx
 
-from app.graph.flags import derive_flags_from_db, merge_flags, VALID_FLAGS as f
+from app.graph.flags import  merge_flags, VALID_FLAGS as f
 from app.graph.make_tools import make_tools
 from app.graph.base_graph import APP_GRAPH
 from app.graph.state.state_io import from_snapshot_dict
@@ -128,7 +128,6 @@ def run_turn(
     payload_ctf = ctf._list_accounts( ) or []
     payload = adt._list_addresses() or {}
     refs_n["address_ctx"]=payload.get("address_ctx",{})
-    refs_n["user_ctx"]=user_ctx
     refs_n["account_ctx"]=payload_ctf.get("account_ctx",{})
 
     # Inyectar refs externos (p.ej., saludo)
@@ -210,8 +209,11 @@ def run_turn(
     user_ctx_safe = refs_n.get("user_ctx") or {}
     nombre_ok = _filled(user_ctx_safe.get("nombre"))
     apellido_ok = _filled(user_ctx_safe.get("apellido_1"))
+    email_ok = _filled(user_ctx_safe.get("email"))
+    telefono_contacto_ok  = _filled(user_ctx_safe.get("telefono_contacto"))
+    contact_ok = nombre_ok and apellido_ok and (email_ok and telefono_contacto_ok)
 
-    user_flag = f.USR_HAS_DATA_CONTACT.value     if (nombre_ok and apellido_ok) else f.USR_WITHOUT_DATA_CONTACT.value
+    user_flag = f.USR_HAS_DATA_CONTACT.value     if (contact_ok) else f.USR_WITHOUT_DATA_CONTACT.value
     address_flag = f.ADDR_HAS_ANY.value if (dirs > 0) else f.ADDR_NOT_ANY.value
     quotation_flag = f.QUOTE_ACCPETED.value if (f.QUOTE_ACCPETED.value in flags_ctx) else f.WITHOUT_QUOTATION.value
     derived = [user_flag, address_flag, account_selx, addr_sel, order_sel, orders_flag, quotation_flag, date_flag]   #if principal_validation:
