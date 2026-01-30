@@ -138,7 +138,13 @@ class UserTools:
                 "level": 0,
                 "priority": 0,
                 "intent_object": "actualizar:usuario",
-                "allowed_procedures": ["*:*"],
+                "allowed_procedures": [
+                    "crear:orden:*",
+                    "actualizar:orden:*",
+                    "eliminar:orden:*",
+                    "crear:pase_invitados:*",
+                    "actualizar:base:*",
+                ],
                 "final_flags":""
 
             },

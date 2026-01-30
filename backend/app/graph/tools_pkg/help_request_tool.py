@@ -112,7 +112,13 @@ class HelpRequestTools:
                 "write": True,
                 "confirmation": "Runtime",
                 "intent_object": "crear:solicitud_ayuda",
-                "allowed_procedures": ["crear:solicitud_ayuda", "*:*"],
+                "allowed_procedures": [
+                    "crear:orden:*",
+                    "actualizar:orden:*",
+                    "eliminar:orden:*",
+                    "crear:pase_invitados:*",
+                    "actualizar:base:*",
+                ],
                 "final_flags":""
 
                 

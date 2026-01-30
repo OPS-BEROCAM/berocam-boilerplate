@@ -18,6 +18,7 @@ from __future__ import annotations
 from json import tool
 import re
 import json
+from app.utils.logger import logger
 from dataclasses import dataclass
 from typing import Dict, Any, List, Literal, Optional
 
@@ -114,6 +115,7 @@ IssueKind = Literal[
     "empty_no_text_no_tools",      # Mensaje completamente vacío
     "invalid_or_missing_tool_why", # Alguna tool sin parámetro why válido
     "why_not_first_line",          # WHY existe pero no es la primera linea del texto
+    "literal_apply_write_in_text", # DECISION=call_tool pero tool escrita como texto
 ]
 
 
@@ -305,6 +307,28 @@ def detectar_problema_gran_hermano(
             ),
         )
 
+    # ---- Caso 3c: tool escrita como texto (apply_write_tool literal) ----
+    if not has_tools and has_body:
+        if re.search(r"\bapply_write_tool\s*\(", body) or "[LLM_TOOL_CALL]" in body:
+            try:
+                preview = body.strip().replace("\n", " ")
+                if len(preview) > 200:
+                    preview = preview[:197] + "..."
+                logger.warning("[GRAN HERMANO] apply_write_tool literal detectado: %s", preview)
+            except Exception:
+                pass
+            decision = (parsed_why.get("DECISION") or "").strip().lower()
+            reason = "apply_write_tool escrito como texto sin tool_call"
+            if decision:
+                reason = f"DECISION={decision} con apply_write_tool escrito como texto"
+            return GranHermanoIssue(
+                kind="literal_apply_write_in_text",
+                ai_msg=ai_msg,
+                why_text=why_text,
+                why_dict=parsed_why,
+                reason=reason,
+            )
+
     # ---- Caso 4: hay tools → validar parámetro 'why' de cada tool ----
     if has_tools:
         tool_issue = check_tools_why(ai_msg)
@@ -430,6 +454,16 @@ def construir_prompt_gran_hermano(
             "1) El bloque [why] sea la primera linea, sin texto ni espacios antes.\n"
             "2) El resto del mensaje sigue despues del WHY.\n"
             "3) Si hay tools, cada tool_call tiene 'why' bien formateado."
+        )
+    elif issue.kind == "literal_apply_write_in_text":
+        contenido_system = (
+            f"INTENTO #{attempt}: Tu última respuesta tenía DECISION=call_tool pero "
+            "escribiste apply_write_tool como texto en el cuerpo.\n\n"
+            "Debes corregirlo así:\n"
+            "1) Emite una tool_call REAL a apply_write_tool (no texto literal).\n"
+            "2) No escribas 'apply_write_tool(...)' en el contenido visible.\n"
+            "3) Incluye el campo 'why' dentro de la tool_call con INTENT, OBJECT y REASON.\n"
+            "4) Si no hay texto para el usuario, no incluyas bloque [why] en el contenido."
         )
 
     else:

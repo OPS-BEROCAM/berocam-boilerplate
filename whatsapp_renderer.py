@@ -163,7 +163,7 @@ def _convert_bold(text: str) -> str:
 
 
 def _convert_italics(text: str) -> str:
-    return re.sub(r"(?<!\*)\*([^*\n]+?)\*(?!\*)", r"_\1_", text)
+    return re.sub(r"(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)", r"_\1_", text)
 
 
 def _convert_strikethrough(text: str) -> str:

@@ -59,7 +59,13 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {"status": "ok", "procedimiento": "str", "message_to_user": "str"},
         "intent_object": "cancelar:procedimiento",
-        "allowed_procedures": ["*:*"],
+        "allowed_procedures": [
+            "crear:orden:*",
+            "actualizar:orden:*",
+            "eliminar:orden:*",
+            "crear:pase_invitados:*",
+            "actualizar:base:*",
+        ],
         "final_flags": [],
     }
 
