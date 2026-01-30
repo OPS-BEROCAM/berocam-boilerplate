@@ -39,7 +39,15 @@ def _valid_uuid_list(raw: Iterable[UUID]) -> list[UUID]:
 
 
 def purge_user(session: Session, user: User) -> dict[str, int]:
-    summary = {"ordenes": 0, "chatsessions": 0, "session_states": 0, "direcciones": 0, "cuentas_borradas": 0, "cuentas_conservadas": 0}
+    summary = {
+        "ordenes": 0,
+        "chatsessions": 0,
+        "session_states": 0,
+        "direcciones": 0,
+        "cuentas_borradas": 0,
+        "cuentas_conservadas": 0,
+        "cuentas_promovidas": 0,
+    }
 
     # 1) Órdenes del usuario (detalles/asignaciones se borran por cascade)
     orders = list(session.scalars(select(OrdenServicio).where(OrdenServicio.user_id == user.id)))
@@ -69,9 +77,16 @@ def purge_user(session: Session, user: User) -> dict[str, int]:
     principales = [c for c in cuentas if getattr(c, "is_principal", False)]
     otras = [c for c in cuentas if c not in principales]
     if not principales and cuentas:
-        principales = [cuentas[0]]  # fallback: conserva una
-        otras = cuentas[1:]
-
+        fallback = cuentas[0]
+        fallback.is_principal = True
+        principales.append(fallback)
+        otras = [c for c in cuentas if c not in principales]
+        summary["cuentas_promovidas"] += 1
+        logging.info(
+            "Promovida a principal la cuenta %s del usuario %s",
+            getattr(fallback, "id", None),
+            getattr(user, "email", None) or user.id,
+        )
     summary["cuentas_conservadas"] += len(principales)
 
     if otras:
@@ -140,7 +155,16 @@ def main() -> None:
     logging.info("Excluyendo IDs: %s", [str(i) for i in keep_ids])
     logging.info("Excluyendo emails: %s", sorted(keep_emails))
 
-    totals = {"ordenes": 0, "chatsessions": 0, "session_states": 0, "direcciones": 0, "cuentas_borradas": 0, "cuentas_conservadas": 0, "usuarios_procesados": 0}
+    totals = {
+        "ordenes": 0,
+        "chatsessions": 0,
+        "session_states": 0,
+        "direcciones": 0,
+        "cuentas_borradas": 0,
+        "cuentas_conservadas": 0,
+        "cuentas_promovidas": 0,
+        "usuarios_procesados": 0,
+    }
 
     with Session(engine) as session:
         empresa_id = resolve_empresa_id(session, args.empresa_dominio)
