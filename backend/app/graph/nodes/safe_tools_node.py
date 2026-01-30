@@ -29,6 +29,7 @@ from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, HumanMe
 
 from app.crud.tool_execution import crud_tool_execution as crud
 from app.graph.utils.dedup import compute_fingerprint  # registry de estrategias
+from app.graph.utils.messages import LLM_TOOL_CALL_PREFIX
 
 # LLM_LAST_TOOL_META_CHANGE: import para recuperar schema por nombre de tool
 from app.graph.make_tools import get_tool_by_name  # LLM_LAST_TOOL_META_CHANGE
@@ -43,6 +44,13 @@ def _to_tool_content(obj: Any) -> str:
         return json.dumps(obj, ensure_ascii=False, default=str)
     except Exception:
         return str(obj)
+
+def _format_tool_call_text(name: str, args: Dict[str, Any]) -> str:
+    try:
+        args_json = json.dumps(args, ensure_ascii=False, indent=2, default=str, sort_keys=True)
+    except Exception:
+        args_json = json.dumps(str(args), ensure_ascii=False)
+    return f"{LLM_TOOL_CALL_PREFIX}\n{name}({args_json})"
 
 def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
     return {t.name: t for t in tools}
@@ -83,7 +91,7 @@ def _clean_why(name, args: Dict[str, Any]) -> Any:
     return args
 
 from typing import Any, Dict
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
     # Eliminación del why, salvo que sea apply_write_tool
@@ -418,9 +426,11 @@ def safe_tools_node_factory(get_tools_from_state):
         last_tool_status = ""
         # LLM_LAST_TOOL_META_CHANGE: también guardamos args de la última tool
         last_tool_args: Dict[str, Any] = {}  # LLM_LAST_TOOL_META_CHANGE
+        tool_call_texts: List[str] = []
 
         for tc in tool_calls_source:
             name, args, tid = _parse_tool_call(tc)
+            args_for_text = deepcopy(args) if isinstance(args, dict) else {"_raw": args}
 
             if not name:
                 payload = {"status": "error", "error": "tool_call sin nombre"}
@@ -439,6 +449,7 @@ def safe_tools_node_factory(get_tools_from_state):
             tool = tools_by_name.get(name)
             if not tool:
                 payload = {"status": "error", "error": f"Tool '{name}' no encontrada"}
+                tool_call_texts.append(_format_tool_call_text(name, args_for_text))
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -484,6 +495,7 @@ def safe_tools_node_factory(get_tools_from_state):
                         "args_norm": args_norm,
                         "dedup": True,
                     }
+                    tool_call_texts.append(_format_tool_call_text(name, args_for_text))
                     out.append(
                         ToolMessage(
                             tool_call_id=tid,
@@ -524,6 +536,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 except Exception:
                     reused = {"status": "ok", "result": rec.result_json}
                 logger.info("[tools] Cache hit tool=%s tid=%s", name, tid)
+                tool_call_texts.append(_format_tool_call_text(name, args_for_text))
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -544,6 +557,14 @@ def safe_tools_node_factory(get_tools_from_state):
                 logger.info("%s Ejecutando tool=%s tid=%s args=%s", log_prefix, name, tid, args)
                 refs = state.get("refs") or {}
                 result = _call_tool(name, tool, args, refs)
+                if isinstance(result, BaseModel):
+                    # Normaliza resultados pydantic a dict para tool handlers/JSON.
+                    try:
+                        result = result.model_dump()
+                    except Exception:
+                        result = result.dict()
+                    if "status" not in result:
+                        result = {"status": "ok", **result}
                 # Guardar resultado (con fingerprint si aplica)
                 if dd.get("enabled"):
                     fp, args_norm = compute_fingerprint(name, args, dd.get("strategy"))
@@ -552,6 +573,7 @@ def safe_tools_node_factory(get_tools_from_state):
                     crud.finish(db, rec=rec, result=result, status="ok", user_id=user_id)
 
                 # Inyectar ToolMessage con el resultado
+                tool_call_texts.append(_format_tool_call_text(name, args_for_text))
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -571,6 +593,7 @@ def safe_tools_node_factory(get_tools_from_state):
                 payload = {"status": "error", "error": str(e)}
                 # registramos status='error' -> NO provocará skip en próximos turnos
                 crud.finish(db, rec=rec, result=payload, status="error", user_id=user_id)
+                tool_call_texts.append(_format_tool_call_text(name, args_for_text))
                 out.append(
                     ToolMessage(
                         tool_call_id=tid,
@@ -587,6 +610,10 @@ def safe_tools_node_factory(get_tools_from_state):
                 continue
 
         # Resultado del nodo (namespace meta existente intacto)
+
+        if tool_call_texts:
+            for text in tool_call_texts:
+                out.append(AIMessage(content=text))
 
         if any_emitted:
             out.append(SystemMessage(content="", additional_kwargs={"strip_now": True}))

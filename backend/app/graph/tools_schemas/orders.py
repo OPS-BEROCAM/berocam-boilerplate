@@ -1,8 +1,10 @@
 from __future__ import annotations
 from typing import List, Optional, Union, Any
+from enum import Enum as PyEnum
 from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 from uuid import UUID
 from datetime import date, time, datetime
+from app.schemas.orden_servicio import MetodoPago
 
 class DireccionIn(BaseModel):
     """Dirección ya seleccionada para asociar la orden (solo id)."""
@@ -164,11 +166,11 @@ class CotizacionIn(BaseModel):
 
 
 class OrdenIn(BaseModel):
-    metodo_pago: str = Field(
+    metodo_pago: MetodoPago = Field(
         ...,
         description=(
-            "Método de pago elegido por el usuario "
-            "(efectivo, tarjeta, transferencia, bizum, etc.)"
+            "Método de pago elegido por el usuario. "
+            "Valores válidos: efectivo, tarjeta, link de pago."
         ),
     )
     resumen: str = Field(
@@ -235,6 +237,8 @@ class OrdenIn(BaseModel):
         """
         if v is None:
             raise ValueError("Campo obligatorio.")
+        if isinstance(v, PyEnum):
+            v = v.value
         s = str(v).strip()
         if not s:
             raise ValueError("No puede estar vacío.")

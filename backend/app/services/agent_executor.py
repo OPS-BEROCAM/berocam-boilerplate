@@ -1,5 +1,6 @@
 import json
 import time
+import re
 from langchain_openai import AzureChatOpenAI
 from langchain.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableSequence
@@ -26,6 +27,7 @@ import logging
 from app.utils.logger import logger
 from app.core.settings_from_db import SettingsFromDB
 from app.crud.session_state import crud_session_state
+from app.graph.utils.messages import build_why_string, parse_why_string, is_llm_tool_call_text
 
 
 
@@ -177,15 +179,7 @@ pbase_concesionario  = """
                    Además de la fecha, debes recoger la hora de la cita, el nombre del cuenta, su número de teléfono y su email, o confirmar si la tienes.
                    Usa el nombre del usuario si lo tienes para personalizar la conversación"""
                   
-prompt_base_dict: dict [str, str] = {
-"olistica" :   pbase_olistica3,
-"concesionario": pbase_concesionario 
-                  
-}   
- 
 
-
-prompt_total  = prompt_base_dict["olistica"] 
 
 
 def _extract_llm_usage(resp: object) -> tuple[Optional[int], Optional[int], Optional[int], Optional[str]]:
@@ -254,6 +248,20 @@ def _extract_llm_text(resp: object) -> str:
 
     # última bala: repr
     return str(resp)
+
+
+def _has_why_line(text: str) -> bool:
+    """
+    Detecta si el texto ya contiene un WHY (línea o bloque).
+    """
+    if not text:
+        return False
+    if re.search(r"\[why\].*?\[/\]", text, flags=re.IGNORECASE | re.DOTALL):
+        return True
+    for line in text.splitlines():
+        if line.strip():
+            return parse_why_string(line.strip()) is not None
+    return False
 
 def formatear_historial_para_llm(raw_msgs: List[dict]) -> List:
     history = []
@@ -493,12 +501,17 @@ def procesar_mensaje_chat(
     ai_after_user = [
         (m.content or "").strip()
         for m in all_msgs[last_user_idx + 1 :]
-        if isinstance(m, AIMessage) and (m.content or "").strip()
+        if isinstance(m, AIMessage)
+        and (m.content or "").strip()
+        and not is_llm_tool_call_text(m.content)
     ]
     if ai_after_user:
         respuesta_texto = "\n\n".join(ai_after_user)
     else:
-        last_ai = next((m for m in reversed(all_msgs) if isinstance(m, AIMessage)), None)
+        last_ai = next(
+            (m for m in reversed(all_msgs) if isinstance(m, AIMessage) and not is_llm_tool_call_text(m.content)),
+            None,
+        )
         respuesta_texto = last_ai.content if last_ai else "I'm sorry it seems I have network problems."
 
     #  Métricas de uso/modelo del estado
@@ -508,12 +521,18 @@ def procesar_mensaje_chat(
 
     
      # Guardar respuesta del bot en DB (con tokens + modelo + latencia)
+    stored_text = respuesta_texto if respuesta_texto else "I'm sorry it seems I have network problems."
+    why_dict = (final_state.get("refs") or {}).get("why") or {}
+    why_line = build_why_string(why_dict) if why_dict else ""
+    if why_line and not _has_why_line(stored_text):
+        stored_text = f"{why_line}\n{stored_text}".strip()
+
     bot_message = create_message(
         db,
         session_id=session_db.id,
-        content=respuesta_texto if respuesta_texto else "I'm sorry it seems I have network problems.",
+        content=stored_text,
         is_user=False,
-        role = "assistant",
+        role="assistant",
         channel=str(canal_id),
         model_name=model_name,
         prompt_tokens=usage.get("prompt_tokens", 0),

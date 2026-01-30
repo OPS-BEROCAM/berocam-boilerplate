@@ -7,12 +7,16 @@ from langchain_core.messages import (
     messages_from_dict,
 )
 
+# Prefijo para mensajes internos (no mostrar al usuario/monitor)
+LLM_TOOL_CALL_PREFIX = "[LLM_TOOL_CALL]"
+
 # ---------------------------------------------------------
 # WHY parser: INTENT=crear | OBJECT=orden | REASON=... | STAGE=collecting
 # ---------------------------------------------------------
 
 # Patrón genérico KEY=VAL para las 4 claves del WHY (INTENT, OBJECT, REASON, STAGE).
 _WHY_KV_RE = re.compile(r"\s*([A-Z]+)\s*=\s*(.*?)\s*$")
+_WHY_BLOCK_RE = re.compile(r"\[why\](.*?)\[/\]", flags=re.DOTALL | re.IGNORECASE)
 
 
 def parse_why_string(why: str) -> Optional[Dict[str, str]]:
@@ -71,6 +75,32 @@ def parse_why_string(why: str) -> Optional[Dict[str, str]]:
     out.setdefault("reason", "")
     out.setdefault("stage", "collecting")
     return out
+
+
+def strip_why_from_text(text: Optional[str]) -> str:
+    """
+    Quita cualquier bloque/linea WHY del texto para mostrarlo al usuario.
+    - Elimina bloques [why] ... [/]
+    - Elimina primera línea si es un WHY válido (INTENT=... | OBJECT=...)
+    """
+    if text is None:
+        return ""
+    s = str(text)
+    if not s:
+        return ""
+    # Elimina bloques [why] ... [/]
+    s = _WHY_BLOCK_RE.sub("", s)
+    # Elimina cierres sueltos [/]
+    s = re.sub(r"\[/\]", "", s, flags=re.IGNORECASE)
+    # Elimina línea WHY en formato "INTENT=... | OBJECT=..."
+    s, _ = _extract_why_from_content(s)
+    return s.strip()
+
+def is_llm_tool_call_text(text: Optional[str]) -> bool:
+    if text is None:
+        return False
+    s = str(text).lstrip()
+    return s.startswith(LLM_TOOL_CALL_PREFIX)
 
 
 # ---------------------------------------------------------

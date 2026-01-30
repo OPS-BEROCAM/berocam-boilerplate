@@ -1,6 +1,6 @@
 # app/schemas/orden_servicio.py
 
-from pydantic import BaseModel, ConfigDict, Field, AliasChoices
+from pydantic import BaseModel, ConfigDict, Field, AliasChoices, field_validator
 from uuid import UUID
 from datetime import datetime, date, time
 from typing import Optional, List
@@ -20,6 +20,11 @@ class EstadoOrden(str, Enum):
     cancelada = "cancelada"
     finalizada = "finalizada"
 
+class MetodoPago(str, Enum):
+    efectivo = "efectivo"
+    tarjeta = "tarjeta"
+    link_de_pago = "link de pago"
+
 
 # ---------- Base ----------
 class OrdenServicioBase(BaseModel):
@@ -33,10 +38,11 @@ class OrdenServicioBase(BaseModel):
             "Puede ser una cadena vacía si el usuario no añadió nada."
         ),
     )
-    metodo_pago: Optional[str] = Field(
-        default=None,
+    metodo_pago: MetodoPago = Field(
+        ...,
         description=(
-            "Método de pago elegido por la cuenta/usuario (ej. efectivo, tarjeta, transferencia, bizum, etc.)."
+            "Método de pago elegido por la cuenta/usuario. "
+            "Valores válidos: efectivo, tarjeta, link de pago."
         ),
     )
     resumen: Optional[str] = Field(
@@ -81,13 +87,21 @@ class OrdenServicioRead(OrdenServicioBase):
     direccion: Optional[DireccionRead] = None
     detalles: List[DetalleOrdenServicioRead] = []
 
+    @field_validator("metodo_pago", mode="before")
+    @classmethod
+    def _default_metodo_pago(cls, value):
+        # Si viene NULL desde BD, lo consideramos "efectivo" para la respuesta.
+        if value is None:
+            return MetodoPago.efectivo
+        return value
+
 
 # ---------- Update ----------
 class OrdenServicioUpdate(BaseModel):
     cuenta_id: Optional[UUID] = None
     direccion_id: Optional[UUID] = None
     observaciones: Optional[str] = None
-    metodo_pago: Optional[str] = None
+    metodo_pago: Optional[MetodoPago] = None
     resumen: Optional[str] = None
     cotizacion: Optional[str] = None
     codigo: Optional[str] = None

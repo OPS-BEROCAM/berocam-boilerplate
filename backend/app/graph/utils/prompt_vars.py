@@ -246,6 +246,7 @@ def build_prompt_vars(
     wrap_tags: bool = True,
     hints: Optional[str] = None,
     procedimiento: Optional[str] = None,          # indica el procedimiento táctico a cargar
+    reinforce_procedimiento: Optional[str] = None,  # bloque táctico extra (p.ej. 05:reinforce)
     sys_injected: Optional[list[str]] = None,
     trace_id: Optional[str] = None,
 ) -> Dict[str, str]:
@@ -402,6 +403,21 @@ def build_prompt_vars(
                 extra=_prompt_extra(trace_id),
             )
 
+    # TACTICAL extra (reinforce)
+    reinforce_block = ""
+    if usa_tactical and reinforce_procedimiento:
+        reinforce_block = compose_block(
+            db,
+            empresa_id=empresa_id,
+            locale=locale,
+            patron=patron,
+            agente=agente,
+            kind=BloqueEnum.TACTICAL.value,
+            procedimientos=[reinforce_procedimiento],
+            ttl_seconds=cache_ttl_seconds,
+            trace_id=trace_id,
+        )
+
     # 🔹 INTENT_OBJECT_CANON dinámico SOLO si el agente usa táctica
     if usa_tactical:
         try:
@@ -438,6 +454,8 @@ def build_prompt_vars(
             tools_catalog_block =   tools_catalog_block
         if tactical_block:
             tactical_block = _wrap("TACTICAL", tactical_block)
+        if reinforce_block:
+            reinforce_block = _wrap("TACTICAL", reinforce_block)
         if knowledge_block:
             knowledge_block = _wrap("KNOWLEDGE", knowledge_block)
         if llm_ctx_block:
@@ -453,6 +471,7 @@ def build_prompt_vars(
         "summary_block":       summary_block,
         "runtime_guardrail_block": sys_injected,
         "render_block":       render_block,  # Placeholder para futuro bloque de rendering    
+        "reinforce_block":    reinforce_block,
     }
 
     # 7) Selección final de slots según el agente

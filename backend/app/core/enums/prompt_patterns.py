@@ -112,6 +112,7 @@ AGENTE_SLOTS = {
         "summary_block",
         "runtime_guardrail_block",
         "render_block",
+        "reinforce_block",
     ],
     AgenteEnum.AUX_EJECUCION: [
         "system_core",
@@ -122,6 +123,7 @@ AGENTE_SLOTS = {
         "summary_block",
         "runtime_guardrail_block",
         "render_block",
+        "reinforce_block",
     ],
     AgenteEnum.ORQUESTADOR: [
         "system_core",
@@ -131,6 +133,7 @@ AGENTE_SLOTS = {
         "summary_block",
         "runtime_guardrail_block",
         "render_block",
+        "reinforce_block",
     ],
     AgenteEnum.INTERLOCUTOR: [
         "system_core",
@@ -140,6 +143,7 @@ AGENTE_SLOTS = {
         "summary_block",
         "runtime_guardrail_block",
         "render_block",
+        "reinforce_block",
     ],
 
 }

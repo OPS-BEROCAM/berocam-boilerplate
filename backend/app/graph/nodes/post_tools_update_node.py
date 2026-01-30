@@ -42,9 +42,10 @@ Salidas:
 from typing import Dict, Any, List, Optional, Tuple
 from uuid import uuid4
 import logging
-from datetime import datetime,timezone
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
-from langchain_core.messages import AIMessage, ToolMessage, BaseMessage
+from langchain_core.messages import AIMessage, ToolMessage, BaseMessage, SystemMessage
 
 from app.graph.state.state_types import LGState
 from app.graph.post_tools_handlers import POST_TOOL_HANDLERS, clear_context
@@ -122,6 +123,30 @@ def _normalize_selected_flags(flags: List[str]) -> List[str]:
         if selected in flags_n and not_selected in flags_n:
             flags_n = [fl for fl in flags_n if fl != not_selected]
     return flags_n
+
+
+def _task_reset_timestamp(state: LGState) -> str:
+    tz_name = (state.get("context") or {}).get("timezone") or (state.get("refs") or {}).get("timezone") or "UTC"
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = timezone.utc
+    return datetime.now(tz).isoformat()
+
+
+def _pop_task_reset_marker(refs_delta: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(refs_delta, dict):
+        return False
+    if refs_delta.get("__task_reset__"):
+        refs_delta.pop("__task_reset__", None)
+        return True
+    return False
+
+
+def _build_task_reset_message(state: LGState) -> SystemMessage:
+    ts = _task_reset_timestamp(state)
+    content = f"[SYSTEM – TASK RESET]\n<<<TASK_CONTEXT_START:{ts}>>>"
+    return SystemMessage(content=content)
 
 def _confirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
     """Añade flag confirmed_<tool> y elimina el non_confirmed equivalente, sin tocar otros flags."""
@@ -624,6 +649,9 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             else:
                 delta["pending_info"] = pending_delta
 
+        if _pop_task_reset_marker(refs_delta):
+            delta["messages"] = [_build_task_reset_message(state)]
+
         #SOLO VIENEN pending_info en pending_delta cuando se usa clear
         #if pending_delta is not None:
         #    # pending_delta ya viene con la clave "pending_info"
@@ -738,6 +766,9 @@ def post_tools_update_node(state: LGState) -> Dict[str, Any]:
             delta["pending_info"] = None
         else:
             delta["pending_info"] = pending_delta
+
+    if _pop_task_reset_marker(refs_delta):
+        delta["messages"] = [_build_task_reset_message(state)]
     
     logger.info(
         "[post_tools_update][fast] AFTER flags=%s refs=%s pending_tool_calls=%d",

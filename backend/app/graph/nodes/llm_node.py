@@ -11,6 +11,7 @@ from typing import List,Optional
 from app.graph.make_tools import get_tool_by_name, is_confirmed
 from app.core.container import get_workflow_service
 from app.graph.nodes.post_tools_update_node import _unconfirm_acceptance_tool
+import re
 
 
 
@@ -45,6 +46,7 @@ from app.services.cache_service import CacheCentral
 from pprint import pprint
 from app.graph.state.pending_info_helpers import update_pending_info_delta
 from app.core.settings_from_db import SettingsFromDB
+from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
 from openai import BadRequestError
 
 def next_step_for_llm(procedure: str, state_flags: list[str]) -> str | None:
@@ -101,6 +103,51 @@ def _compute_proc_llmpt(state: LGState,   main_flow: str) -> str:
         return proc
     else:
         return "error"
+
+
+def _filter_procedure_items_by_functions(text: str, enabled_funcs: set[str]) -> str:
+    """
+    Filtra bloques marcados con [func] ... [/func] según funciones habilitadas.
+    También soporta marcadores inline [func] en la misma línea.
+    Solo reconoce tags que coincidan con EmpresaFunctionalityEnum.value.
+    """
+    if not text or not enabled_funcs:
+        return text
+    all_funcs = {f.value.lower() for f in EmpresaFunctionalityEnum}
+    enabled_lower = {f.lower() for f in enabled_funcs}
+    tag_re = re.compile(r"\[/?([A-Za-z0-9_.:-]+)\]")
+
+    include_stack: List[bool] = [True]
+    out_lines: List[str] = []
+
+    for line in text.splitlines():
+        segments: List[str] = []
+        pos = 0
+        for m in tag_re.finditer(line):
+            tag = m.group(0)
+            name = (m.group(1) or "").lower()
+            is_close = tag.startswith("[/")
+
+            if include_stack[-1]:
+                segments.append(line[pos:m.start()])
+
+            if name in all_funcs:
+                if is_close:
+                    if len(include_stack) > 1:
+                        include_stack.pop()
+                else:
+                    include_stack.append(name in enabled_lower)
+
+            pos = m.end()
+
+        if include_stack[-1]:
+            segments.append(line[pos:])
+
+        combined = "".join(segments)
+        if include_stack[-1]:
+            out_lines.append(combined)
+
+    return "\n".join(out_lines)
 
    
 
@@ -433,6 +480,7 @@ PROMPT_WITH_TOOLS = ChatPromptTemplate.from_messages([
     ("system", "{runtime_guardrail_block}"),
     # 🔴 Render block (lo último que lee antes de escribir)
     ("system", "{render_block}"),
+    ("system", "{reinforce_block}"),
     
 ])
 
@@ -441,15 +489,14 @@ PROMPT_POST = ChatPromptTemplate.from_messages([
     ("system", "{tools_catalog_block}"),
     ("system", "{style_block}"),
     ("system", "{tactical_block}"),
-    ("system",  "A el idioima definido en LANG para generar la respuesta visible al al usuario, excepto para el bloque [why]."),  # táctica pre-tools
-    ("user",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
+    ("system",  "Usa este contexto para generar la respuesta final al usuario:\n\n{llm_ctx_block}"),  # táctica post-tools (si la tienes)
     MessagesPlaceholder("messages"),
    # ("system", "{runtime_guardrail_block}"),
     # 🔴 Render block (lo último que lee antes de escribir)
     ("system", "{render_block}"),
+    ("system", "{reinforce_block}"),
                
 ])
-
 
 
 from datetime import datetime
@@ -764,6 +811,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         else:   
             sys_injected = ""   
 
+        proc_for_prompt = next_step if allow_tools else proc_llmpt
         vars = build_prompt_vars(
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
@@ -774,18 +822,30 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             tools_catalog_text= sys_catalog, #f allow_tools else "",
             business_catalog_text=(
                 prompt_servicios
-                if allow_tools and main_flow != "determinar:procedimiento" 
+                if allow_tools
                 else ""
             ),
             llm_ctx_text=sys_llmctx,
             summary_text= ((state.get("memory") or {}).get("rolling_summary")) if allow_tools else "",
             cache_ttl_seconds=86400,
             hints="",
-            procedimiento= next_step if allow_tools else proc_llmpt,
+            procedimiento= proc_for_prompt,
+            reinforce_procedimiento="05:reinforce" if skip_user else None,
             sys_injected=sys_injected,
             trace_id=current_trace_id,
                  
         ) 
+
+        if allow_tools and proc_for_prompt in {"determinar:procedimiento", "definir:procedimiento"}:
+            try:
+                enabled_funcs = set(SettingsFromDB.get_empresa_function_codes(db, empresa_id)) if empresa_id else set()
+                if "tactical_block" in vars:
+                    vars["tactical_block"] = _filter_procedure_items_by_functions(
+                        vars["tactical_block"],
+                        enabled_funcs,
+                    )
+            except Exception:
+                logger.exception("%s: error filtrando procedimiento por funciones habilitadas", log_prefix)
         
         timezone_str = _timezone_from_state(state)
 
@@ -1033,19 +1093,21 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             # ¿Debe cambiar main_flow?
             change_main_flow = False
             if intent_obj and intent_obj != main_flow:
+                # Permite cualquier candidato con intent "consultar"
+                keep_proc = intent == "consultar"
                 # Busca tools permitidas con ese intent_object
-                keep_proc = False
-                for t in vals:
-                    meta_t = getattr(t, "metadata", {}) or {}
-                    if meta_t.get("intent_object") != intent_obj:
-                        continue
-                    allowed_procs = meta_t.get("allowed_procedures") or []
-                    step_prefix = f"{intent_obj}:"
-                    if "*:*" in allowed_procs or any(
-                        ap == intent_obj or ap.startswith(step_prefix) for ap in allowed_procs
-                    ):
-                        keep_proc = True
-                    break
+                if not keep_proc:
+                    for t in vals:
+                        meta_t = getattr(t, "metadata", {}) or {}
+                        if meta_t.get("intent_object") != intent_obj:
+                            continue
+                        allowed_procs = meta_t.get("allowed_procedures") or []
+                        step_prefix = f"{intent_obj}:"
+                        if "*:*" in allowed_procs or any(
+                            ap == intent_obj or ap.startswith(step_prefix) for ap in allowed_procs
+                        ):
+                            keep_proc = True
+                        break
                 change_main_flow = not keep_proc
 
             if not change_main_flow:

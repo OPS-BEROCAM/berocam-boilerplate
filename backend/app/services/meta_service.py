@@ -6,6 +6,12 @@ from app.core.config import settings
 import requests
 from app.models import Empresa
 from app.utils.logger import logger
+try:
+    # Prefer in-package renderer
+    from app.utils.whatsapp_renderer import render_whatsapp
+except ModuleNotFoundError:
+    # Fallback for environments where backend isn't on PYTHONPATH
+    from whatsapp_renderer import render_whatsapp
 
 
 def _meta_headers(token: str) -> dict:
@@ -87,16 +93,32 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
     else:
         raise ValueError(f"Canal no soportado: {canal}")
 
+    if canal == "whatsapp":
+        parts = render_whatsapp(message or "")
+        responses: List[dict] = []
+        for idx, part in enumerate(parts, start=1):
+            payload = {
+                "messaging_product": product,
+                "to": to,
+                "text": {"body": part},
+            }
+            curl = _format_curl_messages(endpoint, token, payload)
+            logger.info("[META SERVICE] cURL /messages (texto %s/%s): %s", idx, len(parts), curl)
+            logger.info(f"[META SERVICE] Payload para enviar: {payload}")
+            response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+            if response.status_code >= 300:
+                raise Exception(
+                    f"Error enviando mensaje a {canal} (parte {idx}/{len(parts)}): "
+                    f"{response.status_code} {response.text}"
+                )
+            responses.append(response.json())
+        return responses[0] if len(responses) == 1 else responses
+
     payload = {
         "messaging_product": product,
         "to": to,
         "text": {"body": message},
     }
-
-    # Log cURL (solo para WhatsApp)
-    if canal == "whatsapp":
-        curl = _format_curl_messages(endpoint, token, payload)
-        logger.info("[META SERVICE] cURL /messages (texto): %s", curl)
 
     logger.info(f"[META SERVICE] Payload para enviar: {payload}")
     response = requests.post(endpoint, headers=_meta_headers(token), json=payload)

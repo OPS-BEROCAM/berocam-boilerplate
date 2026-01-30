@@ -387,7 +387,7 @@ def construir_prompt_gran_hermano(
             f"INTENTO #{attempt}: Tu última respuesta contenía texto para el usuario, "
             "pero NO incluía un bloque [why] ... [/].\n\n"
             "Vuelve a generar la respuesta correcta, pero esta vez asegurando "
-            "que el texto contiene un bloque [why] ... [/]."
+            "que el texto contiene un bloque [why] ... [/].,y en el idioma correcto definido por <LANG_TAG>"
         )
 
     elif issue.kind == "only_why_no_tools":
@@ -397,7 +397,7 @@ def construir_prompt_gran_hermano(
             "Debes rehacer completamente la respuesta cumpliendo:\n"
             "1) Incluye un bloque [why] bien formado.\n"
             "2) Además del WHY, genera texto claro para el usuario y/o tool_calls "
-            "siguiendo el prompt vigente.\n"
+            "siguiendo las reglas el prompt vigente.\n"
             "3) No menciones que estás corrigiendo nada."
         )
 
@@ -420,6 +420,7 @@ def construir_prompt_gran_hermano(
             " 2) Ese 'why' está bien formateado, con INTENT, OBJECT y REASON.\n"
             " 3) Si además hay texto para el usuario, el texto incluye bloque [why] "
             "... [/]."
+             "4) Recoge de manera correcta el idiomoa definido por <LANG_TAG>."
         )
     elif issue.kind == "why_not_first_line":
         contenido_system = (
@@ -438,12 +439,10 @@ def construir_prompt_gran_hermano(
             " - El texto incluye bloque [why] cuando existe texto.\n"
             " - Todas las tools tienen parámetro 'why' válido.\n"
             " - Nunca devuelves solo WHY sin texto ni tools."
+            " - Recoge de manera correcta el idioma definido por <LANG_TAG>."
         )
 
-    # 3b) Remite a la regla canónica de idioma del prompt base
-    contenido_system += (
-        "\n\nIdioma: aplica la [REGLA CANÓNICA PARA LA DETERMINACION DEL IDIOMA]."
-    )
+  
 
     if tool_calls_summary:
         contenido_system += (

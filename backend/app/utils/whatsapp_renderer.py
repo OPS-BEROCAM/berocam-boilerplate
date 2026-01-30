@@ -1,0 +1,206 @@
+"""WhatsApp renderer for Markdown-ish LLM output.
+
+This mirrors the top-level whatsapp_renderer.py for in-app imports.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Dict, List, Tuple
+
+
+def render_whatsapp(
+    text: str, *, max_len: int = 1300, keep_multiple_messages: bool = True
+) -> List[str]:
+    """Render Markdown-ish text into WhatsApp-friendly formatting."""
+    if not text:
+        return [""]
+
+    text = _normalize_newlines(text)
+    text = _rstrip_lines(text)
+
+    text = _convert_fenced_code_blocks_to_monospaced_lines(text)
+
+    protected_text, code_map = _protect_inline_code(text)
+    protected_text = _convert_line_prefixes(protected_text)
+    protected_text = _convert_links(protected_text)
+    protected_text = _convert_italics(protected_text)
+    protected_text = _convert_bold(protected_text)
+    protected_text = _convert_strikethrough(protected_text)
+    protected_text = _normalize_marker_spacing(protected_text)
+    text = _restore_inline_code(protected_text, code_map)
+
+    text = text.strip()
+    if not keep_multiple_messages:
+        return [text]
+
+    return _split_messages(text, max_len=max_len)
+
+
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _rstrip_lines(text: str) -> str:
+    lines = text.split("\n")
+    return "\n".join(line.rstrip() for line in lines)
+
+
+def _convert_fenced_code_blocks_to_monospaced_lines(text: str) -> str:
+    lines = text.split("\n")
+    out: List[str] = []
+    in_fence = False
+    fence_buffer: List[str] = []
+
+    def flush_fence() -> None:
+        if not fence_buffer:
+            return
+        for line in fence_buffer:
+            if line == "":
+                out.append("")
+            elif len(line) <= 60 and "`" not in line:
+                out.append(f"`{line}`")
+            else:
+                out.append(f"  {line}")
+        fence_buffer.clear()
+
+    for line in lines:
+        if line.lstrip().startswith("```"):
+            if in_fence:
+                flush_fence()
+                in_fence = False
+            else:
+                in_fence = True
+            continue
+
+        if in_fence:
+            fence_buffer.append(line)
+        else:
+            out.append(line)
+
+    if in_fence:
+        flush_fence()
+
+    return "\n".join(out)
+
+
+def _protect_inline_code(text: str) -> Tuple[str, Dict[str, str]]:
+    code_map: Dict[str, str] = {}
+    pattern = re.compile(r"`([^`]+)`")
+
+    def repl(match: re.Match[str]) -> str:
+        key = f"<<<CODE{len(code_map)}>>>"
+        code_map[key] = match.group(0)
+        return key
+
+    return pattern.sub(repl, text), code_map
+
+
+def _restore_inline_code(text: str, code_map: Dict[str, str]) -> str:
+    for key, value in code_map.items():
+        text = text.replace(key, value)
+    return text
+
+
+def _convert_line_prefixes(text: str) -> str:
+    lines = text.split("\n")
+    out: List[str] = []
+
+    hr_pattern = re.compile(r"^\s*([-*_]\s*){3,}\s*$")
+    header_pattern = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
+    quote_pattern = re.compile(r"^\s*>\s?(.*)$")
+    bullet_pattern = re.compile(r"^\s*[-*+]\s+(.*)$")
+    number_pattern = re.compile(r"^\s*\d+[\.\)]\s+(.*)$")
+
+    for line in lines:
+        if hr_pattern.match(line):
+            continue
+
+        m = header_pattern.match(line)
+        if m:
+            out.append(m.group(1).strip())
+            continue
+
+        m = quote_pattern.match(line)
+        if m:
+            out.append(m.group(1))
+            continue
+
+        m = bullet_pattern.match(line)
+        if m:
+            out.append(f"• {m.group(1).strip()}")
+            continue
+
+        m = number_pattern.match(line)
+        if m:
+            out.append(f"• {m.group(1).strip()}")
+            continue
+
+        out.append(line)
+
+    return "\n".join(out)
+
+
+def _convert_links(text: str) -> str:
+    pattern = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+    return pattern.sub(r"\1 (\2)", text)
+
+
+def _convert_bold(text: str) -> str:
+    return re.sub(r"\*\*([^*\n]+?)\*\*", r"*\1*", text)
+
+
+def _convert_italics(text: str) -> str:
+    return re.sub(r"(?<!\*)\*([^*\n]+?)\*(?!\*)", r"_\1_", text)
+
+
+def _convert_strikethrough(text: str) -> str:
+    return re.sub(r"~~([^~\n]+?)~~", r"~\1~", text)
+
+
+def _normalize_marker_spacing(text: str) -> str:
+    def tighten(marker: str, s: str) -> str:
+        pattern = re.compile(
+            rf"{re.escape(marker)}\s+([^{re.escape(marker)}\n]+?)\s+{re.escape(marker)}"
+        )
+        return pattern.sub(lambda m: f"{marker}{m.group(1).strip()}{marker}", s)
+
+    text = tighten("*", text)
+    text = tighten("_", text)
+    text = tighten("~", text)
+    return text
+
+
+def _split_messages(text: str, *, max_len: int) -> List[str]:
+    if max_len <= 0:
+        return [text.strip() if text else ""]
+
+    if len(text) <= max_len:
+        return [text.strip()]
+
+    parts: List[str] = []
+    remaining = text
+
+    while len(remaining) > max_len:
+        cut = remaining.rfind("\n\n", 0, max_len + 1)
+        if cut != -1:
+            part = remaining[:cut].rstrip()
+            remaining = remaining[cut + 2 :].lstrip()
+        else:
+            cut = remaining.rfind("\n", 0, max_len + 1)
+            if cut != -1:
+                part = remaining[:cut].rstrip()
+                remaining = remaining[cut + 1 :].lstrip()
+            else:
+                part = remaining[:max_len].rstrip()
+                remaining = remaining[max_len:].lstrip()
+
+        if part:
+            parts.append(part)
+        else:
+            break
+
+    if remaining or not parts:
+        parts.append(remaining.strip())
+
+    return parts

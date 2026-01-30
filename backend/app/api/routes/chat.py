@@ -34,8 +34,26 @@ from app.services.chatsession import listar_sesiones_unificadas_srv
 from app.utils.logger import logger
 from app.core.settings_from_db import SettingsFromDB
 from app.utils.datetime_tz import convert_datetimes, to_utc
+from app.graph.utils.messages import strip_why_from_text, is_llm_tool_call_text
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+
+def _sanitize_chat_message_read(msg: ChatMessageRead) -> Optional[ChatMessageRead]:
+    if not msg.is_user and msg.content:
+        if is_llm_tool_call_text(msg.content):
+            return None
+        cleaned = strip_why_from_text(msg.content)
+        if cleaned != msg.content:
+            return msg.model_copy(update={"content": cleaned})
+    return msg
+
+
+def _sanitize_chat_session_read(session: ChatSessionRead) -> ChatSessionRead:
+    if session.messages:
+        sanitized = [m for m in (_sanitize_chat_message_read(m) for m in session.messages) if m is not None]
+        return session.model_copy(update={"messages": sanitized})
+    return session
 
 
 @router.post("/send", response_model=ChatMessageRead)
@@ -66,7 +84,7 @@ def send_question(
     - Si es anónimo, requiere session_id (UUID generado en frontend).
     """
 
-    return procesar_mensaje_chat(
+    msg = procesar_mensaje_chat(
         db=db,
         empresa_id=empresa.id,
         canal=canal,
@@ -77,6 +95,9 @@ def send_question(
         current_user=current_user if current_user else None,
         mode=mode,
     )
+    msg_read = ChatMessageRead.model_validate(msg)
+    sanitized = _sanitize_chat_message_read(msg_read)
+    return sanitized if sanitized is not None else msg_read
 
 
 # 📜 Historial completo de sesiones del usuario
@@ -104,7 +125,10 @@ def get_history(
 
     tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     sessions = get_user_history(db, user_id=user_id)
-    return [ChatSessionRead.model_validate(convert_datetimes(s, tz_name)) for s in sessions]
+    return [
+        _sanitize_chat_session_read(ChatSessionRead.model_validate(convert_datetimes(s, tz_name)))
+        for s in sessions
+    ]
 
 
 # Lista de sesiones por usuario (requiere privilegio de operador/admin)
@@ -117,7 +141,10 @@ def listar_sesiones_por_usuario(
 ):
     tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     sesiones = get_user_history(db, user_id=user_id)
-    return [ChatSessionRead.model_validate(convert_datetimes(s, tz_name)) for s in sesiones]
+    return [
+        _sanitize_chat_session_read(ChatSessionRead.model_validate(convert_datetimes(s, tz_name)))
+        for s in sesiones
+    ]
 
 
 # Mensajes por sesión concreta
@@ -134,7 +161,14 @@ def listar_mensajes_de_sesion(
 
     tz_name = SettingsFromDB.get_empresa_timezone(db, empresa.id)
     mensajes = get_session_messages(db, session_id=sesion_id)
-    return [ChatMessageRead.model_validate(convert_datetimes(m, tz_name)) for m in mensajes]
+    return [
+        sm
+        for sm in (
+            _sanitize_chat_message_read(ChatMessageRead.model_validate(convert_datetimes(m, tz_name)))
+            for m in mensajes
+        )
+        if sm is not None
+    ]
 
 
 # 📜 Mensajes de la sesión actual de canal
@@ -153,7 +187,14 @@ def get_current_session_history(
         canal=canal,
         canal_id=canal_id,
     )
-    return convert_datetimes(msgs, tz_name)
+    return [
+        sm
+        for sm in (
+            _sanitize_chat_message_read(ChatMessageRead.model_validate(convert_datetimes(m, tz_name)))
+            for m in msgs
+        )
+        if sm is not None
+    ]
 
 
 @router.post("/clear-session")
@@ -383,12 +424,19 @@ async def meta_webhook(
                         )
 
                         # Enviar respuesta al mismo canal de Meta
-                        send_meta_message(
-                            empresa=empresa,
-                            canal=canal,
-                            to=canal_id,
-                            message=respuesta.content,
-                        )
+                        clean_response = strip_why_from_text(respuesta.content or "")
+                        if clean_response.strip():
+                            send_meta_message(
+                                empresa=empresa,
+                                canal=canal,
+                                to=canal_id,
+                                message=clean_response,
+                            )
+                        else:
+                            logger.info(
+                                "[CHAT API] Respuesta vacía tras limpiar WHY, no se envía a WhatsApp. session=%s",
+                                respuesta.session_id,
+                            )
 
                 # ------------------------------------------------------------------
                 # 2) ESTADOS DE MENSAJES (statuses)

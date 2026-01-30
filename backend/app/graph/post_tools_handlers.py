@@ -67,7 +67,10 @@ def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any
     _add_flag(flags_after, f.WITHOUT_SERVICE_DATE.value)
     _remove_flag(flags_after, f.WITH_SERVICE_DATE.value)
 
-    refs_delta = {"__refs_ops__": {"delete": [["selected_ctx"]]}}
+    refs_delta = {
+        "__refs_ops__": {"delete": [["selected_ctx"]]},
+        "__task_reset__": True,
+    }
     return flags_before, flags_after, refs_delta
 
 
@@ -452,6 +455,21 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     return _ret( flags_n, refs_n)
 
 
+def on_crear_acceso(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para crear_acceso_tool.
+    Limpia el contexto tras un acceso creado correctamente.
+    """
+    status = (payload.get("status") or "ok").lower()
+    if status not in {"ok", "already_current"}:
+        return {}
+
+    _, flags_n, reset_refs = clear_context(flags)
+    refs_n: Dict[str, Any] = {}
+    refs_n.update(reset_refs)
+    return _ret(flags_n, refs_n)
+
+
 def on_crear_cotizacion(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler para crear_cotizacion_tool.
@@ -764,6 +782,8 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "actualizar_orden_tool": on_create_orden,
     "seleccionar_orden_tool": on_orden_select,
     "eliminar_orden_tool": on_eliminar_orden,
+    # Accesos
+    "crear_acceso_tool": on_crear_acceso,
 
     # Cotización
     "crear_cotizacion_tool": on_crear_cotizacion,
