@@ -1991,8 +1991,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
     impl = OrdenUpsertTool(ctx)
 
     common_metadata = {
-        "allow": [[f.ACCOUNT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT,"confirmed_crear_cotizacion",f.WITH_SERVICE_DATE]],
-            
+        "allow": [[f.ACCOUNT_SELECTED,f.ADDR_HAS_SELECTED,f.USR_HAS_DATA_CONTACT,f.QUOTE_ACCEPTED,f.WITH_SERVICE_DATE]],
         "forbid": [],
         "policies": [],
         "level": 3,

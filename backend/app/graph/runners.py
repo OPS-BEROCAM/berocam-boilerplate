@@ -215,7 +215,8 @@ def run_turn(
 
     user_flag = f.USR_HAS_DATA_CONTACT.value     if (contact_ok) else f.USR_WITHOUT_DATA_CONTACT.value
     address_flag = f.ADDR_HAS_ANY.value if (dirs > 0) else f.ADDR_NOT_ANY.value
-    quotation_flag = f.QUOTE_ACCPETED.value if (f.QUOTE_ACCPETED.value in flags_ctx) else f.WITHOUT_QUOTATION.value
+    # Flag de cotización confirmada; corregido typo del enum
+    quotation_flag = f.QUOTE_ACCEPTED.value if (f.QUOTE_ACCEPTED.value in flags_ctx) else f.WITHOUT_QUOTATION.value
     derived = [user_flag, address_flag, account_selx, addr_sel, order_sel, orders_flag, quotation_flag, date_flag]   #if principal_validation:
     #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)

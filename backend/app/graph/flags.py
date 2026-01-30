@@ -24,7 +24,7 @@ class VALID_FLAGS (StrEnum):
     PRINCIPAL_NOT_VALIDATED="principal_not_validated"
     PRINCIPAL_VALIDATED="principal_validated"
     NEEDS_CONFIRMATION="needs_confirmation"
-    QUOTE_ACCPETED="confirmed_crear_cotizacion"
+    QUOTE_ACCEPTED="confirmed_crear_cotizacion"
     WITHOUT_QUOTATION="non_confirmed_crear_cotizacion"   
     WITH_SERVICE_DATE = "fecha_hora_disponible"
     WITHOUT_SERVICE_DATE="fecha_hora_no_disponible"

@@ -62,7 +62,7 @@ def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any
     _remove_flag(flags_after, f.ORDER_NOT_ANY.value)
     _remove_flag(flags_after, f.ORDER_SELECTED.value)
     _add_flag(flags_after, f.ORDER_NOT_SELECTED.value)
-    _remove_flag(flags_after, f.QUOTE_ACCPETED.value)
+    _remove_flag(flags_after, f.QUOTE_ACCEPTED.value)
     _add_flag(flags_after, f.WITHOUT_QUOTATION.value)
     _add_flag(flags_after, f.WITHOUT_SERVICE_DATE.value)
     _remove_flag(flags_after, f.WITH_SERVICE_DATE.value)
