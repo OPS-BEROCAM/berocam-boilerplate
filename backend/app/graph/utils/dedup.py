@@ -104,6 +104,25 @@ def strat_json_sorted_v1(tool_name: str, args: Dict[str, Any]) -> Tuple[str, Dic
     return _hash_tool_args(tool_name, args_norm), args_norm
 
 
+@register_strategy("orden_upsert_v1")
+def strat_orden_upsert_v1(tool_name: str, args: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    """
+    Estrategia específica para órdenes: asegura que `orden.zona` influya siempre
+    en la huella, aun cuando otras normalizaciones aniden o modifiquen el payload.
+    """
+    raw_args = args or {}
+    args_norm = _strip_nonfunctional_keys(raw_args)
+
+    orden = args_norm.get("orden")
+    if isinstance(orden, dict):
+        zona = orden.get("zona")
+        zona_norm = zona.strip().lower() if isinstance(zona, str) else zona
+        # expone la zona normalizada como campo plano auxiliar para el fingerprint
+        args_norm["_orden_zona_norm"] = zona_norm
+
+    return _hash_tool_args(tool_name, args_norm), args_norm
+
+
 # --- ejemplo de estrategia específica para usuarios ---
 
 def _normalize_user_args(args: Dict[str, Any]) -> Dict[str, Any]:

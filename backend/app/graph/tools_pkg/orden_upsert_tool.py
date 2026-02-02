@@ -1997,7 +1997,11 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "level": 3,
         "priority": 1,
         "confirmation": "Runtime",
-        "dedupe": True,
+        "dedupe": {
+            "enabled": True,
+            "strategy": "orden_upsert_v1",
+            # mantener scope y statuses por defecto (user, ok|already_current)
+        },
         "write": True,
         "accepts_service_name": True,
         "returns": {
