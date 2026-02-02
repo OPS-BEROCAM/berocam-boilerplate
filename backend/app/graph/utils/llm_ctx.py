@@ -300,7 +300,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
     # -------------------------------------------------------------------  # LLM_LAST_TOOL_META_CHANGE
 
     llm_ctx = {
-        "lang": (state.get("lang") or (state.get("refs") or {}).get("lang")),
+        "uil": (state.get("lang") or (state.get("refs") or {}).get("lang")),
         "pending_info": pending_info,
         "views": views or None,
         "last_turn_indication": last_turn_indication,

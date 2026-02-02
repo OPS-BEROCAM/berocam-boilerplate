@@ -1,5 +1,6 @@
 // src/routes/$dominio/chat/monitor.tsx
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import ReactMarkdown, { type Components } from "react-markdown"
 import {
   Box,
   Button,
@@ -14,6 +15,8 @@ import {
   chakra,
   IconButton,
   Icon,
+  Link,
+  List,
 } from "@chakra-ui/react"
 import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
@@ -127,6 +130,20 @@ type Mensaje = {
   autor: "usuario" | "bot" | "sistema" | "operador"
   contenido: string
   creado_en: string
+}
+
+function normalizeMarkdownForDisplay(text: string): string {
+  if (!text) return ""
+  let out = text
+  out = out.replace(/\\\[(.*?)\\\]/gs, (_m, inner) => `\n${inner}\n`)
+  out = out.replace(/\\\((.*?)\\\)/gs, (_m, inner) => inner)
+  out = out.replace(/\\text\{([^}]*)\}/g, "$1")
+  out = out.replace(/\\times/g, "x")
+  out = out.replace(/\\cdot/g, "x")
+  out = out.replace(/\\max/g, "max")
+  out = out.replace(/\\min/g, "min")
+  out = out.replace(/\\,/g, " ")
+  return out
 }
 
 /* ---------- data hooks ---------- */
@@ -474,6 +491,67 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
   )
   const mensajes: Mensaje[] = (data as any) || []
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const md: Components = useMemo(
+    () => ({
+      h1: (p) => <Heading as="h1" size="md" mb={2} {...p} />,
+      h2: (p) => <Heading as="h2" size="sm" mb={2} {...p} />,
+      h3: (p) => <Heading as="h3" size="xs" mb={2} {...p} />,
+      p: (p) => <chakra.p fontSize="sm" mb={2} {...p} />,
+      strong: (p) => <strong {...p} />,
+      em: (p) => <em {...p} />,
+      a: ({ href, ...p }) => (
+        <Link href={href} target="_blank" rel="noopener noreferrer" {...p} />
+      ),
+      pre: (p) => (
+        <chakra.pre
+          fontSize="sm"
+          p={2}
+          my={2}
+          borderRadius="md"
+          bg="gray.50"
+          overflowX="auto"
+          {...p}
+        />
+      ),
+      code: (p) => (
+        <code
+          style={{
+            background: "#f5f5f5",
+            padding: "2px 4px",
+            borderRadius: "4px",
+            fontSize: "0.85em",
+          }}
+          {...p}
+        />
+      ),
+      blockquote: (p) => (
+        <chakra.blockquote
+          borderLeft="4px solid"
+          borderColor="gray.300"
+          pl={3}
+          ml={0}
+          color="gray.600"
+          fontStyle="italic"
+          my={2}
+          {...p}
+        />
+      ),
+      ul: (p) => <List.Root ps="4" mb={2} {...p} />,
+      ol: (p) => <List.Root as="ol" ps="4" mb={2} {...p} />,
+      li: (p) => <List.Item fontSize="sm" {...p} />,
+      img: ({ src, alt }) => (
+        <chakra.img
+          src={src}
+          alt={alt}
+          maxW="100%"
+          height="auto"
+          my={2}
+          borderRadius="md"
+        />
+      ),
+    }),
+    [],
+  )
 
   useEffect(() => {
     const el = scrollRef.current
@@ -567,7 +645,9 @@ function ChatViewer({ sesionId, autoRefreshMs }: { sesionId?: string; autoRefres
                     {fmtDateOrFallback(m.creado_en, t("chatMonitor.common.noDate"))}
                   </Text>
                 </HStack>
-                <Text whiteSpace="pre-wrap">{m.contenido}</Text>
+                <ReactMarkdown components={md}>
+                  {normalizeMarkdownForDisplay(m.contenido)}
+                </ReactMarkdown>
               </Box>
             </Flex>
           ))}

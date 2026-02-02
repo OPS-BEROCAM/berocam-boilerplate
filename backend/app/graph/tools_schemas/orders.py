@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import List, Optional, Union, Any
 from enum import Enum as PyEnum
+import re
 from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 from uuid import UUID
 from datetime import date, time, datetime
@@ -170,7 +171,10 @@ class OrdenIn(BaseModel):
         ...,
         description=(
             "Método de pago elegido por el usuario. "
-            "Valores válidos: efectivo, tarjeta, link de pago."
+            "Valores válidos EXACTOS: efectivo | tarjeta | transferencia. "
+            "Si el usuario dice: cash/efectivo -> efectivo; "
+            "tarjeta/credit card/tarjeta de crédito -> tarjeta; "
+            "transferencia/transfer/bank transfer -> transferencia."
         ),
     )
     resumen: str = Field(
@@ -226,6 +230,60 @@ class OrdenIn(BaseModel):
             except Exception:
                 pass
         return v
+
+    @field_validator("metodo_pago", mode="before")
+    @classmethod
+    def _normalize_metodo_pago(cls, v):
+        if v is None:
+            return v
+        if isinstance(v, PyEnum):
+            return v
+        s = str(v).strip()
+        if not s:
+            return v
+        base = re.sub(r"\s+", " ", s.replace("_", " ").replace("-", " ").strip().lower())
+        if base in {
+            "efectivo",
+            "cash",
+            "contado",
+            "pago en efectivo",
+            "cash on delivery",
+            "cod",
+        }:
+            return "efectivo"
+        if base in {
+            "tarjeta",
+            "tarjeta de credito",
+            "tarjeta de crédito",
+            "tarjeta de debito",
+            "tarjeta de débito",
+            "credit card",
+            "debit card",
+            "card",
+            "pago con tarjeta",
+        }:
+            return "tarjeta"
+        if base in {
+            "transferencia",
+            "transfer",
+            "transferencia bancaria",
+            "bank transfer",
+            "wire transfer",
+        } or "transfer" in base:
+            return "transferencia"
+        if base in {
+            "link de pago",
+            "link pago",
+            "link de pagos",
+            "link_de_pago",
+            "enlace de pago",
+            "payment link",
+            "pay link",
+        } or ("link" in base and ("pago" in base or "payment" in base)):
+            return "tarjeta"
+        if "card" in base:
+            return "tarjeta"
+        return base
 
     @field_validator("metodo_pago", "resumen", mode="before")
     @classmethod

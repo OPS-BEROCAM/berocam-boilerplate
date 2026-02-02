@@ -514,7 +514,7 @@ class CrearAccesoToolFactory:
                 ],
                 "level": 1,
                 "intent_object": "crear:acceso",
-                "allowed_procedures": ["crear:acceso"],
+                "allowed_procedures": ["crear:pase_invitados"],
                 "final_flags":""
 
             },

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, Field, field_validator
@@ -1008,9 +1009,19 @@ def crear_cotizacion_tool(
         mensaje_resumen=mensaje_resumen,
     )
 
+    def _strip_option_from_message(text: Optional[str]) -> Optional[str]:
+        if not text:
+            return text
+        # Quita frases "Opción: ... ." y "Fuente: ... ." del mensaje visible.
+        text = re.sub(r"\\bOpción:\\s*[^.]+\\.\\s*", "", text)
+        text = re.sub(r"\\bFuente:\\s*[^.]+\\.\\s*", "", text)
+        return text.strip()
+
+    msg_user = _strip_option_from_message(mensaje_resumen)
+
     return CrearCotizacionResponse(
         empresa_id=empresa_id,
         cotizacion=cot_out,
-        message_to_user=mensaje_resumen,
+        message_to_user=msg_user,
         message=None,
     )

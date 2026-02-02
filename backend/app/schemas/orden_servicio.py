@@ -23,7 +23,7 @@ class EstadoOrden(str, Enum):
 class MetodoPago(str, Enum):
     efectivo = "efectivo"
     tarjeta = "tarjeta"
-    link_de_pago = "link de pago"
+    transferencia = "transferencia"
 
 
 # ---------- Base ----------
@@ -42,7 +42,7 @@ class OrdenServicioBase(BaseModel):
         ...,
         description=(
             "Método de pago elegido por la cuenta/usuario. "
-            "Valores válidos: efectivo, tarjeta, link de pago."
+            "Valores válidos: efectivo, tarjeta, transferencia."
         ),
     )
     resumen: Optional[str] = Field(
@@ -93,6 +93,16 @@ class OrdenServicioRead(OrdenServicioBase):
         # Si viene NULL desde BD, lo consideramos "efectivo" para la respuesta.
         if value is None:
             return MetodoPago.efectivo
+        if isinstance(value, str):
+            v = value.strip().lower().replace("_", " ")
+            if v in {"link de pago", "link pago", "link de pagos", "payment link", "pay link"}:
+                return MetodoPago.tarjeta
+            if v in {"transferencia", "transfer", "bank transfer", "transferencia bancaria"}:
+                return MetodoPago.transferencia
+            if v in {"tarjeta", "tarjeta de credito", "tarjeta de crédito", "credit card", "card"}:
+                return MetodoPago.tarjeta
+            if v in {"efectivo", "cash"}:
+                return MetodoPago.efectivo
         return value
 
 

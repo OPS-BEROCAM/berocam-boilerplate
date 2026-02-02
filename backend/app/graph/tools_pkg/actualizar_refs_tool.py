@@ -130,7 +130,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "policies": [],
         "returns": {"status": "ok|need_more_data", "set": "list"},
         "intent_object": "actualizar:refs",
-        "allowed_procedures": ["determinar:procedimiento"],
+        "allowed_procedures": ["determinar:procedimiento","actualizar:base"],
         "final_flags": [],
     }
 

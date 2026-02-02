@@ -116,6 +116,9 @@ IssueKind = Literal[
     "invalid_or_missing_tool_why", # Alguna tool sin parámetro why válido
     "why_not_first_line",          # WHY existe pero no es la primera linea del texto
     "literal_apply_write_in_text", # DECISION=call_tool pero tool escrita como texto
+    "procedure_update_required",   # Acción propuesta sin procedimiento actualizado
+    "ask_user_without_procedure_update",  # DECISION=ask_user sin actualizar procedimiento
+    "decision_call_tool_without_tool",   # DECISION=call_tool sin tool_call real
 ]
 
 
@@ -211,6 +214,7 @@ def detectar_problema_gran_hermano(
     ai_msg: AIMessage,
     why_text: str | None,
     parsed_why: Dict[str, str] | None = None,
+    main_flow: str | None = None,
 ) -> Optional[GranHermanoIssue]:
     """
     Detecta si la respuesta del LLM incumple las reglas:
@@ -283,6 +287,19 @@ def detectar_problema_gran_hermano(
             reason="Hay texto, pero el texto no incluye bloque [why]",
         )
 
+    # ---- Caso 2b: DECISION=ask_user sin actualizar procedimiento ----
+    if main_flow == "determinar:procedimiento" and parsed_why:
+        intent_val = (parsed_why.get("intent") or parsed_why.get("INTENT") or "").strip().lower()
+        decision_val = (parsed_why.get("decision") or parsed_why.get("DECISION") or "").strip().lower()
+        if decision_val == "ask_user" and intent_val not in {"determinar", "consultar"}:
+            return GranHermanoIssue(
+                kind="ask_user_without_procedure_update",
+                ai_msg=ai_msg,
+                why_text=why_text,
+                why_dict=parsed_why,
+                reason="DECISION=ask_user sin procedimiento actualizado",
+            )
+
     # ---- Caso 3: solo hay WHY en texto, sin cuerpo y sin tools ----
     # (texto compuesto únicamente por [why] ... [/])
     if has_why_in_text and not has_body and not has_tools:
@@ -327,6 +344,18 @@ def detectar_problema_gran_hermano(
                 why_text=why_text,
                 why_dict=parsed_why,
                 reason=reason,
+            )
+
+    # ---- Caso 3d: DECISION=call_tool pero no hay tool_calls ----
+    if not has_tools and parsed_why:
+        decision = (parsed_why.get("decision") or parsed_why.get("DECISION") or "").strip().lower()
+        if decision == "call_tool":
+            return GranHermanoIssue(
+                kind="decision_call_tool_without_tool",
+                ai_msg=ai_msg,
+                why_text=why_text,
+                why_dict=parsed_why,
+                reason="DECISION=call_tool sin tool_call",
             )
 
     # ---- Caso 4: hay tools → validar parámetro 'why' de cada tool ----
@@ -466,6 +495,34 @@ def construir_prompt_gran_hermano(
             "4) Si no hay texto para el usuario, no incluyas bloque [why] en el contenido."
         )
 
+    elif issue.kind == "procedure_update_required":
+        contenido_system = (
+            f"INTENTO #{attempt}: Se ha propuesto una acción concreta sin determinar "
+            "el procedimiento a aplicar.\n\n"
+            "Debes usar estrictamente el [BLOQUE: TACTICAL] para actualizar el procedimiento.\n"
+            "No ejecutes tools ni confirmes acciones hasta que el procedimiento esté actualizado.\n"
+            "Sigue el idioma correcto definido por <LANG_TAG>."
+        )
+    elif issue.kind == "ask_user_without_procedure_update":
+        contenido_system = (
+            f"INTENTO #{attempt}: Estás preguntando datos al usuario (DECISION=ask_user) "
+            "sin haber actualizado el procedimiento desde determinar:procedimiento.\n\n"
+            "Debes seguir estrictamente el [BLOQUE: TACTICAL] para actualizar el procedimiento "
+            "y NO pedir datos operativos.\n"
+            "Cambia el procedimiento con la tool de actualización y solo usa mensajes genéricos.\n"
+            "Sigue el idioma correcto definido por <LANG_TAG>."
+        )
+    elif issue.kind == "decision_call_tool_without_tool":
+        contenido_system = (
+            f"INTENTO #{attempt}: Tu última respuesta indicó DECISION=call_tool pero "
+            "no emitiste ninguna tool_call real.\n\n"
+            "Debes corregirlo así:\n"
+            "1) Emite una tool_call REAL a apply_write_tool.\n"
+            "2) No escribas la tool como texto en el contenido.\n"
+            "3) Incluye un 'why' válido en la tool_call.\n"
+            "4) Si no hay texto para el usuario, no incluyas bloque [why] en el contenido."
+        )
+
     else:
         contenido_system = (
             f"INTENTO #{attempt}: La respuesta es incoherente con las reglas del agente. "
@@ -497,6 +554,7 @@ def construir_prompt_gran_hermano(
 def redactar_mensaje_usuario_con_minimodelo(
     state: LGState,
     mini_model: BaseLanguageModel,
+    lang_hint: Optional[str] = None,
 ) -> str:
     """
     Usa los últimos 3 mensajes del usuario para que el mini-modelo:
@@ -520,8 +578,10 @@ def redactar_mensaje_usuario_con_minimodelo(
         user_snippets.append(f"{i}) {text}")
     user_context = "\n".join(user_snippets)
 
+    lang_line = f"Escribe el mensaje en el idioma '{lang_hint}'.\n" if lang_hint else ""
     sys = SystemMessage(
         content=(
+            lang_line +
             "Redacta un mensaje breve (máximo 3 frases) al usuario utilizando "
             "el MISMO idioma y tono que se observa en los mensajes siguientes.\n\n"
             "El mensaje debe comunicar:\n"
@@ -543,6 +603,36 @@ def redactar_mensaje_usuario_con_minimodelo(
     resp = mini_model.invoke([sys, human])
     text = resp.content if isinstance(resp.content, str) else str(resp.content)
     return text.strip()
+
+
+def _extract_lang_from_reason(reason_text: str | None) -> Optional[str]:
+    if not reason_text:
+        return None
+    m = re.search(r"LANG=([A-Za-z-]+)", reason_text)
+    if not m:
+        return None
+    lang = m.group(1).strip().lower()
+    if "-" in lang:
+        lang = lang.split("-", 1)[0]
+    return lang or None
+
+
+def _resolve_error_lang(issue: GranHermanoIssue, state: LGState) -> str:
+    reason = ""
+    if isinstance(issue.why_dict, dict):
+        reason = issue.why_dict.get("reason") or issue.why_dict.get("REASON") or ""
+    if not reason and issue.why_text:
+        parsed = parse_why(issue.why_text)
+        reason = parsed.get("REASON") or issue.why_text
+    lang = _extract_lang_from_reason(reason)
+    if not lang:
+        lang = (
+            (state.get("lang") or (state.get("refs") or {}).get("lang") or "")
+            .strip()
+            .lower()
+            or None
+        )
+    return lang or "es"
 
 
 # ================================================================
@@ -578,19 +668,30 @@ def crear_help_request_por_error(
         canal_id = None
 
     # 1) Mensaje para el usuario (mini-modelo si está disponible)
+    lang = _resolve_error_lang(issue, state)
     if mini_model is not None:
         try:
-            texto_usuario = redactar_mensaje_usuario_con_minimodelo(state, mini_model)
+            texto_usuario = redactar_mensaje_usuario_con_minimodelo(
+                state,
+                mini_model,
+                lang_hint=lang,
+            )
         except Exception:
+            texto_usuario = ""
+    else:
+        texto_usuario = ""
+
+    if not texto_usuario:
+        if lang.startswith("en"):
+            texto_usuario = (
+                "We encountered an internal issue and cannot continue safely. "
+                "Your request has been escalated to a human support agent."
+            )
+        else:
             texto_usuario = (
                 "Se ha producido un problema interno y no puedo continuar de forma "
                 "segura. He derivado tu caso a una persona de soporte humano."
             )
-    else:
-        texto_usuario = (
-            "Se ha producido un problema interno y no puedo continuar de forma "
-            "segura. He derivado tu caso a una persona de soporte humano."
-        )
 
     # 2) Descripción detallada para el operador humano
     mensajes = state.get("messages") or []
@@ -632,7 +733,7 @@ def crear_help_request_por_error(
     # 3) WHY canónico para este caso de escalado
     why_text = (
         "INTENT=crear | OBJECT=solicitud_ayuda | "
-        "REASON=LANG=es escalar por error interno | DECISION=no_tool"
+        f"REASON=LANG={lang} escalar por error interno | DECISION=no_tool"
     )
 
     ai_msg = AIMessage(

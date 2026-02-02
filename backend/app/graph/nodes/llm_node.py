@@ -6,7 +6,12 @@ from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.state.state_types import LGState
 from app.services.llm import llm,llm_summarizer
 from app.services.llm_usage_collector import UsageTokenCollector
-from app.graph.utils.gran_hermano import detectar_problema_gran_hermano, construir_prompt_gran_hermano, crear_help_request_por_error
+from app.graph.utils.gran_hermano import (
+    GranHermanoIssue,
+    detectar_problema_gran_hermano,
+    construir_prompt_gran_hermano,
+    crear_help_request_por_error,
+)
 from typing import List,Optional
 from app.graph.make_tools import get_tool_by_name, is_confirmed
 from app.core.container import get_workflow_service
@@ -16,7 +21,7 @@ import re
 
 
 
-MAX_GRAN_HERMANO_ATTEMPTS = 2
+MAX_GRAN_HERMANO_ATTEMPTS = 3
 
 from app.core.enums.prompt_patterns import (
     PatronEnum,
@@ -26,7 +31,7 @@ from app.core.enums.prompt_patterns import (
     AGENTE_BLOQUES,
     AGENTE_SLOTS
 )
-import json,logging
+import json,logging,time
 
 
 from app.graph.utils.messages import normalize_ai_message
@@ -48,6 +53,20 @@ from app.graph.state.pending_info_helpers import update_pending_info_delta
 from app.core.settings_from_db import SettingsFromDB
 from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
 from openai import BadRequestError
+
+
+def _log_full_prompt(log_prefix: str, trace_id: str, prompt_messages: Sequence[BaseMessage]) -> None:
+    try:
+        full_prompt_text = render_prompt_for_logging(prompt_messages, hidden_tags=set())
+        logger.info(
+            "%s PROMPT COMPLETO trace_id=%s\n%s",
+            log_prefix,
+            trace_id,
+            full_prompt_text,
+            extra={"force_multiline": True, "prompt_log": True, "trace_id": trace_id},
+        )
+    except Exception:
+        logger.exception("%s: error loggeando prompt completo", log_prefix)
 
 def next_step_for_llm(procedure: str, state_flags: list[str]) -> str | None:
     svc = get_workflow_service()
@@ -700,7 +719,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         next_step = ""
         if allow_tools:
-            # Determinar si hay una potencial intención de cambio de procedimiento
+            # Determinar si en la llamada anterior se propuso un cambio de procedimiento
             if main_flow_candidate and main_flow_candidate != main_flow:
                 next_step = "determinar:procedimiento"
                 logger.info(
@@ -741,6 +760,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
         ctx_txt = _render_context(state.get("context", {}))
         llm_ctx = build_llm_ctx({**state, "refs": refs_for_ctx}, skip_user)
+        if allow_tools:
+            llm_ctx.pop("uil", None)
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
@@ -802,8 +823,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if skip_user:
             sys_injected_parts.append(
                 (
-                    f"Operación realizada correctamente. Determina el siguiente paso del flujo  {main_flow or ''} sin mirar mensajes ni toolcalls, sigue instrucciones en [BLOQUE: TACTICAL]. "
-                    f"Si no puedes determinar paso siguiente pregunta al usuario como quiere continuar. "
+                    f"La operación anterior se realizó correctamente. NO lo notifiques al usuario. Ya lo hizao el agente auxiliar."
+                     f"Continúa con el  flujo   {main_flow or ''} sin mirar mensajes ni toolcalls, sigue instrucciones en [BLOQUE: TACTICAL]. "
+                     
                 )
             )
         if sys_injected_parts:
@@ -859,6 +881,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             except BadRequestError as e:
                 if "content management policy" in str(e).lower():
                     logger.warning("%s: LLM blocked by content policy. Triggering safe fallback.", log_prefix)
+                    target_lang = (state.get("lang") or "es").strip().lower()
                     human_msgs: list[str] = []
                     for m in reversed(msgs_all):
                         if isinstance(m, HumanMessage) and (m.content or "").strip():
@@ -868,7 +891,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                     lang_hint = " ".join(reversed(human_msgs)).strip()[:500]
                     base_safe = "No entendí tu última contribución. Por favor reformúlala."
                     safe_prompt = (
-                        "Genera SOLO este mensaje en el mismo idioma que el texto reciente del usuario.\n"
+                        "El idioma objetivo se indica con un código ISO 639-1.\n"
+                        f"Idioma objetivo: {target_lang}\n"
+                        "Genera SOLO este mensaje en ese idioma.\n"
                         f"Mensaje base: \"{base_safe}\"\n"
                         f"Texto del usuario (pista de idioma, puede incluir varios mensajes): '''{lang_hint or base_safe}'''"
                     )
@@ -894,6 +919,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                         "model_name": getattr(model, "model_name", None) or getattr(model, "deployment_name", None),
                         "meta": {"last_node": "llm", "llm_tool_calls": None},
                         "refs": new_refs,
+                        "lang": target_lang,
                     }
                 raise
 
@@ -903,6 +929,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         base_prompt_msgs = prompt_msgs  # conservar el prompt original para reparaciones
 
         prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
+        _log_full_prompt(log_prefix, current_trace_id, prompt_msgs)
         logger.info("%s CALL LLM trace_id=%s", log_prefix, current_trace_id)
         ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
         if early_res:
@@ -916,12 +943,104 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         clean_msg,  why_dict, why_text, _, lang = normalize_ai_message(ai_msg)
         clean_msg = sanitize_ai_msg_content_on_toolcall(clean_msg)
 
+        def _compute_intent_and_change(why_dict_in: dict | None) -> tuple[str, bool]:
+            intent_local = (why_dict_in or {}).get("intent")
+            obj_local = (why_dict_in or {}).get("object")
+            if not intent_local or not obj_local:
+                intent_obj_local = ""
+            else:
+                intent_obj_local = f"{intent_local}:{obj_local}"
+            change_main_flow_local = False
+            if intent_obj_local and intent_obj_local != main_flow:
+                keep_proc = intent_local == "consultar"
+                if not keep_proc:
+                    for t in vals:
+                        meta_t = getattr(t, "metadata", {}) or {}
+                        if meta_t.get("intent_object") != intent_obj_local:
+                            continue
+                        allowed_procs = meta_t.get("allowed_procedures") or []
+                        step_prefix = f"{intent_obj_local}:"
+                        if "*:*" in allowed_procs or any(
+                            ap == intent_obj_local or ap.startswith(step_prefix) for ap in allowed_procs
+                        ):
+                            keep_proc = True
+                        break
+                change_main_flow_local = not keep_proc
+            return intent_obj_local, change_main_flow_local
+
+        def _extract_tool_calls(ai_msg_in: AIMessage) -> list[dict]:
+            tc = getattr(ai_msg_in, "tool_calls", None)
+            if tc:
+                return tc
+            return (ai_msg_in.additional_kwargs or {}).get("tool_calls") or []
+
+        def _tool_updates_procedure(ai_msg_in: AIMessage, target_proc: str) -> bool:
+            if not target_proc:
+                return False
+            tool_calls = _extract_tool_calls(ai_msg_in)
+            for tc in tool_calls:
+                fn = (tc.get("function") or {})
+                name = fn.get("name") or tc.get("name")
+                if name != "apply_write_tool":
+                    continue
+                raw_args = fn.get("arguments", tc.get("args"))
+                if isinstance(raw_args, str):
+                    try:
+                        args = json.loads(raw_args)
+                    except Exception:
+                        continue
+                elif isinstance(raw_args, dict):
+                    args = raw_args
+                else:
+                    continue
+                if args.get("tool") != "actualizar_refs_tool":
+                    continue
+                changes = (args.get("args") or {}).get("changes") or []
+                for ch in changes:
+                    if not isinstance(ch, dict):
+                        continue
+                    if ch.get("main_flow") == target_proc or ch.get("main_flow_candidate") == target_proc:
+                        return True
+            return False
+
+        intent_obj, change_main_flow = _compute_intent_and_change(why_dict)
+        proc_update_done = _tool_updates_procedure(ai_msg, intent_obj)
+
         # 3) Comprobamos si hay algún problema estructural en la respuesta del llm
+        # if allow_tools and change_main_flow and main_flow == "determinar:procedimiento":
+        #     if intent_obj == "actualizar:refs":
+        #         issue = detectar_problema_gran_hermano(
+        #             ai_msg=ai_msg,
+        #             why_text=why_text,
+        #             parsed_why=why_dict,
+        #         )
+        #     elif proc_update_done:
+        #         issue = detectar_problema_gran_hermano(
+        #             ai_msg=ai_msg,
+        #             why_text=why_text,
+        #             parsed_why=why_dict,
+        #         )
+        #     else:
+        #         logger.warning(
+        #             "%s[GRAN HERMANO]: procedure_update_required intent_obj=%s main_flow=%s; forzando actualización vía bloque táctico",
+        #             log_prefix,
+        #             intent_obj,
+        #             main_flow,
+        #         )
+        #         issue = GranHermanoIssue(
+        #             kind="procedure_update_required",
+        #             ai_msg=ai_msg,
+        #             why_text=why_text or "",
+        #             why_dict=why_dict or {},
+        #             reason="Acción propuesta sin procedimiento actualizado",
+        #         )
+        # elif allow_tools:
         if allow_tools:
             issue = detectar_problema_gran_hermano(
                 ai_msg=ai_msg,
                 why_text=why_text,
                 parsed_why=why_dict,
+                main_flow=main_flow,
             )
         else:
             issue = None
@@ -931,6 +1050,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # 4) Intentamos reparación con Gran Hermano (máx. N intentos)
         while issue and attempts < MAX_GRAN_HERMANO_ATTEMPTS:
             attempts += 1
+            time.sleep(1)
             logger.warning(
                 "%s[GRAN HERMANO]: intento %s por %s (MAINFLOW: %s):%s",
                 log_prefix,
@@ -952,6 +1072,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             prompt_msgs = _strip_empty_tool_calls(prompt_msgs)
             current_trace_id = uuid4().hex
             set_trace_id(current_trace_id)
+            _log_full_prompt(log_prefix, current_trace_id, prompt_msgs)
             logger.info("%s CALL LLM trace_id=%s", log_prefix, current_trace_id)
             ai_msg, early_res = _invoke_with_policy_fallback(prompt_msgs)
             if early_res:
@@ -966,7 +1087,25 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 ai_msg=ai_msg,
                 why_text=why_text,
                 parsed_why=why_dict,
+                main_flow=main_flow,
             )
+            intent_obj, change_main_flow = _compute_intent_and_change(why_dict)
+            proc_update_done = _tool_updates_procedure(ai_msg, intent_obj)
+            # if (
+            #     change_main_flow
+            #     and main_flow == "determinar:procedimiento"
+            #     and intent_obj != "actualizar:procedimiento"
+            #     and not proc_update_done
+            # ):
+            #     issue = GranHermanoIssue(
+            #         kind="procedure_update_required",
+            #         ai_msg=ai_msg,
+            #         why_text=why_text or "",
+            #         why_dict=why_dict or {},
+            #         reason="Acción propuesta sin procedimiento actualizado",
+            #     )
+
+        intent_obj, change_main_flow = _compute_intent_and_change(why_dict)
 
         # 5) Si todavía hay issue → escalamos a humano (help_request) y salimos
         if issue:
@@ -1048,22 +1187,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         )
        
         logger.info("%s RESPUESTA LLM trace_id=%s: %s", log_prefix, current_trace_id, ai_msg.content)
-
         now_dt = datetime.now(tz_local)
         loc_time = now_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
         loc_time_iso = now_dt.isoformat()
 
                   
-        full_prompt_text = render_prompt_for_logging(prompt_msgs, hidden_tags=set())
-
-        logger.info(
-            "%s PROMPT COMPLETO trace_id=%s\n%s",
-            log_prefix,
-            current_trace_id,
-            full_prompt_text,
-            extra={"force_multiline": True, "prompt_log": True, "trace_id": current_trace_id},
-        )
-            
+        
         # Construcción de refs sin pisar claves previas, solo actualizando las necesarias
         
         new_refs = {}
@@ -1083,37 +1212,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             if why_dict is not None:
                 new_refs["why"] = why_dict
 
-            # `why_dict` puede venir a None si el LLM no envía bloque WHY
-            intent = (why_dict or {}).get("intent")
-            obj = (why_dict or {}).get("object")
-            if not intent or not obj: 
-                intent_obj = ""
-            else:
-                intent_obj = f"{intent}:{obj}"
-            # ¿Debe cambiar main_flow?
-            change_main_flow = False
-            if intent_obj and intent_obj != main_flow:
-                # Permite cualquier candidato con intent "consultar"
-                keep_proc = intent == "consultar"
-                # Busca tools permitidas con ese intent_object
-                if not keep_proc:
-                    for t in vals:
-                        meta_t = getattr(t, "metadata", {}) or {}
-                        if meta_t.get("intent_object") != intent_obj:
-                            continue
-                        allowed_procs = meta_t.get("allowed_procedures") or []
-                        step_prefix = f"{intent_obj}:"
-                        if "*:*" in allowed_procs or any(
-                            ap == intent_obj or ap.startswith(step_prefix) for ap in allowed_procs
-                        ):
-                            keep_proc = True
-                        break
-                change_main_flow = not keep_proc
-
             if not change_main_flow:
                 logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
             else:
-
                 logger.info("%s: MAINFLOW con cambio potencial  %s -> %s",log_prefix, main_flow, intent_obj)
                       
             # MAIN_FLOW: INTENT:OBJECT actual, si lo tenemos
@@ -1139,7 +1240,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # Añade mensaje de sistema para indicar al LLM principal que continúe
         if skip_user:
-            sys_msg = SystemMessage(content="Operación realizada correctamente. Continua con el procedimiento si procede o ofrece ayuda en caso contrario, usa [BLOQUE: TACTICAL].")
+            sys_msg = SystemMessage(content="Continúa con el procedimiento si procede o ofrece ayuda en caso contrario, usa [BLOQUE: TACTICAL].")
             messages_out = [clean_msg,sys_msg]
             
         else:

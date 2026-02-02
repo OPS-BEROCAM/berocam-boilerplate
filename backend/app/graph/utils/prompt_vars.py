@@ -455,7 +455,7 @@ def build_prompt_vars(
         if tactical_block:
             tactical_block = _wrap("TACTICAL", tactical_block)
         if reinforce_block:
-            reinforce_block = _wrap("TACTICAL", reinforce_block)
+            reinforce_block = _wrap("REINFORCE", reinforce_block)
         if knowledge_block:
             knowledge_block = _wrap("KNOWLEDGE", knowledge_block)
         if llm_ctx_block:

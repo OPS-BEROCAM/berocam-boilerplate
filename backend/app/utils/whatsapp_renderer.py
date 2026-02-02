@@ -18,6 +18,7 @@ def render_whatsapp(
 
     text = _normalize_newlines(text)
     text = _rstrip_lines(text)
+    text = _strip_latex_blocks(text)
 
     text = _convert_fenced_code_blocks_to_monospaced_lines(text)
 
@@ -44,6 +45,25 @@ def _normalize_newlines(text: str) -> str:
 def _rstrip_lines(text: str) -> str:
     lines = text.split("\n")
     return "\n".join(line.rstrip() for line in lines)
+
+
+def _strip_latex_blocks(text: str) -> str:
+    # Unwrap common LaTeX math delimiters and simplify commands for WhatsApp text.
+    def unwrap_block(match: re.Match[str]) -> str:
+        return match.group(1)
+
+    # Block and inline math delimiters.
+    text = re.sub(r"\\\[(.*?)\\\]", unwrap_block, text, flags=re.DOTALL)
+    text = re.sub(r"\\\((.*?)\\\)", unwrap_block, text, flags=re.DOTALL)
+
+    # Basic command simplifications.
+    text = re.sub(r"\\text\{([^}]*)\}", r"\1", text)
+    text = text.replace("\\times", "x")
+    text = text.replace("\\cdot", "x")
+    text = text.replace("\\max", "max")
+    text = text.replace("\\min", "min")
+    text = text.replace("\\,", " ")
+    return text
 
 
 def _convert_fenced_code_blocks_to_monospaced_lines(text: str) -> str:

@@ -395,7 +395,7 @@ class CuentaTools:
                     "priority": 3,
                     "confirmation": "Runtime",
                     "intent_object": "actualizar:cuenta",
-                    "allowed_procedures": ["actualizar:cuenta", "crear:orden:account", "actualizar:orden:account"],
+                    "allowed_procedures": ["actualizar:cuenta", "crear:orden:account", "actualizar:orden:account","actualizar:base"],
                     "final_flags": f.ACCOUNT_SELECTED
                 },
             ),
@@ -419,7 +419,7 @@ class CuentaTools:
                     "priority": 2,
                     "confirmation": "Runtime",
                     "intent_object": "crear:cuenta",
-                    "allowed_procedures": ["crear:cuenta", "crear:orden:account", "actualizar:orden:account"],
+                    "allowed_procedures": ["crear:cuenta", "crear:orden:account", "actualizar:orden:account","actualizar:base"],
                     "final_flags":f.ACCOUNT_SELECTED
                 },
             ),

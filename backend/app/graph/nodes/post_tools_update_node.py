@@ -194,7 +194,7 @@ def _get_tipo_operacion( state: LGState,name: str):
     tool = get_tool_by_name(name)
     intent_object = getattr(tool, "metadata", {}).get("intent_object") if tool else None
     logger.info(f"Tipo de operación: intent_object={intent_object} mainflow={mainflow} de {tool}")
-    if intent_object == mainflow:
+    if (intent_object == mainflow)  : 
        #Si la última tool coincide con main_flow, es tool final, hay que ofrecer ayuda
        return "operacion_con_ayuda"
     else:
@@ -290,7 +290,14 @@ def _extra_tool(
                 refs_n["main_flow"]= "determinar:procedimiento"
             else:
                 refs_n["llm_post_act"]= "operacion_sin_ayuda"
-                refs_n["skip_user_turn"]= True
+                skip_user = True
+                if tool == "actualizar_refs_tool":
+                    changes = (args or {}).get("changes") or []
+                    for ch in changes:
+                        if isinstance(ch, dict) and ch.get("main_flow") == "determinar:procedimiento":
+                            skip_user = False
+                            break
+                refs_n["skip_user_turn"]= skip_user
     
 
     elif st in ["require_confirmation"]:
@@ -445,7 +452,6 @@ def _pt_apply_write_tool(
                 refs_n["skip_user_turn"]= False
                 refs_n["skip_llm_pt"]= False
                 refs_n["main_flow"]= "determinar:procedimiento"
-             
  
         else: 
             pending_delta =  _set_error(p,tool,args,why,message)

@@ -42,8 +42,9 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         func=impl.run,
         name="crear_fechahora_tool",
         description=(
-            "Recoge fecha y hora del servicio. "
+            "Recoge fecha y hora  seleccionada del servicio. "
             "Debe incluir siempre 'fecha' (YYYY-MM-DD) y 'hora' (HH:MM[:SS])."
+            "cuando se completa esta inforción la orden aún no está creada, solo se ha recogido la fecha y hora."
         ),
         args_schema=CrearFechaHoraArgs,
     )
@@ -54,7 +55,7 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "allow": [],
         "policies": [],
         "returns": {"status": "ok", "fecha": "date", "hora": "time"},
-        "intent_object": "actualizar:orden",
+        "intent_object": "crear:fechahora",
         "allowed_procedures": ["crear:orden:fechahora"],
         "final_flags": [],
     }
