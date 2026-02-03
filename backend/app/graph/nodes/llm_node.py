@@ -211,6 +211,22 @@ def _apply_updated_args(
             m = re.match(r"\\s*([A-Za-z0-9_.-]+)\\s*:", line)
             if m:
                 allowed_new_keys.add(m.group(1))
+        # También recoge claves declaradas como campo=foo.bar en el ask_spec
+        for m in re.finditer(r"campo=([A-Za-z0-9_.-]+)", ask_spec):
+            allowed_new_keys.add(m.group(1))
+
+    def _set_dotted_key(d: Dict[str, Any], dotted: str, value: Any) -> None:
+        """Escribe value en un dict anidado siguiendo notación con puntos."""
+        parts = dotted.split(".")
+        if not parts:
+            return
+        cur = d
+        for p in parts[:-1]:
+            if p not in cur or not isinstance(cur[p], dict):
+                cur[p] = {}
+            cur = cur[p]
+        cur[parts[-1]] = value
+
     if isinstance(candidate, dict):
         for k, v in candidate.items():
             if k in updated:
@@ -218,7 +234,10 @@ def _apply_updated_args(
                     updated[k] = v
                 continue
             if k in allowed_new_keys and not _is_missing(v):
-                updated[k] = v
+                if "." in k:
+                    _set_dotted_key(updated, k, v)
+                else:
+                    updated[k] = v
     return updated
 
 def _log_pending_action(
