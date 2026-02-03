@@ -1,6 +1,6 @@
 from typing import List,Dict,Callable,Any,List, Sequence, Tuple, Mapping
 
-from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMessage
+from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMessage,ToolMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.state.state_types import LGState
@@ -22,6 +22,11 @@ import re
 
 
 MAX_GRAN_HERMANO_ATTEMPTS = 3
+
+PENDING_ACTION_APPLY = "apply_pending"
+PENDING_ACTION_CONTINUE = "continue"
+
+TASK_CONTEXT_MARKER = "<<<TASK_CONTEXT_START:"
 
 from app.core.enums.prompt_patterns import (
     PatronEnum,
@@ -53,6 +58,510 @@ from app.graph.state.pending_info_helpers import update_pending_info_delta
 from app.core.settings_from_db import SettingsFromDB
 from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
 from openai import BadRequestError
+
+def _extract_json_obj(text: str) -> Dict[str, Any]:
+    try:
+        return json.loads(text)
+    except Exception:
+        pass
+    try:
+        m = re.search(r"\{.*\}", text, flags=re.DOTALL)
+        if m:
+            return json.loads(m.group(0))
+    except Exception:
+        pass
+    return {}
+
+def _pending_mini_eval(
+    state: LGState,
+    llm_ctx: Dict[str, Any],
+    history_since_cut: List[Dict[str, Any]],
+    pending_args: Dict[str, Any],
+    ask_spec: Optional[str],
+    last_user_message: str,
+) -> Dict[str, Any]:
+    user_ctx = (state.get("refs") or {}).get("user_ctx") or {}
+    payload = {
+        "last_user_message": last_user_message,
+        "main_flow": llm_ctx.get("main_flow"),
+        "main_flow_candidate": llm_ctx.get("main_flow_candidate"),
+        "pending_info": llm_ctx.get("pending_info"),
+        "pending_args": pending_args or {},
+        "ask_spec": ask_spec or "",
+        "views": llm_ctx.get("views") or {},
+        "saludo_flag": llm_ctx.get("saludo"),
+        "language": llm_ctx.get("uil") or state.get("lang") or "es",
+        "user_name": user_ctx.get("nombre") or "",
+        "history_since_cut": history_since_cut,
+    }
+
+    prompt = (
+        "Eres un clasificador de conversaciones. Devuelve SOLO un JSON válido con estas claves:\n"
+        'cancel_intent (true/false), answer ("yes"|"no"|"other"), saludo (string), '
+        'cancel_confirm_msg (string), not_accept_msg (string), updated_args (object), has_updates (true/false).\n'
+        "Reglas:\n"
+        "- Usa SOLO last_user_message para decidir cancel_intent y answer.\n"
+        "- Si saludo_flag==0, saludo debe ser cadena vacía.\n"
+        "- Si saludo_flag es 1 o 2, saludo debe ser breve y en el idioma indicado. "
+        'Si hay user_name, usa "Saludos <nombre>." cuando el idioma sea español.\n'
+        "- cancel_confirm_msg: una sola frase pidiendo confirmación de cancelación, SIN saludo.\n"
+        "- not_accept_msg: una sola frase indicando no aceptación por ahora, SIN saludo.\n"
+        "- updated_args: completa SOLO campos faltantes en pending_args usando history_since_cut y views.\n"
+        "- No cambies campos ya completos en pending_args.\n"
+        "- No inventes datos ni uses información previa al corte.\n"
+        "- No añadas claves nuevas que no existan en pending_args o en ask_spec.\n"
+        "- has_updates: true si updated_args añade o cambia cualquier valor respecto a pending_args; false en caso contrario.\n"
+        "- No uses markdown ni texto extra fuera del JSON.\n"
+        f"Contexto JSON:\n{json.dumps(payload, ensure_ascii=False)}"
+    )
+
+    try:
+        mini_resp = (llm_summarizer or llm).invoke(prompt)
+        content = getattr(mini_resp, "content", "") or ""
+        data = _extract_json_obj(content)
+    except Exception:
+        data = {}
+
+    return {
+        "cancel_intent": bool(data.get("cancel_intent")),
+        "answer": (data.get("answer") or "other"),
+        "saludo": (data.get("saludo") or ""),
+        "cancel_confirm_msg": (data.get("cancel_confirm_msg") or "¿Confirmas que deseas cancelar la operación en curso?"),
+        "not_accept_msg": (data.get("not_accept_msg") or "Entiendo, por ahora no aceptaré la operación."),
+        "updated_args": data.get("updated_args") or {},
+        "has_updates": bool(data.get("has_updates")),
+    }
+
+def _history_since_cut(
+    state: LGState,
+    max_msgs: int = 30,
+    max_chars: int = 5000,
+) -> List[Dict[str, Any]]:
+    msgs: List[BaseMessage] = list(state.get("messages") or [])
+    start_idx = 0
+    for i in range(len(msgs) - 1, -1, -1):
+        m = msgs[i]
+        if isinstance(m, SystemMessage):
+            content = getattr(m, "content", "") or ""
+            if isinstance(content, str) and TASK_CONTEXT_MARKER in content:
+                start_idx = i + 1
+                break
+    collected: List[Dict[str, Any]] = []
+    for m in msgs[start_idx:]:
+        role = None
+        name = None
+        if isinstance(m, HumanMessage):
+            role = "user"
+        elif isinstance(m, AIMessage):
+            role = "assistant"
+        elif isinstance(m, ToolMessage):
+            role = "tool"
+            name = getattr(m, "name", None) or (getattr(m, "additional_kwargs", {}) or {}).get("name")
+        elif isinstance(m, SystemMessage):
+            role = "system"
+        if not role:
+            continue
+        content = _content_get_text(getattr(m, "content", "")) or ""
+        content = content.strip()
+        if not content:
+            continue
+        if len(content) > 800:
+            content = content[:800] + "…"
+        entry: Dict[str, Any] = {"role": role, "content": content}
+        if name:
+            entry["name"] = name
+        collected.append(entry)
+    if len(collected) > max_msgs:
+        collected = collected[-max_msgs:]
+    if max_chars and max_chars > 0:
+        trimmed: List[Dict[str, Any]] = []
+        total = 0
+        for item in reversed(collected):
+            size = len(item.get("content", ""))
+            if total + size > max_chars:
+                continue
+            trimmed.append(item)
+            total += size
+        collected = list(reversed(trimmed))
+    return collected
+
+def _last_user_message_from_history(history: List[Dict[str, Any]]) -> str:
+    for item in reversed(history):
+        if item.get("role") == "user":
+            return str(item.get("content") or "").strip()
+    return ""
+
+def _has_task_context_marker(state: LGState) -> bool:
+    for m in (state.get("messages") or []):
+        if isinstance(m, SystemMessage):
+            content = getattr(m, "content", "") or ""
+            if isinstance(content, str) and TASK_CONTEXT_MARKER in content:
+                return True
+    return False
+
+def _apply_updated_args(
+    pending_args: Dict[str, Any],
+    candidate: Any,
+    ask_spec: Optional[str],
+) -> Dict[str, Any]:
+    updated = dict(pending_args or {})
+    allowed_new_keys = set(updated.keys())
+    if isinstance(ask_spec, str) and ask_spec.strip():
+        for line in ask_spec.splitlines():
+            m = re.match(r"\\s*([A-Za-z0-9_.-]+)\\s*:", line)
+            if m:
+                allowed_new_keys.add(m.group(1))
+    if isinstance(candidate, dict):
+        for k, v in candidate.items():
+            if k in updated:
+                if _is_missing(updated.get(k)) and not _is_missing(v):
+                    updated[k] = v
+                continue
+            if k in allowed_new_keys and not _is_missing(v):
+                updated[k] = v
+    return updated
+
+def _log_pending_action(
+    *,
+    case_id: str,
+    stage: str,
+    tool: str,
+    decision: str,
+    main_flow: str,
+    main_flow_candidate: str,
+    last_user_message: str,
+    cut_marker_present: bool,
+    args: Dict[str, Any],
+    ask_spec: Optional[str],
+    has_updates: bool,
+) -> None:
+    try:
+        info = {
+            "case": case_id,
+            "stage": stage,
+            "tool": tool,
+            "decision": decision,
+            "main_flow": main_flow,
+            "main_flow_candidate": main_flow_candidate,
+            "cut_marker_present": cut_marker_present,
+            "last_user_message": last_user_message,
+            "args_keys": list((args or {}).keys()),
+            "ask_spec": ask_spec or "",
+            "has_updates": has_updates,
+        }
+        logger.info("PENDING_ACTION: %s", info, extra={"pretty": True, "topic": "pending_action"})
+    except Exception:
+        logger.info("PENDING_ACTION: case=%s decision=%s tool=%s", case_id, decision, tool)
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip() == ""
+    if isinstance(value, (list, dict)):
+        return len(value) == 0
+    return False
+
+def _concat_saludo(saludo: str, message: str) -> str:
+    if saludo:
+        return f"{saludo}{message}"
+    return message
+
+def _build_apply_write_call(
+    *,
+    decision: str,
+    tool: str,
+    args: Dict[str, Any],
+    why: Optional[str],
+    message: Optional[str] = None,
+) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "decision": decision,
+        "tool": tool,
+        "args": args or {},
+    }
+    if why:
+        payload["why"] = why
+    if message:
+        payload["message"] = message
+    return {
+        "id": f"tc_{uuid4().hex}",
+        "name": "apply_write_tool",
+        "args": payload,
+    }
+
+def handle_pending_info(state: LGState) -> tuple[Optional[AIMessage], str]:
+    """
+    Gestiona pending_info antes del flujo normal del LLM.
+    Devuelve:
+      - ai_message: respuesta calculada (si aplica)
+      - action: "apply_pending" o "continue"
+    """
+    pending = state.get("pending_info")
+    if not pending:
+        return None, PENDING_ACTION_CONTINUE
+    if not isinstance(pending, dict):
+        return None, PENDING_ACTION_CONTINUE
+
+    llm_ctx = build_llm_ctx(state, skip_user=False)
+    llm_ctx_local = dict(llm_ctx)
+    if _has_task_context_marker(state):
+        recent_history = _history_since_cut(state)
+        llm_ctx_local["last_user_message"] = _last_user_message_from_history(recent_history)
+    pending_ctx = llm_ctx_local.get("pending_info") or {}
+    tool = pending.get("tool")
+    args = pending.get("args") if isinstance(pending.get("args"), dict) else {}
+    ask_spec = pending.get("ask_spec") or pending_ctx.get("ask_spec")
+    why = pending.get("why")
+    stage = pending.get("stage") or pending_ctx.get("stage")
+
+    if not tool:
+        return None, PENDING_ACTION_CONTINUE
+
+    main_flow = (llm_ctx_local.get("main_flow") or "").strip()
+    main_flow_candidate = (llm_ctx_local.get("main_flow_candidate") or "").strip()
+    history_since_cut = _history_since_cut(state)
+    last_user_message = _last_user_message_from_history(history_since_cut)
+    cut_marker_present = _has_task_context_marker(state)
+    mini_eval = _pending_mini_eval(
+        state,
+        llm_ctx_local,
+        history_since_cut,
+        args,
+        ask_spec,
+        last_user_message,
+    )
+    saludo = mini_eval.get("saludo") or ""
+    updated_args_from_model = _apply_updated_args(args, mini_eval.get("updated_args"), ask_spec)
+    has_updates = bool(mini_eval.get("has_updates")) or (updated_args_from_model != (args or {}))
+
+    # A) Cancelación explícita del usuario
+    if mini_eval.get("cancel_intent"):
+        msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
+        call = _build_apply_write_call(
+            decision="ask_cancel",
+            tool=tool,
+            args=args,
+            why=why,
+            message=msg,
+        )
+        _log_pending_action(
+            case_id="A",
+            stage=str(stage),
+            tool=tool,
+            decision="ask_cancel",
+            main_flow=main_flow,
+            main_flow_candidate=main_flow_candidate,
+            last_user_message=last_user_message,
+            cut_marker_present=cut_marker_present,
+            args=args,
+            ask_spec=ask_spec,
+            has_updates=has_updates,
+        )
+        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+
+    # B) Cambio de procedimiento pendiente
+    if main_flow == "determinar:procedimiento" and main_flow != main_flow_candidate:
+        msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
+        call = _build_apply_write_call(
+            decision="ask_cancel",
+            tool=tool,
+            args=args,
+            why=why,
+            message=msg,
+        )
+        _log_pending_action(
+            case_id="B",
+            stage=str(stage),
+            tool=tool,
+            decision="ask_cancel",
+            main_flow=main_flow,
+            main_flow_candidate=main_flow_candidate,
+            last_user_message=last_user_message,
+            cut_marker_present=cut_marker_present,
+            args=args,
+            ask_spec=ask_spec,
+            has_updates=has_updates,
+        )
+        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+
+    # C) pending_info.stage == "collecting"
+    if stage == "collecting":
+        updated_args = updated_args_from_model
+        call = _build_apply_write_call(
+            decision="revise",
+            tool=tool,
+            args=updated_args,
+            why=why,
+        )
+        _log_pending_action(
+            case_id="C",
+            stage=str(stage),
+            tool=tool,
+            decision="revise",
+            main_flow=main_flow,
+            main_flow_candidate=main_flow_candidate,
+            last_user_message=last_user_message,
+            cut_marker_present=cut_marker_present,
+            args=updated_args,
+            ask_spec=ask_spec,
+            has_updates=has_updates,
+        )
+        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+
+    # D) pending_info.stage == "confirm_asked"
+    if stage == "confirm_asked":
+        decision = mini_eval.get("answer") or "other"
+        if has_updates:
+            updated_args = updated_args_from_model
+            call = _build_apply_write_call(
+                decision="ask_confirm",
+                tool=tool,
+                args=updated_args,
+                why=why,
+            )
+        elif decision == "yes":
+            call = _build_apply_write_call(
+                decision="yes",
+                tool=tool,
+                args=args,
+                why=why,
+            )
+        elif decision == "no":
+            call = _build_apply_write_call(
+                decision="no",
+                tool=tool,
+                args=args,
+                why=why,
+            )
+        else:
+            updated_args = updated_args_from_model
+            call = _build_apply_write_call(
+                decision="ask_confirm",
+                tool=tool,
+                args=updated_args,
+                why=why,
+            )
+        _log_pending_action(
+            case_id="D",
+            stage=str(stage),
+            tool=tool,
+            decision=call["args"]["decision"],
+            main_flow=main_flow,
+            main_flow_candidate=main_flow_candidate,
+            last_user_message=last_user_message,
+            cut_marker_present=cut_marker_present,
+            args=call["args"].get("args") or {},
+            ask_spec=ask_spec,
+            has_updates=has_updates,
+        )
+        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+
+    # E) pending_info.stage == "cancel_asked"
+    if stage == "cancel_asked":
+        decision = mini_eval.get("answer") or "other"
+        if has_updates:
+            updated_args = updated_args_from_model
+            msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
+            call = _build_apply_write_call(
+                decision="ask_cancel",
+                tool=tool,
+                args=updated_args,
+                why=why,
+                message=msg,
+            )
+        elif decision == "yes":
+            call = _build_apply_write_call(
+                decision="yes",
+                tool=tool,
+                args=args,
+                why=why,
+            )
+        elif decision == "no":
+            call = _build_apply_write_call(
+                decision="no",
+                tool=tool,
+                args=args,
+                why=why,
+            )
+        else:
+            updated_args = updated_args_from_model
+            msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
+            call = _build_apply_write_call(
+                decision="ask_cancel",
+                tool=tool,
+                args=updated_args,
+                why=why,
+                message=msg,
+            )
+        _log_pending_action(
+            case_id="E",
+            stage=str(stage),
+            tool=tool,
+            decision=call["args"]["decision"],
+            main_flow=main_flow,
+            main_flow_candidate=main_flow_candidate,
+            last_user_message=last_user_message,
+            cut_marker_present=cut_marker_present,
+            args=call["args"].get("args") or {},
+            ask_spec=ask_spec,
+            has_updates=has_updates,
+        )
+        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+
+    # F) pending_info.stage == "confirm_acceptance"
+    if stage == "confirm_acceptance":
+        decision = mini_eval.get("answer") or "other"
+        if has_updates:
+            updated_args = updated_args_from_model
+            msg = _concat_saludo(saludo, mini_eval.get("not_accept_msg") or "")
+            call = _build_apply_write_call(
+                decision="no",
+                tool=tool,
+                args=updated_args,
+                why=why,
+                message=msg,
+            )
+        elif decision == "yes":
+            call = _build_apply_write_call(
+                decision="yes",
+                tool=tool,
+                args=args,
+                why=why,
+            )
+        elif decision == "no":
+            call = _build_apply_write_call(
+                decision="no",
+                tool=tool,
+                args=args,
+                why=why,
+            )
+        else:
+            updated_args = updated_args_from_model
+            msg = _concat_saludo(saludo, mini_eval.get("not_accept_msg") or "")
+            call = _build_apply_write_call(
+                decision="no",
+                tool=tool,
+                args=updated_args,
+                why=why,
+                message=msg,
+            )
+        _log_pending_action(
+            case_id="F",
+            stage=str(stage),
+            tool=tool,
+            decision=call["args"]["decision"],
+            main_flow=main_flow,
+            main_flow_candidate=main_flow_candidate,
+            last_user_message=last_user_message,
+            cut_marker_present=cut_marker_present,
+            args=call["args"].get("args") or {},
+            ask_spec=ask_spec,
+            has_updates=has_updates,
+        )
+        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+
+    return None, PENDING_ACTION_CONTINUE
 
 
 def _log_full_prompt(log_prefix: str, trace_id: str, prompt_messages: Sequence[BaseMessage]) -> None:
@@ -563,6 +1072,55 @@ def _timezone_from_state(state: LGState) -> str:
 
     return "UTC"
 
+def _build_pending_result(
+    *,
+    state: LGState,
+    ai_msg: AIMessage,
+    allow_tools: bool,
+    skip_user: bool,
+    log_prefix: str,
+) -> Dict[str, Any]:
+    clean_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
+    timezone_str = _timezone_from_state(state)
+    tz_local = _to_tz(timezone_str)
+
+    now_dt = datetime.now(tz_local)
+    loc_time = now_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
+    loc_time_iso = now_dt.isoformat()
+
+    new_refs: Dict[str, Any] = {
+        "last_user_turn": loc_time,
+        "last_user_turn_iso": loc_time_iso,
+        "skip_user_turn": skip_user,
+        "skip_llm_pt": False,
+        "runtime_message": "",
+    }
+
+    if allow_tools:
+        new_refs["skip_user_turn"] = False
+
+    if skip_user and not allow_tools:
+        sys_msg = SystemMessage(
+            content=(
+                "Continúa con el procedimiento si procede o ofrece ayuda en caso contrario, "
+                "usa [BLOQUE: TACTICAL]."
+            )
+        )
+        messages_out: List[BaseMessage] = [clean_msg, sys_msg]
+    else:
+        messages_out = [clean_msg]
+
+    logger.info("%s: pending_info handled (action=apply_pending)", log_prefix)
+
+    return {
+        "messages": messages_out if not allow_tools else [clean_msg],
+        "usage": {},
+        "model_name": state.get("model_name"),
+        "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)},
+        "refs": new_refs,
+        "lang": state.get("lang"),
+    }
+
 
 from pprint import pformat
 import builtins
@@ -623,6 +1181,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         current_trace_id = uuid4().hex
         set_trace_id(current_trace_id)
 
+        pending_ai: Optional[AIMessage] = None
+        pending_action = PENDING_ACTION_CONTINUE
+        if allow_tools and state.get("pending_info") is not None:
+            pending_ai, pending_action = handle_pending_info(state)
+
         # Catálogo de servicios cacheado para la empresa (solo pricing_params)
         empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
         cache_key = catalogo_pricing_cache_key(empresa_cache_id)
@@ -669,6 +1232,17 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
           
         #Obtiene si la últiama tool pidió saltar turno usuario
         skip_user = skip_user_turn(state, write_tools)
+
+        if allow_tools and pending_action == PENDING_ACTION_APPLY and pending_ai is not None:
+            result = _build_pending_result(
+                state=state,
+                ai_msg=pending_ai,
+                allow_tools=allow_tools,
+                skip_user=skip_user,
+                log_prefix=log_prefix,
+            )
+            set_trace_id(None)
+            return result
 
         if allow_tools:
             logger.info("%s: BOUND TOOLS: %s",log_prefix, ", ".join([t.name for t in tools_for_llm]) if (allow_tools and tools_for_llm) else "<none>")
@@ -968,73 +1542,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 change_main_flow_local = not keep_proc
             return intent_obj_local, change_main_flow_local
 
-        def _extract_tool_calls(ai_msg_in: AIMessage) -> list[dict]:
-            tc = getattr(ai_msg_in, "tool_calls", None)
-            if tc:
-                return tc
-            return (ai_msg_in.additional_kwargs or {}).get("tool_calls") or []
-
-        def _tool_updates_procedure(ai_msg_in: AIMessage, target_proc: str) -> bool:
-            if not target_proc:
-                return False
-            tool_calls = _extract_tool_calls(ai_msg_in)
-            for tc in tool_calls:
-                fn = (tc.get("function") or {})
-                name = fn.get("name") or tc.get("name")
-                if name != "apply_write_tool":
-                    continue
-                raw_args = fn.get("arguments", tc.get("args"))
-                if isinstance(raw_args, str):
-                    try:
-                        args = json.loads(raw_args)
-                    except Exception:
-                        continue
-                elif isinstance(raw_args, dict):
-                    args = raw_args
-                else:
-                    continue
-                if args.get("tool") != "actualizar_refs_tool":
-                    continue
-                changes = (args.get("args") or {}).get("changes") or []
-                for ch in changes:
-                    if not isinstance(ch, dict):
-                        continue
-                    if ch.get("main_flow") == target_proc or ch.get("main_flow_candidate") == target_proc:
-                        return True
-            return False
-
         intent_obj, change_main_flow = _compute_intent_and_change(why_dict)
-        proc_update_done = _tool_updates_procedure(ai_msg, intent_obj)
 
-        # 3) Comprobamos si hay algún problema estructural en la respuesta del llm
-        # if allow_tools and change_main_flow and main_flow == "determinar:procedimiento":
-        #     if intent_obj == "actualizar:refs":
-        #         issue = detectar_problema_gran_hermano(
-        #             ai_msg=ai_msg,
-        #             why_text=why_text,
-        #             parsed_why=why_dict,
-        #         )
-        #     elif proc_update_done:
-        #         issue = detectar_problema_gran_hermano(
-        #             ai_msg=ai_msg,
-        #             why_text=why_text,
-        #             parsed_why=why_dict,
-        #         )
-        #     else:
-        #         logger.warning(
-        #             "%s[GRAN HERMANO]: procedure_update_required intent_obj=%s main_flow=%s; forzando actualización vía bloque táctico",
-        #             log_prefix,
-        #             intent_obj,
-        #             main_flow,
-        #         )
-        #         issue = GranHermanoIssue(
-        #             kind="procedure_update_required",
-        #             ai_msg=ai_msg,
-        #             why_text=why_text or "",
-        #             why_dict=why_dict or {},
-        #             reason="Acción propuesta sin procedimiento actualizado",
-        #         )
-        # elif allow_tools:
+      
         if allow_tools:
             issue = detectar_problema_gran_hermano(
                 ai_msg=ai_msg,
@@ -1090,20 +1600,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 main_flow=main_flow,
             )
             intent_obj, change_main_flow = _compute_intent_and_change(why_dict)
-            proc_update_done = _tool_updates_procedure(ai_msg, intent_obj)
-            # if (
-            #     change_main_flow
-            #     and main_flow == "determinar:procedimiento"
-            #     and intent_obj != "actualizar:procedimiento"
-            #     and not proc_update_done
-            # ):
-            #     issue = GranHermanoIssue(
-            #         kind="procedure_update_required",
-            #         ai_msg=ai_msg,
-            #         why_text=why_text or "",
-            #         why_dict=why_dict or {},
-            #         reason="Acción propuesta sin procedimiento actualizado",
-            #     )
+
 
         intent_obj, change_main_flow = _compute_intent_and_change(why_dict)
 

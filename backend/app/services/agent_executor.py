@@ -314,6 +314,30 @@ def get_local_datetime_string(timezone_str: str) -> str:
     local_dt = datetime.now(tz)
     return f"CURRENT_TIME_ISO: {local_dt.isoformat()}"
 
+def _compute_saludo_from_snapshot(snap: dict, timezone: Optional[str], user_text: Optional[str]) -> int:
+    """
+    Determina el estado de saludo:
+      - Si no hay input de usuario (auto-turn), no saludar (0).
+      - Si hay input, usa last_user_turn_iso para decidir 0/2.
+      - Si no hay datos previos o hay error, devuelve 1 (primer contacto).
+    """
+    if not (user_text or "").strip():
+        return 0
+    try:
+        snap_refs = (snap.get("refs") or {}) if isinstance(snap, dict) else {}
+        last_iso = snap_refs.get("last_user_turn_iso") or None
+        if last_iso:
+            try:
+                last_dt = datetime.fromisoformat(last_iso)
+                now_dt = datetime.now(ZoneInfo(timezone or "UTC"))
+                delta = now_dt - last_dt
+                return 0 if delta.total_seconds() <= 20 * 60 else 2
+            except Exception:
+                return 1
+        return 1
+    except Exception:
+        return 1
+
 
 
 from app.models.usuario_canal import CanalAcceso
@@ -403,21 +427,9 @@ def procesar_mensaje_chat(
         snap_refs = (snap.get("refs") or {}) if isinstance(snap, dict) else {}
         if "main_flow" not in snap_refs:
             refs_updates["main_flow"] = "determinar:procedimiento"
-        if "saludo" not in snap_refs:
-            refs_updates["saludo"] = 1
-        last_iso = ((snap.get("refs") or {}).get("last_user_turn_iso")) or None
-        saludo = 1
-        if last_iso:
-            try:
-                last_dt = datetime.fromisoformat(last_iso)
-                now_dt = datetime.now(ZoneInfo(timezone))
-                delta = now_dt - last_dt
-                saludo = 0 if delta.total_seconds() <= 20 * 60 else 2
-            except Exception:
-                saludo = 1
-        refs_updates["saludo"] = saludo
+        refs_updates["saludo"] = _compute_saludo_from_snapshot(snap, timezone, mensaje)
     except Exception:
-        refs_updates["saludo"] = 1
+        refs_updates["saludo"] = _compute_saludo_from_snapshot({}, timezone, mensaje)
 
     system_preamble = f"{get_local_datetime_string(timezone)}  "
     #  Políticas y flags (puedes parametrizarlas)
@@ -463,6 +475,7 @@ def procesar_mensaje_chat(
     while (final_state.get("refs") or {}).get("skip_user_turn") and auto_turns < max_auto_turns:  #evitar_rl#
         auto_turns += 1  #evitar_rl#
         flags = []
+        auto_refs_updates = {"saludo": _compute_saludo_from_snapshot({}, timezone, "")}
         final_state = run_turn(  #evitar_rl#
             db=db,
             session_id=session_db.id,
@@ -483,7 +496,7 @@ def procesar_mensaje_chat(
             policy_updates=policy,
             flags_updates=flags,
             first_in_session=False,
-            
+            refs_updates=auto_refs_updates,
         ) 
        
          #evitar_rl#
