@@ -13,7 +13,7 @@ WORKFLOW_SEED: list[WorkflowCreate] = [
     WorkflowCreate(procedure="actualizar:orden", flags=["order_selected"], priority=1, next_step="actualizar:orden:ejecutar"),
     WorkflowCreate(procedure="eliminar:orden", flags=["without_orders"], priority=3, next_step="eliminar:orden:no_orders"),
     WorkflowCreate(procedure="eliminar:orden", flags=["with_orders", "without_order_selected"], priority=2, next_step="eliminar:orden:seleccionar"),
-    WorkflowCreate(procedure="eliminar:orden", flags=["order_selected"], priority=1, next_step="eliminar:orden:ejecutar"),
+    WorkflowCreate(procedure="eliminar:orden", flags=["order_selected"], priority=1, next_step="eliminar:orden:ejecutar", mandatory_tools=["eliminar_orden_tool"]),
 ]
 
 def seed_workflow() -> None:
