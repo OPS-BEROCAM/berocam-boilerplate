@@ -2000,6 +2000,10 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
         "dedupe": {
             "enabled": True,
             "strategy": "orden_upsert_v1",
+            # Sólo evitar repetir ejecuciones que ya hayan terminado en OK.
+            # No saltamos si el registro previo fue "already_current" u otros
+            # estados intermedios, para permitir reintentos con el mismo payload.
+            "success_statuses": ["ok"],
             # mantener scope y statuses por defecto (user, ok|already_current)
         },
         "write": True,

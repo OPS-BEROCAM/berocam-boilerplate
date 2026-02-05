@@ -120,6 +120,10 @@ def strat_orden_upsert_v1(tool_name: str, args: Dict[str, Any]) -> Tuple[str, Di
         # expone la zona normalizada como campo plano auxiliar para el fingerprint
         args_norm["_orden_zona_norm"] = zona_norm
 
+    # Fingerprint debe depender de TODOS los args funcionales; si hay listas o
+    # dicts anidados, los ordenamos para obtener estabilidad.
+    args_norm = json.loads(json.dumps(args_norm, sort_keys=True, ensure_ascii=False))
+
     return _hash_tool_args(tool_name, args_norm), args_norm
 
 

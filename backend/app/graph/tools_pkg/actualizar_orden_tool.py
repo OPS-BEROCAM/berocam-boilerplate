@@ -609,11 +609,16 @@ class UpdateOrdenToolImpl:
                 kw["cotizacion"] = cot_ctx
                 cotizacion = cot_ctx
 
+        desc_from_quote = None
+
         # Si viene una cotización y no hay servicios explícitos, derivamos su primera línea
         if not kw.get("servicios") and cotizacion:
             servicios_from_quote = _servicios_from_cotizacion(cotizacion)
             if servicios_from_quote:
                 kw["servicios"] = servicios_from_quote
+                first_desc = servicios_from_quote[0].get("descripcion") if isinstance(servicios_from_quote[0], dict) else None
+                if first_desc:
+                    desc_from_quote = first_desc
 
         # Si hay cotización/servicios, usa la primera línea como valores por defecto
         # para servicio/opción/cantidad/precio/descripcion cuando no se enviaron explícitamente.
@@ -639,6 +644,11 @@ class UpdateOrdenToolImpl:
                 if descripcion is None and first.get("descripcion"):
                     descripcion = first.get("descripcion")
                     kw["descripcion"] = descripcion
+
+        # Forzar que la descripción coincida con la cotización si existe, para mantener el formato rico
+        if desc_from_quote:
+            kw["descripcion"] = desc_from_quote
+            descripcion = desc_from_quote
 
         # Bloqueo: si se cambia de servicio pero no hay cotización ni opción asociada,
         # obliga a pasar primero por la tool de pricing.

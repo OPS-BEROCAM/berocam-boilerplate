@@ -455,6 +455,74 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     return _ret( flags_n, refs_n)
 
 
+def on_update_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para actualizar_orden_tool.
+    No limpia el contexto; refresca la orden en orders_ctx/selected_ctx.
+    """
+    if not isinstance(payload, dict):
+        return _ret(flags, refs)
+
+    status = (payload.get("status") or "").lower()
+    if status not in {"ok", "already_current"}:
+        return _ret(flags, refs)
+
+    orden_id = payload.get("orden_id")
+    if not orden_id:
+        return _ret(flags, refs)
+
+    flags_n = list(flags or [])
+    refs_n: Dict[str, Any] = dict(refs or {})
+
+    orden_ctx = payload.get("orden_ctx") or {}
+
+    # --- selected_ctx ---
+    sel_ctx = dict(refs_n.get("selected_ctx") or {})
+    sel_ctx["selected_order_id"] = orden_id
+    refs_n["selected_ctx"] = sel_ctx
+
+    # --- orders_ctx.orders ---
+    orders_ctx = dict(refs_n.get("orders_ctx") or {})
+    orders = list(orders_ctx.get("orders") or [])
+
+    def _merge_order(o: Dict[str, Any]) -> Dict[str, Any]:
+        o = dict(o or {})
+        if orden_ctx:
+            for k in ("cuenta_id", "direccion_id", "zona_id", "observaciones"):
+                if orden_ctx.get(k) is not None:
+                    o[k] = orden_ctx.get(k)
+            asign = orden_ctx.get("asignacion") or {}
+            inner = dict(o.get("orden") or {})
+            if asign.get("fecha"):
+                inner["fecha"] = asign["fecha"]
+            if asign.get("hora_inicio"):
+                inner["hora_inicio"] = asign["hora_inicio"]
+            if asign.get("zona_id"):
+                inner["zona"] = asign["zona_id"]
+            if orden_ctx.get("observaciones") is not None:
+                inner["observaciones"] = orden_ctx.get("observaciones")
+            o["orden"] = inner
+        return o
+
+    updated = False
+    for idx, ord_item in enumerate(orders):
+        if str(ord_item.get("orden_id")) == str(orden_id):
+            orders[idx] = _merge_order(ord_item)
+            updated = True
+            break
+    if not updated:
+        orders.append(_merge_order({"orden_id": orden_id}))
+
+    orders_ctx["orders"] = orders
+    refs_n["orders_ctx"] = orders_ctx
+
+    _add_flag(flags_n, f.ORDER_HAS_ANY.value)
+    _add_flag(flags_n, f.ORDER_SELECTED.value)
+    _remove_flag(flags_n, f.ORDER_NOT_SELECTED.value)
+
+    return _ret(flags_n, refs_n)
+
+
 def on_crear_acceso(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler para crear_acceso_tool.
@@ -779,7 +847,7 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
 
     # Órdenes (unificada)
     "crear_orden_tool": on_create_orden,
-    "actualizar_orden_tool": on_create_orden,
+    "actualizar_orden_tool": on_update_orden,
     "seleccionar_orden_tool": on_orden_select,
     "eliminar_orden_tool": on_eliminar_orden,
     # Accesos
