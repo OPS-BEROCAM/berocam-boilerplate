@@ -35,6 +35,12 @@ class RequestHelpArgs(BaseModel):
             "Resumen claro y breve de la situación. El modelo añadirá al resumen el contacto elegido."
         ),
     )
+    message_to_user: Optional[str] = Field(
+        None,
+        description=(
+            "Mensaje opcional para el usuario tras crear la solicitud de ayuda."
+        ),
+    )
     # usuario puede dejarlo vacío: el modelo propondrá uno desde refs
     contacto: Optional[str] = Field(
         None, description="Correo o teléfono de contacto; si no se indica, se propondrá desde el contexto."

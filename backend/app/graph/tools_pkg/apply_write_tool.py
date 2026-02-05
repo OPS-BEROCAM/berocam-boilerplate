@@ -43,7 +43,7 @@ class ApplyWriteToolArgs(BaseModel):
     """
     Argumentos de la tool 'apply_write_tool'.
 
-    decision: 'yes' | 'no' | 'revise' | 'ask_confirm' | 'ask_cancel'
+    decision: 'yes' | 'no' | 'revise' | 'ask_confirm' | 'ask_cancel' | 'ask_acceptance'
       - yes     → confirma la propuesta vigente (si tool/args vienen, se confirman esos)
       - no      → cancela
       - revise  → actualiza tool/args y seguirá pidiendo confirmación
@@ -65,7 +65,9 @@ class ApplyWriteToolArgs(BaseModel):
         validation_alias=AliasChoices("why", "_why"),
         description="Motivo humano breve. Formato: INTENT=<...> | OBJECT=<...> | REASON=<...>"
     )
-    decision: Literal["yes", "no", "revise", "ask_confirm", "ask_cancel"] = Field(..., description="Tu decisión siguiendo las normas")
+    decision: Literal["yes", "no", "revise", "ask_confirm", "ask_cancel", "ask_acceptance"] = Field(
+        ..., description="Tu decisión siguiendo las normas"
+    )
     tool: Optional[str] = Field(None, description="Nombre de la tool gestionada")
     message: Optional[str] = Field(None, description="Mensaje aclaratorio para el usuario, que emitirá el agente auxiliar.")
     args: Optional[Dict[str, Any]] = Field(None, description="Argumentos actualizados para la tool")
@@ -88,7 +90,7 @@ from typing import Literal
 def _apply_write_tool_impl(
     *,
     why: str,
-    decision: Literal["yes", "no", "revise", "ask_confirm", "ask_cancel"],
+    decision: Literal["yes", "no", "revise", "ask_confirm", "ask_cancel", "ask_acceptance"],
     tool: Optional[str] = None,
     message: Optional[str] = None,
     args: Optional[Dict[str, Any]] = None,
@@ -104,6 +106,7 @@ def _apply_write_tool_impl(
       - "revised" → d == "revise"; se actualiza la propuesta (tool/args/ask_spec) y se sigue recopilando.
       - "confirm_asked" → d == "ask_confirm"; pedir confirmación al usuario.
       - "cancel_asked" → d == "ask_cancel"; pedir confirmación explícita de cancelación.
+      - "acceptance_asked" → d == "ask_acceptance"; volver a pedir aceptación sin salir de confirm_acceptance.
       - "error" → decisión desconocida o revise sin datos suficientes.
     Siempre devolvemos 'why' para trazabilidad/post-procesado.
     """
@@ -188,6 +191,22 @@ def _apply_write_tool_impl(
             out["message"] = message
         return out
 
+    # --- ACCEPTANCE: seguir pidiendo aceptación explícita ---
+    if d == "ask_acceptance":
+        out: Dict[str, Any] = {
+            "status": "acceptance_asked",
+            "why": why or "",
+        }
+        if isinstance(tool, str) and tool:
+            out["tool"] = tool
+        if isinstance(args, dict) and args:
+            out["args"] = canon(args)
+        if ask_spec:
+            out["ask_spec"] = ask_spec
+        if message:
+            out["message"] = message
+        return out
+
     # --- CONTINUE: seguir flujo sin más cambios de intención ---
     if d == "ask_cancel":
         out = {
@@ -230,6 +249,7 @@ Usa la decisión para indicar el siguiente paso:
 - revise: actualiza tool/args y/o ask_spec y continúa el flujo de recogida.
 - ask_confirm: pide al agente auxiliar que solicite confirmación de ejecución.
 - ask_cancel: pide confirmación explícita para cancelar.
+- ask_acceptance: vuelve a pedir aceptación sin salir del flujo de aceptación.
 Campos opcionales: tool/args/ask_spec/message; solo inclúyelos cuando aporten cambios.
 Campo obligatorio: why (INTENT=<...> | OBJECT=<...> | REASON=<...>).
 Tags: system, read (nunca ejecuta escritura directa).

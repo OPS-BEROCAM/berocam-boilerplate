@@ -489,6 +489,15 @@ def _pt_apply_write_tool(
             refs_n.update(reset_refs)
             refs_n["llm_post_act"]= "cancelled"  
             refs_n["skip_user_turn"]= False
+        #c9b: Usuario dice no estando en collecting (salida/cancelación)
+        elif p.get("stage") == "collecting":
+            pending_delta = clear_pending_info_delta()
+            logger.info("post_tools_update: CANCELLED (from collecting)")
+            flags_n = _clean_flags_after_confirm(flags_n)
+            _, flags_n, reset_refs = clear_context(flags_n)
+            refs_n.update(reset_refs)
+            refs_n["llm_post_act"] = "cancelled"
+            refs_n["skip_user_turn"] = False
 
         else:
             pending_delta =  _set_error(p,tool,args,why,message)
@@ -521,6 +530,15 @@ def _pt_apply_write_tool(
          # Mantener tool si viene en payload o en pending_info
         pending_delta = update_pending_info_delta (state,**patch)   
         refs_n["skip_user_turn"]= False
+
+    elif st == "acceptance_asked":
+        patch = {"stage": "confirm_acceptance", "tool": tool, "args": args, "why": why}
+        logger.info("post_tools_update: ACCEPTANCE  %s %s", tool, args)
+        if message:
+            patch["message"] = message
+        refs_n["llm_post_act"] = "confirm_acceptance"
+        pending_delta = update_pending_info_delta(state, **patch)
+        refs_n["skip_user_turn"] = False
 
     elif st == "cancel_asked"  : 
         #C12

@@ -55,6 +55,11 @@ from app.services.servicio_catalog_readable import (
 from app.services.cache_service import CacheCentral  
 from pprint import pprint
 from app.graph.state.pending_info_helpers import update_pending_info_delta
+from app.graph.utils.gestion_pending import (
+    classify_pending_response,
+    get_pending_rule,
+    build_pending_message,
+)
 from app.core.settings_from_db import SettingsFromDB
 from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
 from openai import BadRequestError
@@ -71,66 +76,6 @@ def _extract_json_obj(text: str) -> Dict[str, Any]:
     except Exception:
         pass
     return {}
-
-def _pending_mini_eval(
-    state: LGState,
-    llm_ctx: Dict[str, Any],
-    history_since_cut: List[Dict[str, Any]],
-    pending_args: Dict[str, Any],
-    ask_spec: Optional[str],
-    last_user_message: str,
-) -> Dict[str, Any]:
-    user_ctx = (state.get("refs") or {}).get("user_ctx") or {}
-    payload = {
-        "last_user_message": last_user_message,
-        "main_flow": llm_ctx.get("main_flow"),
-        "main_flow_candidate": llm_ctx.get("main_flow_candidate"),
-        "pending_info": llm_ctx.get("pending_info"),
-        "pending_args": pending_args or {},
-        "ask_spec": ask_spec or "",
-        "views": llm_ctx.get("views") or {},
-        "saludo_flag": llm_ctx.get("saludo"),
-        "language": llm_ctx.get("uil") or state.get("lang") or "es",
-        "user_name": user_ctx.get("nombre") or "",
-        "history_since_cut": history_since_cut,
-    }
-
-    prompt = (
-        "Eres un clasificador de conversaciones. Devuelve SOLO un JSON válido con estas claves:\n"
-        'cancel_intent (true/false), answer ("yes"|"no"|"other"), saludo (string), '
-        'cancel_confirm_msg (string), not_accept_msg (string), updated_args (object), has_updates (true/false).\n'
-        "Reglas:\n"
-        "- Usa SOLO last_user_message para decidir cancel_intent y answer.\n"
-        "- Si saludo_flag==0, saludo debe ser cadena vacía.\n"
-        "- Si saludo_flag es 1 o 2, saludo debe ser breve y en el idioma indicado. "
-        'Si hay user_name, usa "Saludos <nombre>." cuando el idioma sea español.\n'
-        "- cancel_confirm_msg: una sola frase pidiendo confirmación de cancelación, SIN saludo.\n"
-        "- not_accept_msg: una sola frase indicando no aceptación por ahora, SIN saludo.\n"
-        "- updated_args: completa SOLO campos faltantes en pending_args usando history_since_cut y views.\n"
-        "- No cambies campos ya completos en pending_args.\n"
-        "- No inventes datos ni uses información previa al corte.\n"
-        "- No añadas claves nuevas que no existan en pending_args o en ask_spec.\n"
-        "- has_updates: true si updated_args añade o cambia cualquier valor respecto a pending_args; false en caso contrario.\n"
-        "- No uses markdown ni texto extra fuera del JSON.\n"
-        f"Contexto JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
-
-    try:
-        mini_resp = (llm_summarizer or llm).invoke(prompt)
-        content = getattr(mini_resp, "content", "") or ""
-        data = _extract_json_obj(content)
-    except Exception:
-        data = {}
-
-    return {
-        "cancel_intent": bool(data.get("cancel_intent")),
-        "answer": (data.get("answer") or "other"),
-        "saludo": (data.get("saludo") or ""),
-        "cancel_confirm_msg": (data.get("cancel_confirm_msg") or "¿Confirmas que deseas cancelar la operación en curso?"),
-        "not_accept_msg": (data.get("not_accept_msg") or "Entiendo, por ahora no aceptaré la operación."),
-        "updated_args": data.get("updated_args") or {},
-        "has_updates": bool(data.get("has_updates")),
-    }
 
 def _history_since_cut(
     state: LGState,
@@ -203,9 +148,11 @@ def _apply_updated_args(
     pending_args: Dict[str, Any],
     candidate: Any,
     ask_spec: Optional[str],
+    overwrite_keys: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     updated = dict(pending_args or {})
     allowed_new_keys = set(updated.keys())
+    overwrite_set = {k for k in (overwrite_keys or []) if isinstance(k, str)}
     if isinstance(ask_spec, str) and ask_spec.strip():
         for line in ask_spec.splitlines():
             m = re.match(r"\\s*([A-Za-z0-9_.-]+)\\s*:", line)
@@ -232,8 +179,12 @@ def _apply_updated_args(
             if k in updated:
                 if _is_missing(updated.get(k)) and not _is_missing(v):
                     updated[k] = v
+                    continue
+                if k in overwrite_set and not _is_missing(v) and updated.get(k) != v:
+                    updated[k] = v
                 continue
-            if k in allowed_new_keys and not _is_missing(v):
+            allow_new = (k in allowed_new_keys) or (k in overwrite_set)
+            if allow_new and not _is_missing(v):
                 if "." in k:
                     _set_dotted_key(updated, k, v)
                 else:
@@ -321,6 +272,7 @@ def handle_pending_info(state: LGState) -> tuple[Optional[AIMessage], str]:
         return None, PENDING_ACTION_CONTINUE
     if not isinstance(pending, dict):
         return None, PENDING_ACTION_CONTINUE
+    log_prefix = "PENDING:"
 
     llm_ctx = build_llm_ctx(state, skip_user=False)
     llm_ctx_local = dict(llm_ctx)
@@ -342,245 +294,127 @@ def handle_pending_info(state: LGState) -> tuple[Optional[AIMessage], str]:
     history_since_cut = _history_since_cut(state)
     last_user_message = _last_user_message_from_history(history_since_cut)
     cut_marker_present = _has_task_context_marker(state)
-    mini_eval = _pending_mini_eval(
-        state,
-        llm_ctx_local,
-        history_since_cut,
-        args,
-        ask_spec,
-        last_user_message,
+    prompt_context = None
+    try:
+        db = (state.get("runnable") or {}).get("db")
+        empresa_id = state.get("empresa_id")
+        if db:
+            empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
+            cache_key = catalogo_pricing_cache_key(empresa_cache_id)
+            prompt_servicios = CacheCentral.get_or_set(
+                db=db,
+                key=cache_key,
+                compute_fn=lambda uid=empresa_cache_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
+                ttl=86400,
+                model=None,
+            )
+            ctx_txt = _render_context(state.get("context", {}))
+            llm_ctx_text = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx_local, ensure_ascii=False)}\n<</LLM_CTX>>"
+            prompt_context = {
+                "db": db,
+                "empresa_id": empresa_id,
+                "business_catalog_text": prompt_servicios,
+                "llm_ctx_text": llm_ctx_text,
+                "summary_text": (state.get("memory") or {}).get("rolling_summary") or "",
+                "chat_mode": (state.get("context") or {}).get("chat_mode"),
+            }
+    except Exception:
+        logger.exception("%s: error construyendo prompt_context pending_info", log_prefix)
+    mini_eval = classify_pending_response(
+        stage=stage,
+        llm_ctx=llm_ctx_local,
+        history_since_cut=history_since_cut,
+        pending_args=args,
+        ask_spec=ask_spec,
+        last_user_message=last_user_message,
     )
-    saludo = mini_eval.get("saludo") or ""
-    updated_args_from_model = _apply_updated_args(args, mini_eval.get("updated_args"), ask_spec)
+
+    updated_args_from_model = _apply_updated_args(
+        args,
+        mini_eval.get("updated_args"),
+        ask_spec,
+        mini_eval.get("overwrite_keys"),
+    )
     has_updates = bool(mini_eval.get("has_updates")) or (updated_args_from_model != (args or {}))
+    base_intent = mini_eval.get("base_intent") or "QUESTION"
+    subtype = mini_eval.get("subtype")
+    requires_arg_change = bool(has_updates)
+    logger.info(
+        "%s pending_eval stage=%s base_intent=%s subtype=%s has_updates=%s",
+        log_prefix,
+        stage,
+        base_intent,
+        subtype,
+        has_updates,
+        extra={"topic": "pending_rule"},
+    )
 
-    # A) Cancelación explícita del usuario
-    if mini_eval.get("cancel_intent"):
-        msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
-        call = _build_apply_write_call(
-            decision="ask_cancel",
-            tool=tool,
-            args=args,
-            why=why,
-            message=msg,
-        )
-        _log_pending_action(
-            case_id="A",
-            stage=str(stage),
-            tool=tool,
-            decision="ask_cancel",
-            main_flow=main_flow,
-            main_flow_candidate=main_flow_candidate,
-            last_user_message=last_user_message,
-            cut_marker_present=cut_marker_present,
-            args=args,
-            ask_spec=ask_spec,
-            has_updates=has_updates,
-        )
-        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
-
-    # B) Cambio de procedimiento pendiente
     if main_flow == "determinar:procedimiento" and main_flow != main_flow_candidate:
-        msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
-        call = _build_apply_write_call(
-            decision="ask_cancel",
-            tool=tool,
-            args=args,
-            why=why,
-            message=msg,
-        )
-        _log_pending_action(
-            case_id="B",
-            stage=str(stage),
-            tool=tool,
-            decision="ask_cancel",
-            main_flow=main_flow,
-            main_flow_candidate=main_flow_candidate,
-            last_user_message=last_user_message,
-            cut_marker_present=cut_marker_present,
-            args=args,
-            ask_spec=ask_spec,
-            has_updates=has_updates,
-        )
-        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+        base_intent = "CHANGE_INTENT"
+        subtype = None
+        requires_arg_change = False
 
-    # C) pending_info.stage == "collecting"
-    if stage == "collecting":
-        updated_args = updated_args_from_model
-        call = _build_apply_write_call(
-            decision="revise",
-            tool=tool,
-            args=updated_args,
-            why=why,
+    rule = get_pending_rule(
+        stage=str(stage),
+        base_intent=str(base_intent),
+        subtype=str(subtype) if subtype else None,
+        requires_arg_change=requires_arg_change,
+    )
+    if not rule:
+        logger.warning(
+            "%s pending_rule_missing stage=%s base_intent=%s subtype=%s requires_arg_change=%s",
+            log_prefix,
+            stage,
+            base_intent,
+            subtype,
+            requires_arg_change,
+            extra={"topic": "pending_rule"},
         )
-        _log_pending_action(
-            case_id="C",
-            stage=str(stage),
-            tool=tool,
-            decision="revise",
-            main_flow=main_flow,
-            main_flow_candidate=main_flow_candidate,
-            last_user_message=last_user_message,
-            cut_marker_present=cut_marker_present,
-            args=updated_args,
-            ask_spec=ask_spec,
-            has_updates=has_updates,
-        )
-        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+        return None, PENDING_ACTION_CONTINUE
 
-    # D) pending_info.stage == "confirm_asked"
-    if stage == "confirm_asked":
-        decision = mini_eval.get("answer") or "other"
-        if has_updates:
-            updated_args = updated_args_from_model
-            call = _build_apply_write_call(
-                decision="ask_confirm",
-                tool=tool,
-                args=updated_args,
-                why=why,
-            )
-        elif decision == "yes":
-            call = _build_apply_write_call(
-                decision="yes",
-                tool=tool,
-                args=args,
-                why=why,
-            )
-        elif decision == "no":
-            call = _build_apply_write_call(
-                decision="no",
-                tool=tool,
-                args=args,
-                why=why,
-            )
-        else:
-            updated_args = updated_args_from_model
-            call = _build_apply_write_call(
-                decision="ask_confirm",
-                tool=tool,
-                args=updated_args,
-                why=why,
-            )
-        _log_pending_action(
-            case_id="D",
-            stage=str(stage),
-            tool=tool,
-            decision=call["args"]["decision"],
-            main_flow=main_flow,
-            main_flow_candidate=main_flow_candidate,
-            last_user_message=last_user_message,
-            cut_marker_present=cut_marker_present,
-            args=call["args"].get("args") or {},
-            ask_spec=ask_spec,
-            has_updates=has_updates,
-        )
-        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+    logger.info(
+        "%s pending_rule decision=%s message_type=%s requires_response=%s",
+        log_prefix,
+        rule.decision,
+        rule.message_type,
+        rule.requires_response,
+        extra={"topic": "pending_rule"},
+    )
 
-    # E) pending_info.stage == "cancel_asked"
-    if stage == "cancel_asked":
-        decision = mini_eval.get("answer") or "other"
-        if has_updates:
-            updated_args = updated_args_from_model
-            msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
-            call = _build_apply_write_call(
-                decision="ask_cancel",
-                tool=tool,
-                args=updated_args,
-                why=why,
-                message=msg,
-            )
-        elif decision == "yes":
-            call = _build_apply_write_call(
-                decision="yes",
-                tool=tool,
-                args=args,
-                why=why,
-            )
-        elif decision == "no":
-            call = _build_apply_write_call(
-                decision="no",
-                tool=tool,
-                args=args,
-                why=why,
-            )
-        else:
-            updated_args = updated_args_from_model
-            msg = _concat_saludo(saludo, mini_eval.get("cancel_confirm_msg") or "")
-            call = _build_apply_write_call(
-                decision="ask_cancel",
-                tool=tool,
-                args=updated_args,
-                why=why,
-                message=msg,
-            )
-        _log_pending_action(
-            case_id="E",
-            stage=str(stage),
-            tool=tool,
-            decision=call["args"]["decision"],
-            main_flow=main_flow,
-            main_flow_candidate=main_flow_candidate,
-            last_user_message=last_user_message,
-            cut_marker_present=cut_marker_present,
-            args=call["args"].get("args") or {},
-            ask_spec=ask_spec,
-            has_updates=has_updates,
-        )
-        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
+    message = build_pending_message(
+        rule=rule,
+        last_user_message=last_user_message,
+        llm_ctx=llm_ctx_local,
+        pending_args=args,
+        updated_args=updated_args_from_model,
+        ask_spec=ask_spec,
+        condition_text=mini_eval.get("condition_text") or "",
+        history_since_cut=history_since_cut,
+        prompt_context=prompt_context,
+    )
 
-    # F) pending_info.stage == "confirm_acceptance"
-    if stage == "confirm_acceptance":
-        decision = mini_eval.get("answer") or "other"
-        if has_updates:
-            updated_args = updated_args_from_model
-            msg = _concat_saludo(saludo, mini_eval.get("not_accept_msg") or "")
-            call = _build_apply_write_call(
-                decision="no",
-                tool=tool,
-                args=updated_args,
-                why=why,
-                message=msg,
-            )
-        elif decision == "yes":
-            call = _build_apply_write_call(
-                decision="yes",
-                tool=tool,
-                args=args,
-                why=why,
-            )
-        elif decision == "no":
-            call = _build_apply_write_call(
-                decision="no",
-                tool=tool,
-                args=args,
-                why=why,
-            )
-        else:
-            updated_args = updated_args_from_model
-            msg = _concat_saludo(saludo, mini_eval.get("not_accept_msg") or "")
-            call = _build_apply_write_call(
-                decision="no",
-                tool=tool,
-                args=updated_args,
-                why=why,
-                message=msg,
-            )
-        _log_pending_action(
-            case_id="F",
-            stage=str(stage),
-            tool=tool,
-            decision=call["args"]["decision"],
-            main_flow=main_flow,
-            main_flow_candidate=main_flow_candidate,
-            last_user_message=last_user_message,
-            cut_marker_present=cut_marker_present,
-            args=call["args"].get("args") or {},
-            ask_spec=ask_spec,
-            has_updates=has_updates,
-        )
-        return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
-
-    return None, PENDING_ACTION_CONTINUE
+    call_args = updated_args_from_model if has_updates else args
+    call = _build_apply_write_call(
+        decision=rule.decision,
+        tool=tool,
+        args=call_args,
+        why=why,
+        message=message,
+    )
+    _log_pending_action(
+        case_id="R",
+        stage=str(stage),
+        tool=tool,
+        decision=rule.decision,
+        main_flow=main_flow,
+        main_flow_candidate=main_flow_candidate,
+        last_user_message=last_user_message,
+        cut_marker_present=cut_marker_present,
+        args=call_args or {},
+        ask_spec=ask_spec,
+        has_updates=has_updates,
+    )
+    return AIMessage(content="", tool_calls=[call]), PENDING_ACTION_APPLY
 
 
 def _log_full_prompt(log_prefix: str, trace_id: str, prompt_messages: Sequence[BaseMessage]) -> None:

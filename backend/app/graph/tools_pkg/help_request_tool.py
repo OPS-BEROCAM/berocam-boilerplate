@@ -68,6 +68,8 @@ class HelpRequestTools:
             "kind": "request_help",
             "help_request": out.model_dump(),
         }
+        if "message_to_user" in getattr(args, "model_fields_set", set()):
+            result["message_to_user"] = data.get("message_to_user")
         self.logger.info("tool_request_help result=%s", result)
         return result
 
@@ -84,7 +86,8 @@ class HelpRequestTools:
                 "ENTITY=soporte. Registra una solicitud de contacto con una persona (escalado a humano). "
                 "Invócala SOLO cuando el usuario lo solicita explícitamente o cuando se producen errores en la ejecución "
                 "y no puedes continuar con las demás operaciones de escritura. "
-                "Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional). "
+                "Campos: summary, kind ('user_request'|'bot_issue'), user_id? (opcional), "
+                "message_to_user? (opcional). "
                 "session_id y empresa_id se toman del contexto. "
                 "No usarla para crear, modificar o cancelar datos de usuario, direcciones, cuentas u órdenes."
             ),

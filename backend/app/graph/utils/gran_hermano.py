@@ -517,10 +517,12 @@ def construir_prompt_gran_hermano(
             f"INTENTO #{attempt}: Tu última respuesta indicó DECISION=call_tool pero "
             "no emitiste ninguna tool_call real.\n\n"
             "Debes corregirlo así:\n"
-            "1) Emite una tool_call REAL a apply_write_tool.\n"
+            "1) Emite una tool_call REAL a apply_write_tool, siguiendo estrictamente el [BLOQUE: TACTICAL]\n"
             "2) No escribas la tool como texto en el contenido.\n"
             "3) Incluye un 'why' válido en la tool_call.\n"
             "4) Si no hay texto para el usuario, no incluyas bloque [why] en el contenido."
+            "5) No pidas datos al usuario" 
+            "6) Sigue el idioma correcto definido por <LANG_TAG>."
         )
 
     else:

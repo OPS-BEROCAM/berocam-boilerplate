@@ -24,6 +24,18 @@ def _meta_headers(token: str) -> dict:
 def _wa_endpoint(empresa: Empresa) -> str:
     return f"{settings.META_API_BASE_URL}/{empresa.whatsapp_phone_number_id}/messages"
 
+def _resolve_meta_token(*, empresa: Empresa, canal: str) -> Optional[str]:
+    local_token = getattr(settings, "TOKEN_LOCAL", None)
+    if local_token:
+        return local_token
+    if canal == "whatsapp":
+        return empresa.whatsapp_access_token
+    if canal == "messenger":
+        return empresa.facebook_access_token
+    if canal == "instagram":
+        return empresa.instagram_access_token
+    return None
+
 
 # ----------------------------- Helpers cURL (logs) -----------------------------
 
@@ -67,27 +79,32 @@ def _format_curl_messages(url: str, token: str, json_payload: dict) -> str:
 def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
     """
     Envía un mensaje a través de la Graph API de Meta (WhatsApp, Messenger o Instagram).
-    Los tokens e IDs se obtienen del modelo Empresa y la URL base de la configuración.
+    Los tokens e IDs se obtienen del modelo Empresa, salvo que exista token_local,
+    en cuyo caso se prioriza ese token.
     """
     if canal == "whatsapp":
-        if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
-            raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
         endpoint = _wa_endpoint(empresa)
-        token = empresa.whatsapp_access_token
+        if not empresa.whatsapp_phone_number_id:
+            raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id)")
+        token = _resolve_meta_token(empresa=empresa, canal="whatsapp")
+        if not token:
+            raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
         product = "whatsapp"
 
     elif canal == "messenger":
-        if not empresa.facebook_access_token:
-            raise ValueError("Empresa no tiene configurado Facebook (access_token)")
         endpoint = f"{settings.META_API_BASE_URL}/me/messages"
-        token = empresa.facebook_access_token
+        token = _resolve_meta_token(empresa=empresa, canal="messenger")
+        if not token:
+            raise ValueError("Empresa no tiene configurado Facebook (access_token / token_local)")
         product = "messenger"
 
     elif canal == "instagram":
-        if not empresa.instagram_account_id or not empresa.instagram_access_token:
-            raise ValueError("Empresa no tiene configurado Instagram (account_id / access_token)")
         endpoint = f"{settings.META_API_BASE_URL}/{empresa.instagram_account_id}/messages"
-        token = empresa.instagram_access_token
+        if not empresa.instagram_account_id:
+            raise ValueError("Empresa no tiene configurado Instagram (account_id)")
+        token = _resolve_meta_token(empresa=empresa, canal="instagram")
+        if not token:
+            raise ValueError("Empresa no tiene configurado Instagram (access_token / token_local)")
         product = "instagram"
 
     else:
@@ -138,15 +155,16 @@ def send_whatsapp_read_and_typing(
     Marca un mensaje ENTRANTE de WhatsApp como 'read' y, si la API lo permite,
     activa el typing indicator para ese chat.
 
-    - Usa SIEMPRE los datos de la Empresa:
+    - Usa los datos de la Empresa:
         - empresa.whatsapp_phone_number_id
-        - empresa.whatsapp_access_token
+        - empresa.whatsapp_access_token (salvo token_local)
     """
-    if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
-        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
-
     endpoint = _wa_endpoint(empresa)
-    token = empresa.whatsapp_access_token
+    if not empresa.whatsapp_phone_number_id:
+        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id)")
+    token = _resolve_meta_token(empresa=empresa, canal="whatsapp")
+    if not token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
 
     payload = {
         "messaging_product": "whatsapp",
@@ -193,11 +211,12 @@ def send_whatsapp_template(
     Envío de mensaje usando PLANTILLA de WhatsApp (BODY con placeholders).
     La plantilla debe existir en Business Manager y estar APROBADA.
     """
-    if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
-        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
-
     endpoint = _wa_endpoint(empresa)
-    token = empresa.whatsapp_access_token
+    if not empresa.whatsapp_phone_number_id:
+        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id)")
+    token = _resolve_meta_token(empresa=empresa, canal="whatsapp")
+    if not token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
 
     payload = {
         "messaging_product": "whatsapp",
@@ -266,17 +285,19 @@ def send_whatsapp_order_confirmation(
     Body (3 variables): [nombre, order_number, scheduled_at]
     Botones (2): CTA 'Visitar sitio' con URL DINÁMICA (mandamos solo el sufijo).
     """
-    if not empresa.whatsapp_template_confirm_name or not empresa.whatsapp_access_token:
+    if not empresa.whatsapp_template_confirm_name:
         raise ValueError(
             "Empresa no tiene configurada la plantilla WhatsApp de confirmación "
-            "(whatsapp_template_confirm_name / whatsapp_access_token)"
+            "(whatsapp_template_confirm_name)"
         )
 
     template_name = empresa.whatsapp_template_confirm_name or "orden_confirmacion"
     template_lang = empresa.whatsapp_template_confirm_lang or "es"
 
     endpoint = _wa_endpoint(empresa)
-    token = empresa.whatsapp_access_token
+    token = _resolve_meta_token(empresa=empresa, canal="whatsapp")
+    if not token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
 
     confirm_param = _as_button_param(confirm_url or "")
     cancel_param = _as_button_param(cancel_url or "")
@@ -345,11 +366,12 @@ def send_access_qr_whatsapp(
          - Si hay image_link → enviar mensaje tipo 'image' con {"link": image_link, "caption": message}.
          - Si no hay image_link → enviar mensaje tipo 'text' con el 'message'.
     """
-    if not empresa.whatsapp_phone_number_id or not empresa.whatsapp_access_token:
-        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id / access_token)")
-
     endpoint = _wa_endpoint(empresa)
-    token = empresa.whatsapp_access_token
+    if not empresa.whatsapp_phone_number_id:
+        raise ValueError("Empresa no tiene configurado WhatsApp (phone_number_id)")
+    token = _resolve_meta_token(empresa=empresa, canal="whatsapp")
+    if not token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
 
     tpl_name = getattr(empresa, "whatsapp_template_access_name", None)
     tpl_lang = getattr(empresa, "whatsapp_template_access_lang", None) or "es"
@@ -449,10 +471,9 @@ def download_whatsapp_media(*, empresa: Empresa, media_id: str) -> tuple[bytes, 
     Devuelve:
         (contenido_bytes, content_type)
     """
-    if not empresa.whatsapp_access_token:
-        raise ValueError("Empresa no tiene configurado WhatsApp (access_token)")
-
-    token = empresa.whatsapp_access_token
+    token = _resolve_meta_token(empresa=empresa, canal="whatsapp")
+    if not token:
+        raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
 
     # 1) Resolver la URL del media
     meta_url = f"{settings.META_API_BASE_URL}/{media_id}"

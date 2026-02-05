@@ -460,6 +460,8 @@ def build_prompt_vars(
             knowledge_block = _wrap("KNOWLEDGE", knowledge_block)
         if llm_ctx_block:
             llm_ctx_block = _wrap("LLM_CTX", llm_ctx_block)
+        if render_block:
+            render_block = _wrap("RENDER", render_block)
 
     full_vars = {
         "system_core":        system_core,

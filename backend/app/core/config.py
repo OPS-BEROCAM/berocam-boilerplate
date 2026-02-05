@@ -188,6 +188,7 @@ class Settings(BaseSettings):
     # Meta / WhatsApp
     # -----------------------------
     META_API_BASE_URL: str | None = "https://graph.facebook.com/v23.0"
+    TOKEN_LOCAL: str | None = Field(default=None, env="token_local")
 
     # -----------------------------
     # Azure Blob Storage
