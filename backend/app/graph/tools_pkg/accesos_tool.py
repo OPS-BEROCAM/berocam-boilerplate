@@ -458,7 +458,8 @@ class CrearAccesoToolFactory:
             "tendría sentido pasar `edificio_id` o `edificio_nombre` en los argumentos; "
             "si no se pasan, se usará el primer edificio de la empresa.\n\n"
             "ANTES de llamar a esta herramienta debes ENTREVISTAR al usuario paso a paso, "
-            "pidiendo de forma explícita todos los datos posibles del acceso, en este orden:\n"
+            "pidiendo de forma explícita todos los datos posibles del acceso, en este orden, "
+            "SALVO que ya los haya proporcionado en su mensaje (en ese caso, úsalo directamente):\n"
             "1) Dirección asociada (si hay varias, que elija una de la lista de direcciones de la cuenta).\n"
             "2) Nombre completo de la persona autorizada.\n"
             "3) Número de documento de identidad (si lo tiene).\n"
@@ -514,7 +515,12 @@ class CrearAccesoToolFactory:
                 ],
                 "level": 1,
                 "intent_object": "crear:acceso",
-                "allowed_procedures": ["crear:pase_invitados"],
+                "allowed_procedures": [
+                    "crear:pase_invitados",
+                    "crear:acceso",
+                    "gestionar:pase_invitados",
+                    "gestionar:pase_invitados:ejecutar",
+                ],
                 "final_flags":""
 
             },
