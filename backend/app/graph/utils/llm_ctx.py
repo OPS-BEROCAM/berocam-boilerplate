@@ -91,6 +91,14 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
         },
         "caps": {},
     },
+    # Accesos creados por el usuario (se llena en runners.py → refs.access_ctx.access_list)
+    "accesses": {
+        "path": ["refs", "access_ctx"],
+        "keys": {
+            "access_list",
+        },
+        "caps": {},
+    },
     # Vista de selección de entidad (ids seleccionados)
     "selected": {
         "path": ["refs", "selected_ctx"],
@@ -98,6 +106,7 @@ LLM_VIEWS_SPEC: Dict[str, Dict[str, Any]] = {
             "selected_order_id",
             "selected_account_id",
             "selected_address_id",
+            "selected_access_id",
             "selected_quotation",
         },
         "caps": { },

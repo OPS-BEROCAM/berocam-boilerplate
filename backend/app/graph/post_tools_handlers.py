@@ -279,7 +279,6 @@ def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     
     return _ret(flags_n, refs_n)
 
-
 def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"address_select","address_ctx":{...}}
@@ -666,6 +665,57 @@ def on_orden_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
 
     return _ret(flags_n, refs_n)
 
+def on_acceso_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para seleccionar un acceso (solo contexto).
+    Actualiza selected_ctx con selected_access_id y, si está disponible en la lista,
+    propaga direccion_id.
+    """
+    status = (payload.get("status") or "").lower()
+    flags_n = list(flags or [])
+    refs_n: Dict[str, Any] = dict(refs or {})
+
+    def _find_access(acceso_id: str) -> Dict[str, Any]:
+        if not acceso_id:
+            return {}
+
+        candidates: List[Dict[str, Any]] = []
+        for ctx_key, list_key in (("access_ctx", "access_list"), ("accesses_ctx", "accesses")):
+            ctx = refs_n.get(ctx_key) or {}
+            if isinstance(ctx, dict) and isinstance(ctx.get(list_key), list):
+                candidates.extend([i for i in ctx[list_key] if isinstance(i, dict)])
+
+        for item in candidates:
+            for k in ("acceso_id", "access_id", "id"):
+                if str(item.get(k) or "") == str(acceso_id):
+                    return item
+        return {}
+
+    if status == "ok":
+        sel_ctx = dict(refs_n.get("selected_ctx") or {})
+        sel_ctx.update(payload.get("selected_ctx") or {})
+
+        acceso_id = sel_ctx.get("selected_access_id")
+        if acceso_id:
+            sel_ctx["acceso_id"] = acceso_id
+            sel_ctx["access_id"] = acceso_id
+            _add_flag(flags_n, f.ACCESS_SELECTED.value)
+            _remove_flag(flags_n, f.ACCESS_NOT_SELECTED.value)
+
+        access_info = _find_access(acceso_id)
+        if access_info:
+            addr_id = access_info.get("direccion_id")
+            if addr_id:
+                sel_ctx["selected_address_id"] = str(addr_id)
+
+        refs_n["selected_ctx"] = sel_ctx
+
+    if status != "ok":
+        _remove_flag(flags_n, f.ACCESS_SELECTED.value)
+        _add_flag(flags_n, f.ACCESS_NOT_SELECTED.value)
+
+    return _ret(flags_n, refs_n)
+
 def on_eliminar_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Handler para cancelacion de ordenes.
@@ -727,6 +777,64 @@ def on_eliminar_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
 
         _remove_flag(flags_n, f.ORDER_SELECTED.value)
         _add_flag(flags_n, f.ORDER_NOT_SELECTED.value)
+
+    return _ret(flags_n, refs_n)
+
+def on_eliminar_acceso(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para cancelar accesos.
+    Limpia la selección de acceso y listas si existen.
+    """
+    status = (payload.get("status") or "").lower()
+    flags_n = list(flags or [])
+    refs_n: Dict[str, Any] = {}
+
+    if status in {"ok", "already_current"}:
+        acceso_id = payload.get("acceso_id") or payload.get("access_id")
+        sel_ctx = refs.get("selected_ctx") or {}
+        if not acceso_id and isinstance(sel_ctx, dict):
+            acceso_id = (
+                sel_ctx.get("selected_access_id")
+                or sel_ctx.get("acceso_id")
+                or sel_ctx.get("access_id")
+            )
+        acceso_id = str(acceso_id) if acceso_id else None
+
+        if isinstance(sel_ctx, dict):
+            sel_ctx_new = dict(sel_ctx)
+            if not acceso_id or sel_ctx_new.get("selected_access_id") == acceso_id:
+                sel_ctx_new.pop("selected_access_id", None)
+                sel_ctx_new.pop("acceso_id", None)
+                sel_ctx_new.pop("access_id", None)
+                refs_n["selected_ctx"] = sel_ctx_new
+
+        remaining_counts: List[int] = []
+        if acceso_id:
+            for ctx_key, list_key in (("access_ctx", "access_list"), ("accesses_ctx", "accesses")):
+                ctx = refs.get(ctx_key)
+                if isinstance(ctx, dict) and isinstance(ctx.get(list_key), list):
+                    old_list = ctx.get(list_key) or []
+                    new_list = []
+                    for item in old_list:
+                        item_id = None
+                        if isinstance(item, dict):
+                            for k in ("acceso_id", "access_id", "id"):
+                                if item.get(k):
+                                    item_id = str(item.get(k))
+                                    break
+                        else:
+                            try:
+                                item_id = str(item)
+                            except Exception:
+                                item_id = None
+                        if item_id == acceso_id:
+                            continue
+                        new_list.append(item)
+                    remaining_counts.append(len(new_list))
+                    if len(new_list) != len(old_list):
+                        ctx_new = dict(ctx)
+                        ctx_new[list_key] = new_list
+                        refs_n[ctx_key] = ctx_new
 
     return _ret(flags_n, refs_n)
 
@@ -852,6 +960,8 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "eliminar_orden_tool": on_eliminar_orden,
     # Accesos
     "crear_acceso_tool": on_crear_acceso,
+    "seleccionar_acceso_tool": on_acceso_select,
+    "eliminar_acceso_tool": on_eliminar_acceso,
 
     # Cotización
     "crear_cotizacion_tool": on_crear_cotizacion,

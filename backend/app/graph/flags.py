@@ -21,6 +21,10 @@ class VALID_FLAGS (StrEnum):
     ORDER_NOT_SELECTED = "without_order_selected"
     ORDER_HAS_ANY = "with_orders"
     ORDER_NOT_ANY = "without_orders"
+    ACCESS_SELECTED = "access_selected"
+    ACCESS_NOT_SELECTED = "without_access_selected"
+    ACCESS_HAS_ANY = "with_accesses"
+    ACCESS_NOT_ANY = "without_accesses"
     PRINCIPAL_NOT_VALIDATED="principal_not_validated"
     PRINCIPAL_VALIDATED="principal_validated"
     NEEDS_CONFIRMATION="needs_confirmation"
@@ -89,4 +93,3 @@ def del_flag(state: Dict, flag: str) -> None:
 
  
  
-
