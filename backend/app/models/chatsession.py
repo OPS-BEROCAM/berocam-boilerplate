@@ -5,7 +5,8 @@ from typing import List
 from uuid import UUID, uuid4
 from app.models.base import Base
 
-from sqlalchemy import DateTime, ForeignKey, String, Integer, Text, Index
+from sqlalchemy import DateTime, ForeignKey, String, Integer, Index
+from sqlalchemy import UnicodeText
 from typing import Optional,TYPE_CHECKING
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -66,7 +67,7 @@ class ChatMessage(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    content: Mapped[str]
+    content: Mapped[str] = mapped_column(UnicodeText, nullable=False)
     is_user: Mapped[bool]
     role: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # "user"|"assistant"|"system"
 
@@ -92,7 +93,7 @@ class ChatMessage(Base):
     latency_ms:        Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
      # Libre para adjuntar info (json serializado), como por ejemplo URL de un archivo adjunto 
-    meta_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    meta_json: Mapped[Optional[str]] = mapped_column(UnicodeText, nullable=True)
 
     __table_args__ = (
         Index(

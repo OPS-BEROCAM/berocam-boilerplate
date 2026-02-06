@@ -427,6 +427,8 @@ def procesar_mensaje_chat(
         snap_refs = (snap.get("refs") or {}) if isinstance(snap, dict) else {}
         if "main_flow" not in snap_refs:
             refs_updates["main_flow"] = "determinar:procedimiento"
+        if "main_flow_candidate" not in snap_refs:
+            refs_updates["main_flow_candidate"] = "determinar:procedimiento"
         refs_updates["saludo"] = _compute_saludo_from_snapshot(snap, timezone, mensaje)
     except Exception:
         refs_updates["saludo"] = _compute_saludo_from_snapshot({}, timezone, mensaje)

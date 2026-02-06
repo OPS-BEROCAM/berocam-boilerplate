@@ -4,7 +4,7 @@ from langchain_core.messages import AIMessage,HumanMessage,BaseMessage,SystemMes
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.state.state_types import LGState
-from app.services.llm import llm,llm_summarizer
+from app.services.llm import llm, llm_summarizer, llm_tools
 from app.services.llm_usage_collector import UsageTokenCollector
 from app.graph.utils.gran_hermano import (
     GranHermanoIssue,
@@ -162,33 +162,153 @@ def _apply_updated_args(
         for m in re.finditer(r"campo=([A-Za-z0-9_.-]+)", ask_spec):
             allowed_new_keys.add(m.group(1))
 
-    def _set_dotted_key(d: Dict[str, Any], dotted: str, value: Any) -> None:
-        """Escribe value en un dict anidado siguiendo notación con puntos."""
+    def _is_overwrite(path: str) -> bool:
+        if not path:
+            return False
+        if path in overwrite_set:
+            return True
+        parts = path.split(".")
+        for i in range(1, len(parts)):
+            if ".".join(parts[:i]) in overwrite_set:
+                return True
+        return False
+
+    def _path_allowed(path: str) -> bool:
+        if not path:
+            return False
+        if path in allowed_new_keys:
+            return True
+        root = path.split(".", 1)[0]
+        return root in allowed_new_keys
+
+    def _set_dotted_key(d: Dict[str, Any], dotted: str, value: Any) -> bool:
+        """Escribe value siguiendo notación con puntos y soporta índices de lista."""
+        if not dotted:
+            return False
         parts = dotted.split(".")
         if not parts:
-            return
-        cur = d
-        for p in parts[:-1]:
-            if p not in cur or not isinstance(cur[p], dict):
-                cur[p] = {}
-            cur = cur[p]
-        cur[parts[-1]] = value
+            return False
+        cur: Any = d
+        for i, p in enumerate(parts[:-1]):
+            next_is_index = parts[i + 1].isdigit()
+            if p.isdigit():
+                idx = int(p)
+                if not isinstance(cur, list):
+                    return False
+                if idx >= len(cur):
+                    if not _is_overwrite(dotted):
+                        return False
+                    while len(cur) <= idx:
+                        cur.append({} if not next_is_index else [])
+                if cur[idx] is None:
+                    cur[idx] = {} if not next_is_index else []
+                cur = cur[idx]
+            else:
+                if not isinstance(cur, dict):
+                    return False
+                if p not in cur or cur[p] is None:
+                    if not _path_allowed(dotted) and not _is_overwrite(dotted):
+                        return False
+                    cur[p] = {} if not next_is_index else []
+                cur = cur[p]
+        last = parts[-1]
+        if isinstance(cur, list) and last.isdigit():
+            idx = int(last)
+            if idx >= len(cur):
+                if not _is_overwrite(dotted):
+                    return False
+                while len(cur) <= idx:
+                    cur.append(None)
+            old_val = cur[idx]
+            if not _should_replace_scalar(old_val, value, dotted):
+                return False
+            cur[idx] = value
+            return True
+        if isinstance(cur, dict):
+            old_val = cur.get(last)
+            if not _should_replace_scalar(old_val, value, dotted):
+                return False
+            cur[last] = value
+            return True
+        return False
+
+    def _should_replace_scalar(old_val: Any, new_val: Any, path: str) -> bool:
+        if _is_missing(new_val):
+            return False
+        if _is_overwrite(path):
+            return True
+        return _is_missing(old_val)
+
+    def _merge_values(old_val: Any, new_val: Any, path: str, allow_new: bool) -> tuple[Any, bool]:
+        if _is_missing(new_val):
+            return old_val, False
+        if _is_overwrite(path):
+            return new_val, True
+
+        if isinstance(old_val, dict) and isinstance(new_val, dict):
+            out = dict(old_val)
+            changed = False
+            for k, v in new_val.items():
+                sub_path = f"{path}.{k}" if path else k
+                if k in out:
+                    merged, ch = _merge_values(out[k], v, sub_path, allow_new)
+                    if ch:
+                        out[k] = merged
+                        changed = True
+                else:
+                    if allow_new and not _is_missing(v):
+                        out[k] = v
+                        changed = True
+            return out, changed
+
+        if isinstance(old_val, list) and isinstance(new_val, list):
+            out = list(old_val)
+            changed = False
+            for idx, v in enumerate(new_val):
+                sub_path = f"{path}.{idx}" if path else str(idx)
+                if idx < len(out):
+                    ov = out[idx]
+                    if isinstance(ov, dict) and isinstance(v, dict):
+                        merged, ch = _merge_values(ov, v, sub_path, allow_new)
+                        if ch:
+                            out[idx] = merged
+                            changed = True
+                    elif isinstance(ov, list) and isinstance(v, list):
+                        merged, ch = _merge_values(ov, v, sub_path, allow_new)
+                        if ch:
+                            out[idx] = merged
+                            changed = True
+                    else:
+                        if _should_replace_scalar(ov, v, sub_path):
+                            out[idx] = v
+                            changed = True
+                else:
+                    if allow_new and not _is_missing(v):
+                        out.append(v)
+                        changed = True
+            return out, changed
+
+        if _should_replace_scalar(old_val, new_val, path):
+            return new_val, True
+        return old_val, False
 
     if isinstance(candidate, dict):
         for k, v in candidate.items():
-            if k in updated:
-                if _is_missing(updated.get(k)) and not _is_missing(v):
-                    updated[k] = v
+            if "." in k:
+                if not _path_allowed(k) and not _is_overwrite(k):
                     continue
-                if k in overwrite_set and not _is_missing(v) and updated.get(k) != v:
-                    updated[k] = v
+                if _is_missing(v):
+                    continue
+                _set_dotted_key(updated, k, v)
+                continue
+            if k in updated:
+                merged, changed = _merge_values(updated.get(k), v, k, allow_new=True)
+                if changed:
+                    updated[k] = merged
                 continue
             allow_new = (k in allowed_new_keys) or (k in overwrite_set)
             if allow_new and not _is_missing(v):
-                if "." in k:
-                    _set_dotted_key(updated, k, v)
-                else:
-                    updated[k] = v
+                updated[k] = v
     return updated
 
 def _log_pending_action(
@@ -1197,12 +1317,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
        
 
         if allow_tools and tools_for_llm:
-            model = llm.bind_tools(tools_for_llm) 
+            model = llm_tools.bind_tools(tools_for_llm) 
             logger.info(f"{log_prefix}: TOOLS BINDEADAS",extra={"topic": "bounded_tools", "pretty": False})
             logger.info(f"{log_prefix}: {dump_llm_object(model, depth=10)}",
                         extra={"topic": "bounded_tools", "pretty": False})
         else:
-            model = llm
+            model = llm_tools if allow_tools else llm
             
 
 

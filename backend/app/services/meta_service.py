@@ -1,6 +1,7 @@
 from typing import Optional, Dict, List
 from urllib.parse import urlsplit
 import json
+import re
 
 from app.core.config import settings
 import requests
@@ -14,10 +15,10 @@ except ModuleNotFoundError:
     from whatsapp_renderer import render_whatsapp
 
 
-def _meta_headers(token: str) -> dict:
+def     _meta_headers(token: str) -> dict:
     return {
         "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
+        "Content-Type": "application/json; charset=utf-8",
     }
 
 
@@ -59,6 +60,27 @@ def _escape_single_quotes(s: str) -> str:
     foo'bar -> 'foo'"'"'bar'
     """
     return (s or "").replace("'", "'\"'\"'")
+
+_UNICODE_ESCAPE_RE = re.compile(r"(?:\\\\u[0-9a-fA-F]{4}|\\\\U[0-9a-fA-F]{8})")
+
+def _maybe_decode_unicode_escapes(text: str) -> str:
+    """
+    Si el texto contiene secuencias escapadas tipo \\uXXXX, las decodifica.
+    Útil cuando el mensaje viene ya escapado (p.ej. cirílico como \\u041f...).
+    """
+    if not text or not _UNICODE_ESCAPE_RE.search(text):
+        return text
+    try:
+        decoded = text.encode("utf-8").decode("unicode_escape")
+    except Exception:
+        return text
+    if _UNICODE_ESCAPE_RE.search(decoded):
+        try:
+            decoded2 = decoded.encode("utf-8").decode("unicode_escape")
+            decoded = decoded2
+        except Exception:
+            pass
+    return decoded
 
 
 def _format_curl_messages(url: str, token: str, json_payload: dict) -> str:
@@ -109,6 +131,9 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
 
     else:
         raise ValueError(f"Canal no soportado: {canal}")
+
+    # Decodifica escapes Unicode si el texto llegó escapado
+    message = _maybe_decode_unicode_escapes(message or "")
 
     if canal == "whatsapp":
         parts = render_whatsapp(message or "")

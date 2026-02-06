@@ -183,6 +183,7 @@ def classify_pending_response(
         "language": llm_ctx.get("uil") or "es",
         "history_since_cut": history_since_cut,
         "stage": stage,
+        "last_user_turn": llm_ctx.get("last_user_turn") or "",
     }
 
     prompt = (
@@ -220,6 +221,8 @@ def classify_pending_response(
         "  * partial: el usuario actualiza SOLO algunos campos solicitados y deja otros pendientes sin responder.\n"
         "  * none: solo si has_updates=false.\n"
         "- condition_text: SOLO si question_type=conditional; en otro caso string vacío.\n"
+        "- Si el usuario expresa una fecha relativa (hoy, mañana, próximo lunes, etc.), "
+        "convierte a fecha ISO (YYYY-MM-DD) usando 'last_user_turn' como referencia temporal.\n"
         "\n"
         "REGLAS OPERATIVAS:\n"
         "- Usa SOLO last_user_message para decidir cancel_intent, change_intent, answer, base_intent, question_type y condition_text.\n"
@@ -408,9 +411,9 @@ def _generate_response_payload(
             vars_prompt["tactical_block"] = _wrap_tactical(prompt)
             messages = [HumanMessage(content=str(payload.get("last_user_message") or ""))]
             formatted = PROMPT_MINI.format_messages(messages=messages, **vars_prompt)
-            resp = (llm_summarizer or llm).invoke(formatted)
+            resp = llm.invoke(formatted)
         else:
-            resp = (llm_summarizer or llm).invoke(prompt)
+            resp = llm.invoke(prompt)
         content = getattr(resp, "content", "") or ""
         data = _extract_json_obj(content)
     except Exception:
