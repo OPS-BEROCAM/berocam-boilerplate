@@ -1,7 +1,7 @@
 # app/graph/tools_schemas/accesos.py
 from __future__ import annotations
-from pydantic import BaseModel, Field
-from typing import Optional
+from pydantic import BaseModel, Field, ConfigDict
+from typing import Optional, Any, Dict
 
 class CrearAccesoArgs(BaseModel):
     edificio_id: Optional[str] = Field(
@@ -70,3 +70,23 @@ class CrearAccesoResult(BaseModel):
     qr_value: str
     qr_url_operador: str
     resumen: str
+
+
+class EliminarAccesoArgs(BaseModel):
+    """
+    Cancela un acceso existente (no elimina el registro, solo cambia el estado a 'cancelado').
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    acceso_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "UUID del acceso a cancelar. Si no se aporta, se usará el acceso seleccionado "
+            "en el contexto si existe."
+        ),
+    )
+    echo: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Eco opcional para debug o trazas.",
+    )

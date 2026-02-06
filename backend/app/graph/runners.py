@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.graph.state.state_types import LGState
 from app.graph.utils.llm_ctx import get_user_ctx
 from app.graph.utils.orders_ctx import build_orders_ctx
+from app.graph.utils.access_ctx import build_access_ctx
 
 from app.graph.flags import  merge_flags, VALID_FLAGS as f
 from app.graph.make_tools import make_tools
@@ -148,7 +149,17 @@ def run_turn(
     logger.info("RUNNER: ORDENES VIVAS %s",ord,extra={"pretty":True})
 
     refs_n["orders_ctx"]["orders"] = ord
-        
+    
+    # accesos creados por el usuario 
+    refs_n.setdefault("access_ctx", {})
+    refs_n.setdefault("accesses_ctx", {})
+    acc = build_access_ctx(
+        db=db,
+        empresa_id=str(empresa_id),
+        user_id=str(user_id) if user_id else None,
+    )
+    refs_n["access_ctx"]["access_list"] = acc
+    refs_n["accesses_ctx"]["accesses"] = acc
     rolling_summary = ((snap or {}).get("memory") or {}).get("rolling_summary", "")
     
 
@@ -198,6 +209,8 @@ def run_turn(
     addr_sel = f.ADDR_HAS_SELECTED.value if sel_ctx.get("selected_address_id") else f.ADDR_NOT_SELECTED.value
     order_sel = f.ORDER_SELECTED.value if sel_ctx.get("selected_order_id") else f.ORDER_NOT_SELECTED.value
     orders_flag = f.ORDER_HAS_ANY.value if ord else f.ORDER_NOT_ANY.value
+    access_sel = f.ACCESS_SELECTED.value if sel_ctx.get("selected_access_id") else f.ACCESS_NOT_SELECTED.value
+    accesses_flag = f.ACCESS_HAS_ANY.value if acc else f.ACCESS_NOT_ANY.value
     date_flag = f.WITHOUT_SERVICE_DATE.value if f.WITH_SERVICE_DATE.value not in flags else f.WITH_SERVICE_DATE.value
     #val = ctf._validate_principal()
     #if  val.get("needs_update"):
@@ -217,7 +230,7 @@ def run_turn(
     address_flag = f.ADDR_HAS_ANY.value if (dirs > 0) else f.ADDR_NOT_ANY.value
     # Flag de cotización confirmada; corregido typo del enum
     quotation_flag = f.QUOTE_ACCEPTED.value if (f.QUOTE_ACCEPTED.value in flags_ctx) else f.WITHOUT_QUOTATION.value
-    derived = [user_flag, address_flag, account_selx, addr_sel, order_sel, orders_flag, quotation_flag, date_flag]   #if principal_validation:
+    derived = [user_flag, address_flag, account_selx, addr_sel, order_sel, orders_flag, access_sel, accesses_flag, quotation_flag, date_flag]   #if principal_validation:
     #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)
     flags = merge_flags(flags, derived, flags_updates)
