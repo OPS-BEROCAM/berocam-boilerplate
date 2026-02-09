@@ -5,7 +5,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 import json
 import re
 
-from app.services.llm import llm, llm_summarizer
+from app.services.llm import llm_dec
 from app.graph.utils.prompt_vars import build_prompt_vars
 from app.core.enums.prompt_patterns import PatronEnum, AgenteEnum
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -236,7 +236,7 @@ def classify_pending_response(
     )
 
     try:
-        mini_resp = (llm_summarizer or llm).invoke(prompt)
+        mini_resp = llm_dec.invoke(prompt)
         content = getattr(mini_resp, "content", "") or ""
         data = _extract_json_obj(content)
     except Exception:
@@ -381,7 +381,7 @@ def _generate_response_payload(
         + ", ".join(keys)
         + ".\n"
         "Reglas:\n"
-        "- Usa solo el contexto JSON proporcionado.\n"
+        "- Usa el contexto JSON proporcionado y, si está presente, el bloque KNOWLEDGE del prompt.\n"
         "- 'respuesta': responde a la pregunta del usuario de forma breve.\n"
         "- 'resumen': resume la operación pendiente de forma breve.\n"
         "- 'condicion': extrae la condición explícita del usuario.\n"
@@ -411,9 +411,9 @@ def _generate_response_payload(
             vars_prompt["tactical_block"] = _wrap_tactical(prompt)
             messages = [HumanMessage(content=str(payload.get("last_user_message") or ""))]
             formatted = PROMPT_MINI.format_messages(messages=messages, **vars_prompt)
-            resp = llm.invoke(formatted)
+            resp = llm_dec.invoke(formatted)
         else:
-            resp = llm.invoke(prompt)
+            resp = llm_dec.invoke(prompt)
         content = getattr(resp, "content", "") or ""
         data = _extract_json_obj(content)
     except Exception:

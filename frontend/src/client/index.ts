@@ -71,6 +71,7 @@ export type { LlmFunctionOut } from './models/LlmFunctionOut';
 export type { LlmFunctionUpdate } from './models/LlmFunctionUpdate';
 export type { MarcarPagadaPayload } from './models/MarcarPagadaPayload';
 export type { Message } from './models/Message';
+export { MetodoPago } from './models/MetodoPago';
 export type { NewPassword } from './models/NewPassword';
 export type { OpcionServicioRead } from './models/OpcionServicioRead';
 export type { OpcionServicioUpdate } from './models/OpcionServicioUpdate';

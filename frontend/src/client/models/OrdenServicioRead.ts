@@ -6,6 +6,7 @@ import type { CuentaOut } from './CuentaOut';
 import type { DetalleOrdenServicioRead } from './DetalleOrdenServicioRead';
 import type { DireccionRead } from './DireccionRead';
 import type { EstadoOrden } from './EstadoOrden';
+import type { MetodoPago } from './MetodoPago';
 export type OrdenServicioRead = {
     cuenta_id: string;
     direccion_id: string;
@@ -14,9 +15,9 @@ export type OrdenServicioRead = {
      */
     observaciones?: (string | null);
     /**
-     * Método de pago elegido por la cuenta/usuario (ej. efectivo, tarjeta, transferencia, bizum, etc.).
+     * Método de pago elegido por la cuenta/usuario. Valores válidos: efectivo, tarjeta, transferencia.
      */
-    metodo_pago?: (string | null);
+    metodo_pago: MetodoPago;
     /**
      * Resumen de confirmación que genera el LLM y se lee al usuario antes de crear la orden.
      */

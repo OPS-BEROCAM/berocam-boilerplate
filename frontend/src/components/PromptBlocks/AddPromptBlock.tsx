@@ -11,7 +11,9 @@ import {
   Button,
   DialogActionTrigger,
   DialogTitle,
+  HStack,
   Input,
+  Text,
   Textarea,
   VStack,
   Box,
@@ -97,6 +99,9 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
 
   const [isOpen, setIsOpen] = useState(false)
   const [isApproved, setIsApproved] = useState(false)
+  const [tokenCount, setTokenCount] = useState<number | null>(null)
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [isCountingTokens, setIsCountingTokens] = useState(false)
 
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
@@ -243,8 +248,8 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
               agent, // agent
               pattern, // pattern
               procedimiento, // procedimiento
-              null, // content_query
               null, // locale (no usamos)
+              null, // content_query
               null, // isActive
               null, // isApproved
               200,
@@ -256,8 +261,8 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
               agent, // agent
               pattern, // pattern
               procedimiento, // procedimiento
-              null, // content_query
               null, // locale (no usamos)
+              null, // content_query
               null, // isActive
               null, // isApproved
               200,
@@ -309,7 +314,42 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
     mutation.mutate(payload)
   }
 
-  const contentLen = (watch("content") ?? "").length
+  const contentValue = watch("content") ?? ""
+  const contentLen = contentValue.length
+
+  useEffect(() => {
+    setTokenCount(null)
+    setTokenError(null)
+  }, [contentValue])
+
+  const handleCalculateTokens = async () => {
+    setIsCountingTokens(true)
+    setTokenError(null)
+    try {
+      const { encodingForModel, getEncoding } = await import("js-tiktoken")
+      let encoder
+      try {
+        encoder = encodingForModel("gpt-4o-mini")
+      } catch {
+        try {
+          encoder = getEncoding("o200k_base")
+        } catch {
+          encoder = getEncoding("cl100k_base")
+        }
+      }
+
+      const count = encoder.encode(contentValue).length
+      const freeFn = (encoder as any)?.free
+      if (typeof freeFn === "function") {
+        freeFn.call(encoder)
+      }
+      setTokenCount(count)
+    } catch (err) {
+      setTokenError(t("No se pudo calcular tokens."))
+    } finally {
+      setIsCountingTokens(false)
+    }
+  }
 
   // Solo bloqueamos mientras carga; si hay error dejamos seleccionar manualmente
   const isSelectsDisabled = isConfigLoading
@@ -530,13 +570,36 @@ const AddPromptBlock = ({ scope = "default", empresaId }: AddPromptBlockProps) =
                 />
               </Field>
 
+              <HStack justify="space-between" w="100%" align="center" mb={1}>
+                <Text fontWeight="medium">
+                  {t("Contenido del bloque ({{count}} caracteres)", {
+                    count: contentLen,
+                  })}
+                </Text>
+                <HStack gap={2}>
+                  {tokenCount !== null && (
+                    <Text fontSize="xs" color="gray.600">
+                      {t("Tokens: {{count}}", { count: tokenCount })}
+                    </Text>
+                  )}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    loading={isCountingTokens}
+                    disabled={contentValue.trim().length === 0}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      handleCalculateTokens()
+                    }}
+                  >
+                    {t("Calcular tokens")}
+                  </Button>
+                </HStack>
+              </HStack>
               <Field
                 required
-                label={t("Contenido del bloque ({{count}} caracteres)", {
-                  count: contentLen,
-                })}
                 invalid={!!errors.content}
-                errorText={errors.content?.message}
+                errorText={errors.content?.message || tokenError || undefined}
               >
                 <Box
                   w="100%"

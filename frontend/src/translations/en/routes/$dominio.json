@@ -1556,7 +1556,8 @@
       "orquestador_interlocutor": "Orchestrator + Interlocutor",
       "aux_ejecucion": "Execution assistant",
       "orquestador": "Orchestrator",
-      "interlocutor": "Interlocutor"
+      "interlocutor": "Interlocutor",
+      "clasificador": "Classifier"
     },
     "pattern": {
       "label": "Pattern",

@@ -201,8 +201,8 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
           agentParam,
           patternParam,
           procedimientoParam,
+          null, // locale
           contentParam,
-          undefined,
           isActiveFilter ?? null,
           isApprovedFilter ?? null,
           200,
@@ -216,8 +216,8 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         agentParam,
         patternParam, // null = no filtro por pattern
         procedimientoParam,
+        null, // locale
         contentParam,
-        null,
         isActiveFilter ?? null,
         isApprovedFilter ?? null,
         200,
@@ -298,8 +298,8 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
           null, // agent
           null, // pattern
           null, // procedimiento
+          null, // locale
           null, // content_query
-          undefined, // locale
           false, // is_active
           true, // is_approved
           200,
@@ -313,8 +313,8 @@ function PromptBlocksPage({ scope = "default", empresaId }: PromptBlocksPageProp
         null, // agent
         null, // pattern
         null, // procedimiento
-        null, // content_query
         null, // locale
+        null, // content_query
         false, // is_active
         true, // is_approved
         200,

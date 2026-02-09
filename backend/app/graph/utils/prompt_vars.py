@@ -44,7 +44,8 @@ def _wrap(tag: str, content: Optional[str]) -> str:
 
 
 def _prompt_extra(trace_id: Optional[str]) -> dict:
-    extra = {"prompt_log": True}
+    # prompt_vars logs should go to main log, not the prompts-only file
+    extra: dict = {}
     if trace_id:
         extra["trace_id"] = trace_id
     return extra
@@ -418,8 +419,8 @@ def build_prompt_vars(
             trace_id=trace_id,
         )
 
-    # 🔹 INTENT_OBJECT_CANON dinámico SOLO si el agente usa táctica
-    if usa_tactical:
+    # 🔹 INTENT_OBJECT_CANON dinámico SOLO para orquestador
+    if usa_tactical and agente == AgenteEnum.ORQUESTADOR:
         try:
             intent_object_canon = get_intent_object_canon(logger=logger)
             #logger.info("Canon intent-object: %s.", intent_object_canon)

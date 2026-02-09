@@ -24,6 +24,7 @@ class AgenteEnum(str, Enum):
     AUX_EJECUCION = "aux_ejecucion"
     ORQUESTADOR = "orquestador"
     INTERLOCUTOR = "interlocutor"
+    CLASIFICADOR = "clasificador"
     
 
 class BloqueEnum(str, Enum):
@@ -44,6 +45,7 @@ PATRON_AGENTES = {
     PatronEnum.BASIC_DUAL_AGENT: [
         AgenteEnum.ORQUESTADOR_INTERLOCUTOR,
         AgenteEnum.AUX_EJECUCION,
+        AgenteEnum.CLASIFICADOR,
     ],
 
     PatronEnum.DUAL_ORCHESTRATOR_INTERPRETER: [
@@ -83,6 +85,12 @@ AGENTE_BLOQUES = {
         BloqueEnum.STYLE,
         BloqueEnum.RENDER,
     ],
+    AgenteEnum.CLASIFICADOR: [
+        BloqueEnum.SYSTEM_CORE,
+        BloqueEnum.TACTICAL,
+        BloqueEnum.STYLE,
+        BloqueEnum.RENDER,
+    ],
 
     # Patrón 2
     AgenteEnum.ORQUESTADOR: [
@@ -115,6 +123,17 @@ AGENTE_SLOTS = {
         "reinforce_block",
     ],
     AgenteEnum.AUX_EJECUCION: [
+        "system_core",
+        "tactical_block",
+        "style_block",
+        "tools_catalog_block",
+        "llm_ctx_block",
+        "summary_block",
+        "runtime_guardrail_block",
+        "render_block",
+        "reinforce_block",
+    ],
+    AgenteEnum.CLASIFICADOR: [
         "system_core",
         "tactical_block",
         "style_block",

@@ -13,7 +13,12 @@ class DireccionIn(BaseModel):
 
     id: UUID = Field(
         ...,
-        description="ID de la dirección seleccionada previamente (obligatorio).",
+        description=(
+            "ID de la dirección seleccionada previamente (obligatorio). "
+            "Usa el id de `llm_ctx.views.address.address_list` "
+            "(o `llm_ctx.views.selected.selected_address_id` si ya hay una dirección seleccionada). "
+            "VIEW=address.address_list"
+        ),
     )
 
 
@@ -21,7 +26,12 @@ class DetalleServicioIn(BaseModel):
     # Requerido, pero lo rellenamos automáticamente si llega como id/servicio/nombre
     servicio_id: Union[UUID, str] = Field(
         ...,
-        description="UUID del servicio obtenido del catálogo de servicios.",
+        description=(
+            "UUID del servicio. Si hay cotización seleccionada en "
+            "`llm_ctx.views.selected.selected_quotation`, usa su "
+            "`servicios_solicitados[*].servicio_id`. Si no, usa el id del catálogo de negocio "
+            "(no está en llm_ctx.views). VIEW=selected.selected_quotation"
+        ),
     )
 
     cantidad: int = Field(
@@ -82,11 +92,19 @@ class CotizacionLineaIn(BaseModel):
     """
     servicio_id: Union[UUID, str] = Field(
         ...,
-        description="UUID del servicio u otro identificador reconocido.",
+        description=(
+            "UUID del servicio u otro identificador reconocido. Si hay cotización seleccionada en "
+            "`llm_ctx.views.selected.selected_quotation`, usa su "
+            "`servicios_solicitados[*].servicio_id`. VIEW=selected.selected_quotation"
+        ),
     )
     opcion_servicio_id: Optional[Union[UUID, str]] = Field(
         default=None,
-        description="Opción de servicio seleccionada (puede faltar en entrada).",
+        description=(
+            "Opción de servicio seleccionada (puede faltar en entrada). "
+            "Si existe, úsala desde `llm_ctx.views.selected.selected_quotation` "
+            "(`servicios_solicitados[*].opcion_servicio_id`). VIEW=selected.selected_quotation"
+        ),
     )
     cantidad: Optional[int] = Field(
         default=1,
@@ -311,7 +329,15 @@ class GuiaOrden(BaseModel):
 
 
 class CuentaRef(BaseModel):
-    id: UUID = Field(..., description="ID de la cuenta seleccionada.")
+    id: UUID = Field(
+        ...,
+        description=(
+            "ID de la cuenta seleccionada. Usa el id de `llm_ctx.views.account.account_list` "
+            "(o `llm_ctx.views.account.account_list_raw` si solo está ese snapshot), "
+            "o `llm_ctx.views.selected.selected_account_id` si ya hay una cuenta seleccionada. "
+            "VIEW=account.account_list"
+        ),
+    )
 
 
 class CreateOrdenArgs(BaseModel):
@@ -321,11 +347,17 @@ class CreateOrdenArgs(BaseModel):
     """
     cuenta: CuentaRef = Field(
         ...,
-        description="Cuenta de facturación seleccionada (debe incluir `id`).",
+        description=(
+            "Cuenta de facturación seleccionada (debe incluir `id` de "
+            "`llm_ctx.views.account.account_list` o `llm_ctx.views.selected.selected_account_id`)."
+        ),
     )
     direccion: DireccionIn = Field(
         ...,
-        description="Dirección seleccionada (debe incluir `id`).",
+        description=(
+            "Dirección seleccionada (debe incluir `id` de "
+            "`llm_ctx.views.address.address_list` o `llm_ctx.views.selected.selected_address_id`)."
+        ),
     )
     orden: OrdenIn = Field(
         ...,
@@ -426,7 +458,11 @@ class UpdateOrdenArgs(BaseModel):
     """
     orden_id: Optional[UUID] = Field(
         default=None,
-        description="ID de la orden a actualizar. Si no se envía, se infiere del contexto.",
+        description=(
+            "ID de la orden a actualizar. Usa el id de `llm_ctx.views.orders.orders` "
+            "(o `llm_ctx.views.selected.selected_order_id` si ya hay una orden seleccionada). "
+            "Si no se envía, se infiere del contexto. VIEW=orders.orders"
+        ),
     )
 
     # Servicios NUEVOS (reemplazan a los anteriores). Si no envías, se mantienen.

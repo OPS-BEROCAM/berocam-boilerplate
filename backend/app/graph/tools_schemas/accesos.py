@@ -9,7 +9,8 @@ class CrearAccesoArgs(BaseModel):
         description=(
             "UUID del edificio, solo si el flujo de negocio exige elegir uno explícitamente. "
             "En el caso normal, NO lo envíes: el sistema usará automáticamente el edificio "
-            "principal de la empresa."
+            "principal de la empresa. Si hay que elegir, toma el id de la lista devuelta por "
+            "`edificios.listar_edificios` (no está en llm_ctx.views)."
         ),
     )
     edificio_nombre: Optional[str] = Field(
@@ -22,7 +23,12 @@ class CrearAccesoArgs(BaseModel):
     )
     direccion_id: Optional[str] = Field(
         default=None,
-        description="UUID de la dirección de la cuenta (si aplica)."
+        description=(
+            "UUID de la dirección de la cuenta (si aplica). "
+            "Usa el id de `llm_ctx.views.address.address_list` "
+            "(o `llm_ctx.views.selected.selected_address_id` si ya hay una dirección seleccionada)."
+            " VIEW=address.address_list"
+        ),
     )
     nombre_completo: str = Field(
         description="Nombre completo de la persona autorizada."
@@ -82,8 +88,10 @@ class EliminarAccesoArgs(BaseModel):
     acceso_id: Optional[str] = Field(
         default=None,
         description=(
-            "UUID del acceso a cancelar. Si no se aporta, se usará el acceso seleccionado "
-            "en el contexto si existe."
+            "UUID del acceso a cancelar. Usa el id de `llm_ctx.views.accesses.access_list` "
+            "(o `llm_ctx.views.selected.selected_access_id` si ya hay uno seleccionado). "
+            "Si no se aporta, se usará el acceso seleccionado en el contexto si existe. "
+            "VIEW=accesses.access_list"
         ),
     )
     echo: Optional[Dict[str, Any]] = Field(

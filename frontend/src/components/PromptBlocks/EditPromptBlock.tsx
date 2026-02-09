@@ -6,6 +6,7 @@ import {
   Button,
   HStack,
   Input,
+  Text,
   Textarea,
   VStack,
   Checkbox,
@@ -167,6 +168,10 @@ const EditPromptBlock = ({
   const patternValue = block.pattern ?? "default"
   const procedimientoValue = block.procedimiento ?? "base"
 
+  const [tokenCount, setTokenCount] = useState<number | null>(null)
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [isCountingTokens, setIsCountingTokens] = useState(false)
+
   const onSubmit: SubmitHandler<FormValues> = (data) => {
     const payload: PromptBlockUpdate = {
       version_name: data.version_name.trim() || null,
@@ -205,6 +210,40 @@ const EditPromptBlock = ({
     patternValue.trim().length > 0 &&
     procedimientoValue.trim().length > 0 &&
     !isSubmitting
+
+  useEffect(() => {
+    setTokenCount(null)
+    setTokenError(null)
+  }, [contentValue])
+
+  const handleCalculateTokens = async () => {
+    setIsCountingTokens(true)
+    setTokenError(null)
+    try {
+      const { encodingForModel, getEncoding } = await import("js-tiktoken")
+      let encoder
+      try {
+        encoder = encodingForModel("gpt-4o-mini")
+      } catch {
+        try {
+          encoder = getEncoding("o200k_base")
+        } catch {
+          encoder = getEncoding("cl100k_base")
+        }
+      }
+
+      const count = encoder.encode(contentValue).length
+      const freeFn = (encoder as any)?.free
+      if (typeof freeFn === "function") {
+        freeFn.call(encoder)
+      }
+      setTokenCount(count)
+    } catch (err) {
+      setTokenError(t("No se pudo calcular tokens."))
+    } finally {
+      setIsCountingTokens(false)
+    }
+  }
 
   return (
     <DialogRoot
@@ -330,12 +369,35 @@ const EditPromptBlock = ({
               </Field>
 
               <Box flex="1" minH={0}>
+                <HStack justify="space-between" w="100%" align="center" mb={1}>
+                  <Text fontWeight="medium">
+                    {t("Contenido del bloque ({{count}} caracteres)", {
+                      count: contentValue.length,
+                    })}
+                  </Text>
+                  <HStack gap={2}>
+                    {tokenCount !== null && (
+                      <Text fontSize="xs" color="gray.600">
+                        {t("Tokens: {{count}}", { count: tokenCount })}
+                      </Text>
+                    )}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      loading={isCountingTokens}
+                      disabled={contentValue.trim().length === 0}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        handleCalculateTokens()
+                      }}
+                    >
+                      {t("Calcular tokens")}
+                    </Button>
+                  </HStack>
+                </HStack>
                 <Field
-                  label={t("Contenido del bloque ({{count}} caracteres)", {
-                    count: contentValue.length,
-                  })}
                   invalid={!!errors.content}
-                  errorText={errors.content?.message}
+                  errorText={errors.content?.message || tokenError || undefined}
                 >
                   <Box
                     w="100%"

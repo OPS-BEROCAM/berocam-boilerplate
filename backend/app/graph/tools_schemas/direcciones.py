@@ -28,7 +28,14 @@ class ListDireccionesArgs(BaseModel):
 
 class SelectDireccionArgs(BaseModel):
     """Selecciona (valida y devuelve) una dirección del usuario (cualquiera de sus cuentas)."""
-    direccion_id: UUID = Field(..., description="campo id del item de llm_ctx.views.address.address_list que selecciona el susuario")
+    direccion_id: UUID = Field(
+        ...,
+        description=(
+            "ID del item seleccionado en `llm_ctx.views.address.address_list` "
+            "(o `llm_ctx.views.selected.selected_address_id` si ya hay una dirección seleccionada). "
+            "VIEW=address.address_list"
+        ),
+    )
     refs: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
 
@@ -109,7 +116,11 @@ class CreateDireccionArgs(BaseModel):
     )
     zona_asignada: Optional[UUID] = Field(
         None,
-        description="ID (UUID) de la zona geografica asignada (si aplica). Inferirlo del contexto y datos de direccion; nunca pedir al usuario. Si no se puede inferir, omitir.",
+        description=(
+            "ID (UUID) de la zona geográfica asignada (si aplica). "
+            "Inferirlo del contexto y datos de dirección; nunca pedir al usuario. "
+            "Si no se puede inferir, omitir. (No viene de llm_ctx.views)."
+        ),
     )
     # cuenta_id se asocia internamente a la cuenta principal; no se expone en el schema.
 
@@ -159,7 +170,9 @@ class UpdateDireccionArgs(BaseModel):
         ...,
         description=(
             "Identificador interno de la dirección a actualizar. "
-            "Corresponde al id mostrado en llm_ctx.views.address.address_list seleccionado por el usuario."
+            "Corresponde al id mostrado en `llm_ctx.views.address.address_list` "
+            "(o `llm_ctx.views.selected.selected_address_id` si ya hay una dirección seleccionada). "
+            "VIEW=address.address_list"
         ),
     )
 
@@ -232,7 +245,12 @@ class UpdateDireccionArgs(BaseModel):
     # Mover a otra cuenta del usuario (opcional)
     new_cuenta_id: Optional[UUID] = Field(
         None,
-        description="Si se indica, la dirección pasará a esta cuenta (debe pertenecer al usuario).",
+        description=(
+            "Si se indica, la dirección pasará a esta cuenta (debe pertenecer al usuario). "
+            "Usa el id de `llm_ctx.views.account.account_list` "
+            "(o `llm_ctx.views.selected.selected_account_id` si ya hay una cuenta seleccionada). "
+            "VIEW=account.account_list"
+        ),
     )
 
     # --- Normalización: trim + "" -> None en strings opcionales ---

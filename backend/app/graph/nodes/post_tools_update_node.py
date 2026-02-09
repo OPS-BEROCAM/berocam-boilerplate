@@ -245,6 +245,8 @@ def _extra_tool(
     else:
         ask_spec = None
     tool_obj = get_tool_by_name(tool) if tool else None
+    intent_object = getattr(tool_obj, "metadata", {}).get("intent_object") if tool_obj else None
+    is_crear_respuesta = intent_object == "crear:respuesta"
     if tool_obj:
         outcome = validate_args_unified(tool_obj, args or {}, state)
         if outcome.ok:
@@ -284,7 +286,10 @@ def _extra_tool(
             refs_n["llm_post_act"]="error"
             refs_n["skip_user_turn"]= False
         else:
-            if tipo_op == "operacion_con_ayuda":
+            if is_crear_respuesta:
+                refs_n["llm_post_act"] = "operacion_con_ayuda"
+                refs_n["skip_user_turn"] = False
+            elif tipo_op == "operacion_con_ayuda":
                 refs_n["llm_post_act"]= "operacion_con_ayuda"
                 refs_n["skip_user_turn"]= False
                 refs_n["main_flow"]= "determinar:procedimiento"

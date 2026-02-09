@@ -40,7 +40,14 @@ class DireccionDraft(BaseModel):
 
 
 class DetalleServicioDraft(BaseModel):
-    servicio_id: Optional[Union[UUID, str]] = Field(default=None, description="UUID del servicio (también puede venir como str).")
+    servicio_id: Optional[Union[UUID, str]] = Field(
+        default=None,
+        description=(
+            "UUID del servicio (también puede venir como str). "
+            "Si hay cotización seleccionada en `llm_ctx.views.selected.selected_quotation`, "
+            "usa su `servicios_solicitados[*].servicio_id`. VIEW=selected.selected_quotation"
+        ),
+    )
     nombre: Optional[str] = Field(default=None, description="Nombre de catálogo del servicio.")
     cantidad: int = Field(1, description="Cantidad/unidades del servicio. Por defecto 1.")
     descripcion: Optional[str] = Field(default=None, description="Detalles de tarificación del servicio (nº de habitaciones, m2, ...)")

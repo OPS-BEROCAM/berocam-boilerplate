@@ -13,7 +13,7 @@ from app.graph.utils.gran_hermano import (
     crear_help_request_por_error,
 )
 from typing import List,Optional
-from app.graph.make_tools import get_tool_by_name, is_confirmed
+from app.graph.make_tools import get_tool_by_name, is_confirmed, get_intent_object_canon
 from app.core.container import get_workflow_service
 from app.graph.nodes.post_tools_update_node import _unconfirm_acceptance_tool
 import re
@@ -60,6 +60,12 @@ from app.graph.utils.gestion_pending import (
     get_pending_rule,
     build_pending_message,
 )
+from app.graph.utils.classifier import classify_last_message
+from app.graph.utils.language_detection import (
+    determine_lang_tag,
+    ChatMessage as LangChatMessage,
+)
+from app.graph.utils.procedure import define_next_procedure
 from app.core.settings_from_db import SettingsFromDB
 from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
 from openai import BadRequestError
@@ -79,8 +85,8 @@ def _extract_json_obj(text: str) -> Dict[str, Any]:
 
 def _history_since_cut(
     state: LGState,
-    max_msgs: int = 30,
-    max_chars: int = 5000,
+    max_msgs: Optional[int] = None,
+    max_chars: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     msgs: List[BaseMessage] = list(state.get("messages") or [])
     start_idx = 0
@@ -116,7 +122,7 @@ def _history_since_cut(
         if name:
             entry["name"] = name
         collected.append(entry)
-    if len(collected) > max_msgs:
+    if max_msgs and max_msgs > 0 and len(collected) > max_msgs:
         collected = collected[-max_msgs:]
     if max_chars and max_chars > 0:
         trimmed: List[Dict[str, Any]] = []
@@ -143,6 +149,32 @@ def _has_task_context_marker(state: LGState) -> bool:
             if isinstance(content, str) and TASK_CONTEXT_MARKER in content:
                 return True
     return False
+
+def _compute_lang_tag_fallback(
+    *,
+    last_user_message: str,
+    history_since_cut: List[Dict[str, Any]],
+    fallback: str = "de",
+) -> str:
+    try:
+        history_msgs: List[LangChatMessage] = []
+        for item in history_since_cut or []:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "user")
+            content = str(item.get("content") or "")
+            history_msgs.append(LangChatMessage(role=role, content=content))
+        if not history_msgs:
+            history_msgs = [LangChatMessage(role="user", content=last_user_message or "")]
+        decision = determine_lang_tag(
+            last_user_text=last_user_message or "",
+            history=history_msgs,
+            fallback_lang=fallback,
+        )
+        return decision.lang or fallback
+    except Exception:
+        logger.exception("[llm_node] error computing fallback lang_tag, using fallback")
+        return fallback
 
 def _apply_updated_args(
     pending_args: Dict[str, Any],
@@ -380,7 +412,13 @@ def _build_apply_write_call(
         "args": payload,
     }
 
-def handle_pending_info(state: LGState) -> tuple[Optional[AIMessage], str]:
+def handle_pending_info(
+    state: LGState,
+    *,
+    classifier_eval: Optional[Dict[str, Any]] = None,
+    write_tools_catalog: Optional[Dict[str, Any]] = None,
+    prompt_context: Optional[Dict[str, Any]] = None,
+) -> tuple[Optional[AIMessage], str]:
     """
     Gestiona pending_info antes del flujo normal del LLM.
     Devuelve:
@@ -414,40 +452,36 @@ def handle_pending_info(state: LGState) -> tuple[Optional[AIMessage], str]:
     history_since_cut = _history_since_cut(state)
     last_user_message = _last_user_message_from_history(history_since_cut)
     cut_marker_present = _has_task_context_marker(state)
-    prompt_context = None
-    try:
-        db = (state.get("runnable") or {}).get("db")
-        empresa_id = state.get("empresa_id")
-        if db:
-            empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
-            cache_key = catalogo_pricing_cache_key(empresa_cache_id)
-            prompt_servicios = CacheCentral.get_or_set(
-                db=db,
-                key=cache_key,
-                compute_fn=lambda uid=empresa_cache_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
-                ttl=86400,
-                model=None,
+    if prompt_context is None:
+        prompt_context = _build_prompt_context(
+            state=state,
+            llm_ctx_local=llm_ctx_local,
+        )
+
+    if classifier_eval is None:
+        try:
+            mini_eval = classify_last_message(
+                stage=stage,
+                llm_ctx=llm_ctx_local,
+                history_since_cut=history_since_cut,
+                pending_args=args,
+                ask_spec=ask_spec,
+                last_user_message=last_user_message,
+                write_tools_catalog=write_tools_catalog,
+                prompt_context=prompt_context,
             )
-            ctx_txt = _render_context(state.get("context", {}))
-            llm_ctx_text = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx_local, ensure_ascii=False)}\n<</LLM_CTX>>"
-            prompt_context = {
-                "db": db,
-                "empresa_id": empresa_id,
-                "business_catalog_text": prompt_servicios,
-                "llm_ctx_text": llm_ctx_text,
-                "summary_text": (state.get("memory") or {}).get("rolling_summary") or "",
-                "chat_mode": (state.get("context") or {}).get("chat_mode"),
-            }
-    except Exception:
-        logger.exception("%s: error construyendo prompt_context pending_info", log_prefix)
-    mini_eval = classify_pending_response(
-        stage=stage,
-        llm_ctx=llm_ctx_local,
-        history_since_cut=history_since_cut,
-        pending_args=args,
-        ask_spec=ask_spec,
-        last_user_message=last_user_message,
-    )
+        except Exception:
+            logger.exception("%s: error en clasificador rich; fallback a clasificador básico", log_prefix)
+            mini_eval = classify_pending_response(
+                stage=stage,
+                llm_ctx=llm_ctx_local,
+                history_since_cut=history_since_cut,
+                pending_args=args,
+                ask_spec=ask_spec,
+                last_user_message=last_user_message,
+            )
+    else:
+        mini_eval = classifier_eval
 
     updated_args_from_model = _apply_updated_args(
         args,
@@ -684,10 +718,13 @@ def _describe_schema_fields(schema_model: BaseModel) -> Dict[str, Any]:
         node = resolve_ref(node)
         ntype = node.get("type")
         desc = node.get("description") or ""
+        type_label = ntype or "any"
+        if isinstance(desc, str) and "VIEW=" in desc and "id" not in type_label.lower():
+            type_label = f"{type_label}_id"
 
         field: Dict[str, Any] = {
             "name": name,
-            "type": ntype or "any",
+            "type": type_label,
             "required": name in required_set,
             "description": desc,
         }
@@ -826,6 +863,34 @@ def build_write_tool_catalog(allowed_tools,flags) -> str:
         count+=1
     # Devuelve JSON compacto que el LLM pueda “leer”
     return json.dumps({"write_tools_catalog": catalog}, ensure_ascii=False, indent=2),count 
+
+
+def _build_pending_tool_schema(
+    pending_tool_name: Optional[str],
+    write_tools: List[Any],
+    flags: List[str],
+) -> Optional[Dict[str, Any]]:
+    if not pending_tool_name:
+        return None
+    chosen = [t for t in write_tools if getattr(t, "name", "") == pending_tool_name]
+    if not chosen:
+        return None
+    try:
+        write_catalog_json, _ = build_write_tool_catalog(chosen, flags)
+        data = json.loads(write_catalog_json)
+        entries = data.get("write_tools_catalog") or []
+        if not entries:
+            return None
+        entry = entries[0]
+        return {
+            "name": entry.get("name"),
+            "schema": entry.get("schema"),
+            "intent_object": entry.get("intent_object"),
+            "mandatory": entry.get("mandatory"),
+        }
+    except Exception:
+        logger.exception("Error construyendo schema de pending tool %s", pending_tool_name)
+        return None
  
  
 def _render_context(ctx: dict) -> str:
@@ -837,7 +902,45 @@ def _render_context(ctx: dict) -> str:
     if not subset:
         return "Contexto operativo: {}"
     return "Contexto operativo:\n" + json.dumps(subset, ensure_ascii=False)
- 
+
+
+def _build_prompt_context(
+    *,
+    state: LGState,
+    llm_ctx_local: Dict[str, Any],
+    prompt_servicios: Optional[str] = None,
+    trace_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    try:
+        db = (state.get("runnable") or {}).get("db")
+        if not db:
+            return None
+        empresa_id = state.get("empresa_id")
+        if prompt_servicios is None:
+            empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
+            cache_key = catalogo_pricing_cache_key(empresa_cache_id)
+            prompt_servicios = CacheCentral.get_or_set(
+                db=db,
+                key=cache_key,
+                compute_fn=lambda uid=empresa_cache_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
+                ttl=86400,
+                model=None,
+            )
+        ctx_txt = _render_context(state.get("context", {}))
+        llm_ctx_text = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx_local, ensure_ascii=False)}\n<</LLM_CTX>>"
+        return {
+            "db": db,
+            "empresa_id": empresa_id,
+            "business_catalog_text": prompt_servicios,
+            "llm_ctx_text": llm_ctx_text,
+            "summary_text": (state.get("memory") or {}).get("rolling_summary") or "",
+            "chat_mode": (state.get("context") or {}).get("chat_mode"),
+            "trace_id": trace_id,
+        }
+    except Exception:
+        logger.exception("Error construyendo prompt_context")
+        return None
+
 
 import re
 from copy import deepcopy
@@ -1052,6 +1155,7 @@ def _build_pending_result(
     allow_tools: bool,
     skip_user: bool,
     log_prefix: str,
+    lang_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     clean_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
     timezone_str = _timezone_from_state(state)
@@ -1091,7 +1195,62 @@ def _build_pending_result(
         "model_name": state.get("model_name"),
         "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)},
         "refs": new_refs,
-        "lang": state.get("lang"),
+        "lang": lang_override or state.get("lang"),
+    }
+
+
+def _build_procedure_result(
+    *,
+    state: LGState,
+    ai_msg: AIMessage,
+    allow_tools: bool,
+    skip_user: bool,
+    log_prefix: str,
+    lang_override: Optional[str] = None,
+    procedure_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    clean_msg = sanitize_ai_msg_content_on_toolcall(ai_msg)
+    timezone_str = _timezone_from_state(state)
+    tz_local = _to_tz(timezone_str)
+
+    now_dt = datetime.now(tz_local)
+    loc_time = now_dt.strftime("%H:%M:%S del %A %d/%m/%Y")
+    loc_time_iso = now_dt.isoformat()
+
+    new_refs: Dict[str, Any] = {
+        "last_user_turn": loc_time,
+        "last_user_turn_iso": loc_time_iso,
+        "skip_user_turn": skip_user,
+        "skip_llm_pt": False,
+        "runtime_message": "",
+    }
+
+    if allow_tools:
+        new_refs["skip_user_turn"] = False
+        if procedure_name:
+            new_refs["last_prompt_proc"] = procedure_name
+            new_refs["last_runtime_proc"] = procedure_name
+
+    if skip_user and not allow_tools:
+        sys_msg = SystemMessage(
+            content=(
+                "Continúa con el procedimiento si procede o ofrece ayuda en caso contrario, "
+                "usa [BLOQUE: TACTICAL]."
+            )
+        )
+        messages_out: List[BaseMessage] = [clean_msg, sys_msg]
+    else:
+        messages_out = [clean_msg]
+
+    logger.info("%s: procedure decision handled", log_prefix)
+
+    return {
+        "messages": messages_out if not allow_tools else [clean_msg],
+        "usage": {},
+        "model_name": state.get("model_name"),
+        "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)},
+        "refs": new_refs,
+        "lang": lang_override or state.get("lang"),
     }
 
 
@@ -1154,11 +1313,6 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         current_trace_id = uuid4().hex
         set_trace_id(current_trace_id)
 
-        pending_ai: Optional[AIMessage] = None
-        pending_action = PENDING_ACTION_CONTINUE
-        if allow_tools and state.get("pending_info") is not None:
-            pending_ai, pending_action = handle_pending_info(state)
-
         # Catálogo de servicios cacheado para la empresa (solo pricing_params)
         empresa_cache_id = empresa_id or SettingsFromDB.get_nestor_empresa_id(db)
         cache_key = catalogo_pricing_cache_key(empresa_cache_id)
@@ -1166,8 +1320,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             db=db,
             key=cache_key,
             compute_fn=lambda uid=empresa_cache_id: build_llm_catalog_pricing_params2(db, uid) if uid else "empresa anónimo",
-            ttl=86400,  # Tiempo de vida en caché, opcional
-            model=None  # Si no estás usando un modelo Pydantic, deja None
+            ttl=86400,
+            model=None,
         )
 
         # CONSTRUYE CATÁLOGO DE HERRAMIENTAS
@@ -1199,6 +1353,79 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 tools_for_llm.append(t)
             if is_write:
                 write_tools.append(t)
+
+        # Clasificador rich: se invoca siempre (haya o no pending)
+        classifier_eval: Optional[Dict[str, Any]] = None
+        classifier_prompt_context: Optional[Dict[str, Any]] = None
+        llm_ctx_class: Optional[Dict[str, Any]] = None
+        write_tools_catalog_for_classifier: Optional[Dict[str, Any]] = None
+        history_since_cut = _history_since_cut(state)
+        last_user_message = _last_user_message_from_history(history_since_cut)
+        try:
+            llm_ctx_class = build_llm_ctx(state, skip_user=False)
+            if _has_task_context_marker(state):
+                llm_ctx_class["last_user_message"] = _last_user_message_from_history(history_since_cut)
+            pending_ctx = llm_ctx_class.get("pending_info") or {}
+            pending_now = state.get("pending_info") or {}
+            stage = pending_now.get("stage") or pending_ctx.get("stage") or "none"
+            pending_args = pending_now.get("args") if isinstance(pending_now.get("args"), dict) else {}
+            ask_spec = pending_now.get("ask_spec") or pending_ctx.get("ask_spec")
+            pending_tool_name = pending_now.get("tool") or pending_ctx.get("tool")
+            pending_tool_schema = _build_pending_tool_schema(pending_tool_name, write_tools, flags)
+            try:
+                write_catalog_json, _ = build_write_tool_catalog(write_tools, flags)
+                write_tools_catalog_for_classifier = json.loads(write_catalog_json)
+            except Exception:
+                logger.exception("%s: error construyendo write_tools_catalog para clasificador", log_prefix)
+            classifier_prompt_context = _build_prompt_context(
+                state=state,
+                llm_ctx_local=llm_ctx_class,
+                prompt_servicios=prompt_servicios,
+                trace_id=current_trace_id,
+            )
+            classifier_eval = classify_last_message(
+                stage=stage,
+                llm_ctx=llm_ctx_class,
+                history_since_cut=history_since_cut,
+                pending_args=pending_args,
+                ask_spec=ask_spec,
+                last_user_message=last_user_message,
+                pending_tool_schema=pending_tool_schema,
+                write_tools_catalog=write_tools_catalog_for_classifier,
+                prompt_context=classifier_prompt_context,
+            )
+        except Exception:
+            logger.exception("%s: error en clasificador rich", log_prefix)
+        logger.info(
+            "%s: classifier_eval %s",
+            log_prefix,
+            classifier_eval if classifier_eval is not None else {},
+            extra={"pretty": True, "topic": "classifier_eval"},
+        )
+
+        classifier_lang_tag = ""
+        if classifier_eval:
+            classifier_lang_tag = str(classifier_eval.get("lang_tag") or "").strip()
+        lang_override = (
+            classifier_lang_tag
+            or (state.get("lang") or (state.get("refs") or {}).get("lang") or "")
+        ).strip() or None
+        if not lang_override:
+            lang_override = _compute_lang_tag_fallback(
+                last_user_message=last_user_message,
+                history_since_cut=history_since_cut,
+                fallback="de",
+            )
+
+        pending_ai: Optional[AIMessage] = None
+        pending_action = PENDING_ACTION_CONTINUE
+        if allow_tools and state.get("pending_info") is not None:
+            pending_ai, pending_action = handle_pending_info(
+                state,
+                classifier_eval=classifier_eval,
+                write_tools_catalog=write_tools_catalog_for_classifier,
+                prompt_context=classifier_prompt_context,
+            )
         
 
         nombres_wt = [getattr(t, 'name', None) or getattr(t, '__name__', None) or type(t).__name__ for t in write_tools]
@@ -1213,6 +1440,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 allow_tools=allow_tools,
                 skip_user=skip_user,
                 log_prefix=log_prefix,
+                lang_override=lang_override,
             )
             set_trace_id(None)
             return result
@@ -1288,6 +1516,79 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                     next_step,
                 )
 
+        proc_label = ""
+        intent_evidence = ""
+        change_intent = False
+        is_pregunta_general = False
+        is_apertura_social = False
+        if classifier_eval:
+            proc_label = str(classifier_eval.get("proc_label") or "").strip()
+            intent_evidence = str(classifier_eval.get("intent_evidence") or "").strip()
+            change_intent = bool(classifier_eval.get("change_intent"))
+        if proc_label == "PREGUNTA_GENERAL":
+            logger.info("%s: procedimiento PREGUNTA_GENERAL -> dejar flujo normal", log_prefix)
+            is_pregunta_general = True
+            proc_label = ""
+        if proc_label == "APERTURA_SOCIAL":
+            logger.info("%s: procedimiento APERTURA_SOCIAL -> dejar flujo normal", log_prefix)
+            is_apertura_social = True
+            proc_label = ""
+
+        route_for_proc = next_step in {"determinar:procedimiento", "definir:procedimiento"}
+        route_for_change_intent = change_intent and state.get("pending_info") is None
+
+        if allow_tools and proc_label and (route_for_proc or route_for_change_intent):
+            try:
+                llm_ctx_proc = llm_ctx_class or build_llm_ctx({**state, "lang": lang_override}, skip_user=False)
+                proc_decision = define_next_procedure(
+                    proc_label=proc_label,
+                    llm_ctx=llm_ctx_proc,
+                    lang_tag=lang_override or "es",
+                    intent_evidence=intent_evidence,
+                )
+                logger.info(
+                    "%s: procedure_decision %s",
+                    log_prefix,
+                    {
+                        "proc_label": proc_decision.proc_label,
+                        "procedure": proc_decision.procedure,
+                        "action": proc_decision.action,
+                        "why": proc_decision.why,
+                        "message": proc_decision.message,
+                        "message_to_user": proc_decision.message_to_user,
+                        "route_for_proc": route_for_proc,
+                        "route_for_change_intent": route_for_change_intent,
+                    },
+                    extra={"pretty": True, "topic": "procedure_decision"},
+                )
+
+                should_apply = True
+                if route_for_change_intent:
+                    # Si el enrutador no cambia main_flow, no interceptar.
+                    if proc_decision.action != "tool_call":
+                        should_apply = False
+                    elif not proc_decision.procedure or proc_decision.procedure == main_flow:
+                        should_apply = False
+
+                if should_apply:
+                    if proc_decision.action == "tool_call" and proc_decision.tool_call:
+                        ai_msg = AIMessage(content="", tool_calls=[proc_decision.tool_call])
+                    else:
+                        ai_msg = AIMessage(content=proc_decision.message or "")
+                    result = _build_procedure_result(
+                        state=state,
+                        ai_msg=ai_msg,
+                        allow_tools=allow_tools,
+                        skip_user=skip_user,
+                        log_prefix=log_prefix,
+                        lang_override=lang_override,
+                        procedure_name=next_step,
+                    )
+                    set_trace_id(None)
+                    return result
+            except Exception:
+                logger.exception("%s: error aplicando procedure decision; continuo con LLM", log_prefix)
+
         refs_for_ctx = dict(state.get("refs") or {})
         prev_runtime_proc = refs_for_ctx.get("last_runtime_proc")
         if not prev_runtime_proc:
@@ -1306,9 +1607,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         # 1) Tu contexto operativo dinámico (opcional, sin known_user_fields aquí)
         ctx_txt = _render_context(state.get("context", {}))
-        llm_ctx = build_llm_ctx({**state, "refs": refs_for_ctx}, skip_user)
-        if allow_tools:
-            llm_ctx.pop("uil", None)
+        if lang_override:
+            refs_for_ctx["lang"] = lang_override
+        llm_ctx = build_llm_ctx({**state, "lang": lang_override, "refs": refs_for_ctx}, skip_user)
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
@@ -1316,13 +1617,19 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         # 5) Finalmente, crea el modelo (con o sin tools_for_llm)
        
 
-        if allow_tools and tools_for_llm:
-            model = llm_tools.bind_tools(tools_for_llm) 
-            logger.info(f"{log_prefix}: TOOLS BINDEADAS",extra={"topic": "bounded_tools", "pretty": False})
-            logger.info(f"{log_prefix}: {dump_llm_object(model, depth=10)}",
-                        extra={"topic": "bounded_tools", "pretty": False})
+        force_no_tools = bool(is_pregunta_general or is_apertura_social)
+        if allow_tools and tools_for_llm and not force_no_tools:
+            model = llm_tools.bind_tools(tools_for_llm)
+            logger.info(
+                f"{log_prefix}: TOOLS BINDEADAS",
+                extra={"topic": "bounded_tools", "pretty": False},
+            )
+            logger.info(
+                f"{log_prefix}: {dump_llm_object(model, depth=10)}",
+                extra={"topic": "bounded_tools", "pretty": False},
+            )
         else:
-            model = llm_tools if allow_tools else llm
+            model = llm if force_no_tools else (llm_tools if allow_tools else llm)
             
 
 
@@ -1381,6 +1688,33 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             sys_injected = ""   
 
         proc_for_prompt = next_step if allow_tools else proc_llmpt
+        forced_from = proc_for_prompt
+        forced_reason = None
+        if allow_tools and is_pregunta_general:
+            proc_for_prompt = "crear:respuesta"
+            forced_reason = "PREGUNTA_GENERAL"
+        if allow_tools and is_apertura_social:
+            proc_for_prompt = "apertura:social"
+            forced_reason = "APERTURA_SOCIAL"
+        if forced_reason and proc_for_prompt != forced_from:
+            logger.info(
+                "%s: forced_procedure reason=%s from=%s to=%s allow_tools=%s",
+                log_prefix,
+                forced_reason,
+                forced_from or "",
+                proc_for_prompt or "",
+                allow_tools,
+                extra={"topic": "forced_procedure"},
+            )
+        logger.info(
+            "%s: routing_decision proc_label=%s next_step=%s proc_for_prompt=%s force_no_tools=%s",
+            log_prefix,
+            proc_label or "",
+            next_step or "",
+            proc_for_prompt or "",
+            force_no_tools,
+            extra={"topic": "routing_decision"},
+        )
         vars = build_prompt_vars(
             db=db,
             patron = PatronEnum.BASIC_DUAL_AGENT,
@@ -1428,7 +1762,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             except BadRequestError as e:
                 if "content management policy" in str(e).lower():
                     logger.warning("%s: LLM blocked by content policy. Triggering safe fallback.", log_prefix)
-                    target_lang = (state.get("lang") or "es").strip().lower()
+                    target_lang = (lang_override or state.get("lang") or "es").strip().lower()
                     human_msgs: list[str] = []
                     for m in reversed(msgs_all):
                         if isinstance(m, HumanMessage) and (m.content or "").strip():
@@ -1727,8 +2061,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             "meta": {"last_node": "llm", "llm_tool_calls": getattr(ai_msg, "tool_calls", None)}, 
             "refs": new_refs,
         }
-        if allow_tools and lang:
-            result["lang"] = lang
+        if lang_override:
+            result["lang"] = lang_override
         else:
             result["lang"] = state.get("lang")
  

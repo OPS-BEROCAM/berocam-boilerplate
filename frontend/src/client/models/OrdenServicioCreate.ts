@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { DetalleOrdenServicioCreate } from './DetalleOrdenServicioCreate';
+import type { MetodoPago } from './MetodoPago';
 export type OrdenServicioCreate = {
     cuenta_id: string;
     direccion_id: string;
@@ -11,9 +12,9 @@ export type OrdenServicioCreate = {
      */
     observaciones?: (string | null);
     /**
-     * Método de pago elegido por la cuenta/usuario (ej. efectivo, tarjeta, transferencia, bizum, etc.).
+     * Método de pago elegido por la cuenta/usuario. Valores válidos: efectivo, tarjeta, transferencia.
      */
-    metodo_pago?: (string | null);
+    metodo_pago: MetodoPago;
     /**
      * Resumen de confirmación que genera el LLM y se lee al usuario antes de crear la orden.
      */

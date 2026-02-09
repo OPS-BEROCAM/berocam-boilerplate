@@ -1,0 +1,389 @@
+"""language_detection.py — helper autocontenido (UN SOLO FICHERO) para determinar <LANG_TAG> (ISO 639-1)
+a partir de un mensaje o de un histórico de mensajes, con reglas deterministas.
+
+Características:
+- Normalización determinista.
+- Saludos canónicos (exact match tras normalización) -> hard override.
+- Hard override por scripts Unicode fuertes: árabe (ar), cirílico (ru), kana (ja), hanzi (zh).
+- Rechazo de mensajes no informativos (ok, emojis, etc.) y de textos sin letras.
+- Integración langid.py con:
+  - longitud mínima
+  - umbral de score por longitud
+  - margen contra el 2º candidato
+- Restricción a lista cerrada de idiomas permitidos.
+- API:
+  - determine_language(text, ...) -> LanguageDecision (por mensaje)
+  - determine_language_from_history(history, ...) -> HistoryLanguageDecision (por histórico)
+
+Dependencia:
+- pip install langid
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+import unicodedata
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Literal
+
+import langid
+
+
+# =============================================================================
+# CONFIG
+# =============================================================================
+
+# Lista cerrada por defecto (ajústala a tu runtime)
+DEFAULT_ALLOWED_LANGS = {
+    # Europeos frecuentes
+    "es", "en", "fr", "pt", "it", "de", "da", "sv",
+    # Otros scripts fuertes
+    "ru", "zh", "ja", "ar",
+}
+
+# Saludos canónicos (hard override) por EXACT MATCH después de normalización.
+# Manténlos deliberadamente cortos y específicos.
+CANONICAL_GREETINGS: Dict[str, set[str]] = {
+    "en": {"hi", "hi there", "hello", "hey"},
+    "es": {"hola", "buenos dias", "buenos días", "buenas tardes", "buenas noches"},
+    "fr": {"salut", "bonjour", "bonsoir"},
+    "pt": {"ola", "olá"},
+    "it": {"ciao", "buongiorno", "buonasera"},
+    "de": {"hallo", "guten tag", "guten morgen", "guten abend"},
+    "da": {"hej"},
+    "sv": {"hej"},
+    "ru": {"привет", "здравствуйте"},
+    "ar": {"مرحبا", "أهلا", "اهلا"},
+    "ja": {"こんにちは"},
+    "zh": {"你好"},
+}
+
+# Mensajes exactos NO informativos (tras normalización).
+NON_INFORMATIVE_EXACT = {
+    "", "ok", "okay", "vale", "gracias", "thanks", "thx",
+    "si", "sí", "no", "yes", "nope", "yep",
+    "👍", "👌",
+}
+
+# Gates para langid (heurísticos robustos)
+MIN_LEN_FOR_LANGID = 12
+
+SCORE_THRESHOLDS: List[Tuple[int, int, float]] = [
+    (12, 25, 1.5),
+    (26, 60, 3.0),
+    (61, 10_000, 5.0),
+]
+
+MARGIN_THRESHOLDS: List[Tuple[int, int, float]] = [
+    (12, 25, 1.2),
+    (26, 10_000, 0.8),
+]
+
+
+# =============================================================================
+# TYPES
+# =============================================================================
+
+Role = Literal["user", "assistant", "system", "tool"]
+
+
+@dataclass(frozen=True)
+class ChatMessage:
+    role: Role
+    content: str
+
+
+@dataclass(frozen=True)
+class LanguageDecision:
+    lang: str
+    decided_by: str  # "canonical_greeting" | "strong_script" | "langid" | "fallback"
+    is_informative: bool
+    norm_text: str
+    details: Dict[str, Any]
+
+
+@dataclass(frozen=True)
+class HistoryLanguageDecision:
+    lang: str
+    decided_by: str  # "history" | "absence_total_in_history"
+    source_index: Optional[int]
+    source_role: Optional[Role]
+    source_decision: Optional[LanguageDecision]
+    details: Dict[str, Any]
+
+
+# =============================================================================
+# NORMALIZATION & UTILITIES
+# =============================================================================
+
+_WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
+
+_STRIP_EDGE_PUNCT = "!?¿¡。！？،,.؛:()[]{}\"'“”‘’`~"
+
+
+def normalize_text(s: str) -> str:
+    """
+    Normalización determinista:
+    - Unicode NFKC
+    - lower
+    - trim
+    - strip de puntuación común en bordes
+    - colapsa espacios internos
+    """
+    if s is None:
+        return ""
+    s = unicodedata.normalize("NFKC", s)
+    s = s.strip().lower()
+    s = s.strip(_STRIP_EDGE_PUNCT)
+    s = _WHITESPACE_RE.sub(" ", s).strip()
+    return s
+
+
+def contains_letterlike_chars(s: str) -> bool:
+    """True si hay letras Unicode (categoria 'L*')."""
+    for ch in s:
+        if unicodedata.category(ch).startswith("L"):
+            return True
+    return False
+
+
+def canonical_greeting_lang(norm: str) -> Optional[str]:
+    """Devuelve lang si norm coincide EXACTAMENTE con un saludo canónico."""
+    for lang, greetings in CANONICAL_GREETINGS.items():
+        if norm in greetings:
+            return lang
+    return None
+
+
+def detect_strong_script_lang(norm: str) -> Optional[str]:
+    """
+    Hard override por scripts.
+    Orden importa:
+    - Kana => ja (para no confundir kanji con zh)
+    - Árabe => ar
+    - Cirílico => ru
+    - Han => zh
+    """
+    for ch in norm:
+        cp = ord(ch)
+
+        # Hiragana
+        if 0x3040 <= cp <= 0x309F:
+            return "ja"
+        # Katakana (+ Katakana Phonetic Extensions)
+        if 0x30A0 <= cp <= 0x30FF or 0x31F0 <= cp <= 0x31FF:
+            return "ja"
+
+        # Arabic blocks
+        if (0x0600 <= cp <= 0x06FF) or (0x0750 <= cp <= 0x077F) or (0x08A0 <= cp <= 0x08FF):
+            return "ar"
+
+        # Cyrillic blocks
+        if (0x0400 <= cp <= 0x04FF) or (0x0500 <= cp <= 0x052F) or (0x2DE0 <= cp <= 0x2DFF) or (0xA640 <= cp <= 0xA69F):
+            return "ru"
+
+        # Han (CJK Unified Ideographs + Ext A)
+        if (0x4E00 <= cp <= 0x9FFF) or (0x3400 <= cp <= 0x4DBF):
+            return "zh"
+
+    return None
+
+
+def _threshold_for_length(length: int, bands: List[Tuple[int, int, float]]) -> float:
+    for mn, mx, val in bands:
+        if mn <= length <= mx:
+            return val
+    return bands[-1][2]
+
+
+def _langid_top2(norm: str) -> Tuple[Tuple[str, float], Tuple[str, float]]:
+    ranked = langid.rank(norm)
+    if not ranked:
+        return (("und", float("-inf")), ("und", float("-inf")))
+    top1 = ranked[0]
+    top2 = ranked[1] if len(ranked) > 1 else ("und", float("-inf"))
+    return top1, top2
+
+
+# =============================================================================
+# CORE: SINGLE MESSAGE
+# =============================================================================
+
+def determine_language(
+    text: str,
+    *,
+    allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
+    fallback_lang: str = "de",
+) -> LanguageDecision:
+    """
+    Determina idioma para un único texto.
+
+    Orden:
+    1) Normaliza
+    2) Saludo canónico exact-match -> si permitido
+    3) Script fuerte -> si permitido
+    4) No informativo / sin letras -> fallback (no informativo)
+    5) length < MIN_LEN_FOR_LANGID -> fallback (no informativo)
+    6) langid.rank + score gate + margin gate + allowed -> aceptado
+    7) fallback
+    """
+    allowed = set(allowed_langs)
+    norm = normalize_text(text)
+    length = len(norm)
+
+    # 2) Canonical greetings
+    cg = canonical_greeting_lang(norm)
+    if cg and cg in allowed:
+        return LanguageDecision(
+            lang=cg,
+            decided_by="canonical_greeting",
+            is_informative=True,
+            norm_text=norm,
+            details={"length": length, "canonical": cg},
+        )
+
+    # 3) Strong script override
+    ss = detect_strong_script_lang(norm)
+    if ss and ss in allowed:
+        return LanguageDecision(
+            lang=ss,
+            decided_by="strong_script",
+            is_informative=True,
+            norm_text=norm,
+            details={"length": length, "strong_script": ss},
+        )
+
+    # 4) Non-informative or no letters
+    if norm in NON_INFORMATIVE_EXACT or not contains_letterlike_chars(norm):
+        return LanguageDecision(
+            lang=fallback_lang,
+            decided_by="fallback",
+            is_informative=False,
+            norm_text=norm,
+            details={"length": length, "reason": "non_informative_or_no_letters"},
+        )
+
+    # 5) Too short for langid
+    if length < MIN_LEN_FOR_LANGID:
+        return LanguageDecision(
+            lang=fallback_lang,
+            decided_by="fallback",
+            is_informative=False,
+            norm_text=norm,
+            details={"length": length, "reason": "too_short_for_langid"},
+        )
+
+    # 6) langid + gates
+    (l1, s1), (l2, s2) = _langid_top2(norm)
+    min_score = _threshold_for_length(length, SCORE_THRESHOLDS)
+    min_margin = _threshold_for_length(length, MARGIN_THRESHOLDS)
+    margin = s1 - s2
+
+    details = {
+        "length": length,
+        "langid_top1": l1,
+        "langid_score1": s1,
+        "langid_top2": l2,
+        "langid_score2": s2,
+        "min_score": min_score,
+        "min_margin": min_margin,
+        "margin": margin,
+    }
+
+    if (l1 in allowed) and (s1 >= min_score) and (margin >= min_margin):
+        return LanguageDecision(
+            lang=l1,
+            decided_by="langid",
+            is_informative=True,
+            norm_text=norm,
+            details=details,
+        )
+
+    details["reason"] = "langid_rejected_or_not_allowed"
+    return LanguageDecision(
+        lang=fallback_lang,
+        decided_by="fallback",
+        is_informative=False,
+        norm_text=norm,
+        details=details,
+    )
+
+
+# =============================================================================
+# CORE: HISTORY
+# =============================================================================
+
+def determine_language_from_history(
+    history: Sequence[ChatMessage],
+    *,
+    allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
+    fallback_lang: str = "de",
+    roles_to_consider: Tuple[Role, ...] = ("user",),
+) -> HistoryLanguageDecision:
+    """
+    Determina idioma final recorriendo el historial desde el final hacia atrás.
+
+    Regla:
+    - El idioma se fija por el PRIMER mensaje "informativo" encontrado (monótono).
+    - Si no existe ninguno -> fallback_lang con decided_by=absence_total_in_history.
+    """
+    allowed = set(allowed_langs)
+
+    for idx in range(len(history) - 1, -1, -1):
+        msg = history[idx]
+        if msg.role not in roles_to_consider:
+            continue
+
+        d = determine_language(msg.content, allowed_langs=allowed, fallback_lang=fallback_lang)
+        if d.is_informative:
+            return HistoryLanguageDecision(
+                lang=d.lang,
+                decided_by="history",
+                source_index=idx,
+                source_role=msg.role,
+                source_decision=d,
+                details={
+                    "roles_to_consider": roles_to_consider,
+                    "matched": True,
+                    "matched_decided_by": d.decided_by,
+                },
+            )
+
+    return HistoryLanguageDecision(
+        lang=fallback_lang,
+        decided_by="absence_total_in_history",
+        source_index=None,
+        source_role=None,
+        source_decision=None,
+        details={
+            "roles_to_consider": roles_to_consider,
+            "matched": False,
+            "reason": "no_informative_messages_in_history",
+        },
+    )
+
+
+# =============================================================================
+# OPTIONAL: CONVENIENCE WRAPPERS
+# =============================================================================
+
+def determine_lang_tag(
+    *,
+    last_user_text: str,
+    history: Optional[Sequence[ChatMessage]] = None,
+    allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
+    fallback_lang: str = "de",
+) -> HistoryLanguageDecision:
+    """
+    Wrapper típico de runtime:
+    - Si se pasa history, decide por histórico.
+    - Si no, decide por last_user_text como histórico de 1.
+    """
+    if history is None:
+        history = [ChatMessage(role="user", content=last_user_text)]
+    return determine_language_from_history(
+        history,
+        allowed_langs=allowed_langs,
+        fallback_lang=fallback_lang,
+        roles_to_consider=("user",),
+    )

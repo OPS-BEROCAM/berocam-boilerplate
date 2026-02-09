@@ -63,7 +63,15 @@ class SelectCuentaArgs(BaseModel):
     """
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
-    cuenta_id: UUID = Field(..., description="ID de cuenta a seleccionar.")
+    cuenta_id: UUID = Field(
+        ...,
+        description=(
+            "ID de cuenta a seleccionar. Usa el id de `llm_ctx.views.account.account_list` "
+            "(o `llm_ctx.views.account.account_list_raw` si solo está ese snapshot), "
+            "o `llm_ctx.views.selected.selected_account_id` si ya hay una cuenta seleccionada. "
+            "VIEW=account.account_list"
+        ),
+    )
     refs: Optional[dict[str, Any]] = None
 
     @model_validator(mode="before")
@@ -284,7 +292,15 @@ class UpdateCuentaInput(BaseModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     # --- Identificador ---
-    cuenta_id: UUID = Field(..., description="ID de la cuenta a actualizar.")
+    cuenta_id: UUID = Field(
+        ...,
+        description=(
+            "ID de la cuenta a actualizar. Usa el id de `llm_ctx.views.account.account_list` "
+            "(o `llm_ctx.views.account.account_list_raw` si solo está ese snapshot), "
+            "o `llm_ctx.views.selected.selected_account_id` si ya hay una cuenta seleccionada. "
+            "VIEW=account.account_list"
+        ),
+    )
 
     # --- Valores finales (opcionales, se fusionan con lo de BD) ---
     tipo_cuenta: Optional[str] = Field(None, description="Tipo de cuenta: persona | empresa")

@@ -7,7 +7,8 @@ class ListarEdificiosArgs(BaseModel):
         default=None,
         description=(
             "UUID de la empresa a la que pertenecen los edificios. "
-            "Si no se indica, se usará la empresa del contexto."
+            "Si no se indica, se usará la empresa del contexto. "
+            "(No viene de llm_ctx.views)."
         ),
     )
     filtro_nombre: Optional[str] = Field(
@@ -19,7 +20,13 @@ class ListarEdificiosArgs(BaseModel):
     )
 
 class EdificioItem(BaseModel):
-    id: str = Field(..., description="UUID del edificio")
+    id: str = Field(
+        ...,
+        description=(
+            "UUID del edificio (si el usuario debe elegir uno, usa el id devuelto por "
+            "`edificios.listar_edificios`; no está en llm_ctx.views)."
+        ),
+    )
     nombre: str = Field(..., description="Nombre del edificio")
     descripcion: Optional[str] = Field(
         default=None, description="Descripción del edificio, si existe."
@@ -33,7 +40,8 @@ class CrearEdificioArgs(BaseModel):
         default=None,
         description=(
             "UUID de la empresa en la que se creará el edificio. "
-            "Si no se indica, se usará la empresa del contexto."
+            "Si no se indica, se usará la empresa del contexto. "
+            "(No viene de llm_ctx.views)."
         ),
     )
     nombre: str = Field(..., description="Nombre del nuevo edificio o instalación.")

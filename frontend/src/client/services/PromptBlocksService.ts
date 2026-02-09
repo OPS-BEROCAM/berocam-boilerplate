@@ -33,8 +33,8 @@ export class PromptBlocksService {
      * @param agent
      * @param pattern
      * @param procedimiento
-     * @param contentQuery
      * @param locale
+     * @param contentQuery
      * @param isActive
      * @param isApproved
      * @param limit
@@ -48,8 +48,8 @@ export class PromptBlocksService {
         agent?: (string | null),
         pattern?: (string | null),
         procedimiento?: (string | null),
-        contentQuery?: (string | null),
         locale?: (string | null),
+        contentQuery?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
         limit: number = 100,
@@ -64,8 +64,8 @@ export class PromptBlocksService {
                 'agent': agent,
                 'pattern': pattern,
                 'procedimiento': procedimiento,
-                'content_query': contentQuery,
                 'locale': locale,
+                'content_query': contentQuery,
                 'is_active': isActive,
                 'is_approved': isApproved,
                 'limit': limit,
@@ -111,8 +111,8 @@ export class PromptBlocksService {
      * @param agent
      * @param pattern
      * @param procedimiento
-     * @param contentQuery
      * @param locale
+     * @param contentQuery
      * @param isActive
      * @param isApproved
      * @param limit
@@ -125,8 +125,8 @@ export class PromptBlocksService {
         agent?: (string | null),
         pattern?: (string | null),
         procedimiento?: (string | null),
-        contentQuery?: (string | null),
         locale?: (string | null),
+        contentQuery?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
         limit: number = 100,
@@ -140,8 +140,8 @@ export class PromptBlocksService {
                 'agent': agent,
                 'pattern': pattern,
                 'procedimiento': procedimiento,
-                'content_query': contentQuery,
                 'locale': locale,
+                'content_query': contentQuery,
                 'is_active': isActive,
                 'is_approved': isApproved,
                 'limit': limit,
@@ -186,8 +186,8 @@ export class PromptBlocksService {
      * @param agent
      * @param pattern
      * @param procedimiento
-     * @param contentQuery
      * @param locale
+     * @param contentQuery
      * @param isActive
      * @param isApproved
      * @returns number Successful Response
@@ -199,8 +199,8 @@ export class PromptBlocksService {
         agent?: (string | null),
         pattern?: (string | null),
         procedimiento?: (string | null),
-        contentQuery?: (string | null),
         locale?: (string | null),
+        contentQuery?: (string | null),
         isActive?: (boolean | null),
         isApproved?: (boolean | null),
     ): CancelablePromise<number> {
@@ -213,8 +213,8 @@ export class PromptBlocksService {
                 'agent': agent,
                 'pattern': pattern,
                 'procedimiento': procedimiento,
-                'content_query': contentQuery,
                 'locale': locale,
+                'content_query': contentQuery,
                 'is_active': isActive,
                 'is_approved': isApproved,
             },
