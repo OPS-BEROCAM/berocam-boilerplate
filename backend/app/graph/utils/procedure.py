@@ -79,9 +79,16 @@ PROCEDURE_RULES: List[ProcedureRule] = [
     ProcedureRule(
         proc_label="ACCESOS_INVITADOS",
         action="tool_call",
-        procedure="gestionar:pase_invitados",
+        procedure="crear:acceso",
         message_key_new="accesos_new",
         message_key_same="accesos_same",
+    ),
+    ProcedureRule(
+        proc_label="ACCESOS_INVITADOS_CANCELAR",
+        action="tool_call",
+        procedure="eliminar:acceso",
+        message_key_new="accesos_cancel_new",
+        message_key_same="accesos_cancel_same",
     ),
     ProcedureRule(
         proc_label="PREGUNTA_GENERAL",

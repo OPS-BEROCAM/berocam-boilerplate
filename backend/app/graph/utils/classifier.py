@@ -33,6 +33,7 @@ class ProcLabelEnum(str, Enum):
     COTIZACION = "COTIZACION"
     INTERES_SERVICIO = "INTERES_SERVICIO"
     ACCESOS_INVITADOS = "ACCESOS_INVITADOS"
+    ACCESOS_INVITADOS_CANCELAR = "ACCESOS_INVITADOS_CANCELAR"
     PREGUNTA_GENERAL = "PREGUNTA_GENERAL"
     AMBIGUO = "AMBIGUO"
     OTRO = "OTRO"
@@ -635,6 +636,12 @@ def compose_runtime_contract(
     proc_label = ProcLabelEnum.AMBIGUO.value
     if apertura_social:
         proc_label = ProcLabelEnum.APERTURA_SOCIAL.value
+    elif features.get("guest_access_intent") or "acceso" in (payload.get("last_user_message") or "").lower() or "pase" in (payload.get("last_user_message") or "").lower():
+        msg = (payload.get("last_user_message") or "").lower()
+        if "eliminar" in msg or "cancel" in msg or features.get("cancel_existing_intent"):
+            proc_label = ProcLabelEnum.ACCESOS_INVITADOS_CANCELAR.value
+        else:
+            proc_label = ProcLabelEnum.ACCESOS_INVITADOS.value
     elif features.get("cancel_existing_intent"):
         proc_label = ProcLabelEnum.CANCELAR.value
         cancel_intent = False
@@ -646,8 +653,6 @@ def compose_runtime_contract(
         proc_label = ProcLabelEnum.CONTRATAR.value
     elif features.get("pricing_intent"):
         proc_label = ProcLabelEnum.COTIZACION.value
-    elif features.get("guest_access_intent"):
-        proc_label = ProcLabelEnum.ACCESOS_INVITADOS.value
     elif features.get("service_info_intent"):
         proc_label = ProcLabelEnum.INTERES_SERVICIO.value
     elif is_question:
