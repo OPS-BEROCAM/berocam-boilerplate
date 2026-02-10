@@ -90,6 +90,9 @@ FEATURE_KEYS = {
     "resolved_refs",
     "datetime_normalizations",
     "parse_errors",
+    # --- reply polarity ---
+    "reply_polarity",
+    "reply_polarity_evidence",
 }
 
 FEATURE_BOOL_KEYS = {
@@ -118,10 +121,21 @@ FEATURE_EVIDENCE_KEYS = {
     "modify_evidence",
     "intent_evidence",
     "patch_evidence",
+    "reply_polarity_evidence",
 }
 
 FEATURE_QUESTION_TYPES = {"conditional", "summary", "other"}
 FEATURE_PENDING_KINDS = {"none", "pending_args", "pending_info", "ask_spec"}
+FEATURE_REPLY_POLARITIES = {"yes", "no", "other"}
+REPLY_POLARITY_STAGES = {
+    "confirm_asked",
+    "cancel_asked",
+    "confirm_acceptance",
+    # Legacy/alt labels (if any) kept for compatibility.
+    "ask_confirm",
+    "ask_cancel",
+    "ask_acceptance",
+}
 
 FEATURE_DEFAULTS: Dict[str, Any] = {
     "lang_tag": "de",
@@ -156,6 +170,8 @@ FEATURE_DEFAULTS: Dict[str, Any] = {
     "resolved_refs": {},
     "datetime_normalizations": [],
     "parse_errors": [],
+    "reply_polarity": "other",
+    "reply_polarity_evidence": "",
 }
 
 _NON_ALNUM_RE = re.compile(r"[^\w]+", re.UNICODE)
@@ -324,6 +340,11 @@ def _normalize_features(raw: Dict[str, Any], payload: Dict[str, Any]) -> Dict[st
         pkind = "none"
     features["pending_kind"] = pkind
 
+    rpol = str(features.get("reply_polarity") or "other").strip().lower()
+    if rpol not in FEATURE_REPLY_POLARITIES:
+        rpol = "other"
+    features["reply_polarity"] = rpol
+
     features["pending_keys"] = _normalize_str_list(features.get("pending_keys"))
     features["patch_args"] = _normalize_dict(features.get("patch_args"))
     features["patch_overwrite_keys"] = _normalize_str_list(features.get("patch_overwrite_keys"))
@@ -391,6 +412,27 @@ def validate_features(features: Dict[str, Any], payload: Optional[Dict[str, Any]
 
     if features.get("pending_kind") not in FEATURE_PENDING_KINDS:
         issues.append("invalid_pending_kind")
+
+    reply_polarity = str(features.get("reply_polarity") or "other").strip().lower()
+    if reply_polarity not in FEATURE_REPLY_POLARITIES:
+        issues.append("invalid_reply_polarity")
+    else:
+        if reply_polarity in {"yes", "no"} and not (features.get("reply_polarity_evidence") or ""):
+            issues.append("missing_reply_polarity_evidence")
+
+    stage = ""
+    if isinstance(payload, dict):
+        stage = str(payload.get("stage") or "").strip()
+        if not stage:
+            pending_info = payload.get("pending_info")
+            if isinstance(pending_info, dict):
+                stage = str(pending_info.get("stage") or "").strip()
+
+    if stage not in REPLY_POLARITY_STAGES and reply_polarity != "other":
+        issues.append("reply_polarity_without_pending_stage")
+
+    if features.get("greeting_is_only_content") and reply_polarity != "other":
+        issues.append("reply_polarity_with_greeting_only")
 
     pending_keys = features.get("pending_keys") if isinstance(features.get("pending_keys"), list) else []
     patch_args = features.get("patch_args") if isinstance(features.get("patch_args"), dict) else {}
@@ -611,7 +653,20 @@ def compose_runtime_contract(
     question_type = features.get("question_type") if is_question else "other"
     condition_text = ""
 
-    answer = "other" if apertura_social else _derive_answer(payload.get("last_user_message") or "")
+    stage = str(payload.get("stage") or "").strip()
+    if not stage:
+        pending_info = payload.get("pending_info")
+        if isinstance(pending_info, dict):
+            stage = str(pending_info.get("stage") or "").strip()
+
+    if stage in REPLY_POLARITY_STAGES:
+        answer = str(features.get("reply_polarity") or "other").strip().lower()
+        if answer not in FEATURE_REPLY_POLARITIES:
+            answer = "other"
+    else:
+        answer = "other"
+    if apertura_social:
+        answer = "other"
 
     pending_info = payload.get("pending_info") or {}
     pending_info_args = (

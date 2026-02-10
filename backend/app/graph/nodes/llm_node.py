@@ -1416,6 +1416,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 history_since_cut=history_since_cut,
                 fallback="de",
             )
+        if lang_override and llm_ctx_class is not None:
+            llm_ctx_class = dict(llm_ctx_class)
+            llm_ctx_class["uil"] = lang_override
 
         pending_ai: Optional[AIMessage] = None
         pending_action = PENDING_ACTION_CONTINUE
@@ -1610,6 +1613,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if lang_override:
             refs_for_ctx["lang"] = lang_override
         llm_ctx = build_llm_ctx({**state, "lang": lang_override, "refs": refs_for_ctx}, skip_user)
+        if lang_override:
+            llm_ctx["uil"] = lang_override
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
 
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})

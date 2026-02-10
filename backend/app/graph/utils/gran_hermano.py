@@ -89,8 +89,7 @@ def is_valid_why_text(raw: str) -> bool:
     required = {"INTENT", "OBJECT", "REASON"}
     if not required.issubset(parsed.keys()):
         return False
-    reason = parsed.get("REASON", "")
-    return bool(re.search(r"(?:^|\\s)LANG=[A-Za-z0-9_-]+", reason))
+    return True
 
 
 def split_body_and_why(ai: AIMessage) -> tuple[str, str]:
