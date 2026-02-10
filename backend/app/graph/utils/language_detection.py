@@ -45,7 +45,7 @@ DEFAULT_ALLOWED_LANGS = {
 # Manténlos deliberadamente cortos y específicos.
 CANONICAL_GREETINGS: Dict[str, set[str]] = {
     "en": {"hi", "hi there", "hello", "hey"},
-    "es": {"hola", "buenos dias", "buenos días", "buenas tardes", "buenas noches"},
+    "es": {"hola", "buenas", "buenos dias", "buenos días", "buenas tardes", "buenas noches"},
     "fr": {"salut", "bonjour", "bonsoir"},
     "pt": {"ola", "olá"},
     "it": {"ciao", "buongiorno", "buonasera"},
@@ -155,6 +155,28 @@ def canonical_greeting_lang(norm: str) -> Optional[str]:
     return None
 
 
+def canonical_greeting_prefix_lang(norm: str) -> Optional[str]:
+    """
+    Devuelve lang si el texto empieza por un saludo canónico y luego
+    continúa con separador natural (espacio/puntuación), ej:
+    "buenas, quiero..." -> es.
+    """
+    if not norm:
+        return None
+    valid_sep = set(" ,;:.!?¡¿-")
+    for lang, greetings in CANONICAL_GREETINGS.items():
+        for g in greetings:
+            if not g:
+                continue
+            if norm == g:
+                return lang
+            if norm.startswith(g):
+                idx = len(g)
+                if idx < len(norm) and norm[idx] in valid_sep:
+                    return lang
+    return None
+
+
 def detect_strong_script_lang(norm: str) -> Optional[str]:
     """
     Hard override por scripts.
@@ -240,6 +262,17 @@ def determine_language(
             is_informative=True,
             norm_text=norm,
             details={"length": length, "canonical": cg},
+        )
+
+    # 2b) Canonical greeting al inicio del texto (saludo + contenido)
+    cgp = canonical_greeting_prefix_lang(norm)
+    if cgp and cgp in allowed:
+        return LanguageDecision(
+            lang=cgp,
+            decided_by="canonical_greeting",
+            is_informative=True,
+            norm_text=norm,
+            details={"length": length, "canonical_prefix": cgp},
         )
 
     # 3) Strong script override
