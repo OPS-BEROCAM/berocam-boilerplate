@@ -642,6 +642,16 @@ def compose_runtime_contract(
             answer = "other"
     else:
         answer = "other"
+
+    # Hard fallback for short explicit confirmations/cancellations.
+    derived_answer = _derive_answer(str(payload.get("last_user_message") or ""))
+    if (
+        stage in REPLY_POLARITY_STAGES
+        and answer == "other"
+        and derived_answer in {"yes", "no"}
+    ):
+        answer = derived_answer
+
     if apertura_social:
         answer = "other"
 
@@ -708,6 +718,10 @@ def compose_runtime_contract(
         base_intent = "CANCEL"
     elif change_intent:
         base_intent = "CHANGE_INTENT"
+    elif stage in REPLY_POLARITY_STAGES and answer == "yes":
+        base_intent = "YES"
+    elif stage in REPLY_POLARITY_STAGES and answer == "no":
+        base_intent = "NO"
     elif slot_fill and not cancel_intent and not change_intent and not is_question:
         base_intent = "UPDATE"
     elif answer == "yes":
@@ -724,6 +738,16 @@ def compose_runtime_contract(
         else []
     )
     has_updates = bool(features.get("has_patch"))
+
+    # If user only confirms/cancels, do not reinterpret it as argument changes.
+    if (
+        stage in REPLY_POLARITY_STAGES
+        and answer in {"yes", "no"}
+        and derived_answer in {"yes", "no"}
+    ):
+        updated_args = {}
+        overwrite_keys = []
+        has_updates = False
 
     pending_present = bool(features.get("pending_present"))
     if not pending_present or not has_updates:
