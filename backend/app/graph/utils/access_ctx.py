@@ -78,16 +78,29 @@ def build_access_ctx(
 
     items: List[Dict[str, Any]] = []
     for a in accesos:
+        estado = getattr(a, "estado", None)
         items.append(
             {
                 "id": str(a.id),
                 "acceso_id": str(a.id),
                 "access_id": str(a.id),
+                "empresa_id": str(a.empresa_id) if getattr(a, "empresa_id", None) else None,
+                "created_by_id": str(a.created_by_id) if getattr(a, "created_by_id", None) else None,
+                "managed_by_id": str(a.managed_by_id) if getattr(a, "managed_by_id", None) else None,
                 "nombre_completo": getattr(a, "nombre_completo", None),
-                "estado": str(getattr(a, "estado", "") or ""),
+                "email": getattr(a, "email", None),
+                "telefono": getattr(a, "telefono", None),
+                "numero_documento": getattr(a, "numero_documento", None),
+                "enviar_autorizado": getattr(a, "enviar_autorizado", None),
+                "matricula_vehiculo": getattr(a, "matricula_vehiculo", None),
+                "num_acompanantes": getattr(a, "num_acompanantes", None),
+                "margen_entrada": getattr(a, "margen_entrada", None),
+                "margen_salida": getattr(a, "margen_salida", None),
+                "estado": str(estado.value if hasattr(estado, "value") else estado or ""),
                 "direccion_id": str(a.direccion_id) if getattr(a, "direccion_id", None) else None,
                 "edificio_id": str(a.edificio_id) if getattr(a, "edificio_id", None) else None,
                 "created_at": getattr(a, "created_at", None).isoformat() if getattr(a, "created_at", None) else None,
+                "modified_at": getattr(a, "modified_at", None).isoformat() if getattr(a, "modified_at", None) else None,
                 "fecha_hora_entrada": getattr(a, "fecha_hora_entrada", None).isoformat() if getattr(a, "fecha_hora_entrada", None) else None,
                 "fecha_hora_salida": getattr(a, "fecha_hora_salida", None).isoformat() if getattr(a, "fecha_hora_salida", None) else None,
             }

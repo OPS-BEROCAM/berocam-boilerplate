@@ -54,15 +54,28 @@ def _enum_estado(s: Optional[str]) -> Optional[EstadoAcceso]:
 
 
 def _access_to_dict(a) -> Dict[str, Any]:
+    estado = getattr(a, "estado", None)
     return {
         "id": str(a.id),
         "acceso_id": str(a.id),
         "access_id": str(a.id),
+        "empresa_id": str(getattr(a, "empresa_id", "")) if getattr(a, "empresa_id", None) else None,
+        "created_by_id": str(getattr(a, "created_by_id", "")) if getattr(a, "created_by_id", None) else None,
+        "managed_by_id": str(getattr(a, "managed_by_id", "")) if getattr(a, "managed_by_id", None) else None,
         "nombre_completo": getattr(a, "nombre_completo", None),
-        "estado": str(getattr(a, "estado", "")) if getattr(a, "estado", None) is not None else None,
+        "email": getattr(a, "email", None),
+        "telefono": getattr(a, "telefono", None),
+        "numero_documento": getattr(a, "numero_documento", None),
+        "enviar_autorizado": getattr(a, "enviar_autorizado", None),
+        "matricula_vehiculo": getattr(a, "matricula_vehiculo", None),
+        "num_acompanantes": getattr(a, "num_acompanantes", None),
+        "margen_entrada": getattr(a, "margen_entrada", None),
+        "margen_salida": getattr(a, "margen_salida", None),
+        "estado": str(estado.value if hasattr(estado, "value") else estado or ""),
         "direccion_id": str(getattr(a, "direccion_id", "")) if getattr(a, "direccion_id", None) else None,
         "edificio_id": str(getattr(a, "edificio_id", "")) if getattr(a, "edificio_id", None) else None,
         "created_at": getattr(a, "created_at", None).isoformat() if getattr(a, "created_at", None) else None,
+        "modified_at": getattr(a, "modified_at", None).isoformat() if getattr(a, "modified_at", None) else None,
         "fecha_hora_entrada": getattr(a, "fecha_hora_entrada", None).isoformat() if getattr(a, "fecha_hora_entrada", None) else None,
         "fecha_hora_salida": getattr(a, "fecha_hora_salida", None).isoformat() if getattr(a, "fecha_hora_salida", None) else None,
     }
