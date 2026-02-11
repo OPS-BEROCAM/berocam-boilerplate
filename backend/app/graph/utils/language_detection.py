@@ -190,6 +190,30 @@ def canonical_greeting_lang(norm: str) -> Optional[str]:
     return None
 
 
+def canonical_greeting_prefix_lang(norm: str) -> Optional[str]:
+    """
+    Devuelve lang si el texto empieza por un saludo canónico y luego
+    continúa con separador natural (espacio/puntuación), ej:
+    "buenas, quiero..." -> es.
+    """
+    if not norm:
+        return None
+
+    valid_sep = set(" ,;:.!?¡¿-")
+    for lang, greetings in CANONICAL_GREETINGS.items():
+        for g in greetings:
+            if not g:
+                continue
+            if norm == g:
+                return lang
+            if norm.startswith(g):
+                idx = len(g)
+                if idx < len(norm) and norm[idx] in valid_sep:
+                    return lang
+
+    return None
+
+
 def detect_strong_script_lang(norm: str) -> Optional[str]:
     """
     Hard override por scripts.

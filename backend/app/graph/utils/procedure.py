@@ -79,7 +79,7 @@ PROCEDURE_RULES: List[ProcedureRule] = [
     ProcedureRule(
         proc_label="HELP_REQUEST",
         action="tool_call",
-        procedure="ayuda:humana",
+        procedure="crear:solicitud_ayuda",
         message_key_new="help_request_new",
         message_key_same="help_request_same",
     ),
