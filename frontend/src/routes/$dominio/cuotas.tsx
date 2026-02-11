@@ -5,7 +5,7 @@ export const Route = createFileRoute("/$dominio/cuotas")({
   component: () => <div>Hello /$dominio/cuotas!</div>,
 })
 
-import React, { useMemo, useState, useRef } from "react"
+import React, { useMemo, useState, useRef, useEffect } from "react"
 import { createRoute, redirect } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 
@@ -58,6 +58,12 @@ import {
   mapRawRole,
   getHomeRouteForRole,
 } from "@/security/rolePermissions"
+import {
+  PaginationItems,
+  PaginationNextTrigger,
+  PaginationPrevTrigger,
+  PaginationRoot,
+} from "@/components/ui/pagination"
 
 export const DominioCuotasRoute = createRoute({
   path: "/cuotas",
@@ -77,6 +83,8 @@ export const DominioCuotasRoute = createRoute({
   },
   component: CuotasPage,
 })
+
+const PER_PAGE = 6
 
 // ===== Helpers =====
 
@@ -533,6 +541,7 @@ function CuotasPage() {
   const [filtersOpen, setFiltersOpen] = useState(true)
   const [draft, setDraft] = useState<FiltersDraft>(DEFAULT_FILTERS)
   const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
+  const [page, setPage] = useState(1)
 
   const [form, setForm] = useState<CuotaForm>(DEFAULT_FORM)
 
@@ -565,6 +574,11 @@ function CuotasPage() {
         applied.q || undefined
       ),
   })
+
+  useEffect(() => {
+    // Resetea la página cuando cambian los filtros aplicados
+    setPage(1)
+  }, [applied])
 
   const direccionById = useMemo(() => {
     const map = new Map<string, DireccionRead>()
@@ -738,6 +752,13 @@ function CuotasPage() {
     [form.lineas]
   )
 
+  const count = (cuotas ?? []).length
+  const paginatedCuotas = useMemo(() => {
+    const list = cuotas ?? []
+    const start = (page - 1) * PER_PAGE
+    return list.slice(start, start + PER_PAGE)
+  }, [cuotas, page])
+
   return (
     <Container maxW="full" pb={6}>
       <HStack justify="space-between" mb={2}>
@@ -872,7 +893,7 @@ function CuotasPage() {
               </Table.Row>
             </Table.Header>
             <Table.Body>
-              {(cuotas ?? []).map((c: CuotaRead) => {
+              {paginatedCuotas.map((c: CuotaRead) => {
                 const estado = String(c.estado_pago || "")
                 const estadoLower = estado.toLowerCase()
                 const estadoColor = cuotaEstadoColors[estadoLower] ?? "gray.100"
@@ -960,9 +981,33 @@ function CuotasPage() {
             </Table.Body>
           </Table.Root>
 
-          {(cuotas ?? []).length === 0 && (
+          {count === 0 && (
             <Box p={4}>
               <Text color="gray.600">{t("cuotas.table.noData")}</Text>
+            </Box>
+          )}
+
+          {count > 0 && (
+            <Box borderTopWidth="1px" py={2} bg="white">
+              <Box
+                overflowX={{ base: "auto", md: "auto", lg: "visible" }}
+                whiteSpace="nowrap"
+              >
+                <Flex justifyContent="flex-end" minW="fit-content">
+                  <PaginationRoot
+                    count={count}
+                    pageSize={PER_PAGE}
+                    page={page}
+                    onPageChange={({ page }) => setPage(page)}
+                  >
+                    <Flex>
+                      <PaginationPrevTrigger />
+                      <PaginationItems />
+                      <PaginationNextTrigger />
+                    </Flex>
+                  </PaginationRoot>
+                </Flex>
+              </Box>
             </Box>
           )}
         </Box>

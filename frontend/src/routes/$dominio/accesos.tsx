@@ -1,53 +1,63 @@
-// src/routes/$dominio/accesos.tsx
-import React, { useMemo, useState } from "react"
-import { createRoute, redirect } from "@tanstack/react-router"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import {
+  type AccesoCreate,
+  type AccesoRead,
+  AccesosService,
+  type CuentaOut,
+  CuentasService,
+  type DireccionRead,
+  DireccionService,
+  type EdificioRead,
+  EdificiosService,
+  EstadoAcceso,
+  type UserPublic,
+} from "@/client"
 import { PhoneField } from "@/components/ui/PhoneField"
+import {
+  PaginationItems,
+  PaginationNextTrigger,
+  PaginationPrevTrigger,
+  PaginationRoot,
+} from "@/components/ui/pagination"
+import useCustomToast from "@/hooks/useCustomToast"
+import {
+  RouteTemplate,
+  getHomeRouteForRole,
+  isRouteAllowedForRole,
+  mapRawRole,
+} from "@/security/rolePermissions"
 import {
   Box,
   Button,
   Container,
+  Dialog,
   Flex,
-  Heading,
   HStack,
-  VStack,
+  Heading,
+  Icon,
   Input,
+  Popover,
+  Spinner,
   Switch,
   Table,
   Text,
-  Spinner,
-  Dialog,
-  Popover,
-  Icon,
+  VStack,
 } from "@chakra-ui/react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { createRoute, redirect } from "@tanstack/react-router"
+// src/routes/$dominio/accesos.tsx
+import React, { useMemo, useState, useEffect } from "react"
+import { useTranslation } from "react-i18next"
 import {
-  FiSearch,
   FiChevronDown,
-  FiXCircle,
-  FiEyeOff,
   FiEye,
-  FiRefreshCcw,
+  FiEyeOff,
   FiFilePlus,
+  FiRefreshCcw,
+  FiSearch,
+  FiXCircle,
 } from "react-icons/fi"
 import QRCode from "react-qr-code"
 import { DominioLayoutRoute } from "./_layout"
-import {
-  AccesosService,
-  EdificiosService,
-  DireccionService,
-  CuentasService,
-  type AccesoCreate,
-  type AccesoRead,
-  type EdificioRead,
-  EstadoAcceso,
-  type DireccionRead,
-  type CuentaOut,
-  type UserPublic,
-} from "@/client"
-import useCustomToast from "@/hooks/useCustomToast"
-import { useTranslation } from "react-i18next"
-import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
-
 
 export const DominioAccesosRoute = createRoute({
   path: "/accesos",
@@ -68,6 +78,8 @@ export const DominioAccesosRoute = createRoute({
   component: AccesosPage,
 })
 
+const PER_PAGE = 6
+
 // ===== Helpers =====
 
 // formato completo de dirección
@@ -75,7 +87,9 @@ function formatDireccion(d?: DireccionRead | null): string {
   if (!d) return "—"
   const calleNum = [
     d.calle,
-    d.numero_calle != null && d.numero_calle !== 0 ? String(d.numero_calle) : "",
+    d.numero_calle != null && d.numero_calle !== 0
+      ? String(d.numero_calle)
+      : "",
   ]
     .filter(Boolean)
     .join(" ")
@@ -91,7 +105,9 @@ function formatDireccion(d?: DireccionRead | null): string {
     .map((x) => (x ?? "").toString().trim())
     .filter(Boolean)
 
-  return parts.length ? parts.join(", ") : (String(d.etiqueta ?? "").trim() || "—")
+  return parts.length
+    ? parts.join(", ")
+    : String(d.etiqueta ?? "").trim() || "—"
 }
 
 const isValidEmail = (email: string): boolean => {
@@ -145,8 +161,9 @@ function SearchableSelect({
   }, [query, options])
 
   const selectedLabel = useMemo(
-    () => options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
-    [options, value]
+    () =>
+      options.find((o) => String(o.id) === String(value))?.descripcion ?? "",
+    [options, value],
   )
 
   const finalPlaceholder =
@@ -523,7 +540,13 @@ function AccesosPage() {
     queryFn: () => CuentasService.cuentasListarCuentas(),
   })
 
-  const { data: accesos, isLoading, error, refetch, isFetching } = useQuery({
+  const {
+    data: accesos,
+    isLoading,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({
     queryKey: ["accesos", applied],
     queryFn: () =>
       AccesosService.accesosBuscarAccesos(
@@ -531,7 +554,7 @@ function AccesosPage() {
         applied.hasta || undefined,
         applied.edificio_id || undefined,
         (applied.estado || undefined) as EstadoAcceso | undefined,
-        applied.q || undefined
+        applied.q || undefined,
       ),
   })
 
@@ -543,7 +566,7 @@ function AccesosPage() {
         descripcion: e.nombre || String(e.id),
       })),
     ],
-    [edificios, t]
+    [edificios, t],
   )
 
   const edificiosFormOptions: Opt[] = useMemo(
@@ -552,7 +575,7 @@ function AccesosPage() {
         id: String(e.id),
         descripcion: e.nombre || String(e.id),
       })),
-    [edificios]
+    [edificios],
   )
 
   const estadosOptions: Opt[] = useMemo(
@@ -563,7 +586,7 @@ function AccesosPage() {
         descripcion: String(est),
       })),
     ],
-    [t]
+    [t],
   )
 
   const direccionById = useMemo(() => {
@@ -648,6 +671,20 @@ function AccesosPage() {
     })
   }, [accesos, applied.q, direccionById, cuentaById])
 
+  // --- Paginación (mismo look&feel que órdenes) ---
+  const [page, setPage] = useState(1)
+
+  useEffect(() => {
+    // reset page when filters change
+    setPage(1)
+  }, [applied.q])
+
+  const count = filteredAccesos.length
+  const paginatedAccesos = useMemo(() => {
+    const start = (page - 1) * PER_PAGE
+    return filteredAccesos.slice(start, start + PER_PAGE)
+  }, [filteredAccesos, page])
+
   const onChangeForm = (field: keyof AccesoCreate, value: any) => {
     setForm((f) => ({ ...f, [field]: value }))
   }
@@ -666,7 +703,7 @@ function AccesosPage() {
     },
     onError: (err: any) =>
       toast.showErrorToast(
-        t("accesos.toasts.createError", { error: err?.message ?? "" })
+        t("accesos.toasts.createError", { error: err?.message ?? "" }),
       ),
   })
 
@@ -715,9 +752,7 @@ function AccesosPage() {
     if (enviar_autorizado) {
       // Obligatorio al menos uno
       if (!emailTrim && !telefonoTrim) {
-        toast.showErrorToast(
-          t("accesos.validation.missingAuthorizedContact")
-        )
+        toast.showErrorToast(t("accesos.validation.missingAuthorizedContact"))
         return
       }
       // Si hay email, debe ser válido
@@ -851,11 +886,10 @@ function AccesosPage() {
               </Table.Row>
             </Table.Header>
             <Table.Body>
-              {filteredAccesos.map((a: AccesoRead) => {
+              {paginatedAccesos.map((a: AccesoRead) => {
                 const edificioNombre =
                   (edificios ?? []).find(
-                    (e: EdificioRead) =>
-                      String(e.id) === String(a.edificio_id)
+                    (e: EdificioRead) => String(e.id) === String(a.edificio_id),
                   )?.nombre ?? String(a.edificio_id)
 
                 const estado = String(a.estado || "")
@@ -976,11 +1010,35 @@ function AccesosPage() {
               <Text color="gray.600">{t("accesos.table.noData")}</Text>
             </Box>
           )}
+
+          {count > 0 && (
+            <Box borderTopWidth="1px" py={2} bg="white">
+              <Box
+                overflowX={{ base: "auto", md: "auto", lg: "visible" }}
+                whiteSpace="nowrap"
+              >
+                <Flex justifyContent="flex-end" minW="fit-content">
+                  <PaginationRoot
+                    count={count}
+                    pageSize={PER_PAGE}
+                    page={page}
+                    onPageChange={({ page }) => setPage(page)}
+                  >
+                    <Flex>
+                      <PaginationPrevTrigger />
+                      <PaginationItems />
+                      <PaginationNextTrigger />
+                    </Flex>
+                  </PaginationRoot>
+                </Flex>
+              </Box>
+            </Box>
+          )}
         </Box>
       )}
 
       {/* Último acceso creado + QR */}
-      {ultimoAcceso && ultimoAcceso.qr_value && (
+      {ultimoAcceso?.qr_value && (
         <Box mt={6}>
           <Heading size="sm" mb={2}>
             {t("accesos.qr.lastAccessTitle")}
@@ -1054,7 +1112,7 @@ function AccesosPage() {
                     ) : (
                       <SearchableSelect
                         placeholder={t(
-                          "accesos.form.selectBuildingPlaceholder"
+                          "accesos.form.selectBuildingPlaceholder",
                         )}
                         options={edificiosFormOptions}
                         value={form.edificio_id ?? ""}
@@ -1072,9 +1130,7 @@ function AccesosPage() {
                       <Spinner size="sm" />
                     ) : (
                       <SearchableSelect
-                        placeholder={t(
-                          "accesos.form.selectAddressPlaceholder"
-                        )}
+                        placeholder={t("accesos.form.selectAddressPlaceholder")}
                         options={direccionesOptions}
                         value={form.direccion_id ?? ""}
                         onChange={(id) => onChangeForm("direccion_id", id)}
@@ -1089,12 +1145,15 @@ function AccesosPage() {
                           {formatCuentaNombre(propietarioSeleccionado) || "—"}
                         </Text>
                         <Text>
-                          <strong>{t("accesos.form.ownerContactLabel")} </strong>
+                          <strong>
+                            {t("accesos.form.ownerContactLabel")}{" "}
+                          </strong>
                           {propietarioSeleccionado
-                            ? `${propietarioSeleccionado.email || "—"}${(propietarioSeleccionado as any).telefono
-                              ? ` · ${(propietarioSeleccionado as any).telefono}`
-                              : ""
-                            }`
+                            ? `${propietarioSeleccionado.email || "—"}${
+                                (propietarioSeleccionado as any).telefono
+                                  ? ` · ${(propietarioSeleccionado as any).telefono}`
+                                  : ""
+                              }`
                             : "—"}
                         </Text>
                         <Text mt={1} fontSize="xs" color="gray.500">
@@ -1110,9 +1169,9 @@ function AccesosPage() {
                     </Text>
                     <Input
                       value={form.nombre_completo}
-                      onChange={(
-                        e: React.ChangeEvent<HTMLInputElement>
-                      ) => onChangeForm("nombre_completo", e.target.value)}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        onChangeForm("nombre_completo", e.target.value)
+                      }
                     />
                   </Box>
 
@@ -1123,7 +1182,7 @@ function AccesosPage() {
                       onCheckedChange={(details: any) =>
                         onChangeForm(
                           "enviar_autorizado",
-                          details.checked === true
+                          details.checked === true,
                         )
                       }
                     >
@@ -1160,17 +1219,15 @@ function AccesosPage() {
                         <Text mb={1} fontWeight="medium">
                           {t("accesos.form.authorizedEmailLabel")}
                           {form.enviar_autorizado
-                            ? t(
-                              "accesos.form.authorizedContactRequiredSuffix"
-                            )
+                            ? t("accesos.form.authorizedContactRequiredSuffix")
                             : ""}
                         </Text>
                         <Input
                           type="email"
                           value={form.email ?? ""}
-                          onChange={(
-                            e: React.ChangeEvent<HTMLInputElement>
-                          ) => onChangeForm("email", e.target.value)}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            onChangeForm("email", e.target.value)
+                          }
                         />
                       </Box>
                       <Box flex="1">
@@ -1190,9 +1247,9 @@ function AccesosPage() {
                     </Text>
                     <Input
                       value={form.numero_documento ?? ""}
-                      onChange={(
-                        e: React.ChangeEvent<HTMLInputElement>
-                      ) => onChangeForm("numero_documento", e.target.value)}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        onChangeForm("numero_documento", e.target.value)
+                      }
                     />
                   </Box>
 
@@ -1204,9 +1261,7 @@ function AccesosPage() {
                       <Input
                         type="datetime-local"
                         value={form.fecha_hora_entrada}
-                        onChange={(
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) =>
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           onChangeForm("fecha_hora_entrada", e.target.value)
                         }
                       />
@@ -1218,9 +1273,7 @@ function AccesosPage() {
                       <Input
                         type="datetime-local"
                         value={form.fecha_hora_salida}
-                        onChange={(
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) =>
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           onChangeForm("fecha_hora_salida", e.target.value)
                         }
                       />
@@ -1235,12 +1288,10 @@ function AccesosPage() {
                       <Input
                         type="number"
                         value={form.margen_entrada ?? 0}
-                        onChange={(
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) =>
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           onChangeForm(
                             "margen_entrada",
-                            Number(e.target.value) || 0
+                            Number(e.target.value) || 0,
                           )
                         }
                       />
@@ -1252,12 +1303,10 @@ function AccesosPage() {
                       <Input
                         type="number"
                         value={form.margen_salida ?? 0}
-                        onChange={(
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) =>
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           onChangeForm(
                             "margen_salida",
-                            Number(e.target.value) || 0
+                            Number(e.target.value) || 0,
                           )
                         }
                       />
@@ -1272,12 +1321,10 @@ function AccesosPage() {
                       <Input
                         type="number"
                         value={form.num_acompanantes ?? 0}
-                        onChange={(
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) =>
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           onChangeForm(
                             "num_acompanantes",
-                            Number(e.target.value) || 0
+                            Number(e.target.value) || 0,
                           )
                         }
                       />
@@ -1288,9 +1335,7 @@ function AccesosPage() {
                       </Text>
                       <Input
                         value={form.matricula_vehiculo ?? ""}
-                        onChange={(
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) =>
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           onChangeForm("matricula_vehiculo", e.target.value)
                         }
                       />
@@ -1353,7 +1398,7 @@ function AccesosPage() {
                 (() => {
                   const direccionDetalle = (direcciones ?? []).find(
                     (d: DireccionRead) =>
-                      String(d.id) === String(detalleAcceso.direccion_id)
+                      String(d.id) === String(detalleAcceso.direccion_id),
                   )
                   const propietarioDetalle = direccionDetalle
                     ? cuentaById.get(String(direccionDetalle.cuenta_id))
@@ -1392,14 +1437,16 @@ function AccesosPage() {
                       <Text>
                         {(edificios ?? []).find(
                           (e: EdificioRead) =>
-                            String(e.id) === String(detalleAcceso.edificio_id)
+                            String(e.id) === String(detalleAcceso.edificio_id),
                         )?.nombre ?? String(detalleAcceso.edificio_id)}
                       </Text>
 
                       <Text fontWeight="medium">
                         {t("accesos.detail.fields.address")}
                       </Text>
-                      <Text>{formatDireccion(direccionDetalle ?? undefined)}</Text>
+                      <Text>
+                        {formatDireccion(direccionDetalle ?? undefined)}
+                      </Text>
 
                       <Text fontWeight="medium">
                         {t("accesos.detail.fields.owner")}
@@ -1413,10 +1460,11 @@ function AccesosPage() {
                       </Text>
                       <Text>
                         {propietarioDetalle
-                          ? `${propietarioDetalle.email || "—"}${(propietarioDetalle as any).telefono
-                            ? ` · ${(propietarioDetalle as any).telefono}`
-                            : ""
-                          }`
+                          ? `${propietarioDetalle.email || "—"}${
+                              (propietarioDetalle as any).telefono
+                                ? ` · ${(propietarioDetalle as any).telefono}`
+                                : ""
+                            }`
                           : "—"}
                       </Text>
 
@@ -1495,9 +1543,7 @@ function AccesosPage() {
                   )
                 })()
               ) : (
-                <Text color="gray.600">
-                  {t("accesos.detail.noData")}
-                </Text>
+                <Text color="gray.600">{t("accesos.detail.noData")}</Text>
               )}
             </Dialog.Body>
             <Dialog.Footer justifyContent="flex-end" bg="white">
