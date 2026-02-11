@@ -277,6 +277,17 @@ def determine_language(
             details={"length": length, "canonical": cg},
         )
 
+    # 2b) Canonical greeting al inicio del texto (saludo + contenido)
+    cgp = canonical_greeting_prefix_lang(norm)
+    if cgp and cgp in allowed:
+        return LanguageDecision(
+            lang=cgp,
+            decided_by="canonical_greeting",
+            is_informative=True,
+            norm_text=norm,
+            details={"length": length, "canonical_prefix": cgp},
+        )
+
     # 3) Strong script override
     ss = detect_strong_script_lang(norm)
     if ss and ss in allowed:
