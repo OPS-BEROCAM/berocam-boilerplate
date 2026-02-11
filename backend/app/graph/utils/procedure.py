@@ -84,6 +84,13 @@ PROCEDURE_RULES: List[ProcedureRule] = [
         message_key_same="accesos_same",
     ),
     ProcedureRule(
+        proc_label="ACCESOS_INVITADOS_MODIFICAR",
+        action="tool_call",
+        procedure="actualizar:acceso",
+        message_key_new="accesos_change_new",
+        message_key_same="accesos_change_same",
+    ),
+    ProcedureRule(
         proc_label="ACCESOS_INVITADOS_CANCELAR",
         action="tool_call",
         procedure="eliminar:acceso",
@@ -126,6 +133,8 @@ _LANG_TEMPLATES = {
         "interes_same": "Perfecto, continuemos con la cotización.",
         "accesos_new": "Puedo ayudarte con el proceso.",
         "accesos_same": "Continuemos con el proceso.",
+        "accesos_change_new": "Puedo ayudarte a modificar el acceso.",
+        "accesos_change_same": "Continuemos con la modificación.",
         "pregunta_general": "Puedo ayudarte con información sobre nuestros servicios.",
         "ambiguo": "No he entendido bien lo que necesitas. ¿Puedes explicarlo con más detalle?",
         "otro_new": "Puedo ayudarte con el proceso.",

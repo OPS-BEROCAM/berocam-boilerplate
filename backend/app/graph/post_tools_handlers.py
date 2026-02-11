@@ -839,6 +839,57 @@ def on_eliminar_acceso(payload: Dict[str, Any], flags: List[str], refs: Dict[str
     return _ret(flags_n, refs_n)
 
 
+def on_actualizar_acceso(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler para actualizar accesos.
+    Mantiene la selección y refresca los datos del acceso en las vistas si vienen en payload.
+    """
+    status = (payload.get("status") or "").lower()
+    flags_n = list(flags or [])
+    refs_n: Dict[str, Any] = {}
+
+    if status in {"ok", "already_current"}:
+        acceso_id = payload.get("acceso_id") or payload.get("access_id")
+        access_obj = payload.get("access") or {}
+
+        _add_flag(flags_n, f.ACCESS_SELECTED.value)
+        _remove_flag(flags_n, f.ACCESS_NOT_SELECTED.value)
+        _add_flag(flags_n, f.ACCESS_HAS_ANY.value)
+        _remove_flag(flags_n, f.ACCESS_NOT_ANY.value)
+
+        sel_ctx = dict((refs.get("selected_ctx") or {}))
+        if acceso_id:
+            sel_ctx["selected_access_id"] = str(acceso_id)
+            sel_ctx["acceso_id"] = str(acceso_id)
+            sel_ctx["access_id"] = str(acceso_id)
+        if sel_ctx:
+            refs_n["selected_ctx"] = sel_ctx
+
+        if access_obj:
+            for ctx_key, list_key in (("access_ctx", "access_list"), ("accesses_ctx", "accesses")):
+                ctx_old = refs.get(ctx_key) or {}
+                if isinstance(ctx_old, dict) and isinstance(ctx_old.get(list_key), list):
+                    new_list: List[Dict[str, Any]] = []
+                    for item in ctx_old[list_key]:
+                        if not isinstance(item, dict):
+                            new_list.append(item)
+                            continue
+                        item_id = None
+                        for k in ("acceso_id", "access_id", "id"):
+                            if item.get(k):
+                                item_id = str(item.get(k))
+                                break
+                        if acceso_id and item_id == str(acceso_id):
+                            new_list.append(dict(access_obj))
+                        else:
+                            new_list.append(item)
+                    ctx_new = dict(ctx_old)
+                    ctx_new[list_key] = new_list
+                    refs_n[ctx_key] = ctx_new
+
+    return _ret(flags_n, refs_n)
+
+
 ###NO ACTUALIZO, PORQUE NO SE USA.  
 def on_orden_upsert(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
@@ -962,6 +1013,7 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "crear_acceso_tool": on_crear_acceso,
     "seleccionar_acceso_tool": on_acceso_select,
     "eliminar_acceso_tool": on_eliminar_acceso,
+    "actualizar_acceso_tool": on_actualizar_acceso,
 
     # Cotización
     "crear_cotizacion_tool": on_crear_cotizacion,
