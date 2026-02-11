@@ -17,6 +17,9 @@ WORKFLOW_SEED: list[WorkflowCreate] = [
     WorkflowCreate(procedure="eliminar:acceso", flags=["with_accesses", "without_access_selected"], priority=2, next_step="eliminar:acceso:seleccionar"),
     WorkflowCreate(procedure="eliminar:acceso", flags=["without_accesses"], priority=3, next_step="eliminar:acceso:no_accesses"),
     WorkflowCreate(procedure="eliminar:acceso", flags=["access_selected"], priority=1, next_step="eliminar:acceso:ejecutar", mandatory_tools=["eliminar_acceso_tool"]),
+    WorkflowCreate(procedure="ayuda:humana",flags = ["without_user_contact"], priority=1, next_step="ayuda:humana:contacto"),
+    WorkflowCreate(procedure="ayuda:humana", flags=["with_user_contact"], priority=0, next_step="ayuda:humana:crear"),
+
 ]
 
 def seed_workflow() -> None:

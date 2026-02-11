@@ -734,7 +734,7 @@ def crear_help_request_por_error(
     # 3) WHY canónico para este caso de escalado
     why_text = (
         "INTENT=crear | OBJECT=solicitud_ayuda | "
-        f"REASON=LANG={lang} escalar por error interno | DECISION=no_tool"
+        f"REASON=escalar por error interno | DECISION=no_tool"
     )
 
     ai_msg = AIMessage(

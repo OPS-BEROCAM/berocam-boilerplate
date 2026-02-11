@@ -121,6 +121,7 @@ class HelpRequestTools:
                     "eliminar:orden:*",
                     "crear:pase_invitados:*",
                     "actualizar:base:*",
+                    "ayuda:humana:*",
                 ],
                 "final_flags":""
 

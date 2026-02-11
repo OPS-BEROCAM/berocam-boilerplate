@@ -6,6 +6,7 @@ import json
 import re
 
 from app.services.llm import llm_dec
+from app.graph.utils.message_variants import generate_message_variant
 from app.graph.utils.prompt_vars import build_prompt_vars
 from app.core.enums.prompt_patterns import PatronEnum, AgenteEnum
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -480,6 +481,11 @@ def build_pending_message(
         values.setdefault(key, "")
 
     try:
-        return template.format(**values).strip()
+        rendered = template.format(**values).strip()
     except Exception:
-        return template
+        rendered = template
+
+    if not rendered:
+        return rendered
+
+    return generate_message_variant(rendered, llm_ctx.get("uil") or "es")

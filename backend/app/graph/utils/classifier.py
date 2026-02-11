@@ -32,6 +32,7 @@ class ProcLabelEnum(str, Enum):
     CANCELAR = "CANCELAR"
     COTIZACION = "COTIZACION"
     INTERES_SERVICIO = "INTERES_SERVICIO"
+    HELP_REQUEST = "HELP_REQUEST"
     ACCESOS_INVITADOS = "ACCESOS_INVITADOS"
     ACCESOS_INVITADOS_CANCELAR = "ACCESOS_INVITADOS_CANCELAR"
     PREGUNTA_GENERAL = "PREGUNTA_GENERAL"
@@ -75,6 +76,7 @@ FEATURE_KEYS = {
     "hire_intent",
     "pricing_intent",
     "service_info_intent",
+    "human_help_intent",
     "guest_access_intent",
     "out_of_catalog_intent",
     "intent_evidence",
@@ -108,6 +110,7 @@ FEATURE_BOOL_KEYS = {
     "hire_intent",
     "pricing_intent",
     "service_info_intent",
+    "human_help_intent",
     "guest_access_intent",
     "out_of_catalog_intent",
     "pending_present",
@@ -138,7 +141,7 @@ REPLY_POLARITY_STAGES = {
 }
 
 FEATURE_DEFAULTS: Dict[str, Any] = {
-    "lang_tag": "de",
+    "lang_tag": "es",
     "contains_greeting": False,
     "greeting_is_only_content": False,
     "greeting_evidence": "",
@@ -156,6 +159,7 @@ FEATURE_DEFAULTS: Dict[str, Any] = {
     "hire_intent": False,
     "pricing_intent": False,
     "service_info_intent": False,
+    "human_help_intent": False,
     "guest_access_intent": False,
     "out_of_catalog_intent": False,
     "intent_evidence": "",
@@ -179,7 +183,7 @@ _WS_RE = re.compile(r"\s+")
 _VIEW_RE = re.compile(r"VIEW=([A-Za-z0-9_.-]+)")
 
 
-def _normalize_lang_tag(value: Any, fallback: str = "de") -> str:
+def _normalize_lang_tag(value: Any, fallback: str = "es") -> str:
     if not isinstance(value, str):
         return fallback
     v = value.strip()
@@ -290,7 +294,7 @@ def _compute_lang_tag(
     *,
     last_user_message: str,
     history_since_cut: List[Dict[str, Any]],
-    fallback: str = "de",
+    fallback: str = "en",
 ) -> str:
     try:
         history_msgs: List[LangChatMessage] = []
@@ -319,7 +323,7 @@ def _normalize_features(raw: Dict[str, Any], payload: Dict[str, Any]) -> Dict[st
         if key in raw:
             features[key] = raw.get(key)
 
-    payload_lang = _normalize_lang_tag(payload.get("lang_tag"), fallback="de")
+    payload_lang = _normalize_lang_tag(payload.get("lang_tag"), fallback="en")
     features["lang_tag"] = payload_lang
 
     for key in FEATURE_BOOL_KEYS:
@@ -385,6 +389,7 @@ def validate_features(features: Dict[str, Any], payload: Optional[Dict[str, Any]
             "hire_intent",
             "pricing_intent",
             "service_info_intent",
+            "human_help_intent",
             "guest_access_intent",
             "out_of_catalog_intent",
         ]
@@ -530,22 +535,6 @@ def _invoke_feature_extractor(
                 sys_injected=None,
                 trace_id=prompt_context.get("trace_id"),
             )
-            logger.info(
-                "CLASSIFIER PROMPT_BLOCKS: %s",
-                {
-                    "system_core": vars_prompt.get("system_core"),
-                    "style_block": vars_prompt.get("style_block"),
-                    "tactical_block": vars_prompt.get("tactical_block"),
-                    "render_block": vars_prompt.get("render_block"),
-                    "reinforce_block": vars_prompt.get("reinforce_block"),
-                    "tools_catalog_block": vars_prompt.get("tools_catalog_block"),
-                    "knowledge_block": vars_prompt.get("knowledge_block"),
-                    "llm_ctx_block": vars_prompt.get("llm_ctx_block"),
-                    "summary_block": vars_prompt.get("summary_block"),
-                    "runtime_guardrail_block": vars_prompt.get("runtime_guardrail_block"),
-                },
-                extra={"pretty": True, "topic": "classifier_prompt_blocks"},
-            )
             for key in (
                 "system_core",
                 "tools_catalog_block",
@@ -565,25 +554,11 @@ def _invoke_feature_extractor(
                 HumanMessage(content=f"Contexto JSON:\n{json.dumps(payload, ensure_ascii=False)}")
             )
             formatted = PROMPT_MINI.format_messages(messages=messages, **vars_prompt)
-            try:
-                prompt_text = render_prompt_for_logging(formatted, hidden_tags=set())
-                logger.info(
-                    "CLASSIFIER PROMPT COMPLETO\n%s",
-                    prompt_text,
-                    extra={"force_multiline": True, "topic": "classifier_prompt"},
-                )
-            except Exception:
-                logger.exception("Error loggeando prompt completo del clasificador")
             mini_resp = llm_dec.invoke(formatted)
         else:
             fallback_prompt = f"Contexto JSON:\n{json.dumps(payload, ensure_ascii=False)}"
             if retry_instruction:
                 fallback_prompt = retry_instruction + "\n\n" + fallback_prompt
-            logger.info(
-                "CLASSIFIER PROMPT (fallback)\n%s",
-                fallback_prompt,
-                extra={"force_multiline": True, "topic": "classifier_prompt"},
-            )
             mini_resp = llm_dec.invoke(fallback_prompt)
         content = getattr(mini_resp, "content", "") or ""
         logger.info(
@@ -642,12 +617,13 @@ def compose_runtime_contract(
     pending_args: Dict[str, Any],
     ask_spec: Optional[str],
 ) -> Dict[str, Any]:
-    lang_tag = _normalize_lang_tag(payload.get("lang_tag"), fallback="de")
+    lang_tag = _normalize_lang_tag(payload.get("lang_tag"), fallback="en")
 
     cancel_intent = bool(features.get("cancel_flow_intent"))
     change_intent = bool(features.get("change_intent"))
     has_greeting = bool(features.get("contains_greeting"))
     apertura_social = bool(features.get("greeting_is_only_content"))
+    human_help_intent = bool(features.get("human_help_intent"))
 
     is_question = bool(features.get("is_question"))
     question_type = features.get("question_type") if is_question else "other"
@@ -684,6 +660,7 @@ def compose_runtime_contract(
         or features.get("hire_intent")
         or features.get("pricing_intent")
         or features.get("service_info_intent")
+        or human_help_intent
         or features.get("guest_access_intent")
         or is_question
     )
@@ -691,6 +668,8 @@ def compose_runtime_contract(
     proc_label = ProcLabelEnum.AMBIGUO.value
     if apertura_social:
         proc_label = ProcLabelEnum.APERTURA_SOCIAL.value
+    elif human_help_intent:
+        proc_label = ProcLabelEnum.HELP_REQUEST.value
     elif features.get("guest_access_intent") or "acceso" in (payload.get("last_user_message") or "").lower() or "pase" in (payload.get("last_user_message") or "").lower():
         msg = (payload.get("last_user_message") or "").lower()
         if "eliminar" in msg or "cancel" in msg or features.get("cancel_existing_intent"):
@@ -720,7 +699,9 @@ def compose_runtime_contract(
         proc_label = ProcLabelEnum.AMBIGUO.value
 
     base_intent = "OTHER"
-    if proc_label == ProcLabelEnum.CANCELAR.value or cancel_intent:
+    if proc_label == ProcLabelEnum.HELP_REQUEST.value:
+        base_intent = "HELP_REQUEST"
+    elif proc_label == ProcLabelEnum.CANCELAR.value or cancel_intent:
         base_intent = "CANCEL"
     elif change_intent:
         base_intent = "CHANGE_INTENT"
@@ -804,7 +785,7 @@ def classify_last_message(
     lang_tag = _compute_lang_tag(
         last_user_message=last_user_message,
         history_since_cut=history_since_cut,
-        fallback="de",
+        fallback="es",
     )
     llm_ctx["uil"] = lang_tag
     payload = {

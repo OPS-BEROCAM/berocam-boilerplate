@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import random
+from app.graph.utils.message_variants import generate_message_variant
 from typing import Any, Dict, Optional, Literal, List
 from uuid import uuid4
 
 
 @dataclass(frozen=True)
 class ProcedureDecision:
-    action: Literal["tool_call", "message"]
+    action: Literal["tool_call", "message", "llm_message"]
     proc_label: str
     procedure: Optional[str]
     why: Optional[str]
@@ -18,7 +20,7 @@ class ProcedureDecision:
 @dataclass(frozen=True)
 class ProcedureRule:
     proc_label: str
-    action: Literal["tool_call", "message"]
+    action: Literal["tool_call", "message", "llm_message"]
     procedure: Optional[str] = None
     message_key: Optional[str] = None
     message_key_new: Optional[str] = None
@@ -71,10 +73,15 @@ PROCEDURE_RULES: List[ProcedureRule] = [
     ),
     ProcedureRule(
         proc_label="INTERES_SERVICIO",
+        action="llm_message",
+        message_key="pregunta_general",
+    ),
+    ProcedureRule(
+        proc_label="HELP_REQUEST",
         action="tool_call",
-        procedure="crear:cotizacion",
-        message_key_new="interes_new",
-        message_key_same="interes_same",
+        procedure="ayuda:humana",
+        message_key_new="help_request_new",
+        message_key_same="help_request_same",
     ),
     ProcedureRule(
         proc_label="ACCESOS_INVITADOS",
@@ -92,7 +99,7 @@ PROCEDURE_RULES: List[ProcedureRule] = [
     ),
     ProcedureRule(
         proc_label="PREGUNTA_GENERAL",
-        action="message",
+        action="llm_message",
         message_key="pregunta_general",
     ),
     ProcedureRule(
@@ -111,25 +118,153 @@ PROCEDURE_RULES: List[ProcedureRule] = [
 
 _LANG_TEMPLATES = {
     "es": {
-        "greeting": "Saludos",
-        "apertura_social": "¿En qué puedo ayudar?",
-        "no_intent_flow_mismatch": "Puedo ayudarte con contratación, cambios, cancelaciones o cotizaciones. ¿En qué puedo ayudar?",
-        "contratar_new": "Puedo ayudarte con la contratación.",
-        "contratar_same": "Continuemos con la contratación.",
-        "modificar_new": "Puedo ayudarte con los cambios.",
-        "modificar_same": "Continuemos con el proceso.",
-        "cancelar_new": "Puedo ayudarte con la cancelación.",
-        "cancelar_same": "Continuemos con el proceso.",
-        "cotizacion_new": "Puedo ayudarte con la cotización.",
-        "cotizacion_same": "Continuemos con el proceso.",
-        "interes_new": "Puedo ayudarte con una cotización para ese servicio.",
-        "interes_same": "Perfecto, continuemos con la cotización.",
-        "accesos_new": "Puedo ayudarte con el proceso.",
-        "accesos_same": "Continuemos con el proceso.",
-        "pregunta_general": "Puedo ayudarte con información sobre nuestros servicios.",
-        "ambiguo": "No he entendido bien lo que necesitas. ¿Puedes explicarlo con más detalle?",
-        "otro_new": "Puedo ayudarte con el proceso.",
-        "otro_same": "Continuemos con el proceso.",
+        "greeting": [
+            "Saludos",
+            "Hola",
+            "Buenas",
+            "Hola de nuevo",
+            "Encantado de ayudarte",
+        ],
+        "apertura_social": [
+            "¿En qué puedo ayudar?",
+            "¿Cómo puedo ayudarte hoy?",
+            "¿En qué te puedo ayudar?",
+            "Dime, ¿qué necesitas?",
+            "¿Qué puedo hacer por ti?",
+        ],
+        "no_intent_flow_mismatch": [
+            "Puedo ayudarte con contratación, cambios, cancelaciones o cotizaciones. ¿En qué puedo ayudar?",
+            "Puedo ayudarte con contratar, modificar, cancelar o cotizar servicios. ¿Qué necesitas?",
+            "Estoy aquí para ayudarte con contratación, cambios, cancelaciones o cotizaciones. ¿Cómo seguimos?",
+            "Puedo ayudarte con contratación, cambios, cancelaciones o cotizaciones. ¿Qué te gustaría hacer?",
+            "Puedo asistirte en contratación, modificaciones, cancelaciones o cotizaciones. ¿En qué te ayudo?",
+        ],
+        "contratar_new": [
+            "Puedo ayudarte con la contratación.",
+            "Puedo ayudarte a contratar el servicio.",
+            "Te ayudo con la contratación.",
+            "Perfecto, vamos con la contratación.",
+            "Vamos a gestionar la contratación.",
+        ],
+        "contratar_same": [
+            "Continuemos con la contratación.",
+            "Sigamos con la contratación.",
+            "Retomemos la contratación.",
+            "Vamos a continuar con la contratación.",
+            "Seguimos con la contratación.",
+        ],
+        "modificar_new": [
+            "Puedo ayudarte con los cambios.",
+            "Puedo ayudarte a modificar el servicio.",
+            "Te ayudo con la modificación.",
+            "Vamos con los cambios.",
+            "Perfecto, hacemos las modificaciones.",
+        ],
+        "modificar_same": [
+            "Continuemos con el proceso.",
+            "Sigamos con el proceso.",
+            "Retomemos el proceso.",
+            "Vamos a continuar con el proceso.",
+            "Seguimos con el proceso.",
+        ],
+        "cancelar_new": [
+            "Puedo ayudarte con la cancelación.",
+            "Te ayudo con la cancelación.",
+            "Vamos a gestionar la cancelación.",
+            "Perfecto, realizamos la cancelación.",
+            "Iniciemos la cancelación.",
+        ],
+        "cancelar_same": [
+            "Continuemos con el proceso.",
+            "Sigamos con el proceso.",
+            "Retomemos el proceso.",
+            "Vamos a continuar con el proceso.",
+            "Seguimos con el proceso.",
+        ],
+        "cotizacion_new": [
+            "Puedo ayudarte con la cotización.",
+            "Te ayudo con la cotización.",
+            "Vamos a preparar la cotización.",
+            "Perfecto, hacemos la cotización.",
+            "Iniciemos la cotización.",
+        ],
+        "cotizacion_same": [
+            "Continuemos con el proceso.",
+            "Sigamos con el proceso.",
+            "Retomemos el proceso.",
+            "Vamos a continuar con el proceso.",
+            "Seguimos con el proceso.",
+        ],
+        "interes_new": [
+            "Puedo ayudarte con una cotización para ese servicio.",
+            "Te ayudo con una cotización de ese servicio.",
+            "Perfecto, preparo una cotización para ese servicio.",
+            "Vamos a cotizar ese servicio.",
+            "Te ayudo a cotizar ese servicio.",
+        ],
+        "interes_same": [
+            "Perfecto, continuemos con la cotización.",
+            "Genial, seguimos con la cotización.",
+            "Bien, retomemos la cotización.",
+            "Continuemos con la cotización.",
+            "Seguimos con la cotización.",
+        ],
+        "help_request_new": [
+            "Te pondré en contacto con una persona para ayudarte.",
+            "Voy a escalar tu solicitud a una persona del equipo.",
+            "Te contacto con un agente humano para que te ayude.",
+            "Derivo tu consulta a una persona para darte una mejor ayuda.",
+            "Ahora mismo te derivo con soporte humano.",
+        ],
+        "help_request_same": [
+            "Seguimos con el contacto con una persona.",
+            "Continuamos con la solicitud de ayuda humana.",
+            "Retomamos la solicitud de ayuda humana.",
+            "Seguimos con la derivación a un agente humano.",
+            "Continuamos con la ayuda humana.",
+        ],
+        "accesos_new": [
+            "Puedo ayudarte con el proceso.",
+            "Te ayudo con el proceso.",
+            "Vamos con el proceso.",
+            "Perfecto, iniciamos el proceso.",
+            "Empecemos con el proceso.",
+        ],
+        "accesos_same": [
+            "Continuemos con el proceso.",
+            "Sigamos con el proceso.",
+            "Retomemos el proceso.",
+            "Vamos a continuar con el proceso.",
+            "Seguimos con el proceso.",
+        ],
+        "pregunta_general": [
+            "Puedo ayudarte con información sobre nuestros servicios.",
+            "Te puedo dar información sobre nuestros servicios.",
+            "Puedo explicarte nuestros servicios.",
+            "Te ayudo con información de nuestros servicios.",
+            "Puedo darte detalles de nuestros servicios.",
+        ],
+        "ambiguo": [
+            "No he entendido bien lo que necesitas. ¿Puedes explicarlo con más detalle?",
+            "No me queda claro lo que necesitas. ¿Puedes darme más detalles?",
+            "No entendí del todo. ¿Podrías explicarlo mejor?",
+            "No lo tengo claro. ¿Me das un poco más de contexto?",
+            "¿Puedes aclarar lo que necesitas? No lo entendí bien.",
+        ],
+        "otro_new": [
+            "Puedo ayudarte con el proceso.",
+            "Te ayudo con el proceso.",
+            "Vamos con el proceso.",
+            "Perfecto, iniciamos el proceso.",
+            "Empecemos con el proceso.",
+        ],
+        "otro_same": [
+            "Continuemos con el proceso.",
+            "Sigamos con el proceso.",
+            "Retomemos el proceso.",
+            "Vamos a continuar con el proceso.",
+            "Seguimos con el proceso.",
+        ],
     },
 }
 
@@ -137,12 +272,19 @@ _LANG_TEMPLATES = {
 def _lang_key(lang_tag: str) -> str:
     return "es"
 
+def _pick_template(templates: Dict[str, Any], key: str, fallback_key: str = "otro_new") -> str:
+    options = templates.get(key) or templates.get(fallback_key) or []
+    if isinstance(options, str):
+        options = [options]
+    return random.choice(options) if options else ""
+
 
 def _build_saludo(llm_ctx: Dict[str, Any], lang_key: str) -> str:
     saludo_flag = llm_ctx.get("saludo")
     if saludo_flag is not None and int(saludo_flag) == 0:
         return ""
-    greeting = _LANG_TEMPLATES.get(lang_key, _LANG_TEMPLATES["es"])["greeting"]
+    templates = _LANG_TEMPLATES.get(lang_key, _LANG_TEMPLATES["es"])
+    greeting = _pick_template(templates, "greeting", fallback_key="greeting")
     nombre = ((llm_ctx.get("views") or {}).get("user") or {}).get("nombre")
     if nombre:
         return f"{greeting} {nombre}".strip()
@@ -200,7 +342,7 @@ def define_next_procedure(
     main_flow = (llm_ctx.get("main_flow") or "").strip()
     main_flow_candidate = (llm_ctx.get("main_flow_candidate") or "").strip()
     lang_for_why = (lang_tag or "es").strip()
-    why = f"INTENT=actualizar| OBJECT=procedimiento | REASON=LANG={lang_for_why} definir procedimiento"
+    why = f"INTENT=actualizar| OBJECT=procedimiento | REASON= definir procedimiento"
 
     def _tool_with_msg(new_proc: str, msg_new: str, msg_same: str, label: str) -> ProcedureDecision:
         resp = msg_same if main_flow == new_proc else msg_new
@@ -226,9 +368,22 @@ def define_next_procedure(
     rule = _get_rule(proc_label, main_flow, main_flow_candidate)
     label = rule.proc_label
 
+    if rule.action == "llm_message":
+        proc_value = "crear:respuesta"
+        return ProcedureDecision(
+            action="llm_message",
+            proc_label=label,
+            procedure=proc_value,
+            why=why,
+            tool_call=None,
+            message=None,
+            message_to_user=None,
+        )
+
     if rule.action == "message":
         key = rule.message_key or "otro_new"
-        msg = _with_saludo(saludo, templates.get(key, templates["otro_new"]))
+        msg = _with_saludo(saludo, _pick_template(templates, key, fallback_key="otro_new"))
+        msg = generate_message_variant(msg, lang_tag)
         return ProcedureDecision(
             action="message",
             proc_label=label,
@@ -251,6 +406,6 @@ def define_next_procedure(
     else:
         msg_key_new = rule.message_key_new or "otro_new"
         msg_key_same = rule.message_key_same or msg_key_new
-    msg_new = templates.get(msg_key_new, templates["otro_new"])
-    msg_same = templates.get(msg_key_same, templates["otro_same"])
+    msg_new = _pick_template(templates, msg_key_new, fallback_key="otro_new")
+    msg_same = _pick_template(templates, msg_key_same, fallback_key="otro_same")
     return _tool_with_msg(proc_value, msg_new, msg_same, label)
