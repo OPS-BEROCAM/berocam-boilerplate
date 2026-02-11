@@ -37,9 +37,12 @@ class ToolKeyEnum(str, Enum):
     IMPORTANT: Deben coincidir EXACTAMENTE con el name de la tool.
     """
     ACCESOS_CREAR = "crear_acceso_tool"
+    ACCESOS_MODIFICAR = "modificar_acceso_tool"
+    ACCESOS_ELIMINAR = "eliminar_acceso_tool"
     ORDENES_CREAR   = "crear_orden_tool"
     DIRECCION_CREAR = "crear_direccion_tool"
     CUENTA_CREAR = "crear_cuenta_tool"
+    CUOTAS_CONSULTAR = "listar_cuotas_tool"
 
 
 # ============================================================
@@ -73,10 +76,11 @@ FUNCIONALIDAD_TOOLS: Dict[EmpresaFunctionalityEnum, List[ToolKeyEnum]] = {
     ],
     EmpresaFunctionalityEnum.ACCESOS: [
         ToolKeyEnum.ACCESOS_CREAR,
-        # otras tools de accesos cuando las tengas
+        ToolKeyEnum.ACCESOS_MODIFICAR,
+        ToolKeyEnum.ACCESOS_ELIMINAR,
     ],
     EmpresaFunctionalityEnum.CUOTAS: [
-        # ToolKeyEnum.CUOTAS_CONSULTAR,
+        ToolKeyEnum.CUOTAS_CONSULTAR,
     ],
     EmpresaFunctionalityEnum.AUTOREGISTRO: [
         ToolKeyEnum.DIRECCION_CREAR,

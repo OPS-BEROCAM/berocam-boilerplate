@@ -36,6 +36,7 @@ class ProcLabelEnum(str, Enum):
     ACCESOS_INVITADOS = "ACCESOS_INVITADOS"
     ACCESOS_INVITADOS_CANCELAR = "ACCESOS_INVITADOS_CANCELAR"
     ACCESOS_INVITADOS_MODIFICAR = "ACCESOS_INVITADOS_MODIFICAR"
+    CUOTAS_CONSULTAR = "CUOTAS_CONSULTAR"
     PREGUNTA_GENERAL = "PREGUNTA_GENERAL"
     AMBIGUO = "AMBIGUO"
     OTRO = "OTRO"
@@ -689,6 +690,8 @@ def compose_runtime_contract(
             proc_label = ProcLabelEnum.ACCESOS_INVITADOS_MODIFICAR.value
         else:
             proc_label = ProcLabelEnum.ACCESOS_INVITADOS.value
+    elif "cuota" in (payload.get("last_user_message") or "").lower():
+        proc_label = ProcLabelEnum.CUOTAS_CONSULTAR.value
     elif features.get("cancel_existing_intent"):
         proc_label = ProcLabelEnum.CANCELAR.value
         cancel_intent = False

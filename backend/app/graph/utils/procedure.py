@@ -105,6 +105,13 @@ PROCEDURE_RULES: List[ProcedureRule] = [
         message_key_same="accesos_cancel_same",
     ),
     ProcedureRule(
+        proc_label="CUOTAS_CONSULTAR",
+        action="tool_call",
+        procedure="consultar:cuotas",
+        message_key_new="cuotas_new",
+        message_key_same="cuotas_same",
+    ),
+    ProcedureRule(
         proc_label="PREGUNTA_GENERAL",
         action="llm_message",
         message_key="pregunta_general",
@@ -243,6 +250,17 @@ _LANG_TEMPLATES = {
             "Retomemos el proceso.",
             "Vamos a continuar con el proceso.",
             "Seguimos con el proceso.",
+        ],
+        "cuotas_new": [
+            "Consulto tus cuotas.",
+            "Voy a mostrarte tus cuotas.",
+            "Te enseño las cuotas disponibles.",
+        ],
+        "cuotas_same": [
+            "Continuemos con la consulta de cuotas.",
+            "Sigamos con la consulta de cuotas.",
+            "Retomemos la consulta de cuotas.",
+            "Seguimos viendo las cuotas.",
         ],
         "pregunta_general": [
             "Puedo ayudarte con información sobre nuestros servicios.",
