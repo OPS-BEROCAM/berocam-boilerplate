@@ -21,6 +21,9 @@ WORKFLOW_SEED: list[WorkflowCreate] = [
     WorkflowCreate(procedure="actualizar:acceso", flags=["without_accesses"], priority=3, next_step="actualizar:acceso:no_accesses"),
     WorkflowCreate(procedure="actualizar:acceso", flags=["with_accesses", "without_access_selected"], priority=2, next_step="actualizar:acceso:seleccionar"),
     WorkflowCreate(procedure="actualizar:acceso", flags=["access_selected"], priority=1, next_step="actualizar:acceso:ejecutar", mandatory_tools=["actualizar_acceso_tool"]),
+    WorkflowCreate(procedure="crear:solicitud_ayuda",flags = ["without_user_contact"], priority=1, next_step="crear:solicitud_ayuda:contacto"),
+    WorkflowCreate(procedure="crear:solicitud_ayuda", flags=["with_user_contact"], priority=0, next_step="crear:solicitud_ayuda:crear"),
+
 ]
 
 def seed_workflow() -> None:

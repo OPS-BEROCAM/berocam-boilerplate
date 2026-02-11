@@ -234,7 +234,7 @@ def _get_last_user_message(state: Dict[str, Any]) -> str:
     return ""
 
 
-def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
+def build_llm_ctx(state: Dict, lang_tag: Optional[str] = None) -> Dict:
     """
     Devuelve un objeto compacto para el LLM con:
       - pending_info: snapshot del flujo de confirmación (o null)
@@ -309,7 +309,7 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
     # -------------------------------------------------------------------  # LLM_LAST_TOOL_META_CHANGE
 
     llm_ctx = {
-        "uil": (state.get("lang") or (state.get("refs") or {}).get("lang")),
+        "uil": state.get("lang"),
         "pending_info": pending_info,
         "views": views or None,
         "last_turn_indication": last_turn_indication,
@@ -320,9 +320,10 @@ def build_llm_ctx(state: Dict,skip_user = False) -> Dict:
         "main_flow": main_flow,
         "main_flow_candidate": main_flow_candidate,
         "saludo": saludo,
-        #"skip_user_turn": str(skip_user), 
         "flags": list(state.get("flags") or []),
     }
+    if lang_tag:
+        llm_ctx["uil"] = lang_tag.strip()  
 
     #log
     # ger.info("LLM_CTX (compact): %s", build_llm_ctx_summary(llm_ctx,cutoff_level=5),extra={"pretty":True})

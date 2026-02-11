@@ -1,20 +1,22 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   Badge,
   Button,
+  Box,
   Container,
   Flex,
   Heading,
   HStack,
   Icon,
+  Input,
   Table,
   Text,
 } from "@chakra-ui/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { createRoute, redirect } from "@tanstack/react-router"
+import { createRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { searchSchema } from "@/hooks/usePaginatedNavigate" 
 import { UsersService, type UserPublic } from "@/client"
-import { FiChevronDown } from "react-icons/fi"
+import { FiChevronDown, FiSearch } from "react-icons/fi"
 
 import AddUser from "@/components/Admin/AddUser"
 import { UserActionsMenu } from "@/components/Common/UserActionsMenu"
@@ -38,25 +40,28 @@ type SortDirection = "asc" | "desc"
 type SortKey = "full_name" | "email" | "telefono" | "role" | "status"
 type SortState = { key: SortKey; direction: SortDirection } | null
 
-function getUsersQueryOptions({ page }: { page: number }) {
+function getUsersQueryOptions({ page, q }: { page: number; q?: string }) {
   return {
     queryFn: () =>
-      UsersService.usersReadUsers((page - 1) * PER_PAGE, PER_PAGE),
-    queryKey: ["users", { page }],
+      UsersService.usersReadUsers((page - 1) * PER_PAGE, PER_PAGE, q || undefined),
+    queryKey: ["users", { page, q }],
   }
 }
 
 function UsersTable() {
+  const navigate = useNavigate({ from: DominioAdminRoute.fullPath })
   const queryClient = useQueryClient()
   const currentUser = queryClient.getQueryData<UserPublic>(["currentUser"])
   const isPlatformAdmin = currentUser?.role_name === "platform_admin"
   const [sort, setSort] = useState<SortState>(null)
    
    
-  const { page } = DominioAdminRoute.useSearch() as { page: number }
+  const { page, q } = DominioAdminRoute.useSearch() as { page: number; q?: string }
+  const normalizedQuery = (q ?? "").trim()
+  const [searchDraft, setSearchDraft] = useState(normalizedQuery)
 
   const { data, isLoading, isPlaceholderData } = useQuery({
-    ...getUsersQueryOptions({ page }),
+    ...getUsersQueryOptions({ page, q: normalizedQuery || undefined }),
     placeholderData: (prevData) => prevData,
   })
    
@@ -64,6 +69,20 @@ function UsersTable() {
   const { dominio } = DominioAdminRoute.useParams()
 
   const { setPage } = usePaginatedNavigate() 
+
+  useEffect(() => {
+    setSearchDraft(normalizedQuery)
+  }, [normalizedQuery])
+
+  const applySearch = (nextQuery: string) => {
+    navigate({
+      search: (prev) => ({
+        ...prev,
+        q: nextQuery,
+        page: 1,
+      }),
+    })
+  }
 
 
   const users = data?.data.slice(0, PER_PAGE) ?? []
@@ -159,6 +178,62 @@ function UsersTable() {
   return (
     
     <>
+      <Flex
+        gap={3}
+        alignItems={{ base: "stretch", md: "end" }}
+        flexWrap="wrap"
+        mb={4}
+      >
+        <Box maxW="360px" w="100%">
+          <Text mb={1} color="gray.600" fontSize="sm">
+            Buscar usuarios
+          </Text>
+          <Box position="relative">
+            <Box
+              position="absolute"
+              left="10px"
+              top="50%"
+              transform="translateY(-50%)"
+              pointerEvents="none"
+            >
+              <FiSearch />
+            </Box>
+            <Input
+              pl="32px"
+              placeholder="Nombre, teléfono o email"
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  applySearch(searchDraft.trim())
+                }
+              }}
+              size="sm"
+              borderColor="gray.300"
+              autoComplete="off"
+            />
+          </Box>
+        </Box>
+        <HStack gap={2}>
+          <Button size="sm" variant="solid" onClick={() => applySearch(searchDraft.trim())}>
+            <HStack gap={2}>
+              <Icon as={FiSearch} />
+              <span>Buscar</span>
+            </HStack>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearchDraft("")
+              applySearch("")
+            }}
+          >
+            Limpiar
+          </Button>
+        </HStack>
+      </Flex>
+
       <Table.Root size={{ base: "sm", md: "md" }}>
         <Table.Header>
           <Table.Row>

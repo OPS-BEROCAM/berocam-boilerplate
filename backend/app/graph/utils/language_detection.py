@@ -44,18 +44,38 @@ DEFAULT_ALLOWED_LANGS = {
 # Saludos canónicos (hard override) por EXACT MATCH después de normalización.
 # Manténlos deliberadamente cortos y específicos.
 CANONICAL_GREETINGS: Dict[str, set[str]] = {
-    "en": {"hi", "hi there", "hello", "hey"},
-    "es": {"hola", "buenas", "buenos dias", "buenos días", "buenas tardes", "buenas noches"},
-    "fr": {"salut", "bonjour", "bonsoir"},
-    "pt": {"ola", "olá"},
-    "it": {"ciao", "buongiorno", "buonasera"},
-    "de": {"hallo", "guten tag", "guten morgen", "guten abend"},
-    "da": {"hej"},
-    "sv": {"hej"},
-    "ru": {"привет", "здравствуйте"},
-    "ar": {"مرحبا", "أهلا", "اهلا"},
-    "ja": {"こんにちは"},
-    "zh": {"你好"},
+    "en": {
+        "hi", "hi there", "hello", "hey", "hey there", "greetings",
+        "good morning", "good afternoon", "good evening", "good day",
+    },
+    "es": {
+        "hola", "hola buenas", "buenas", "saludos",
+        "buenos dias", "buenos días", "buen dia", "buen día",
+        "buenas tardes", "buenas noches",
+        "que tal", "qué tal",
+    },
+    "fr": {"salut", "bonjour", "bonsoir", "coucou", "allo", "allô"},
+    "pt": {
+        "ola", "olá", "oi", "saudações",
+        "bom dia", "boa tarde", "boa noite",
+    },
+    "it": {"ciao", "salve", "buongiorno", "buon giorno", "buonasera", "buona sera"},
+    "de": {
+        "hallo", "guten tag", "guten morgen", "guten abend",
+        "servus", "moin", "gruss", "gruess dich", "grüß dich",
+    },
+    "da": {"hej", "hejsa", "goddag", "god morgen", "godmorgen", "god aften", "godaften"},
+    "sv": {"hej", "hejsan", "hallå", "tjenare", "god morgon", "god kväll", "god dag"},
+    "ru": {
+        "привет", "приветик", "здравствуйте", "здравствуй",
+        "добрый день", "доброе утро", "добрый вечер",
+    },
+    "ar": {
+        "مرحبا", "أهلا", "اهلا", "أهلاً", "اهلاً", "يا هلا",
+        "السلام عليكم", "السلام عليكم ورحمة الله", "السلام عليكم ورحمة الله وبركاته",
+    },
+    "ja": {"こんにちは", "おはよう", "おはようございます", "こんばんは", "やあ", "もしもし", "はじめまして"},
+    "zh": {"你好", "您好", "早上好", "早安", "上午好", "下午好", "晚上好", "嗨", "哈喽", "你好啊"},
 }
 
 # Mensajes exactos NO informativos (tras normalización).
@@ -119,6 +139,7 @@ class HistoryLanguageDecision:
 _WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
 
 _STRIP_EDGE_PUNCT = "!?¿¡。！？،,.؛:()[]{}\"'“”‘’`~"
+_SPLIT_PUNCT_RE = re.compile(rf"[{re.escape(_STRIP_EDGE_PUNCT)}]+", re.UNICODE)
 
 
 def normalize_text(s: str) -> str:
@@ -148,10 +169,24 @@ def contains_letterlike_chars(s: str) -> bool:
 
 
 def canonical_greeting_lang(norm: str) -> Optional[str]:
-    """Devuelve lang si norm coincide EXACTAMENTE con un saludo canónico."""
+    """
+    Devuelve lang si el texto (ya normalizado) es un saludo canónico.
+
+    Acepta:
+    - Exact match (p.ej. "hello")
+    - Composición de varios saludos separados por puntuación (p.ej. "hi, good afternoon")
+      siempre que TODAS las partes coincidan con saludos del mismo idioma.
+    """
     for lang, greetings in CANONICAL_GREETINGS.items():
         if norm in greetings:
             return lang
+
+    # "Hi, good afternoon." => ["hi", "good afternoon"].
+    parts = [p.strip() for p in _SPLIT_PUNCT_RE.split(norm) if p.strip()]
+    if len(parts) >= 2:
+        for lang, greetings in CANONICAL_GREETINGS.items():
+            if all(p in greetings for p in parts):
+                return lang
     return None
 
 
@@ -163,6 +198,7 @@ def canonical_greeting_prefix_lang(norm: str) -> Optional[str]:
     """
     if not norm:
         return None
+
     valid_sep = set(" ,;:.!?¡¿-")
     for lang, greetings in CANONICAL_GREETINGS.items():
         for g in greetings:
@@ -174,6 +210,7 @@ def canonical_greeting_prefix_lang(norm: str) -> Optional[str]:
                 idx = len(g)
                 if idx < len(norm) and norm[idx] in valid_sep:
                     return lang
+
     return None
 
 
@@ -235,7 +272,7 @@ def determine_language(
     text: str,
     *,
     allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
-    fallback_lang: str = "de",
+    fallback_lang: str = "en",
 ) -> LanguageDecision:
     """
     Determina idioma para un único texto.
@@ -350,7 +387,7 @@ def determine_language_from_history(
     history: Sequence[ChatMessage],
     *,
     allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
-    fallback_lang: str = "de",
+    fallback_lang: str = "es",
     roles_to_consider: Tuple[Role, ...] = ("user",),
 ) -> HistoryLanguageDecision:
     """
@@ -405,7 +442,7 @@ def determine_lang_tag(
     last_user_text: str,
     history: Optional[Sequence[ChatMessage]] = None,
     allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
-    fallback_lang: str = "de",
+    fallback_lang: str = "es",
 ) -> HistoryLanguageDecision:
     """
     Wrapper típico de runtime:
