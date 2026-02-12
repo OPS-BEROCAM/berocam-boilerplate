@@ -277,7 +277,7 @@ def _preview(text: Any, max_chars: int = 180) -> str:
 
 def _log_lang(event: str, **data: Any) -> None:
     try:
-        logger.info(
+        logger.debug(
             "[lang_detect] %s %s",
             event,
             data,

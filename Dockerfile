@@ -62,5 +62,5 @@ EXPOSE 8000
 ENV PYTHONPATH="/app/backend"
 # Comando de arranque de Uvicorn
 # Comando de arranque
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-config", "/app/backend/logging.ini"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
  

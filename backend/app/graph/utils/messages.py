@@ -120,6 +120,17 @@ def _extract_why_from_content(content: str) -> Tuple[str, Optional[Dict[str, str
     if not content:
         return content, None
 
+    # Caso 1: WHY en bloque inline (p. ej. "[why]...[/] Hola ...").
+    # Debemos quitar solo el bloque WHY y conservar el resto del texto.
+    block_match = _WHY_BLOCK_RE.search(content)
+    if block_match:
+        block_inner = block_match.group(1) or ""
+        maybe = parse_why_string(block_inner)
+        if maybe:
+            clean = (content[: block_match.start()] + content[block_match.end() :]).strip()
+            return clean, maybe
+
+    # Caso 2: WHY en primera línea sin marcadores de bloque.
     lines = content.splitlines()
 
     # Buscamos la primera línea no vacía.
