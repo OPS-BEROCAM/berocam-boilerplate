@@ -122,7 +122,7 @@ def _convert_line_prefixes(text: str) -> str:
     header_pattern = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
     quote_pattern = re.compile(r"^\s*>\s?(.*)$")
     bullet_pattern = re.compile(r"^\s*[-*+]\s+(.*)$")
-    number_pattern = re.compile(r"^\s*\d+[\.\)]\s+(.*)$")
+    number_pattern = re.compile(r"^\s*(\d+)[\.\)]\s+(.*)$")
 
     for line in lines:
         if hr_pattern.match(line):
@@ -145,7 +145,7 @@ def _convert_line_prefixes(text: str) -> str:
 
         m = number_pattern.match(line)
         if m:
-            out.append(f"• {m.group(1).strip()}")
+            out.append(f"{m.group(1)}. {m.group(2).strip()}")
             continue
 
         out.append(line)
@@ -173,7 +173,7 @@ def _convert_strikethrough(text: str) -> str:
 def _normalize_marker_spacing(text: str) -> str:
     def tighten(marker: str, s: str) -> str:
         pattern = re.compile(
-            rf"{re.escape(marker)}\s+([^{re.escape(marker)}\n]+?)\s+{re.escape(marker)}"
+            rf"{re.escape(marker)}[ \t]+([^{re.escape(marker)}\n]+?)[ \t]+{re.escape(marker)}"
         )
         return pattern.sub(lambda m: f"{marker}{m.group(1).strip()}{marker}", s)
 

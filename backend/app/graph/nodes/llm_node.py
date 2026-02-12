@@ -454,6 +454,16 @@ def handle_pending_info(
             llm_ctx_local=llm_ctx_local,
         )
 
+    logger.info(
+        "%s pending_before_classifier stage=%s tool=%s ask_spec=%s pending_info=%s",
+        log_prefix,
+        stage,
+        tool,
+        ask_spec,
+        pending,
+        extra={"topic": "pending_rule", "pretty": True},
+    )
+
     if classifier_eval is None:
         try:
             mini_eval = classify_last_message(
@@ -1511,7 +1521,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             proc_label = ""
 
         route_for_proc = next_step in {"determinar:procedimiento", "definir:procedimiento"}
-        route_for_change_intent = (change_intent and state.get("pending_info") is None) or proc_label == "HELP_REQUEST"
+        route_for_change_intent = (
+            (change_intent and state.get("pending_info") is None)
+            or proc_label == "HELP_REQUEST"
+            or proc_label == "CANCELAR_PROCEDIMIENTO"
+        )
 
         forced_proc_decision: Optional[str] = None
         force_no_tools_from_decision = False
@@ -1545,7 +1559,13 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                     # Si el enrutador no cambia main_flow, no interceptar.
                     if proc_decision.action not in {"tool_call", "llm_message"}:
                         should_apply = False
-                    elif not proc_decision.procedure or proc_decision.procedure == main_flow:
+                    elif (
+                        proc_label != "CANCELAR_PROCEDIMIENTO"
+                        and (
+                            not proc_decision.procedure
+                            or proc_decision.procedure == main_flow
+                        )
+                    ):
                         should_apply = False
 
                 if should_apply:
@@ -1835,7 +1855,15 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 intent_obj_local = f"{intent_local}:{obj_local}"
             change_main_flow_local = False
             if intent_obj_local and intent_obj_local != main_flow:
-                keep_proc = intent_local == "consultar"
+                current_flow = (main_flow or "").strip()
+                same_flow_family = bool(
+                    current_flow
+                    and (
+                        intent_obj_local.startswith(f"{current_flow}:")
+                        or current_flow.startswith(f"{intent_obj_local}:")
+                    )
+                )
+                keep_proc = intent_local == "consultar" or same_flow_family
                 if not keep_proc:
                     for t in vals:
                         meta_t = getattr(t, "metadata", {}) or {}

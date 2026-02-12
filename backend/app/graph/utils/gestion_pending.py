@@ -41,6 +41,9 @@ PENDING_RULES: List[PendingRule] = [
                 "Ok. Cuando estés disponible, vuelve a tramitar la operación."),
     PendingRule("confirm_asked", "QUESTION", "OTHER", False, "ask_confirm", "apply_write_tool", "reask_only", False,
                 "No entendí bien, ¿quieres confirmar?"),
+    PendingRule("confirm_asked", "UPDATE", None, True, "ask_confirm", "apply_write_tool", "recalc_then_reask", False,
+                "He actualizado {cambios}. ¿Confirmas el nuevo resultado?"),
+   
     PendingRule("confirm_asked", "UPDATE", "MINOR", True, "ask_confirm", "apply_write_tool", "args_updated_reask", False,
                 "Perfecto, actualizo {cambios}. ¿Confirmas?"),
     PendingRule("confirm_asked", "UPDATE", "CRITICAL", True, "ask_confirm", "apply_write_tool", "recalc_then_reask", False,
@@ -53,7 +56,7 @@ PENDING_RULES: List[PendingRule] = [
                 "¿Confirmas que deseas cancelar la operación?"),
 
     # ---------------- cancel_asked ----------------
-    PendingRule("cancel_asked", "YES", None, False, "yes", "apply_write_tool", "confirm_only", False, ""),
+    PendingRule("cancel_asked", "YES", None, False, "yes", "apply_write_tool", "confirm_only", False, "Explica main_flow actual y pregunta si se quiere cancelar"),
     PendingRule("cancel_asked", "NO", None, False, "no", "apply_write_tool", "confirm_only", False, ""),
     PendingRule("cancel_asked", "QUESTION", "CLARIFY_OR_SUMMARY", False, "ask_cancel", "apply_write_tool", "answer_then_reask", True,
                 "Claro, {respuesta}. ¿Confirmas la cancelación?"),
@@ -65,6 +68,9 @@ PENDING_RULES: List[PendingRule] = [
                 "Ok. Cuando estés disponible, vuelve a tramitar la operación."),
     PendingRule("cancel_asked", "QUESTION", "OTHER", False, "ask_cancel", "apply_write_tool", "reask_only", False,
                 "¿Confirmas la cancelación?"),
+    PendingRule("cancel_asked", "UPDATE", None, True, "ask_confirm", "apply_write_tool", "args_updated_reask", False,
+                "He actualizado {cambios}. ¿Confirmas?"),
+  
     PendingRule("cancel_asked", "UPDATE", "MINOR", True, "ask_confirm", "apply_write_tool", "args_updated_reask", False,
                 "He actualizado {cambios}. ¿Confirmas?"),
     PendingRule("cancel_asked", "UPDATE", "CRITICAL", True, "ask_confirm", "apply_write_tool", "recalc_then_reask", False,
@@ -87,8 +93,12 @@ PENDING_RULES: List[PendingRule] = [
                 "No puedo garantizar esa condición. Lo he trasladado a un supervisor."),
     PendingRule("collecting", "QUESTION", "DEFER", False, "no", "apply_write_tool", "defer_end", False,
                 "Ok. Cuando estés disponible, vuelve a tramitar la operación."),
+    
     PendingRule("collecting", "QUESTION", "OTHER", False, "revise", "apply_write_tool", "reask_only", False,
                 ""),
+    PendingRule("collecting", "UPDATE", None, True, "revise", "apply_write_tool", "update_only", False,
+                ""),
+
     PendingRule("collecting", "UPDATE", "MINOR", True, "revise", "apply_write_tool", "update_only", False,
                 ""),
     PendingRule("collecting", "UPDATE", "CRITICAL", True, "revise", "apply_write_tool", "recalc_then_continue", False,
@@ -115,6 +125,8 @@ PENDING_RULES: List[PendingRule] = [
                 "Ok. Cuando estés disponible, vuelve a tramitar la operación."),
     PendingRule("confirm_acceptance", "QUESTION", "OTHER", False, "ask_acceptance", "apply_write_tool", "reask_only", False,
                 "¿Aceptas la operación?"),
+    PendingRule("confirm_acceptance", "UPDATE", None, True, "ask_confirm", "apply_write_tool", "update_then_reask_accept", False,
+                "Actualizado {cambios}. ¿Aceptas ahora?"),
     PendingRule("confirm_acceptance", "UPDATE", "MINOR", True, "ask_confirm", "apply_write_tool", "update_then_reask_accept", False,
                 "Actualizado {cambios}. ¿Aceptas ahora?"),
     PendingRule("confirm_acceptance", "UPDATE", "CRITICAL", True, "ask_confirm", "apply_write_tool", "recalc_then_reask_accept", False,

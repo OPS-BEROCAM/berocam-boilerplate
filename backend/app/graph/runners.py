@@ -60,6 +60,48 @@ def _filled(v: Any) -> bool:
     return bool(v)
 
 
+_EXCLUSIVE_FLAG_GROUPS: List[tuple[str, str]] = [
+    (f.USR_HAS_DATA_CONTACT.value, f.USR_WITHOUT_DATA_CONTACT.value),
+    (f.ADDR_HAS_ANY.value, f.ADDR_NOT_ANY.value),
+    (f.ACCOUNT_SELECTED.value, f.ACCOUNT_NOT_SELECTED.value),
+    (f.ADDR_HAS_SELECTED.value, f.ADDR_NOT_SELECTED.value),
+    (f.ORDER_SELECTED.value, f.ORDER_NOT_SELECTED.value),
+    (f.ORDER_HAS_ANY.value, f.ORDER_NOT_ANY.value),
+    (f.ACCESS_SELECTED.value, f.ACCESS_NOT_SELECTED.value),
+    (f.ACCESS_HAS_ANY.value, f.ACCESS_NOT_ANY.value),
+    (f.QUOTE_ACCEPTED.value, f.WITHOUT_QUOTATION.value),
+    (f.WITH_SERVICE_DATE.value, f.WITHOUT_SERVICE_DATE.value),
+    (f.PRINCIPAL_VALIDATED.value, f.PRINCIPAL_NOT_VALIDATED.value),
+]
+
+
+def _normalize_exclusive_flags(flags_in: List[str], preferred: Optional[List[str]] = None) -> List[str]:
+    """
+    Elimina colisiones de flags mutuamente excluyentes.
+    Si hay ambos en una pareja, prioriza el valor presente en `preferred`
+    (p.ej. los flags derivados del estado real).
+    """
+    flags = list(dict.fromkeys(flags_in or []))
+    preferred_set = set(preferred or [])
+    for positive_flag, negative_flag in _EXCLUSIVE_FLAG_GROUPS:
+        has_positive = positive_flag in flags
+        has_negative = negative_flag in flags
+        if not (has_positive and has_negative):
+            continue
+
+        if positive_flag in preferred_set and negative_flag not in preferred_set:
+            keep = positive_flag
+        elif negative_flag in preferred_set and positive_flag not in preferred_set:
+            keep = negative_flag
+        else:
+            keep = negative_flag
+
+        drop = negative_flag if keep == positive_flag else positive_flag
+        flags = [fl for fl in flags if fl != drop]
+
+    return flags
+
+
 # FUNCIÓN PRINCIPAL
 def run_turn(
     *,
@@ -234,6 +276,7 @@ def run_turn(
     #    derived.append(principal_validation)
     policy = merge_flags(policy, policy_updates)
     flags = merge_flags(flags, derived, flags_updates)
+    flags = _normalize_exclusive_flags(flags, preferred=derived)
 
     runtime_message = ""
     try:

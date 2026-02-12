@@ -29,6 +29,7 @@ class ProcedureRule:
 
 
 _PROC_MAIN_FLOW = "__MAIN_FLOW__"
+_PROC_CANCEL_CURRENT = "__CANCEL_CURRENT_PROCEDURE__"
 
 PROCEDURE_RULES: List[ProcedureRule] = [
     ProcedureRule(
@@ -42,6 +43,13 @@ PROCEDURE_RULES: List[ProcedureRule] = [
         procedure=_PROC_MAIN_FLOW,
         message_key="no_intent_flow_mismatch",
         require_flow_mismatch=True,
+    ),
+    ProcedureRule(
+        proc_label="CANCELAR_PROCEDIMIENTO",
+        action="tool_call",
+        procedure=_PROC_CANCEL_CURRENT,
+        message_key_new="cancelar_new",
+        message_key_same="cancelar_same",
     ),
     ProcedureRule(
         proc_label="CONTRATAR",
@@ -344,9 +352,20 @@ def define_next_procedure(
     lang_for_why = (lang_tag or "es").strip()
     why = f"INTENT=actualizar| OBJECT=procedimiento | REASON= definir procedimiento"
 
+    def _resolve_proc_to_cancel() -> str:
+        current = (main_flow or "").strip()
+        if not current or current in {"determinar:procedimiento", "definir:procedimiento"}:
+            candidate = (main_flow_candidate or "").strip()
+            if candidate and candidate not in {"determinar:procedimiento", "definir:procedimiento"}:
+                current = candidate
+        if not current:
+            current = "actualizar:base"
+        return current
+
     def _tool_with_msg(new_proc: str, msg_new: str, msg_same: str, label: str) -> ProcedureDecision:
         resp = msg_same if main_flow == new_proc else msg_new
         msg = _with_saludo(saludo, resp)
+        msg = generate_message_variant(msg, lang_tag)
         args = {
             "changes": [
                 {"main_flow": new_proc},
@@ -359,6 +378,31 @@ def define_next_procedure(
             action="tool_call",
             proc_label=label,
             procedure=new_proc,
+            why=why,
+            tool_call=call,
+            message=None,
+            message_to_user=msg,
+        )
+
+    def _cancel_current_with_msg(msg_new: str, msg_same: str, label: str) -> ProcedureDecision:
+        proc_to_cancel = _resolve_proc_to_cancel()
+        resp = msg_same if main_flow == proc_to_cancel else msg_new
+        msg = _with_saludo(saludo, resp)
+        msg = generate_message_variant(msg, lang_tag)
+        args = {
+            "procedimiento": proc_to_cancel,
+            "message_to_user": msg,
+        }
+        call = _build_apply_write_call(
+            tool="cancelar_procedimiento_tool",
+            args=args,
+            why=why,
+            decision="yes",
+        )
+        return ProcedureDecision(
+            action="tool_call",
+            proc_label=label,
+            procedure=proc_to_cancel,
             why=why,
             tool_call=call,
             message=None,
@@ -397,6 +441,16 @@ def define_next_procedure(
     proc_value = rule.procedure or ""
     if proc_value == _PROC_MAIN_FLOW:
         proc_value = main_flow
+    if proc_value == _PROC_CANCEL_CURRENT:
+        if rule.message_key:
+            msg_key_new = rule.message_key
+            msg_key_same = rule.message_key
+        else:
+            msg_key_new = rule.message_key_new or "cancelar_new"
+            msg_key_same = rule.message_key_same or msg_key_new
+        msg_new = _pick_template(templates, msg_key_new, fallback_key="cancelar_new")
+        msg_same = _pick_template(templates, msg_key_same, fallback_key="cancelar_same")
+        return _cancel_current_with_msg(msg_new, msg_same, label)
     if not proc_value:
         proc_value = "actualizar:base"
 

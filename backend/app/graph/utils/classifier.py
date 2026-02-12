@@ -27,6 +27,7 @@ from app.graph.utils.language_detection import (
 class ProcLabelEnum(str, Enum):
     APERTURA_SOCIAL = "APERTURA_SOCIAL"
     NO_INTENT_FLOW_MISMATCH = "NO_INTENT_FLOW_MISMATCH"
+    CANCELAR_PROCEDIMIENTO = "CANCELAR_PROCEDIMIENTO"
     CONTRATAR = "CONTRATAR"
     MODIFICAR_CONTRATADO = "MODIFICAR_CONTRATADO"
     CANCELAR = "CANCELAR"
@@ -84,7 +85,6 @@ FEATURE_KEYS = {
     "tool_name",
     "pending_present",
     "pending_kind",
-    "pending_keys",
     "patch_args",
     "patch_overwrite_keys",
     "has_patch",
@@ -166,7 +166,6 @@ FEATURE_DEFAULTS: Dict[str, Any] = {
     "tool_name": "",
     "pending_present": False,
     "pending_kind": "none",
-    "pending_keys": [],
     "patch_args": {},
     "patch_overwrite_keys": [],
     "has_patch": False,
@@ -290,6 +289,27 @@ def _get_tool_fields(payload: Dict[str, Any], features: Dict[str, Any]) -> Dict[
     return fields
 
 
+def _compute_payload_pending_keys(payload: Dict[str, Any]) -> Dict[str, bool]:
+    # Prefer schema-derived keys from pending tool definition.
+    fields = _get_tool_fields(payload, {})
+    if fields:
+        return {k: True for k in sorted(fields.keys())}
+
+    # Fallbacks when schema is unavailable.
+    pending_info = payload.get("pending_info") if isinstance(payload.get("pending_info"), dict) else {}
+    pending_info_args = pending_info.get("args") if isinstance(pending_info, dict) else {}
+    if isinstance(pending_info_args, dict) and pending_info_args:
+        keys = [str(k).strip() for k in pending_info_args.keys() if str(k).strip()]
+        return {k: True for k in sorted(set(keys))}
+
+    pending_args = payload.get("pending_args")
+    if isinstance(pending_args, dict) and pending_args:
+        keys = [str(k).strip() for k in pending_args.keys() if str(k).strip()]
+        return {k: True for k in sorted(set(keys))}
+
+    return {}
+
+
 def _compute_lang_tag(
     *,
     last_user_message: str,
@@ -349,7 +369,6 @@ def _normalize_features(raw: Dict[str, Any], payload: Dict[str, Any]) -> Dict[st
         rpol = "other"
     features["reply_polarity"] = rpol
 
-    features["pending_keys"] = _normalize_str_list(features.get("pending_keys"))
     features["patch_args"] = _normalize_dict(features.get("patch_args"))
     features["patch_overwrite_keys"] = _normalize_str_list(features.get("patch_overwrite_keys"))
     features["resolved_refs"] = _normalize_dict(features.get("resolved_refs"))
@@ -439,7 +458,14 @@ def validate_features(features: Dict[str, Any], payload: Optional[Dict[str, Any]
     if features.get("greeting_is_only_content") and reply_polarity != "other":
         issues.append("reply_polarity_with_greeting_only")
 
-    pending_keys = features.get("pending_keys") if isinstance(features.get("pending_keys"), list) else []
+    pending_keys_map: Dict[str, Any] = {}
+    if isinstance(payload, dict):
+        raw_pending_keys = payload.get("pending_keys")
+        if isinstance(raw_pending_keys, dict):
+            pending_keys_map = raw_pending_keys
+        else:
+            pending_keys_map = _compute_payload_pending_keys(payload)
+    pending_keys = set(str(k).strip() for k in pending_keys_map.keys() if str(k).strip())
     patch_args = features.get("patch_args") if isinstance(features.get("patch_args"), dict) else {}
     patch_overwrite_keys = features.get("patch_overwrite_keys") if isinstance(features.get("patch_overwrite_keys"), list) else []
 
@@ -447,10 +473,11 @@ def validate_features(features: Dict[str, Any], payload: Optional[Dict[str, Any]
     if has_patch != (patch_args != {}):
         issues.append("has_patch_mismatch")
 
-    if set(patch_args.keys()) - set(pending_keys):
-        issues.append("patch_args_keys_outside_pending_keys")
-    if set(patch_overwrite_keys) - set(pending_keys):
-        issues.append("patch_overwrite_keys_outside_pending_keys")
+    if pending_keys:
+        if set(patch_args.keys()) - pending_keys:
+            issues.append("patch_args_keys_outside_pending_keys")
+        if set(patch_overwrite_keys) - pending_keys:
+            issues.append("patch_overwrite_keys_outside_pending_keys")
 
     resolved_refs = features.get("resolved_refs") if isinstance(features.get("resolved_refs"), dict) else {}
     if set(resolved_refs.keys()) - set(patch_args.keys()):
@@ -680,7 +707,7 @@ def compose_runtime_contract(
         proc_label = ProcLabelEnum.CANCELAR.value
         cancel_intent = False
     elif features.get("cancel_flow_intent"):
-        proc_label = ProcLabelEnum.AMBIGUO.value
+        proc_label = ProcLabelEnum.CANCELAR_PROCEDIMIENTO.value
     elif features.get("modify_existing_intent"):
         proc_label = ProcLabelEnum.MODIFICAR_CONTRATADO.value
     elif features.get("hire_intent"):
@@ -698,14 +725,30 @@ def compose_runtime_contract(
     else:
         proc_label = ProcLabelEnum.AMBIGUO.value
 
+    pending_direct_reply = (
+        stage in REPLY_POLARITY_STAGES
+        and answer in {"yes", "no"}
+        and not is_question
+        and not change_intent
+        and not bool(features.get("has_patch"))
+    )
+
     base_intent = "OTHER"
     if proc_label == ProcLabelEnum.HELP_REQUEST.value:
         base_intent = "HELP_REQUEST"
+    elif pending_direct_reply:
+        base_intent = "YES" if answer == "yes" else "NO"
     elif proc_label == ProcLabelEnum.CANCELAR.value or cancel_intent:
         base_intent = "CANCEL"
     elif change_intent:
         base_intent = "CHANGE_INTENT"
-    elif slot_fill and not cancel_intent and not change_intent and not is_question:
+    elif (
+        slot_fill
+        and bool(features.get("has_patch"))
+        and not cancel_intent
+        and not change_intent
+        and not is_question
+    ):
         base_intent = "UPDATE"
     elif answer == "yes":
         base_intent = "YES"
@@ -745,7 +788,8 @@ def compose_runtime_contract(
     if base_intent == "QUESTION":
         subtype = _question_subtype(stage, question_type)
     elif base_intent == "UPDATE":
-        subtype = _update_subtype(update_type)
+        #subtype = _update_subtype(update_type)
+        subtype = None
 
     if proc_label not in PROC_LABEL_VALUES:
         proc_label = ProcLabelEnum.OTRO.value
@@ -808,6 +852,7 @@ def classify_last_message(
         payload["write_tools_catalog"] = write_tools_catalog
     else:
         payload["write_tools_catalog"] = {"write_tools_catalog": []}
+    payload["pending_keys"] = _compute_payload_pending_keys(payload)
 
     features = extract_features_with_retry(
         payload,

@@ -27,6 +27,7 @@ import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Literal
 
 import langid
+from app.utils.logger import logger
 
 
 # =============================================================================
@@ -98,6 +99,8 @@ MARGIN_THRESHOLDS: List[Tuple[int, int, float]] = [
     (12, 25, 1.2),
     (26, 10_000, 0.8),
 ]
+
+LANG_TRACE_TOPIC = "lang_detect"
 
 
 # =============================================================================
@@ -264,6 +267,26 @@ def _langid_top2(norm: str) -> Tuple[Tuple[str, float], Tuple[str, float]]:
     return top1, top2
 
 
+def _preview(text: Any, max_chars: int = 180) -> str:
+    s = str(text or "")
+    s = _WHITESPACE_RE.sub(" ", s).strip()
+    if len(s) > max_chars:
+        return s[:max_chars] + "..."
+    return s
+
+
+def _log_lang(event: str, **data: Any) -> None:
+    try:
+        logger.info(
+            "[lang_detect] %s %s",
+            event,
+            data,
+            extra={"topic": LANG_TRACE_TOPIC, "pretty": True},
+        )
+    except Exception:
+        pass
+
+
 # =============================================================================
 # CORE: SINGLE MESSAGE
 # =============================================================================
@@ -289,10 +312,24 @@ def determine_language(
     allowed = set(allowed_langs)
     norm = normalize_text(text)
     length = len(norm)
+    _log_lang(
+        "determine_language.start",
+        text=_preview(text),
+        norm=_preview(norm),
+        length=length,
+        fallback_lang=fallback_lang,
+        allowed_langs=sorted(allowed),
+    )
 
     # 2) Canonical greetings
     cg = canonical_greeting_lang(norm)
     if cg and cg in allowed:
+        _log_lang(
+            "determine_language.match",
+            reason="canonical_greeting",
+            lang=cg,
+            norm=_preview(norm),
+        )
         return LanguageDecision(
             lang=cg,
             decided_by="canonical_greeting",
@@ -304,6 +341,12 @@ def determine_language(
     # 2b) Canonical greeting al inicio del texto (saludo + contenido)
     cgp = canonical_greeting_prefix_lang(norm)
     if cgp and cgp in allowed:
+        _log_lang(
+            "determine_language.match",
+            reason="canonical_greeting_prefix",
+            lang=cgp,
+            norm=_preview(norm),
+        )
         return LanguageDecision(
             lang=cgp,
             decided_by="canonical_greeting",
@@ -315,6 +358,12 @@ def determine_language(
     # 3) Strong script override
     ss = detect_strong_script_lang(norm)
     if ss and ss in allowed:
+        _log_lang(
+            "determine_language.match",
+            reason="strong_script",
+            lang=ss,
+            norm=_preview(norm),
+        )
         return LanguageDecision(
             lang=ss,
             decided_by="strong_script",
@@ -325,6 +374,12 @@ def determine_language(
 
     # 4) Non-informative or no letters
     if norm in NON_INFORMATIVE_EXACT or not contains_letterlike_chars(norm):
+        _log_lang(
+            "determine_language.fallback",
+            reason="non_informative_or_no_letters",
+            lang=fallback_lang,
+            norm=_preview(norm),
+        )
         return LanguageDecision(
             lang=fallback_lang,
             decided_by="fallback",
@@ -335,6 +390,14 @@ def determine_language(
 
     # 5) Too short for langid
     if length < MIN_LEN_FOR_LANGID:
+        _log_lang(
+            "determine_language.fallback",
+            reason="too_short_for_langid",
+            lang=fallback_lang,
+            length=length,
+            min_len=MIN_LEN_FOR_LANGID,
+            norm=_preview(norm),
+        )
         return LanguageDecision(
             lang=fallback_lang,
             decided_by="fallback",
@@ -344,7 +407,28 @@ def determine_language(
         )
 
     # 6) langid + gates
-    (l1, s1), (l2, s2) = _langid_top2(norm)
+    ranked = langid.rank(norm) or []
+    if not ranked:
+        details = {
+            "length": length,
+            "reason": "langid_empty",
+        }
+        _log_lang(
+            "determine_language.fallback",
+            lang=fallback_lang,
+            norm=_preview(norm),
+            **details,
+        )
+        return LanguageDecision(
+            lang=fallback_lang,
+            decided_by="fallback",
+            is_informative=False,
+            norm_text=norm,
+            details=details,
+        )
+
+    (l1, s1) = ranked[0]
+    (l2, s2) = ranked[1] if len(ranked) > 1 else ("und", float("-inf"))
     min_score = _threshold_for_length(length, SCORE_THRESHOLDS)
     min_margin = _threshold_for_length(length, MARGIN_THRESHOLDS)
     margin = s1 - s2
@@ -359,8 +443,33 @@ def determine_language(
         "min_margin": min_margin,
         "margin": margin,
     }
+    _log_lang(
+        "determine_language.langid_eval",
+        norm=_preview(norm),
+        **details,
+    )
 
-    if (l1 in allowed) and (s1 >= min_score) and (margin >= min_margin):
+    # langid.rank devuelve log-scores (normalmente negativos). En esa escala
+    # el umbral absoluto min_score (positivo) no es comparable y bloquearía
+    # detecciones correctas. Para log-scores usamos margen + idioma permitido.
+    is_log_score_scale = (s1 <= 0.0) and (s2 <= 0.0)
+    score_ok = True if is_log_score_scale else (s1 >= min_score)
+
+    details["is_log_score_scale"] = is_log_score_scale
+    details["score_ok"] = score_ok
+
+    top1_allowed = l1 in allowed
+    top1_confident = score_ok and (margin >= min_margin)
+    details["top1_allowed"] = top1_allowed
+    details["top1_confident"] = top1_confident
+
+    if top1_allowed and top1_confident:
+        _log_lang(
+            "determine_language.match",
+            reason="langid",
+            lang=l1,
+            norm=_preview(norm),
+        )
         return LanguageDecision(
             lang=l1,
             decided_by="langid",
@@ -369,7 +478,44 @@ def determine_language(
             details=details,
         )
 
+    # Solo buscamos candidatos alternativos si top1 NO está permitido.
+    # Si top1 está permitido pero no es confiable, hacemos fallback.
+    if not top1_allowed:
+        max_candidates = min(len(ranked), 8)
+        for idx in range(1, max_candidates):
+            cand_lang, cand_score = ranked[idx]
+            next_score = ranked[idx + 1][1] if (idx + 1) < len(ranked) else float("-inf")
+            cand_margin = cand_score - next_score
+            cand_score_ok = True if is_log_score_scale else (cand_score >= min_score)
+
+            if (cand_lang in allowed) and cand_score_ok and (cand_margin >= min_margin):
+                details["candidate_rank"] = idx + 1
+                details["candidate_lang"] = cand_lang
+                details["candidate_score"] = cand_score
+                details["candidate_margin"] = cand_margin
+                details["candidate_score_ok"] = cand_score_ok
+                _log_lang(
+                    "determine_language.match",
+                    reason="langid_candidate_not_allowed_top1",
+                    lang=cand_lang,
+                    norm=_preview(norm),
+                    candidate_rank=idx + 1,
+                )
+                return LanguageDecision(
+                    lang=cand_lang,
+                    decided_by="langid",
+                    is_informative=True,
+                    norm_text=norm,
+                    details=details,
+                )
+
     details["reason"] = "langid_rejected_or_not_allowed"
+    _log_lang(
+        "determine_language.fallback",
+        lang=fallback_lang,
+        norm=_preview(norm),
+        **details,
+    )
     return LanguageDecision(
         lang=fallback_lang,
         decided_by="fallback",
@@ -398,14 +544,35 @@ def determine_language_from_history(
     - Si no existe ninguno -> fallback_lang con decided_by=absence_total_in_history.
     """
     allowed = set(allowed_langs)
+    _log_lang(
+        "determine_language_from_history.start",
+        history_len=len(history or []),
+        fallback_lang=fallback_lang,
+        roles_to_consider=roles_to_consider,
+        allowed_langs=sorted(allowed),
+    )
 
     for idx in range(len(history) - 1, -1, -1):
         msg = history[idx]
         if msg.role not in roles_to_consider:
             continue
 
+        _log_lang(
+            "determine_language_from_history.eval_message",
+            idx=idx,
+            role=msg.role,
+            content=_preview(msg.content),
+        )
         d = determine_language(msg.content, allowed_langs=allowed, fallback_lang=fallback_lang)
         if d.is_informative:
+            _log_lang(
+                "determine_language_from_history.selected",
+                idx=idx,
+                role=msg.role,
+                lang=d.lang,
+                decided_by=d.decided_by,
+                details=d.details,
+            )
             return HistoryLanguageDecision(
                 lang=d.lang,
                 decided_by="history",
@@ -418,7 +585,19 @@ def determine_language_from_history(
                     "matched_decided_by": d.decided_by,
                 },
             )
+        _log_lang(
+            "determine_language_from_history.skip_non_informative",
+            idx=idx,
+            role=msg.role,
+            lang=d.lang,
+            decided_by=d.decided_by,
+            details=d.details,
+        )
 
+    _log_lang(
+        "determine_language_from_history.fallback_absence",
+        lang=fallback_lang,
+    )
     return HistoryLanguageDecision(
         lang=fallback_lang,
         decided_by="absence_total_in_history",
@@ -451,9 +630,32 @@ def determine_lang_tag(
     """
     if history is None:
         history = [ChatMessage(role="user", content=last_user_text)]
-    return determine_language_from_history(
+    _log_lang(
+        "determine_lang_tag.start",
+        history_len=len(history),
+        last_user_text=_preview(last_user_text),
+        fallback_lang=fallback_lang,
+    )
+    decision = determine_language_from_history(
         history,
         allowed_langs=allowed_langs,
         fallback_lang=fallback_lang,
         roles_to_consider=("user",),
     )
+    _log_lang(
+        "determine_lang_tag.result",
+        lang=decision.lang,
+        decided_by=decision.decided_by,
+        source_index=decision.source_index,
+        source_role=decision.source_role,
+        source_decision=(
+            {
+                "lang": decision.source_decision.lang,
+                "decided_by": decision.source_decision.decided_by,
+                "details": decision.source_decision.details,
+            }
+            if decision.source_decision
+            else None
+        ),
+    )
+    return decision

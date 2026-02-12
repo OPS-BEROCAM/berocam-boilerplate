@@ -143,6 +143,7 @@ class UserTools:
                     "actualizar:orden:*",
                     "eliminar:orden:*",
                     "crear:pase_invitados:*",
+                    "crear:solicitud_ayuda:*",
                     "actualizar:base",
                 ],
                 "final_flags":""

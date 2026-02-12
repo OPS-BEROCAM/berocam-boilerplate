@@ -50,6 +50,8 @@ def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any
     """
     flags_before = list(flags or [])
     flags_after = list(flags or [])
+    had_with_orders = f.ORDER_HAS_ANY.value in flags_after
+    had_without_orders = f.ORDER_NOT_ANY.value in flags_after
 
     _remove_flag(flags_after, "pending_confirmation")
     _remove_flag(flags_after, "awaiting_user_input")
@@ -58,8 +60,13 @@ def clear_context(flags: List[str]) -> tuple[List[str], List[str], Dict[str, Any
     _add_flag(flags_after, f.ADDR_NOT_SELECTED.value)
     _remove_flag(flags_after, f.ACCOUNT_SELECTED.value)
     _remove_flag(flags_after, f.ADDR_HAS_SELECTED.value)
-    _add_flag(flags_after, f.ORDER_HAS_ANY.value)
+    # No forzar disponibilidad de órdenes aquí: se conserva el estado previo.
+    _remove_flag(flags_after, f.ORDER_HAS_ANY.value)
     _remove_flag(flags_after, f.ORDER_NOT_ANY.value)
+    if had_without_orders:
+        _add_flag(flags_after, f.ORDER_NOT_ANY.value)
+    elif had_with_orders:
+        _add_flag(flags_after, f.ORDER_HAS_ANY.value)
     _remove_flag(flags_after, f.ORDER_SELECTED.value)
     _add_flag(flags_after, f.ORDER_NOT_SELECTED.value)
     _remove_flag(flags_after, f.QUOTE_ACCEPTED.value)
@@ -432,6 +439,8 @@ def on_create_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
         has_ids = payload.get("orden_id") and payload.get("cuenta_id") and payload.get("direccion_id")
         if has_ids:
             _, flags_n, reset_refs = clear_context(flags_n)
+            _add_flag(flags_n, f.ORDER_HAS_ANY.value)
+            _remove_flag(flags_n, f.ORDER_NOT_ANY.value)
             refs_n.update(reset_refs)
                       
         #    _set_ref(refs_n, "cuenta_id", payload.get("cuenta_id"))
@@ -516,6 +525,7 @@ def on_update_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     refs_n["orders_ctx"] = orders_ctx
 
     _add_flag(flags_n, f.ORDER_HAS_ANY.value)
+    _remove_flag(flags_n, f.ORDER_NOT_ANY.value)
     _add_flag(flags_n, f.ORDER_SELECTED.value)
     _remove_flag(flags_n, f.ORDER_NOT_SELECTED.value)
 
