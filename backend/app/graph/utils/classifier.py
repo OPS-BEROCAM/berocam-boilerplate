@@ -36,6 +36,8 @@ class ProcLabelEnum(str, Enum):
     HELP_REQUEST = "HELP_REQUEST"
     ACCESOS_INVITADOS = "ACCESOS_INVITADOS"
     ACCESOS_INVITADOS_CANCELAR = "ACCESOS_INVITADOS_CANCELAR"
+    ACCESOS_INVITADOS_MODIFICAR = "ACCESOS_INVITADOS_MODIFICAR"
+    CUOTAS_CONSULTAR = "CUOTAS_CONSULTAR"
     PREGUNTA_GENERAL = "PREGUNTA_GENERAL"
     AMBIGUO = "AMBIGUO"
     OTRO = "OTRO"
@@ -668,6 +670,16 @@ def compose_runtime_contract(
             answer = "other"
     else:
         answer = "other"
+
+    # Hard fallback for short explicit confirmations/cancellations.
+    derived_answer = _derive_answer(str(payload.get("last_user_message") or ""))
+    if (
+        stage in REPLY_POLARITY_STAGES
+        and answer == "other"
+        and derived_answer in {"yes", "no"}
+    ):
+        answer = derived_answer
+
     if apertura_social:
         answer = "other"
 
@@ -701,8 +713,12 @@ def compose_runtime_contract(
         msg = (payload.get("last_user_message") or "").lower()
         if "eliminar" in msg or "cancel" in msg or features.get("cancel_existing_intent"):
             proc_label = ProcLabelEnum.ACCESOS_INVITADOS_CANCELAR.value
+        elif "modificar" in msg or "actualizar" in msg or features.get("modify_existing_intent") or features.get("change_intent"):
+            proc_label = ProcLabelEnum.ACCESOS_INVITADOS_MODIFICAR.value
         else:
             proc_label = ProcLabelEnum.ACCESOS_INVITADOS.value
+    elif "cuota" in (payload.get("last_user_message") or "").lower():
+        proc_label = ProcLabelEnum.CUOTAS_CONSULTAR.value
     elif features.get("cancel_existing_intent"):
         proc_label = ProcLabelEnum.CANCELAR.value
         cancel_intent = False
@@ -764,6 +780,16 @@ def compose_runtime_contract(
         else []
     )
     has_updates = bool(features.get("has_patch"))
+
+    # If user only confirms/cancels, do not reinterpret it as argument changes.
+    if (
+        stage in REPLY_POLARITY_STAGES
+        and answer in {"yes", "no"}
+        and derived_answer in {"yes", "no"}
+    ):
+        updated_args = {}
+        overwrite_keys = []
+        has_updates = False
 
     pending_present = bool(features.get("pending_present"))
     if not pending_present or not has_updates:

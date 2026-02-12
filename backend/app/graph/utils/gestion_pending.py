@@ -93,7 +93,10 @@ PENDING_RULES: List[PendingRule] = [
                 "No puedo garantizar esa condición. Lo he trasladado a un supervisor."),
     PendingRule("collecting", "QUESTION", "DEFER", False, "no", "apply_write_tool", "defer_end", False,
                 "Ok. Cuando estés disponible, vuelve a tramitar la operación."),
-    
+    # Si el clasificador marca QUESTION/OTHER pero detecta cambios válidos en args,
+    # priorizamos persistir esos cambios en pending para no perderlos al confirmar.
+    PendingRule("collecting", "QUESTION", "OTHER", True, "revise", "apply_write_tool", "partial_change_continue", False,
+                ""),
     PendingRule("collecting", "QUESTION", "OTHER", False, "revise", "apply_write_tool", "reask_only", False,
                 ""),
     PendingRule("collecting", "UPDATE", None, True, "revise", "apply_write_tool", "update_only", False,

@@ -99,11 +99,25 @@ PROCEDURE_RULES: List[ProcedureRule] = [
         message_key_same="accesos_same",
     ),
     ProcedureRule(
+        proc_label="ACCESOS_INVITADOS_MODIFICAR",
+        action="tool_call",
+        procedure="actualizar:acceso",
+        message_key_new="accesos_change_new",
+        message_key_same="accesos_change_same",
+    ),
+    ProcedureRule(
         proc_label="ACCESOS_INVITADOS_CANCELAR",
         action="tool_call",
         procedure="eliminar:acceso",
         message_key_new="accesos_cancel_new",
         message_key_same="accesos_cancel_same",
+    ),
+    ProcedureRule(
+        proc_label="CUOTAS_CONSULTAR",
+        action="tool_call",
+        procedure="consultar:cuotas",
+        message_key_new="cuotas_new",
+        message_key_same="cuotas_same",
     ),
     ProcedureRule(
         proc_label="PREGUNTA_GENERAL",
@@ -244,6 +258,17 @@ _LANG_TEMPLATES = {
             "Retomemos el proceso.",
             "Vamos a continuar con el proceso.",
             "Seguimos con el proceso.",
+        ],
+        "cuotas_new": [
+            "Consulto tus cuotas.",
+            "Voy a mostrarte tus cuotas.",
+            "Te enseño las cuotas disponibles.",
+        ],
+        "cuotas_same": [
+            "Continuemos con la consulta de cuotas.",
+            "Sigamos con la consulta de cuotas.",
+            "Retomemos la consulta de cuotas.",
+            "Seguimos viendo las cuotas.",
         ],
         "pregunta_general": [
             "Puedo ayudarte con información sobre nuestros servicios.",
