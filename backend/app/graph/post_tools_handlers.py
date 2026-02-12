@@ -12,6 +12,7 @@ from app.graph.utils.confirm_flow import (
     get_pending, set_pending_collecting_delta, 
 )
 from app.pricing_ast_v2.crear_cotizacion_tool import CrearCotizacionResponse
+from datetime import timedelta
 
 
 
@@ -510,6 +511,30 @@ def on_update_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
             if orden_ctx.get("observaciones") is not None:
                 inner["observaciones"] = orden_ctx.get("observaciones")
             o["orden"] = inner
+
+            # Actualiza proxima_programada_utc coherente con nueva fecha/hora.
+            try:
+                fecha_s = inner.get("fecha")
+                hora_s = inner.get("hora_inicio")
+                if fecha_s and hora_s:
+                    existing = o.get("proxima_programada_utc")
+                    offset = None
+                    if isinstance(existing, str):
+                        try:
+                            existing_dt = datetime.fromisoformat(existing)
+                            offset = existing_dt.utcoffset()
+                        except Exception:
+                            offset = None
+
+                    dt_local = datetime.fromisoformat(f"{fecha_s}T{hora_s}")
+                    if offset:
+                        dt_utc = dt_local - offset
+                        o["proxima_programada_utc"] = dt_utc.isoformat()
+                    else:
+                        # fallback: guardar sin zona, al menos con la fecha/hora nueva
+                        o["proxima_programada_utc"] = f"{fecha_s}T{hora_s}"
+            except Exception:
+                pass
         return o
 
     updated = False

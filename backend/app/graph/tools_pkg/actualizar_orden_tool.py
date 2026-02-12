@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Union
 from datetime import date, time, datetime, timedelta
+from copy import deepcopy
 
 from pydantic import BaseModel, Field, field_validator, ValidationError
 from langchain_core.tools import StructuredTool
@@ -23,6 +24,7 @@ from app.models.opcion_servicio import OpcionServicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.schemas.servicio_asignado import EstadoValidacion, ServicioAsignadoCreate
 from app.graph.tools_schemas.orders import UpdateOrdenArgs as StrictUpdateOrdenArgs
+import re
 
 
 # =============================================================================
@@ -597,6 +599,59 @@ class UpdateOrdenToolImpl:
             "refs": refs,
         }
 
+        # Si llega una cotización parcial (sin currency/total/servicios_solicitados),
+        # la completamos usando la cotización del contexto o derivando una línea mínima.
+        cotizacion = kw.get("cotizacion")
+        if isinstance(cotizacion, dict):
+            ctx_refs = kw.get("refs") or self.ctx.get("refs") or {}
+            sel_ctx = ctx_refs.get("selected_ctx") if isinstance(ctx_refs, dict) else {}
+            cot_ctx = (sel_ctx or {}).get("selected_quotation") or ctx_refs.get("last_quotation") if isinstance(ctx_refs, dict) else {}
+            base = deepcopy(cot_ctx) if isinstance(cot_ctx, dict) else {}
+            # Rellenamos con lo que vino en la petición (prioridad a la entrada)
+            for k, v in cotizacion.items():
+                if v not in (None, "", [], {}):
+                    base[k] = v
+            missing_keys = [k for k in ("currency", "total", "servicios_solicitados") if not base.get(k)]
+            if missing_keys:
+                if not base.get("servicios_solicitados"):
+                    sid = base.get("servicio_id") or kw.get("servicio_id")
+                    qty = base.get("cantidad") or kw.get("cantidad") or 1
+                    precio = base.get("precio") or kw.get("precio")
+                    total_line = base.get("total")
+                    if total_line in (None, "", 0) and precio not in (None, ""):
+                        try:
+                            total_line = float(precio) * float(qty)
+                        except Exception:
+                            total_line = precio
+                    linea: Dict[str, Any] = {
+                        "servicio_id": sid,
+                        "cantidad": qty,
+                        "total": total_line,
+                        "mensaje": base.get("descripcion") or kw.get("descripcion") or "",
+                    }
+                    # opción desde contexto si no viene
+                    if isinstance(cot_ctx, dict):
+                        lineas_ctx = cot_ctx.get("servicios_solicitados") or []
+                        if lineas_ctx:
+                            first_ctx = lineas_ctx[0] if isinstance(lineas_ctx[0], dict) else {}
+                            op_id = base.get("opcion_servicio_id") or kw.get("opcion_servicio_id") or first_ctx.get("opcion_servicio_id") or first_ctx.get("opcion_id")
+                            if op_id:
+                                linea["opcion_servicio_id"] = op_id
+                    base["servicios_solicitados"] = [linea]
+
+                if not base.get("total"):
+                    try:
+                        base["total"] = base["servicios_solicitados"][0].get("total")
+                    except Exception:
+                        pass
+                if not base.get("currency"):
+                    base["currency"] = cot_ctx.get("currency") if isinstance(cot_ctx, dict) else None
+                if not base.get("currency"):
+                    base["currency"] = "DOP"
+
+            kw["cotizacion"] = base
+            cotizacion = base
+
         # Si no viene cotizacion/servicios pero hay una cotización seleccionada en refs, úsala
         if not kw.get("cotizacion") and not kw.get("servicios"):
             ctx_refs = kw.get("refs") or self.ctx.get("refs") or {}
@@ -816,6 +871,7 @@ class UpdateOrdenToolImpl:
 
         if asign:
             touched_asig = False
+            start_utc_changed = False
             if fecha_prog is not None:
                 asign.fecha = fecha_prog
                 updated_fields.append("asignacion.fecha")
@@ -836,6 +892,54 @@ class UpdateOrdenToolImpl:
                 asign.tipo_servicio_id = new_tipo_servicio_id
                 updated_fields.append("asignacion.tipo_servicio_id")
                 touched_asig = True
+            # Recalcular start_utc si cambió fecha u hora
+            if touched_asig and (fecha_prog is not None or hora_prog is not None):
+                try:
+                    from datetime import datetime as _dt, time as _time
+                    tzinfo = self.ctx.get("timezone") or self.ctx.get("tz")
+                    if tzinfo:
+                        try:
+                            from zoneinfo import ZoneInfo as _ZI
+                            tzinfo = _ZI(str(tzinfo))
+                        except Exception:
+                            tzinfo = None
+                    target_date = fecha_prog or getattr(asign, "fecha", None)
+                    target_time = hora_prog or getattr(asign, "hora_inicio", None)
+                    if target_date and target_time:
+                        if isinstance(target_time, _time):
+                            t = target_time
+                        else:
+                            t = _coerce_time(target_time)
+                        dt_local = _dt.combine(target_date, t or _time(0, 0))
+                        if tzinfo:
+                            dt_local = dt_local.replace(tzinfo=tzinfo)
+                            start_utc_val = dt_local.astimezone(ZoneInfo("UTC"))
+                        else:
+                            start_utc_val = dt_local
+                        asign.start_utc = start_utc_val
+                        start_utc_changed = True
+                        updated_fields.append("asignacion.start_utc")
+                except Exception:
+                    pass
+            # Si se reprograma, refresca el resumen textual de la orden (si existe)
+            if touched_asig and isinstance(getattr(orden, "resumen", None), str):
+                resumen = orden.resumen
+                if fecha_prog is not None:
+                    # Sustituye la fecha en el patrón "Fecha servicio: '<fecha>'"
+                    resumen = re.sub(
+                        r"(Fecha servicio:\s*')[^']*(')",
+                        rf"\1{fecha_prog.isoformat()}\2",
+                        resumen,
+                    )
+                if hora_prog is not None:
+                    # Si el resumen incluye hora con formato HH:MM o HH:MM:SS
+                    resumen = re.sub(
+                        r"(Hora(?: inicio)?:\s*')[^']*(')",
+                        rf"\1{hora_prog.isoformat() if isinstance(hora_prog, time) else str(hora_prog)}\2",
+                        resumen,
+                    )
+                orden.resumen = resumen
+                updated_fields.append("orden.resumen")
 
             # Solo validamos disponibilidad si cambió algo que afecta a agenda/capacidad
             # (fecha/hora/zona/tipo_servicio). Cambiar solo "estado" NO debe bloquear.
