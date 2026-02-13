@@ -287,6 +287,16 @@ def on_address_list(payload: Dict[str, Any], flags: List[str], refs: Dict[str, A
     
     return _ret(flags_n, refs_n)
 
+def on_listar_cuotas(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handler mínimo para listar_cuotas_tool.
+    Mantiene el estado intacto y evita caer en la rama de "sin handler específico".
+    """
+    status = (payload.get("status") or "").lower()
+    if status == "error":
+        logger.error("on_listar_cuotas error payload:%s", payload, extra={"pretty": True})
+    return _ret(list(flags or []), {})
+
 def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str, Any]) -> Dict[str, Any]:
     """
     Espera: {"status":"ok","kind":"address_select","address_ctx":{...}}
@@ -1049,6 +1059,8 @@ POST_TOOL_HANDLERS: Dict[str, Callable[[Dict[str, Any], List[str], Dict[str, Any
     "seleccionar_acceso_tool": on_acceso_select,
     "eliminar_acceso_tool": on_eliminar_acceso,
     "actualizar_acceso_tool": on_actualizar_acceso,
+    # Cuotas
+    "listar_cuotas_tool": on_listar_cuotas,
 
     # Cotización
     "crear_cotizacion_tool": on_crear_cotizacion,
