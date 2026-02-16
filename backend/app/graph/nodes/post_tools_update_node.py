@@ -249,7 +249,13 @@ def _extra_tool(
     is_crear_respuesta = intent_object == "crear:respuesta"
     if tool_obj:
         outcome = validate_args_unified(tool_obj, args or {}, state)
-        if outcome.ok:
+        if st == "need_more_data":
+            # Para errores de negocio (p.ej. zona no reconocida), prioriza lo que ya
+            # devolvió la tool en payload (message/missing/ask_spec) y solo usa schema
+            # como fallback si no hay ask_spec.
+            if not ask_spec and not outcome.ok:
+                ask_spec = build_ask_spec_from_schema(tool_obj, outcome, state)
+        elif outcome.ok:
             ask_spec = None
         else:
             ask_spec = build_ask_spec_from_schema(tool_obj, outcome, state)
