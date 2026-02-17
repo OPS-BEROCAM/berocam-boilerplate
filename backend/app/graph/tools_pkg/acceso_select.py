@@ -140,6 +140,7 @@ class AccessSelectToolImpl:
         return {
             "status": "ok",
             "kind": "access_select",
+            "message_to_user": "Acceso seleccionado correctamente.",
             "selected_ctx": {
                 "selected_access_id": aid,
             },
