@@ -23,6 +23,7 @@ import { useQuery } from "@tanstack/react-query"
 import { FiRefreshCw, FiSearch, FiChevronLeft, FiChevronRight, FiEye, FiEyeOff } from "react-icons/fi"
 import { DominioLayoutRoute } from "../_layout"
 import { OpenAPI, type UserPublic } from "@/client"
+import { normalizeMarkdownForDisplay } from "@/components/chat/markdownDisplay"
 import { obtenerDominio } from "../../../utils"
 import { useTranslation } from "react-i18next"
 import { RouteTemplate, isRouteAllowedForRole, mapRawRole, getHomeRouteForRole, } from "@/security/rolePermissions"
@@ -130,20 +131,6 @@ type Mensaje = {
   autor: "usuario" | "bot" | "sistema" | "operador"
   contenido: string
   creado_en: string
-}
-
-function normalizeMarkdownForDisplay(text: string): string {
-  if (!text) return ""
-  let out = text
-  out = out.replace(/\\\[(.*?)\\\]/gs, (_m, inner) => `\n${inner}\n`)
-  out = out.replace(/\\\((.*?)\\\)/gs, (_m, inner) => inner)
-  out = out.replace(/\\text\{([^}]*)\}/g, "$1")
-  out = out.replace(/\\times/g, "x")
-  out = out.replace(/\\cdot/g, "x")
-  out = out.replace(/\\max/g, "max")
-  out = out.replace(/\\min/g, "min")
-  out = out.replace(/\\,/g, " ")
-  return out
 }
 
 /* ---------- data hooks ---------- */

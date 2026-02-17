@@ -52,6 +52,19 @@ class TestWhatsAppRenderer(unittest.TestCase):
         self.assertGreater(len(parts), 1)
         self.assertTrue(all(len(p) <= 10 for p in parts))
 
+    def test_inline_markdown_list_is_expanded(self) -> None:
+        src = (
+            "Detalles: - **Servicio:** Limpieza - **Opción:** Básica - **Total:** RD$ 2675"
+        )
+        self.assertEqual(
+            render_whatsapp(src),
+            ["Detalles:\n• *Servicio:* Limpieza\n• *Opción:* Básica\n• *Total:* RD$ 2675"],
+        )
+
+    def test_math_asterisks_are_not_italicized(self) -> None:
+        src = "Total calculado: ((75 * 31) + (max(2 - 1, 0) * 350))"
+        self.assertEqual(render_whatsapp(src), [src])
+
 
 if __name__ == "__main__":
     unittest.main()

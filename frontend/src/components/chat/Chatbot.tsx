@@ -20,6 +20,7 @@ import type { Body_chat_send_question } from "@/client/models/Body_chat_send_que
 import { Body_chat_send_question as BodyChatSendQuestionNs } from "@/client/models/Body_chat_send_question";
 import { useTimezone } from "@/hooks/useTimezone";
 import { useChatHistory, type ChatMessage } from "@/hooks/useChatHistory";
+import { normalizeMarkdownForDisplay } from "@/components/chat/markdownDisplay";
 
 type Props = { inputHeightPx?: number; mode?: Body_chat_send_question["mode"] };
 
@@ -287,7 +288,9 @@ export default function Chatbot({
             bg={msg.sender === "user" ? "brand.50" : "gray.100"}
             {...bubble}
           >
-            <ReactMarkdown components={md}>{msg.text}</ReactMarkdown>
+            <ReactMarkdown components={md}>
+              {normalizeMarkdownForDisplay(msg.text)}
+            </ReactMarkdown>
           </Box>
         ))}
 
