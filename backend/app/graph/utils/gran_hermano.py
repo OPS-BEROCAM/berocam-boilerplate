@@ -120,6 +120,20 @@ IssueKind = Literal[
     "decision_call_tool_without_tool",   # DECISION=call_tool sin tool_call real
 ]
 
+# Decisiones que implican ejecución/gestión operativa y, por tanto,
+# deben venir acompañadas de una tool_call real.
+DECISIONS_REQUIRING_TOOLCALL = {
+    "call_tool",
+    "ask_confirm",
+    "confirm",
+    "ask_cancel",
+    "ask_acceptance",
+    "yes",
+    "no",
+    "continue",
+    "revise",
+}
+
 
 @dataclass
 class GranHermanoIssue:
@@ -345,16 +359,17 @@ def detectar_problema_gran_hermano(
                 reason=reason,
             )
 
-    # ---- Caso 3d: DECISION=call_tool pero no hay tool_calls ----
+    # ---- Caso 3d: DECISION operativa pero no hay tool_calls ----
     if not has_tools and parsed_why:
         decision = (parsed_why.get("decision") or parsed_why.get("DECISION") or "").strip().lower()
-        if decision == "call_tool":
+        if decision in DECISIONS_REQUIRING_TOOLCALL:
             return GranHermanoIssue(
                 kind="decision_call_tool_without_tool",
                 ai_msg=ai_msg,
                 why_text=why_text,
                 why_dict=parsed_why,
-                reason="DECISION=call_tool sin tool_call",
+                reason=f"DECISION={decision} sin tool_call",
+                extra={"decision": decision},
             )
 
     # ---- Caso 4: hay tools → validar parámetro 'why' de cada tool ----
@@ -512,8 +527,9 @@ def construir_prompt_gran_hermano(
             "Sigue el idioma correcto definido por <LANG_TAG>."
         )
     elif issue.kind == "decision_call_tool_without_tool":
+        decision_hint = (issue.extra or {}).get("decision") or "operativa"
         contenido_system = (
-            f"INTENTO #{attempt}: Tu última respuesta indicó DECISION=call_tool pero "
+            f"INTENTO #{attempt}: Tu última respuesta indicó DECISION={decision_hint} pero "
             "no emitiste ninguna tool_call real.\n\n"
             "Debes corregirlo así:\n"
             "1) Emite una tool_call REAL a apply_write_tool, siguiendo estrictamente el [BLOQUE: TACTICAL]\n"
