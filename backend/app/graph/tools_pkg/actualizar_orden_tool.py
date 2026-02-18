@@ -51,6 +51,10 @@ def _coerce_amount(v: Any) -> Optional[float]:
         return None
 
 
+def _is_blank(v: Any) -> bool:
+    return v in (None, "", [], {})
+
+
 def _coerce_date(v: Any) -> Optional[date]:
     if not v:
         return None
@@ -599,55 +603,125 @@ class UpdateOrdenToolImpl:
             "refs": refs,
         }
 
-        # Si llega una cotización parcial (sin currency/total/servicios_solicitados),
-        # la completamos usando la cotización del contexto o derivando una línea mínima.
+        # Si llega una cotización parcial, complétala con la cotización seleccionada.
         cotizacion = kw.get("cotizacion")
         if isinstance(cotizacion, dict):
             ctx_refs = kw.get("refs") or self.ctx.get("refs") or {}
             sel_ctx = ctx_refs.get("selected_ctx") if isinstance(ctx_refs, dict) else {}
             cot_ctx = (sel_ctx or {}).get("selected_quotation") or ctx_refs.get("last_quotation") if isinstance(ctx_refs, dict) else {}
             base = deepcopy(cot_ctx) if isinstance(cot_ctx, dict) else {}
-            # Rellenamos con lo que vino en la petición (prioridad a la entrada)
+            # Prioriza la entrada del usuario/LLM, sin perder campos canónicos del contexto.
             for k, v in cotizacion.items():
-                if v not in (None, "", [], {}):
+                if not _is_blank(v):
                     base[k] = v
-            missing_keys = [k for k in ("currency", "total", "servicios_solicitados") if not base.get(k)]
-            if missing_keys:
-                if not base.get("servicios_solicitados"):
+
+            lineas_in = base.get("servicios_solicitados")
+            if not isinstance(lineas_in, list):
+                lineas_in = []
+            lineas_ctx = cot_ctx.get("servicios_solicitados") if isinstance(cot_ctx, dict) else []
+            if not isinstance(lineas_ctx, list):
+                lineas_ctx = []
+
+            # Si no hay líneas, construye una mínima y luego se completa con contexto.
+            if not lineas_in:
+                sid = base.get("servicio_id") or kw.get("servicio_id")
+                qty = base.get("cantidad") or kw.get("cantidad") or 1
+                precio = base.get("precio") or kw.get("precio")
+                total_line = base.get("total")
+                if _is_blank(total_line) and not _is_blank(precio):
+                    try:
+                        total_line = float(precio) * float(qty)
+                    except Exception:
+                        total_line = precio
+                lineas_in = [{
+                    "servicio_id": sid,
+                    "cantidad": qty,
+                    "total": total_line,
+                    "mensaje": base.get("descripcion") or kw.get("descripcion") or "",
+                }]
+
+            lineas_norm: List[Dict[str, Any]] = []
+            for i, raw_line in enumerate(lineas_in):
+                if not isinstance(raw_line, dict):
+                    continue
+                ctx_line: Dict[str, Any] = {}
+                if lineas_ctx:
+                    cand = lineas_ctx[i] if i < len(lineas_ctx) else lineas_ctx[0]
+                    if isinstance(cand, dict):
+                        ctx_line = cand
+
+                line = deepcopy(ctx_line)
+                for k, v in raw_line.items():
+                    if not _is_blank(v):
+                        line[k] = v
+
+                if _is_blank(line.get("servicio_id")):
                     sid = base.get("servicio_id") or kw.get("servicio_id")
-                    qty = base.get("cantidad") or kw.get("cantidad") or 1
-                    precio = base.get("precio") or kw.get("precio")
-                    total_line = base.get("total")
-                    if total_line in (None, "", 0) and precio not in (None, ""):
+                    if not _is_blank(sid):
+                        line["servicio_id"] = sid
+
+                qty = line.get("cantidad") or line.get("quantity") or kw.get("cantidad") or 1
+                try:
+                    qty = int(float(qty))
+                    if qty <= 0:
+                        qty = 1
+                except Exception:
+                    qty = 1
+                line["cantidad"] = qty
+
+                if _is_blank(line.get("opcion_servicio_id")):
+                    op_id = (
+                        ctx_line.get("opcion_servicio_id")
+                        or ctx_line.get("opcion_id")
+                        or base.get("opcion_servicio_id")
+                        or kw.get("opcion_servicio_id")
+                    )
+                    if not _is_blank(op_id):
+                        line["opcion_servicio_id"] = op_id
+
+                total_line = line.get("total")
+                if _is_blank(total_line):
+                    if len(lineas_in) == 1 and not _is_blank(base.get("total")):
+                        total_line = base.get("total")
+                if _is_blank(total_line):
+                    precio = line.get("precio_unitario")
+                    if _is_blank(precio):
+                        precio = line.get("precio") or kw.get("precio") or base.get("precio")
+                    if not _is_blank(precio):
                         try:
                             total_line = float(precio) * float(qty)
                         except Exception:
                             total_line = precio
-                    linea: Dict[str, Any] = {
-                        "servicio_id": sid,
-                        "cantidad": qty,
-                        "total": total_line,
-                        "mensaje": base.get("descripcion") or kw.get("descripcion") or "",
-                    }
-                    # opción desde contexto si no viene
-                    if isinstance(cot_ctx, dict):
-                        lineas_ctx = cot_ctx.get("servicios_solicitados") or []
-                        if lineas_ctx:
-                            first_ctx = lineas_ctx[0] if isinstance(lineas_ctx[0], dict) else {}
-                            op_id = base.get("opcion_servicio_id") or kw.get("opcion_servicio_id") or first_ctx.get("opcion_servicio_id") or first_ctx.get("opcion_id")
-                            if op_id:
-                                linea["opcion_servicio_id"] = op_id
-                    base["servicios_solicitados"] = [linea]
+                if not _is_blank(total_line):
+                    line["total"] = total_line
 
-                if not base.get("total"):
-                    try:
-                        base["total"] = base["servicios_solicitados"][0].get("total")
-                    except Exception:
-                        pass
-                if not base.get("currency"):
-                    base["currency"] = cot_ctx.get("currency") if isinstance(cot_ctx, dict) else None
-                if not base.get("currency"):
-                    base["currency"] = "DOP"
+                if _is_blank(line.get("mensaje")) and _is_blank(line.get("descripcion")):
+                    msg = (
+                        base.get("descripcion")
+                        or kw.get("descripcion")
+                        or ctx_line.get("mensaje")
+                        or ctx_line.get("descripcion")
+                    )
+                    if not _is_blank(msg):
+                        line["mensaje"] = msg
+
+                lineas_norm.append(line)
+
+            if lineas_norm:
+                base["servicios_solicitados"] = lineas_norm
+
+            if _is_blank(base.get("total")):
+                try:
+                    if lineas_norm:
+                        first_total = lineas_norm[0].get("total")
+                        if not _is_blank(first_total):
+                            base["total"] = first_total
+                except Exception:
+                    pass
+            if _is_blank(base.get("currency")):
+                base["currency"] = cot_ctx.get("currency") if isinstance(cot_ctx, dict) else None
+            if _is_blank(base.get("currency")):
+                base["currency"] = "DOP"
 
             kw["cotizacion"] = base
             cotizacion = base
