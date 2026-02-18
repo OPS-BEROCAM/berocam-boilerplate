@@ -174,16 +174,20 @@ def _unconfirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
     
  
 def _capture_indication_from_payload(payload: Dict[str, Any],   tool_name: str):
-    """Persistir en refs.last_turn_indication un message opcional devuelto por la tool."""
-    refs_n = {"last_turn_indication": None} 
-    if isinstance(payload, dict) and payload.get("message"):
-        refs_n["last_turn_indication"] = {
-            "text": str(payload["message"]).strip(),
-            "from_tool": tool_name,
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }
-    else:
-        refs_n["last_turn_indication"] = None
+    """Persistir en refs.last_turn_indication un texto útil devuelto por la tool."""
+    refs_n: Dict[str, Any] = {}
+    if isinstance(payload, dict):
+        raw_text = (
+            payload.get("message")
+            or payload.get("summary")
+            or payload.get("message_to_user")
+        )
+        if raw_text:
+            refs_n["last_turn_indication"] = {
+                "text": str(raw_text).strip(),
+                "from_tool": tool_name,
+                "ts": datetime.now(timezone.utc).isoformat(),
+            }
     return refs_n
 
 def _get_tipo_operacion( state: LGState,name: str):
