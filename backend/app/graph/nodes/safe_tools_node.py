@@ -57,7 +57,7 @@ def _tools_by_name(tools: List[Any]) -> Dict[str, Any]:
 
 def _parse_tool_call(tc: dict) -> Tuple[str, dict, str]:
     tc = deepcopy(tc)
-    logger.info(f"{log_prefix}:Tool call:{tc}", extra={"pretty": True})
+    logger.debug(f"{log_prefix}:Tool call:{tc}", extra={"pretty": True})
     tid = tc.get("id") or tc.get("tool_call_id") or f"gen_{uuid.uuid4().hex}"
     if "function" in tc:
         fn = tc["function"] or {}
@@ -102,7 +102,7 @@ def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
         # si ya existe "refs" en args, lo machacamos con el que trae el estado
         args = {**args, "refs": refs}
 
-    logger.info(f"{log_prefix} _call_tool name={name} args={args}")
+    logger.debug(f"{log_prefix} _call_tool name={name} args={args}")
 
     try:
         if hasattr(tool, "invoke"):
@@ -554,7 +554,7 @@ def safe_tools_node_factory(get_tools_from_state):
 
             # Ejecutar la tool
             try:
-                logger.info("%s Ejecutando tool=%s tid=%s args=%s", log_prefix, name, tid, args)
+                logger.debug("%s Ejecutando tool=%s tid=%s args=%s", log_prefix, name, tid, args)
                 refs = state.get("refs") or {}
                 result = _call_tool(name, tool, args, refs)
                 if isinstance(result, BaseModel):
@@ -669,7 +669,7 @@ def safe_tools_node_factory(get_tools_from_state):
         if refs_result:
             result["refs"] = refs_result
 
-        logger.info(
+        logger.debug(
             "%s INFO LAST TOOL  :%s",
             log_prefix,
             result,

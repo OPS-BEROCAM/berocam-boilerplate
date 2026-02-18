@@ -27,6 +27,7 @@ def render_whatsapp(
 
     text = _normalize_newlines(text)
     text = _rstrip_lines(text)
+    text = _expand_inline_list_markers(text)
 
     text = _convert_fenced_code_blocks_to_monospaced_lines(text)
 
@@ -92,6 +93,28 @@ def _convert_fenced_code_blocks_to_monospaced_lines(text: str) -> str:
         flush_fence()
 
     return "\n".join(out)
+
+
+def _expand_inline_list_markers(text: str) -> str:
+    """
+    Convierte listas inline del tipo:
+      "...: - **Campo:** x - **Campo2:** y"
+    en líneas separadas para que WhatsApp las renderice mejor.
+
+    Solo se aplica cuando hay al menos 2 separadores candidatos.
+    """
+    sep_re = re.compile(r"\s-\s(?=(?:\*\*|[A-ZÁÉÍÓÚÑ]))")
+    matches = list(sep_re.finditer(text))
+    if len(matches) < 2:
+        return text
+    text = sep_re.sub("\n- ", text)
+    # Si tras la lista aparece un encabezado en negrita inline, forzamos salto.
+    text = re.sub(
+        r"(?<![\n-])\s(?=\*\*[A-ZÁÉÍÓÚÑ][^*\n]{0,80}\*\*)",
+        "\n",
+        text,
+    )
+    return text
 
 
 def _protect_inline_code(text: str) -> Tuple[str, Dict[str, str]]:
@@ -163,7 +186,16 @@ def _convert_bold(text: str) -> str:
 
 
 def _convert_italics(text: str) -> str:
-    return re.sub(r"(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)", r"_\1_", text)
+    pattern = re.compile(r"(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)")
+
+    def repl(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        # Evita convertir expresiones matemáticas: "a * b", "(x*2)", etc.
+        if re.search(r"[0-9=()+\-/*]", inner):
+            return match.group(0)
+        return f"_{inner}_"
+
+    return pattern.sub(repl, text)
 
 
 def _convert_strikethrough(text: str) -> str:
@@ -175,7 +207,20 @@ def _normalize_marker_spacing(text: str) -> str:
         pattern = re.compile(
             rf"{re.escape(marker)}[ \t]+([^{re.escape(marker)}\n]+?)[ \t]+{re.escape(marker)}"
         )
-        return pattern.sub(lambda m: f"{marker}{m.group(1).strip()}{marker}", s)
+        def repl(m: re.Match[str]) -> str:
+            inner = m.group(1)
+            prev_ch = s[m.start() - 1] if m.start() > 0 else ""
+            next_ch = s[m.end()] if m.end() < len(s) else ""
+            if marker == "*":
+                # Evita fusionar bloques vecinos (ej. "*Total:* ... *Resumen:*")
+                # y tocar expresiones matemáticas.
+                if prev_ch in ":)" or next_ch in "(*":
+                    return m.group(0)
+                if re.search(r"[0-9=()+\-/*]", inner):
+                    return m.group(0)
+            return f"{marker}{inner.strip()}{marker}"
+
+        return pattern.sub(repl, s)
 
     text = tighten("*", text)
     text = tighten("_", text)

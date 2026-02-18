@@ -580,7 +580,7 @@ def handle_pending_info(
 def _log_full_prompt(log_prefix: str, trace_id: str, prompt_messages: Sequence[BaseMessage]) -> None:
     try:
         full_prompt_text = render_prompt_for_logging(prompt_messages, hidden_tags=set())
-        logger.info(
+        logger.debug(
             "%s PROMPT COMPLETO trace_id=%s\n%s",
             log_prefix,
             trace_id,
@@ -1475,32 +1475,38 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         flags = state.get("flags") or []
         main_flow = (state.get("refs") or {}).get("main_flow") or ""
         main_flow_candidate = (state.get("refs") or {}).get("main_flow_candidate") or ""
+        mismatch_synced = False
         why_old = (state.get("refs") or {}).get("why") or ""
         logger.info("%s: main_flow_old: %s why_old: %s ", log_prefix, main_flow, why_old)
 
         next_step = ""
         if allow_tools:
-            # Determinar si en la llamada anterior se propuso un cambio de procedimiento
+            # Si hay mismatch entre flujo activo y candidato y no se confirma
+            # intención de cambio, descartamos candidato y seguimos flujo actual.
             if main_flow_candidate and main_flow_candidate != main_flow:
-                next_step = "determinar:procedimiento"
                 logger.info(
-                    "%s: potencial cambio de procedimiento para main_flow '%s' y flags %s es '%s'",
+                    "%s: mismatch detectado (%s <- %s). Se descarta candidato y se mantiene main_flow.",
                     log_prefix,
                     main_flow,
-                    flags,
-                    next_step,
+                    main_flow_candidate,
                 )
-            else:
-                next_step = next_step_for_llm(main_flow, flags)
-                if not next_step:
-                    next_step = main_flow
-                logger.info(
-                    "%s: next_step para main_flow '%s' y flags %s es '%s'",
-                    log_prefix,
-                    main_flow,
-                    flags,
-                    next_step,
-                )
+                main_flow_candidate = main_flow
+                mismatch_synced = True
+                if llm_ctx_class is not None:
+                    llm_ctx_class = dict(llm_ctx_class)
+                    llm_ctx_class["main_flow"] = main_flow
+                    llm_ctx_class["main_flow_candidate"] = main_flow_candidate
+
+            next_step = next_step_for_llm(main_flow, flags)
+            if not next_step:
+                next_step = main_flow
+            logger.info(
+                "%s: next_step para main_flow '%s' y flags %s es '%s'",
+                log_prefix,
+                main_flow,
+                flags,
+                next_step,
+            )
 
         proc_label = ""
         intent_evidence = ""
@@ -1511,6 +1517,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             proc_label = str(classifier_eval.get("proc_label") or "").strip()
             intent_evidence = str(classifier_eval.get("intent_evidence") or "").strip()
             change_intent = bool(classifier_eval.get("change_intent"))
+        if mismatch_synced and proc_label == "NO_INTENT_FLOW_MISMATCH":
+            logger.info(
+                "%s: proc_label NO_INTENT_FLOW_MISMATCH neutralizado tras sincronizar main_flow.",
+                log_prefix,
+            )
+            proc_label = ""
         if proc_label == "PREGUNTA_GENERAL":
             logger.info("%s: procedimiento PREGUNTA_GENERAL -> dejar flujo normal", log_prefix)
             is_pregunta_general = True
@@ -1637,7 +1649,11 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if lang_override:
             refs_for_ctx["lang"] = lang_override
         llm_ctx = build_llm_ctx(state, lang_tag=lang_override)
-      
+        if mismatch_synced:
+            llm_ctx = dict(llm_ctx)
+            llm_ctx["main_flow"] = main_flow
+            llm_ctx["main_flow_candidate"] = main_flow
+
         sys_llmctx = ctx_txt + "\n" + f"<<LLM_CTX>>\n{json.dumps(llm_ctx, ensure_ascii=False)}\n<</LLM_CTX>>"
         logger.info(f"{log_prefix}: IDIOMA DE RESPUESTA:{llm_ctx.get('uil')}")
         logger.info("%s:CTX %s",log_prefix,llm_ctx, extra={"pretty": True, "topic": "ctx_full"})
@@ -2045,6 +2061,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             # WHY: diccionario con intent/object/reason/stage...
             if why_dict is not None:
                 new_refs["why"] = why_dict
+            if mismatch_synced:
+                new_refs["main_flow"] = main_flow
 
             if not change_main_flow:
                 logger.info("%s: MAINFLOW sin cambios: %s",log_prefix, main_flow)
