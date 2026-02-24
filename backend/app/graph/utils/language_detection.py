@@ -481,6 +481,31 @@ def determine_language(
     # Solo buscamos candidatos alternativos si top1 NO está permitido.
     # Si top1 está permitido pero no es confiable, hacemos fallback.
     if not top1_allowed:
+        # Caso típico de textos cortos ambiguos: top1 fuera de catálogo y top2
+        # permitido casi empatado con top1. Priorizamos top2 para evitar saltos
+        # espurios a candidatos lejanos (p. ej., francés en frases en español).
+        if (l2 in allowed) and score_ok and (margin <= min_margin):
+            details["candidate_rank"] = 2
+            details["candidate_lang"] = l2
+            details["candidate_score"] = s2
+            details["candidate_margin_vs_top1"] = margin
+            details["candidate_score_ok"] = score_ok
+            details["candidate_strategy"] = "top2_near_tie_with_unallowed_top1"
+            _log_lang(
+                "determine_language.match",
+                reason="langid_top2_near_tie_with_unallowed_top1",
+                lang=l2,
+                norm=_preview(norm),
+                candidate_rank=2,
+            )
+            return LanguageDecision(
+                lang=l2,
+                decided_by="langid",
+                is_informative=True,
+                norm_text=norm,
+                details=details,
+            )
+
         max_candidates = min(len(ranked), 8)
         for idx in range(1, max_candidates):
             cand_lang, cand_score = ranked[idx]
