@@ -77,6 +77,11 @@ class CRUDAcesso:
 
     def update(self, db: Session, db_obj: Acceso, obj_in: AccesoUpdate) -> Acceso:
         for field, value in obj_in.model_dump(exclude_unset=True).items():
+            # En el schema llega `managed_by` como UUID, pero en el modelo ORM
+            # la FK es `managed_by_id` y `managed_by` es una relación.
+            if field == "managed_by":
+                setattr(db_obj, "managed_by_id", value)
+                continue
             setattr(db_obj, field, value)
         db.commit()
         db.refresh(db_obj)

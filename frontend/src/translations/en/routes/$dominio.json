@@ -862,6 +862,7 @@
       },
       "noData": "No accesses.",
       "actions": {
+        "editAccess": "Edit access",
         "view": "View",
         "cancelAccess": "Cancel access"
       }
@@ -872,6 +873,7 @@
     },
     "form": {
       "title": "New access request",
+      "editTitle": "Edit access",
       "buildingLabel": "Building / facility *",
       "selectBuildingPlaceholder": "Select building",
       "addressLabel": "Address *",
@@ -892,7 +894,8 @@
       "companionsLabel": "Number of companions",
       "vehiclePlateLabel": "Vehicle license plate",
       "cancelButton": "Cancel",
-      "submitButton": "Create access"
+      "submitButton": "Create access",
+      "submitEditButton": "Save changes"
     },
     "detail": {
       "title": "Access details",
@@ -930,6 +933,8 @@
     "toasts": {
       "createSuccess": "Access created successfully",
       "createError": "Could not create access{{error}}",
+      "updateSuccess": "Access updated successfully",
+      "updateError": "Could not update access{{error}}",
       "cancelSuccess": "Access cancelled successfully",
       "cancelError": "Could not cancel access"
     },

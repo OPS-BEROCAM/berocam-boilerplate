@@ -862,6 +862,7 @@
       },
       "noData": "Aucun accès.",
       "actions": {
+        "editAccess": "Modifier l'accès",
         "view": "Voir",
         "cancelAccess": "Annuler l'accès"
       }
@@ -872,6 +873,7 @@
     },
     "form": {
       "title": "Nouvelle demande d'accès",
+      "editTitle": "Modifier l'accès",
       "buildingLabel": "Bâtiment / installation *",
       "selectBuildingPlaceholder": "Sélectionnez un bâtiment",
       "addressLabel": "Adresse *",
@@ -892,7 +894,8 @@
       "companionsLabel": "Nombre d'accompagnants",
       "vehiclePlateLabel": "Immatriculation du véhicule",
       "cancelButton": "Annuler",
-      "submitButton": "Créer l'accès"
+      "submitButton": "Créer l'accès",
+      "submitEditButton": "Enregistrer les modifications"
     },
     "detail": {
       "title": "Détail de l'accès",
@@ -930,6 +933,8 @@
     "toasts": {
       "createSuccess": "Accès créé avec succès",
       "createError": "Impossible de créer l'accès{{error}}",
+      "updateSuccess": "Accès mis à jour avec succès",
+      "updateError": "Impossible de mettre à jour l'accès{{error}}",
       "cancelSuccess": "Accès annulé avec succès",
       "cancelError": "Impossible d'annuler l'accès"
     },

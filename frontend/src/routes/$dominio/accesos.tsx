@@ -1,6 +1,7 @@
 import {
   type AccesoCreate,
   type AccesoRead,
+  type AccesoUpdate,
   AccesosService,
   type CuentaOut,
   CuentasService,
@@ -49,6 +50,7 @@ import React, { useMemo, useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import {
   FiChevronDown,
+  FiEdit2,
   FiEye,
   FiEyeOff,
   FiFilePlus,
@@ -504,6 +506,16 @@ const DEFAULT_FORM: AccesoCreate = {
   margen_salida: 0,
 }
 
+const toDatetimeLocalInput = (value?: string | null): string => {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  const offsetMinutes = date.getTimezoneOffset()
+  return new Date(date.getTime() - offsetMinutes * 60_000)
+    .toISOString()
+    .slice(0, 16)
+}
+
 function AccesosPage() {
   const { t } = useTranslation("$dominio")
   const toast = useCustomToast()
@@ -514,6 +526,8 @@ function AccesosPage() {
   const [applied, setApplied] = useState<FiltersDraft>(DEFAULT_FILTERS)
 
   const [form, setForm] = useState<AccesoCreate>(DEFAULT_FORM)
+  const [editingAccesoId, setEditingAccesoId] = useState<string | null>(null)
+  const [editEstado, setEditEstado] = useState<EstadoAcceso | "">("")
 
   const [ultimoAcceso, setUltimoAcceso] = useState<AccesoRead | null>(null)
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -524,6 +538,7 @@ function AccesosPage() {
   // modal de detalles
   const [detallesOpen, setDetallesOpen] = useState(false)
   const [detalleAcceso, setDetalleAcceso] = useState<AccesoRead | null>(null)
+  const isEditMode = Boolean(editingAccesoId)
 
   const { data: edificios, isLoading: loadingEdificios } = useQuery({
     queryKey: ["edificios"],
@@ -587,6 +602,15 @@ function AccesosPage() {
       })),
     ],
     [t],
+  )
+
+  const estadosEditOptions: Opt[] = useMemo(
+    () =>
+      Object.values(EstadoAcceso).map((est) => ({
+        id: String(est),
+        descripcion: capitalize(String(est)),
+      })),
+    [],
   )
 
   const direccionById = useMemo(() => {
@@ -707,6 +731,23 @@ function AccesosPage() {
       ),
   })
 
+  const actualizarMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: AccesoUpdate }) =>
+      AccesosService.accesosActualizarAcceso(id, payload),
+    onSuccess: () => {
+      toast.showSuccessToast(t("accesos.toasts.updateSuccess"))
+      qc.invalidateQueries({ queryKey: ["accesos"] })
+      resetForm()
+      setEditingAccesoId(null)
+      setEditEstado("")
+      setIsFormOpen(false)
+    },
+    onError: (err: any) =>
+      toast.showErrorToast(
+        t("accesos.toasts.updateError", { error: err?.message ?? "" }),
+      ),
+  })
+
   // actualizar estado a "cancelado"
   const cancelarMutation = useMutation({
     mutationFn: (id: string) => AccesosService.accesosCancelarAcceso(id),
@@ -733,12 +774,18 @@ function AccesosPage() {
       enviar_autorizado,
       email,
       telefono,
+      numero_documento,
+      matricula_vehiculo,
+      num_acompanantes,
+      margen_entrada,
+      margen_salida,
     } = form
 
+    const nombreCompletoTrim = (nombre_completo ?? "").trim()
     if (
       !edificio_id ||
       !direccion_id ||
-      !nombre_completo ||
+      !nombreCompletoTrim ||
       !fecha_hora_entrada ||
       !fecha_hora_salida
     ) {
@@ -768,11 +815,35 @@ function AccesosPage() {
       }
     }
 
-    crearMutation.mutate({
-      ...form,
+    const payloadBase = {
+      edificio_id: String(edificio_id),
+      direccion_id: String(direccion_id),
+      nombre_completo: nombreCompletoTrim,
       email: emailTrim || undefined,
       telefono: telefonoTrim || undefined,
-    })
+      numero_documento: (numero_documento ?? "").trim() || undefined,
+      enviar_autorizado: Boolean(enviar_autorizado),
+      matricula_vehiculo: (matricula_vehiculo ?? "").trim() || undefined,
+      num_acompanantes: Number(num_acompanantes ?? 0) || 0,
+      fecha_hora_entrada,
+      fecha_hora_salida,
+      margen_entrada: Number(margen_entrada ?? 0) || 0,
+      margen_salida: Number(margen_salida ?? 0) || 0,
+    }
+
+    if (isEditMode && editingAccesoId) {
+      const updatePayload: AccesoUpdate = {
+        ...payloadBase,
+        estado: (editEstado || undefined) as EstadoAcceso | undefined,
+      }
+      actualizarMutation.mutate({
+        id: editingAccesoId,
+        payload: updatePayload,
+      })
+      return
+    }
+
+    crearMutation.mutate(payloadBase)
   }
 
   const applyFilters = () => setApplied(draft)
@@ -783,6 +854,38 @@ function AccesosPage() {
 
   const formatDateTime = (s?: string | null) =>
     s ? new Date(s).toLocaleString() : "—"
+
+  const openCreateForm = () => {
+    setEditingAccesoId(null)
+    setEditEstado("")
+    resetForm()
+    setIsFormOpen(true)
+  }
+
+  const openEditForm = (acceso: AccesoRead) => {
+    setEditingAccesoId(String(acceso.id))
+    setEditEstado(
+      acceso.estado === EstadoAcceso.CANCELADO
+        ? EstadoAcceso.PENDIENTE
+        : acceso.estado,
+    )
+    setForm({
+      edificio_id: String(acceso.edificio_id),
+      direccion_id: acceso.direccion_id ? String(acceso.direccion_id) : "",
+      nombre_completo: acceso.nombre_completo ?? "",
+      email: acceso.email ?? "",
+      telefono: acceso.telefono ?? "",
+      numero_documento: acceso.numero_documento ?? "",
+      enviar_autorizado: acceso.enviar_autorizado ?? false,
+      matricula_vehiculo: acceso.matricula_vehiculo ?? "",
+      num_acompanantes: acceso.num_acompanantes ?? 0,
+      fecha_hora_entrada: toDatetimeLocalInput(acceso.fecha_hora_entrada),
+      fecha_hora_salida: toDatetimeLocalInput(acceso.fecha_hora_salida),
+      margen_entrada: acceso.margen_entrada ?? 0,
+      margen_salida: acceso.margen_salida ?? 0,
+    })
+    setIsFormOpen(true)
+  }
 
   return (
     <Container maxW="full" pb={6}>
@@ -824,10 +927,7 @@ function AccesosPage() {
         <Button
           size="sm"
           colorPalette="blue"
-          onClick={() => {
-            resetForm()
-            setIsFormOpen(true)
-          }}
+          onClick={openCreateForm}
         >
           <HStack gap={2}>
             <Icon as={FiFilePlus} />
@@ -977,6 +1077,21 @@ function AccesosPage() {
                           </HStack>
                         </Button>
 
+                        {/* Editar */}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          borderWidth="1px"
+                          borderColor="gray.200"
+                          _hover={{ borderColor: "gray.300", bg: "gray.50" }}
+                          onClick={() => openEditForm(a)}
+                        >
+                          <HStack gap={1}>
+                            <Icon as={FiEdit2} />
+                            <span>{t("accesos.table.actions.editAccess")}</span>
+                          </HStack>
+                        </Button>
+
                         {/* Cancelar */}
                         <Button
                           size="xs"
@@ -1074,6 +1189,8 @@ function AccesosPage() {
           const open = details.open
           setIsFormOpen(open)
           if (!open) {
+            setEditingAccesoId(null)
+            setEditEstado("")
             resetForm()
           }
         }}
@@ -1098,7 +1215,11 @@ function AccesosPage() {
               h="100%"
             >
               <Dialog.Header>
-                <Dialog.Title>{t("accesos.form.title")}</Dialog.Title>
+                <Dialog.Title>
+                  {isEditMode
+                    ? t("accesos.form.editTitle")
+                    : t("accesos.form.title")}
+                </Dialog.Title>
               </Dialog.Header>
 
               <Dialog.Body maxH="70vh" overflowY="auto">
@@ -1280,6 +1401,20 @@ function AccesosPage() {
                     </Box>
                   </HStack>
 
+                  {isEditMode && (
+                    <Box>
+                      <Text mb={1} fontWeight="medium">
+                        {t("accesos.filters.status")}
+                      </Text>
+                      <SearchableSelect
+                        options={estadosEditOptions}
+                        value={editEstado}
+                        onChange={(id) => setEditEstado(id as EstadoAcceso)}
+                        minW="100%"
+                      />
+                    </Box>
+                  )}
+
                   <HStack>
                     <Box flex="1">
                       <Text mb={1} fontWeight="medium">
@@ -1350,6 +1485,8 @@ function AccesosPage() {
                   variant="ghost"
                   onClick={() => {
                     setIsFormOpen(false)
+                    setEditingAccesoId(null)
+                    setEditEstado("")
                     resetForm()
                   }}
                 >
@@ -1358,9 +1495,13 @@ function AccesosPage() {
                 <Button
                   type="submit"
                   colorPalette="blue"
-                  loading={crearMutation.isPending}
+                  loading={
+                    crearMutation.isPending || actualizarMutation.isPending
+                  }
                 >
-                  {t("accesos.form.submitButton")}
+                  {isEditMode
+                    ? t("accesos.form.submitEditButton")
+                    : t("accesos.form.submitButton")}
                 </Button>
               </Dialog.Footer>
             </Box>
