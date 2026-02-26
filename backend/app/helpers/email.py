@@ -104,6 +104,62 @@ def _extract_service_names(db: Session, echo: dict) -> list[str]:
     return []
 
 
+def _extract_service_options(echo: dict) -> list[str]:
+    """
+    Extrae opciones elegidas de servicio.
+    Prioriza info explícita en echo; fallback a orden.resumen ("Opción: ...").
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(value: Optional[str]) -> None:
+        if not value:
+            return
+        v = str(value).strip().strip(".")
+        if not v:
+            return
+        key = v.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(v)
+
+    def _extract_from_msg(msg: Optional[str]) -> Optional[str]:
+        if not msg:
+            return None
+        text = str(msg).strip()
+        if not text:
+            return None
+        # En mensajes tipo "MUEBLE 3 PUESTO. Parámetros: ..."
+        return text.split(".", 1)[0].strip()
+
+    servicios = echo.get("servicios") or []
+    for s in servicios:
+        row = s or {}
+        _add(row.get("opcion"))
+        _add(row.get("opcion_nombre"))
+        _add(row.get("descripcion_opcion"))
+        _add(_extract_from_msg(row.get("mensaje")))
+
+    cot = ((echo.get("orden") or {}).get("cotizacion") or {})
+    lineas = cot.get("lineas") or cot.get("servicios_solicitados") or []
+    for ln in lineas:
+        row = ln or {}
+        _add(row.get("opcion"))
+        _add(row.get("opcion_nombre"))
+        _add(row.get("descripcion_opcion"))
+        _add(_extract_from_msg(row.get("mensaje")))
+
+    if out:
+        return out
+
+    resumen = str(((echo.get("orden") or {}).get("resumen") or "")).strip()
+    for m in re.finditer(r"Opción:\s*([^\.]+)", resumen, flags=re.IGNORECASE):
+        _add(m.group(1))
+
+    return out
+
+
 # Pipeline de email: generate_new_service_email + send_email
 def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optional[dict] = None) -> int:
     """
@@ -148,13 +204,20 @@ def notify_operadores_orden_creada(db: Session, orden, order_number, echo: Optio
 
             service_names = _extract_service_names(db, echo)
             servicios_str = ", ".join(service_names) if service_names else "no especificado"
+            opciones = _extract_service_options(echo)
+            opciones_str = ", ".join(opciones) if opciones else ""
 
-            texto_servicio = (
-                f"Orden {order_number} registrada para {nombre_cuenta}. "
-                f"Programado: {asig_info.get('fecha', '')} {asig_info.get('hora_inicio', '')}. "
-                f"Dirección: {direccion_str}. "
-                f"Servicio(s): {servicios_str}."
-            ).strip()
+            lineas = [
+                f"Orden: {order_number}",
+                f"Cuenta: {nombre_cuenta}",
+                f"Programado: {asig_info.get('fecha', '')} {asig_info.get('hora_inicio', '')}",
+                f"Dirección: {direccion_str}",
+                f"Servicio(s): {servicios_str}",
+            ]
+            if opciones_str:
+                lineas.append(f"Opción(es): {opciones_str}")
+
+            texto_servicio = "\n".join(lineas).strip()
 
         else:
             texto_servicio = f"Orden {order_number} / {getattr(orden, 'id', '')} registrada."
