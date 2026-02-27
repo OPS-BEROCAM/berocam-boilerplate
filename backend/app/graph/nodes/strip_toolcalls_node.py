@@ -444,6 +444,28 @@ def strip_toolcalls_node_factory(get_tools_from_state):
         # -----------------------------------------------------------------
         # Corrige decisión y crea apply_write_tool
         # -----------------------------------------------------------------
+        def _resolve_apply_write_message(call: Dict[str, Any], fallback: str = "") -> str:
+            """
+            Conserva el message original de apply_write_tool si viene en la call.
+            Evita sobrescribirlo con ai.content (que suele venir vacío en turnos con tool_calls).
+            """
+            if not isinstance(call, dict):
+                return fallback or ""
+
+            if call.get("name") != "apply_write_tool":
+                return fallback or ""
+
+            args = call.get("args") or {}
+            if not isinstance(args, dict):
+                return fallback or ""
+
+            for key in ("message", "message_to_user"):
+                val = args.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val
+
+            return fallback or ""
+
         def _get_new_decission(wt_name, wt_args, call, state, id, reason,message,stage_pending="") -> Tuple[Dict[str, Any], List[Any]| None]:
             """
             Normaliza la decisión del LLM para un write tool y construye la call
@@ -496,11 +518,13 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                 new_dec = "revise" if d != "ask_cancel" else d 
             #reason = _extract_why( wt_args)
             
+            tool_message = _resolve_apply_write_message(call, message)
+
             payload_args = {
                 "decision": new_dec,
                 "tool": wt_name,
                 "args": canon(wt_args),
-                "message": message,
+                "message": tool_message,
                 "why": reason,
                 
             }

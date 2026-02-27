@@ -32,6 +32,66 @@ def _humanize_param_name(name: str) -> str:
     return name.replace("_", " ").strip().capitalize()
 
 
+def _enum_values_text_for_param(
+    pricing_params: Optional[PricingParams],
+    field_name: str,
+) -> Optional[str]:
+    if not pricing_params:
+        return None
+    for spec in (pricing_params.param_specs or []):
+        if getattr(spec, "name", None) != field_name:
+            continue
+        values = getattr(spec, "values", None)
+        if not isinstance(values, list) or not values:
+            return None
+        if not all(isinstance(v, str) for v in values):
+            return None
+        clean_values = [v.strip() for v in values if isinstance(v, str) and v.strip()]
+        if clean_values:
+            return ", ".join(clean_values)
+        return None
+    return None
+
+
+def _build_ask_item(
+    servicio_id: str,
+    field_name: str,
+    instruction: str,
+    pricing_params: Optional[PricingParams],
+) -> str:
+    enum_values_text = _enum_values_text_for_param(pricing_params, field_name)
+    if enum_values_text:
+        instruction = f"{instruction}. Elige una opción de esta lista: {enum_values_text}"
+    return f"servicio={servicio_id} | campo={field_name} | instrucciones={instruction}"
+
+
+def _normalize_required_variables_case(
+    variables: Dict[str, Any],
+    required_vars: set[str],
+) -> Dict[str, Any]:
+    """
+    Normaliza claves de variables requeridas ignorando mayúsculas/minúsculas.
+    Ejemplo: si se requiere "btu" y llega "BTU", copia el valor a "btu".
+    """
+    out = dict(variables or {})
+    if not out or not required_vars:
+        return out
+
+    lower_index: Dict[str, List[str]] = {}
+    for k in out.keys():
+        if isinstance(k, str) and k:
+            lower_index.setdefault(k.casefold(), []).append(k)
+
+    for req in required_vars:
+        if not isinstance(req, str) or not req or req in out:
+            continue
+        matches = lower_index.get(req.casefold(), [])
+        if len(matches) == 1:
+            out[req] = out[matches[0]]
+
+    return out
+
+
 @dataclass
 class ServicioLigero:
     id: str
@@ -824,26 +884,35 @@ def crear_cotizacion_tool(
         required_vars |= {
             v.name for v in (post_pricing_params.variables or []) if getattr(v, "required", False)
         }
+        line_variables = _normalize_required_variables_case(
+            variables=dict(linea.variables or {}),
+            required_vars=required_vars,
+        )
 
         # Validar presencia de variables requeridas antes de elegir opción
         missing_vars = [
             name for name in sorted(required_vars)
-            if name not in linea.variables or linea.variables.get(name) in (None, "")
+            if name not in line_variables or line_variables.get(name) in (None, "")
         ]
         if missing_vars:
             missing_all.append((linea.servicio_id, missing_vars))
             continue
 
         try:
-            opcion, pf_ast = select_unique_option(opciones_with_ast, linea.variables)
+            opcion, pf_ast = select_unique_option(opciones_with_ast, line_variables)
         except PricingNoMatchError:
             currency = currency or payload.currency or "EUR"
             param_specs = pricing_params.param_specs or []
             ask_fields = [ps.name for ps in param_specs if getattr(ps, "name", None)]
             if not ask_fields:
-                ask_fields = sorted(set(linea.variables.keys()) or required_vars)
+                ask_fields = sorted(set(line_variables.keys()) or required_vars)
             ask_items = [
-                f"servicio={linea.servicio_id} | campo={name} | instrucciones=Indica un valor válido para {name}"
+                _build_ask_item(
+                    servicio_id=linea.servicio_id,
+                    field_name=name,
+                    instruction=f"Indica un valor válido para {name}",
+                    pricing_params=pricing_params,
+                )
                 for name in ask_fields
             ]
             msg = (
@@ -870,9 +939,14 @@ def crear_cotizacion_tool(
             param_specs = pricing_params.param_specs or []
             ask_fields = [ps.name for ps in param_specs if getattr(ps, "name", None)]
             if not ask_fields:
-                ask_fields = sorted(set(linea.variables.keys()) or required_vars)
+                ask_fields = sorted(set(line_variables.keys()) or required_vars)
             ask_items = [
-                f"servicio={linea.servicio_id} | campo={name} | instrucciones=Aclara el valor de {name}"
+                _build_ask_item(
+                    servicio_id=linea.servicio_id,
+                    field_name=name,
+                    instruction=f"Aclara el valor de {name}",
+                    pricing_params=pricing_params,
+                )
                 for name in ask_fields
             ]
             msg = (
@@ -903,10 +977,10 @@ def crear_cotizacion_tool(
         )
         currency = base_formula.currency or currency
 
-        base_result = _eval_formula(base_formula, linea.variables)
+        base_result = _eval_formula(base_formula, line_variables)
         # Conserva las variables (incluyendo post_pricing_params) para que el predicado post pueda evaluarlas.
         base_result = dict(base_result)
-        base_result["variables"] = dict(linea.variables)
+        base_result["variables"] = dict(line_variables)
         result_post = _apply_post_rule(post_rule, base_result)
 
         unit_price = result_post.get("unit_price") or result_post.get("total") or 0
@@ -921,7 +995,7 @@ def crear_cotizacion_tool(
             servicio_descripcion=servicio.descripcion,
             pricing_params=pricing_params,
             pf_ast=pf_ast,
-            variables=linea.variables,
+            variables=line_variables,
             quantity=linea.quantity,
             currency=currency or payload.currency,
             constants=base_formula.constants,
@@ -938,9 +1012,9 @@ def crear_cotizacion_tool(
             for ps in (pricing_params.param_specs or [])
         }
         vars_render = []
-        for name in sorted(linea.variables.keys()):
+        for name in sorted(line_variables.keys()):
             label = var_desc.get(name, _humanize_param_name(name))
-            vars_render.append(f"{label}: {linea.variables[name]!r}")
+            vars_render.append(f"{label}: {line_variables[name]!r}")
         if vars_render:
             mensaje_linea = f"{opcion.descripcion}. Parámetros: {', '.join(vars_render)}."
         else:
@@ -968,8 +1042,18 @@ def crear_cotizacion_tool(
         for sid, miss in missing_all:
             flat_missing.extend(miss)
             lines_text.append(f"{sid}: {', '.join(miss)}")
+            pricing_params_for_sid: Optional[PricingParams] = None
+            if isinstance(service_ctx.get(sid), dict):
+                pricing_params_for_sid = service_ctx[sid].get("pricing_params")
             for m in miss:
-                ask_items.append(f"servicio={sid} | campo={m} | instrucciones=Proporciona valor para {m}")
+                ask_items.append(
+                    _build_ask_item(
+                        servicio_id=sid,
+                        field_name=m,
+                        instruction=f"Proporciona valor para {m}",
+                        pricing_params=pricing_params_for_sid,
+                    )
+                )
 
         msg = "Faltan parámetros de pricing: " + "; ".join(lines_text)
         ask_spec = "\n".join(ask_items) if ask_items else None
