@@ -143,6 +143,7 @@ _WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
 
 _STRIP_EDGE_PUNCT = "!?¿¡。！？،,.؛:()[]{}\"'“”‘’`~"
 _SPLIT_PUNCT_RE = re.compile(rf"[{re.escape(_STRIP_EDGE_PUNCT)}]+", re.UNICODE)
+_CATALOG_LITERAL_RE = re.compile(r"^[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 /_\-]{0,60}$", re.UNICODE)
 
 
 def normalize_text(s: str) -> str:
@@ -169,6 +170,27 @@ def contains_letterlike_chars(s: str) -> bool:
         if unicodedata.category(ch).startswith("L"):
             return True
     return False
+
+
+def looks_like_catalog_literal(raw_text: str) -> bool:
+    """
+    Detecta literales de catálogo cortos (p.ej. "COLCHON TWIN" o "colchon twin").
+    Estos textos suelen ser selección de opción, no cambio de idioma.
+    """
+    s = unicodedata.normalize("NFKC", raw_text or "").strip()
+    if not s or not _CATALOG_LITERAL_RE.fullmatch(s):
+        return False
+    # Si parece frase (puntuación de oración), no lo tratamos como literal de catálogo.
+    if any(ch in s for ch in ".?!,;:"):
+        return False
+
+    tokens = [t.lower() for t in re.split(r"[ /_\-]+", s) if t]
+    if not (1 <= len(tokens) <= 6):
+        return False
+    if any(len(t) <= 1 for t in tokens):
+        return False
+
+    return any(any(ch.isalpha() for ch in token) for token in tokens)
 
 
 def canonical_greeting_lang(norm: str) -> Optional[str]:
@@ -372,11 +394,13 @@ def determine_language(
             details={"length": length, "strong_script": ss},
         )
 
-    # 4) Non-informative or no letters
-    if norm in NON_INFORMATIVE_EXACT or not contains_letterlike_chars(norm):
+    # 4) Non-informative, no letters, o literal de catálogo
+    is_catalog_literal = looks_like_catalog_literal(text)
+    if norm in NON_INFORMATIVE_EXACT or not contains_letterlike_chars(norm) or is_catalog_literal:
+        reason = "catalog_literal" if is_catalog_literal else "non_informative_or_no_letters"
         _log_lang(
             "determine_language.fallback",
-            reason="non_informative_or_no_letters",
+            reason=reason,
             lang=fallback_lang,
             norm=_preview(norm),
         )
@@ -385,7 +409,7 @@ def determine_language(
             decided_by="fallback",
             is_informative=False,
             norm_text=norm,
-            details={"length": length, "reason": "non_informative_or_no_letters"},
+            details={"length": length, "reason": reason},
         )
 
     # 5) Too short for langid
