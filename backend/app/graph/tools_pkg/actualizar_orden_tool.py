@@ -1002,14 +1002,14 @@ class UpdateOrdenToolImpl:
                     # Sustituye la fecha en el patrón "Fecha servicio: '<fecha>'"
                     resumen = re.sub(
                         r"(Fecha servicio:\s*')[^']*(')",
-                        rf"\1{fecha_prog.isoformat()}\2",
+                        rf"\g<1>{fecha_prog.isoformat()}\g<2>",
                         resumen,
                     )
                 if hora_prog is not None:
                     # Si el resumen incluye hora con formato HH:MM o HH:MM:SS
                     resumen = re.sub(
                         r"(Hora(?: inicio)?:\s*')[^']*(')",
-                        rf"\1{hora_prog.isoformat() if isinstance(hora_prog, time) else str(hora_prog)}\2",
+                        rf"\g<1>{hora_prog.isoformat() if isinstance(hora_prog, time) else str(hora_prog)}\g<2>",
                         resumen,
                     )
                 orden.resumen = resumen
