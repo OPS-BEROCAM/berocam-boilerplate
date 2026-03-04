@@ -441,6 +441,159 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             logger.info(f"{log_prefix}:CONFIRM TOOL WRITE Not Ready: {name} faltan={ask_spec}")
             return False, ask_spec
 
+        def _semantic_filter_id_args(raw_args: Any, state: LGState, tool_name: str) -> Any:
+            """
+            Guard semántico de ids basado en contexto:
+            - Descubre de forma dinámica IDs disponibles recorriendo refs.* (listas/dicts).
+            - Para cada campo *_id, valida contra el conjunto de IDs del tipo detectado.
+            - Si no encaja, elimina el valor para forzar ask_spec.
+            - Si llega un UUID con ruido, intenta rescatar el UUID válido embebido.
+            """
+            if not isinstance(raw_args, dict):
+                return raw_args
+
+            refs = state.get("refs") if isinstance(state.get("refs"), dict) else {}
+
+            def _norm_token(s: Any) -> str:
+                if s is None:
+                    return ""
+                t = unicodedata.normalize("NFKD", str(s))
+                t = "".join(ch for ch in t if not unicodedata.combining(ch))
+                t = t.lower().strip()
+                t = re.sub(r"[^a-z0-9_]+", "_", t)
+                t = re.sub(r"_+", "_", t).strip("_")
+                return t
+
+            def _token_variants(token: str) -> Set[str]:
+                tok = _norm_token(token)
+                if not tok:
+                    return set()
+                base: Set[str] = {tok}
+                if tok.endswith("es") and len(tok) > 3:
+                    base.add(tok[:-2])
+                if tok.endswith("s") and len(tok) > 2:
+                    base.add(tok[:-1])
+                out = set(base)
+                for b in list(base):
+                    out.add(f"{b}s")
+                    out.add(f"{b}es")
+                return out
+
+            token_to_ids: Dict[str, Set[str]] = {}
+
+            def _index_ids(path_tokens: Set[str], items: Any) -> None:
+                if not isinstance(items, list):
+                    return
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+
+                    item_tokens = set(path_tokens)
+                    for k in item.keys():
+                        k_n = _norm_token(k)
+                        if k_n.endswith("_id"):
+                            item_tokens.update(_token_variants(k_n[:-3]))
+
+                    id_values: Set[str] = set()
+                    for k, v in item.items():
+                        k_n = _norm_token(k)
+                        if (k_n == "id" or k_n.endswith("_id")) and v is not None:
+                            vs = str(v).strip()
+                            if vs:
+                                id_values.add(vs)
+
+                    if not id_values:
+                        continue
+
+                    for tok in item_tokens:
+                        if not tok or tok in {"ctx", "raw", "list", "lists", "view", "views", "selected"}:
+                            continue
+                        token_to_ids.setdefault(tok, set()).update(id_values)
+
+            def _walk(node: Any, path: Tuple[str, ...] = ()) -> None:
+                if isinstance(node, dict):
+                    for k, v in node.items():
+                        k_n = _norm_token(k)
+                        next_path = path + ((k_n,) if k_n else ())
+                        if isinstance(v, list):
+                            path_tokens: Set[str] = set()
+                            for seg in next_path:
+                                for part in seg.split("_"):
+                                    if not part:
+                                        continue
+                                    path_tokens.update(_token_variants(part))
+                            _index_ids(path_tokens, v)
+                            for it in v:
+                                _walk(it, next_path)
+                        else:
+                            _walk(v, next_path)
+                elif isinstance(node, list):
+                    for it in node:
+                        _walk(it, path)
+
+            _walk(refs)
+
+            out = deepcopy(raw_args)
+            for key in list(out.keys()):
+                key_l = str(key).strip().lower()
+                if key_l != "id" and not key_l.endswith("_id"):
+                    continue
+                field_token = key_l[:-3] if key_l.endswith("_id") else key_l
+                if not field_token or field_token in {"id", "uuid"}:
+                    continue
+                allowed: Set[str] = set()
+                for t in _token_variants(field_token):
+                    allowed.update(token_to_ids.get(t, set()))
+                if not allowed:
+                    continue
+                value = out.get(key)
+                value_s = str(value).strip() if value is not None else ""
+                if not value_s:
+                    logger.info(
+                        f"{log_prefix}: semantic id filter dropped tool={tool_name} field={key} value={value_s!r}"
+                    )
+                    out.pop(key, None)
+                    continue
+
+                # Acepta diferencias de mayúsculas/minúsculas para UUID.
+                allowed_lower = {a.lower(): a for a in allowed}
+                if value_s in allowed:
+                    continue
+                if value_s.lower() in allowed_lower:
+                    out[key] = allowed_lower[value_s.lower()]
+                    logger.info(
+                        f"{log_prefix}: semantic id filter normalized case tool={tool_name} field={key} value={value_s!r} -> {out[key]!r}"
+                    )
+                    continue
+
+                # Parche mínimo: si llega un UUID con ruido (p. ej. un carácter extra),
+                # intenta rescatar el UUID válido contenido en el texto.
+                uuid_match = re.search(
+                    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+                    value_s,
+                )
+                if uuid_match:
+                    candidate = uuid_match.group(0)
+                    if candidate in allowed:
+                        out[key] = candidate
+                        logger.info(
+                            f"{log_prefix}: semantic id filter rescued uuid tool={tool_name} field={key} value={value_s!r} -> {candidate!r}"
+                        )
+                        continue
+                    if candidate.lower() in allowed_lower:
+                        out[key] = allowed_lower[candidate.lower()]
+                        logger.info(
+                            f"{log_prefix}: semantic id filter rescued uuid(case) tool={tool_name} field={key} value={value_s!r} -> {out[key]!r}"
+                        )
+                        continue
+
+                if value_s not in allowed:
+                    logger.info(
+                        f"{log_prefix}: semantic id filter dropped tool={tool_name} field={key} value={value_s!r}"
+                    )
+                    out.pop(key, None)
+            return out
+
         # -----------------------------------------------------------------
         # Corrige decisión y crea apply_write_tool
         # -----------------------------------------------------------------
@@ -481,6 +634,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             - Devuelve una tool call apply_write_tool con args canonizados,
               incluyendo ask_spec si existe.
             """
+            wt_args = _semantic_filter_id_args(wt_args, state, wt_name)
             tool = by_name.get(wt_name)
             ready, ask_spec = _check_confirm_readiness(tool, wt_args, state, wt_name)
             d = _decision(call)
