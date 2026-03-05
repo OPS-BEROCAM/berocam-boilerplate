@@ -219,6 +219,27 @@ def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
     return servicios
 
 
+def _resumen_from_cotizacion(cot: Any) -> Optional[str]:
+    """Extrae un resumen legible de la cotización para persistirlo en orden.resumen."""
+    if not isinstance(cot, dict):
+        return None
+
+    resumen = cot.get("mensaje_resumen")
+    if isinstance(resumen, str) and resumen.strip():
+        return resumen.strip()
+
+    lineas = cot.get("lineas") or cot.get("servicios_solicitados") or []
+    if isinstance(lineas, list):
+        for linea in lineas:
+            if not isinstance(linea, dict):
+                continue
+            for k in ("explicacion", "mensaje", "descripcion"):
+                val = linea.get(k)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    return None
+
+
 # --- Normalización de estado (mínimo para encajar con el ENUM real) ---
 _ALLOWED_ESTADOS = {"pendiente", "confirmado", "realizado"}
 _NORMALIZE_ESTADO = {
@@ -928,6 +949,15 @@ class UpdateOrdenToolImpl:
         except ValueError as e:
             return {"status": "need_more_data", "message": str(e)}
 
+        # Si llega una cotización, usa su resumen como fuente de verdad textual.
+        resumen_quote = _resumen_from_cotizacion(cotizacion)
+        if isinstance(resumen_quote, str) and resumen_quote.strip():
+            resumen_quote = resumen_quote.strip()
+            if getattr(orden, "resumen", None) != resumen_quote:
+                orden.resumen = resumen_quote
+                if "orden.resumen" not in updated_fields:
+                    updated_fields.append("orden.resumen")
+
         # ---- Cambios en ServicioAsignado (fecha/hora/zona/estado + tipo_servicio_id si cambió)
         asign = None
         assign_read_failed = False
@@ -1013,7 +1043,8 @@ class UpdateOrdenToolImpl:
                         resumen,
                     )
                 orden.resumen = resumen
-                updated_fields.append("orden.resumen")
+                if "orden.resumen" not in updated_fields:
+                    updated_fields.append("orden.resumen")
 
             # Solo validamos disponibilidad si cambió algo que afecta a agenda/capacidad
             # (fecha/hora/zona/tipo_servicio). Cambiar solo "estado" NO debe bloquear.
@@ -1253,6 +1284,7 @@ class UpdateOrdenToolImpl:
             "direccion_id": str(getattr(orden, "direccion_id", "")),
             "zona_id": str(getattr(orden, "zona_id", "") or ""),
             "observaciones": getattr(orden, "observaciones", None),
+            "resumen": getattr(orden, "resumen", None),
             "asignacion": {
                 "fecha": _jsonable_date(getattr(asign, "fecha", None)) if asign else None,
                 "hora_inicio": _jsonable_time(getattr(asign, "hora_inicio", None)) if asign else None,
