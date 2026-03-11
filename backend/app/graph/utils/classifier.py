@@ -842,6 +842,13 @@ def compose_runtime_contract(
     if proc_label not in PROC_LABEL_VALUES:
         proc_label = ProcLabelEnum.OTRO.value
 
+    # Campos reservados para el menú guiado inicial.
+    # En este commit solo exponemos el contrato de salida sin modificar rutas.
+    entry_choice = ""
+    entry_action = ""
+    entry_out_of_catalog = bool(features.get("out_of_catalog_intent"))
+    entry_non_operational = bool(no_oper_intent and not entry_out_of_catalog)
+
     return {
         "cancel_intent": cancel_intent,
         "change_intent": change_intent,
@@ -859,6 +866,10 @@ def compose_runtime_contract(
         "apertura_social": apertura_social,
         "proc_label": proc_label,
         "intent_evidence": intent_evidence,
+        "entry_choice": entry_choice,
+        "entry_action": entry_action,
+        "entry_out_of_catalog": entry_out_of_catalog,
+        "entry_non_operational": entry_non_operational,
     }
 
 
