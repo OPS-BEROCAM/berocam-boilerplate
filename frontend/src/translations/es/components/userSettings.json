@@ -57,7 +57,10 @@
         },
         "messages": {
             "loadingError": "Error al cargar los datos.",
-            "empty": "No hay ninguna cuenta asociada todavía."
+            "empty": "No hay ninguna cuenta asociada todavía.",
+            "deleteConfirm": "¿Seguro que quieres eliminar esta cuenta de facturación?",
+            "deleteSuccess": "Cuenta eliminada correctamente.",
+            "deleteError": "No se pudo eliminar la cuenta."
         },
         "button": {
             "newBilling": "Nueva Cuenta de facturación"

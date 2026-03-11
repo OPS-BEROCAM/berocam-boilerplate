@@ -57,7 +57,10 @@
         },
         "messages": {
             "loadingError": "Error loading data.",
-            "empty": "No account is associated yet."
+            "empty": "No account is associated yet.",
+            "deleteConfirm": "Are you sure you want to delete this billing account?",
+            "deleteSuccess": "Billing account deleted successfully.",
+            "deleteError": "Could not delete the billing account."
         },
         "button": {
             "newBilling": "New Billing Account"
