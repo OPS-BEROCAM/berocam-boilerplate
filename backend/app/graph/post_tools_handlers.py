@@ -777,12 +777,13 @@ def on_eliminar_orden(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
             orden_id = sel_ctx.get("selected_order_id") or sel_ctx.get("orden_id") or sel_ctx.get("order_id")
         orden_id = str(orden_id) if orden_id else None
 
-        # Limpia la orden seleccionada si coincide (o si no hay id explicito)
+        # Limpia siempre la selección de orden para evitar estados desfasados.
         if isinstance(sel_ctx, dict):
             sel_ctx_new = dict(sel_ctx)
-            if not orden_id or sel_ctx_new.get("selected_order_id") == orden_id:
-                sel_ctx_new.pop("selected_order_id", None)
-                refs_n["selected_ctx"] = sel_ctx_new
+            sel_ctx_new.pop("selected_order_id", None)
+            sel_ctx_new.pop("orden_id", None)
+            sel_ctx_new.pop("order_id", None)
+            refs_n["selected_ctx"] = sel_ctx_new
 
         remaining_counts: List[int] = []
         if orden_id:

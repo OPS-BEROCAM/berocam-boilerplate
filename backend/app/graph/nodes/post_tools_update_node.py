@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import cast
 from app.graph.flags import VALID_FLAGS as f
-from app.graph.make_tools import is_confirmed,get_tool_by_name
+from app.graph.make_tools import is_confirmed, get_tool_by_name, get_specs_by_intent_object
 from app.graph.utils.messages import build_why_string
 
 """
@@ -174,17 +174,45 @@ def _unconfirm_acceptance_tool(flags: List[str], tool: str) -> List[str]:
     
  
 def _capture_indication_from_payload(payload: Dict[str, Any],   tool_name: str):
-    """Persistir en refs.last_turn_indication un message opcional devuelto por la tool."""
-    refs_n = {"last_turn_indication": None} 
-    if isinstance(payload, dict) and payload.get("message"):
-        refs_n["last_turn_indication"] = {
-            "text": str(payload["message"]).strip(),
-            "from_tool": tool_name,
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }
-    else:
-        refs_n["last_turn_indication"] = None
+    """Persistir en refs.last_turn_indication un texto útil devuelto por la tool."""
+    refs_n: Dict[str, Any] = {}
+    if isinstance(payload, dict):
+        raw_text = (
+            payload.get("message")
+            or payload.get("summary")
+            or payload.get("message_to_user")
+        )
+        if raw_text:
+            refs_n["last_turn_indication"] = {
+                "text": str(raw_text).strip(),
+                "from_tool": tool_name,
+                "ts": datetime.now(timezone.utc).isoformat(),
+            }
     return refs_n
+
+
+def _extract_help_contact_from_state(state: LGState) -> Optional[str]:
+    """
+    Obtiene un contacto para help_request desde refs.user_ctx.
+    Mantiene el mismo criterio actual del nodo para evitar cambios de comportamiento.
+    """
+    user_ctx = (state.get("refs") or {}).get("user_ctx") or {}
+    if not isinstance(user_ctx, dict):
+        return None
+    for key in (
+        "contacto",
+        "email",
+        "correo",
+        "mail",
+        "telefono",
+        "tel",
+        "telefono_contacto",
+    ):
+        value = user_ctx.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
 
 def _get_tipo_operacion( state: LGState,name: str):
     """Determina si la tool coincide con el main_flow para decidir post_act (ayuda vs sin ayuda)."""
@@ -247,6 +275,7 @@ def _extra_tool(
     tool_obj = get_tool_by_name(tool) if tool else None
     intent_object = getattr(tool_obj, "metadata", {}).get("intent_object") if tool_obj else None
     is_crear_respuesta = intent_object == "crear:respuesta"
+    is_help_request = intent_object == "crear:solicitud_ayuda"
     if tool_obj:
         outcome = validate_args_unified(tool_obj, args or {}, state)
         if st == "need_more_data":
@@ -264,6 +293,13 @@ def _extra_tool(
     refs_n["skip_user_turn"] =False
     refs_n["skip_llm_pt"]= False
     refs_n["llm_post_act"]= "error"  
+    needs_human = bool((payload or {}).get("needs_human"))
+    help_request_summary = (payload or {}).get("help_request_summary")
+    help_request_msg = (
+        (payload or {}).get("message_to_user")
+        or (payload or {}).get("message")
+        or "No pude completar la operación automáticamente y voy a derivar tu caso a una persona."
+    )
     
     if st == "need_more_data":        
         pi: PendingInfo = cast(
@@ -289,10 +325,48 @@ def _extra_tool(
         pending_delta = None
         flags = _clean_flags_after_confirm(flags)
         if st == "error":
-            refs_n["llm_post_act"]="error"
-            refs_n["skip_user_turn"]= False
+            if needs_human:
+                help_tool_name: Optional[str] = None
+                try:
+                    specs = get_specs_by_intent_object("crear:solicitud_ayuda")
+                    if specs:
+                        help_tool_name = specs[0].name
+                except Exception:
+                    logger.exception("No se pudo resolver tool de solicitud de ayuda por intent_object")
+                summary = (
+                    str(help_request_summary).strip()
+                    if isinstance(help_request_summary, str) and help_request_summary.strip()
+                    else "Intervención manual requerida para completar la operación."
+                )
+                contacto = _extract_help_contact_from_state(state)
+                help_args = {
+                    "summary": summary,
+                    "kind": "bot_issue",
+                    "message_to_user": str(help_request_msg),
+                }
+                if contacto:
+                    help_args["contacto"] = contacto
+                if help_tool_name:
+                    pending_tool_calls = _inject_confirmed_tool(
+                        help_tool_name,
+                        help_args,
+                        build_why_string(why_dict),
+                    )
+                    pending_delta = clear_pending_info_delta()
+                    refs_n["llm_post_act"] = "operacion_con_ayuda"
+                    refs_n["skip_user_turn"] = False
+                else:
+                    refs_n["llm_post_act"] = "error"
+                    refs_n["skip_user_turn"] = False
+            else:
+                refs_n["llm_post_act"]="error"
+                refs_n["skip_user_turn"]= False
         else:
-            if is_crear_respuesta:
+            if is_help_request:
+                refs_n["llm_post_act"] = "operacion_con_ayuda"
+                refs_n["skip_user_turn"] = False
+                refs_n["main_flow"] = "determinar:procedimiento"
+            elif is_crear_respuesta:
                 refs_n["llm_post_act"] = "operacion_con_ayuda"
                 refs_n["skip_user_turn"] = False
             elif tipo_op == "operacion_con_ayuda":

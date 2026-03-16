@@ -211,6 +211,7 @@ _WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
 
 _STRIP_EDGE_PUNCT = "!?¿¡。！？،,.؛:()[]{}\"'“”‘’`~"
 _SPLIT_PUNCT_RE = re.compile(rf"[{re.escape(_STRIP_EDGE_PUNCT)}]+", re.UNICODE)
+_CATALOG_LITERAL_RE = re.compile(r"^[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 /_\-]{0,60}$", re.UNICODE)
 
 
 def normalize_text(s: str) -> str:
@@ -237,6 +238,27 @@ def contains_letterlike_chars(s: str) -> bool:
         if unicodedata.category(ch).startswith("L"):
             return True
     return False
+
+
+def looks_like_catalog_literal(raw_text: str) -> bool:
+    """
+    Detecta literales de catálogo cortos (p.ej. "COLCHON TWIN" o "colchon twin").
+    Estos textos suelen ser selección de opción, no cambio de idioma.
+    """
+    s = unicodedata.normalize("NFKC", raw_text or "").strip()
+    if not s or not _CATALOG_LITERAL_RE.fullmatch(s):
+        return False
+    # Si parece frase (puntuación de oración), no lo tratamos como literal de catálogo.
+    if any(ch in s for ch in ".?!,;:"):
+        return False
+
+    tokens = [t.lower() for t in re.split(r"[ /_\-]+", s) if t]
+    if not (1 <= len(tokens) <= 6):
+        return False
+    if any(len(t) <= 1 for t in tokens):
+        return False
+
+    return any(any(ch.isalpha() for ch in token) for token in tokens)
 
 
 def canonical_greeting_lang(norm: str) -> Optional[str]:
@@ -652,11 +674,13 @@ def determine_language(
             details={"length": length, "strong_script": ss},
         )
 
-    # 4) Non-informative or no letters
-    if norm in NON_INFORMATIVE_EXACT or not contains_letterlike_chars(norm):
+    # 4) Non-informative, no letters, o literal de catálogo
+    is_catalog_literal = looks_like_catalog_literal(text)
+    if norm in NON_INFORMATIVE_EXACT or not contains_letterlike_chars(norm) or is_catalog_literal:
+        reason = "catalog_literal" if is_catalog_literal else "non_informative_or_no_letters"
         _log_lang(
             "determine_language.fallback",
-            reason="non_informative_or_no_letters",
+            reason=reason,
             lang=fallback_lang,
             norm=_preview(norm),
         )
@@ -665,7 +689,7 @@ def determine_language(
             decided_by="fallback",
             is_informative=False,
             norm_text=norm,
-            details={"length": length, "reason": "non_informative_or_no_letters"},
+            details={"length": length, "reason": reason},
         )
 
     # 5) Too short for model backends
@@ -764,6 +788,7 @@ def determine_language(
             details=merged,
         )
 
+<<<<<<< HEAD
     # 9) fallback
     details = dict(common_details)
     details["reason"] = "model_disagreement_or_unavailable_or_rejected"
@@ -775,6 +800,65 @@ def determine_language(
     details["cld3_eval"] = cld3_details
     details["langid_ranked_size"] = len(langid_ranked)
     details["langid_eval"] = langid_details
+=======
+    # Solo buscamos candidatos alternativos si top1 NO está permitido.
+    # Si top1 está permitido pero no es confiable, hacemos fallback.
+    if not top1_allowed:
+        # Caso típico de textos cortos ambiguos: top1 fuera de catálogo y top2
+        # permitido casi empatado con top1. Priorizamos top2 para evitar saltos
+        # espurios a candidatos lejanos (p. ej., francés en frases en español).
+        if (l2 in allowed) and score_ok and (margin <= min_margin):
+            details["candidate_rank"] = 2
+            details["candidate_lang"] = l2
+            details["candidate_score"] = s2
+            details["candidate_margin_vs_top1"] = margin
+            details["candidate_score_ok"] = score_ok
+            details["candidate_strategy"] = "top2_near_tie_with_unallowed_top1"
+            _log_lang(
+                "determine_language.match",
+                reason="langid_top2_near_tie_with_unallowed_top1",
+                lang=l2,
+                norm=_preview(norm),
+                candidate_rank=2,
+            )
+            return LanguageDecision(
+                lang=l2,
+                decided_by="langid",
+                is_informative=True,
+                norm_text=norm,
+                details=details,
+            )
+
+        max_candidates = min(len(ranked), 8)
+        for idx in range(1, max_candidates):
+            cand_lang, cand_score = ranked[idx]
+            next_score = ranked[idx + 1][1] if (idx + 1) < len(ranked) else float("-inf")
+            cand_margin = cand_score - next_score
+            cand_score_ok = True if is_log_score_scale else (cand_score >= min_score)
+
+            if (cand_lang in allowed) and cand_score_ok and (cand_margin >= min_margin):
+                details["candidate_rank"] = idx + 1
+                details["candidate_lang"] = cand_lang
+                details["candidate_score"] = cand_score
+                details["candidate_margin"] = cand_margin
+                details["candidate_score_ok"] = cand_score_ok
+                _log_lang(
+                    "determine_language.match",
+                    reason="langid_candidate_not_allowed_top1",
+                    lang=cand_lang,
+                    norm=_preview(norm),
+                    candidate_rank=idx + 1,
+                )
+                return LanguageDecision(
+                    lang=cand_lang,
+                    decided_by="langid",
+                    is_informative=True,
+                    norm_text=norm,
+                    details=details,
+                )
+
+    details["reason"] = "langid_rejected_or_not_allowed"
+>>>>>>> 1f6ee0671b22fcb6e047b67aefbbed1cd9ed8e91
     _log_lang(
         "determine_language.fallback",
         lang=fallback_lang,

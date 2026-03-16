@@ -171,7 +171,34 @@ def run_turn(
     payload_ctf = ctf._list_accounts( ) or []
     payload = adt._list_addresses() or {}
     refs_n["address_ctx"]=payload.get("address_ctx",{})
-    refs_n["account_ctx"]=payload_ctf.get("account_ctx",{})
+    account_ctx = payload_ctf.get("account_ctx", {}) or {}
+    refs_n["account_ctx"] = account_ctx
+
+    # Asunción operativa: usar cuenta principal (o única cuenta) sin pedir selección explícita.
+    selected_ctx = refs_n.get("selected_ctx")
+    if not isinstance(selected_ctx, dict):
+        selected_ctx = {}
+
+    if not selected_ctx.get("selected_account_id"):
+        account_list_raw = account_ctx.get("account_list_raw") or []
+        principal_id = None
+
+        for row in account_list_raw:
+            if not isinstance(row, dict):
+                continue
+            if bool(row.get("is_principal")) and row.get("id"):
+                principal_id = str(row.get("id"))
+                break
+
+        if not principal_id and len(account_list_raw) == 1 and isinstance(account_list_raw[0], dict):
+            only_id = account_list_raw[0].get("id")
+            if only_id:
+                principal_id = str(only_id)
+
+        if principal_id:
+            selected_ctx = dict(selected_ctx)
+            selected_ctx["selected_account_id"] = principal_id
+            refs_n["selected_ctx"] = selected_ctx
 
     # Inyectar refs externos (p.ej., saludo)
     if refs_updates and isinstance(refs_updates, dict):

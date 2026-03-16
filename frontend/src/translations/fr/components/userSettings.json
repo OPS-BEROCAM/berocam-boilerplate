@@ -57,7 +57,10 @@
         },
         "messages": {
             "loadingError": "Erreur lors du chargement des données.",
-            "empty": "Aucun compte n'est encore associé."
+            "empty": "Aucun compte n'est encore associé.",
+            "deleteConfirm": "Voulez-vous vraiment supprimer ce compte de facturation ?",
+            "deleteSuccess": "Compte de facturation supprimé avec succès.",
+            "deleteError": "Impossible de supprimer le compte de facturation."
         },
         "button": {
             "newBilling": "Nouveau compte de facturation"

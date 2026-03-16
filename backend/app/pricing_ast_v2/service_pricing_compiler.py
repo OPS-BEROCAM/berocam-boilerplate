@@ -1212,6 +1212,47 @@ def _coerce_ast_strings(node: Any) -> Any:
     return node
 
 
+def _is_number_like(value: Any) -> bool:
+    """Devuelve True si el valor representa un número (int/float o string numérico)."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return False
+        # Soporta coma decimal simple.
+        s = s.replace(",", ".")
+        try:
+            float(s)
+            return True
+        except Exception:
+            return False
+    return False
+
+
+def _spec_prefers_string(spec: Dict[str, Any]) -> bool:
+    """
+    Determina si un param_spec debe tratarse como string:
+    - kind explícito string/choice/text
+    - o values contiene literales no numéricos.
+    """
+    kind = str(spec.get("kind") or "").strip().lower()
+    if kind in {"string", "choice", "text"}:
+        return True
+
+    values = spec.get("values")
+    if values is None:
+        # Compatibilidad con formato antiguo que usa allowed_values.
+        values = spec.get("allowed_values")
+    if isinstance(values, list) and values:
+        for val in values:
+            if isinstance(val, str) and not _is_number_like(val):
+                return True
+    return False
+
+
 def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
     """
     Normaliza pricing_params para tolerar respuestas del modelo que devuelven variables
@@ -1221,15 +1262,40 @@ def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(pp_dict, dict):
         return pp_dict
 
+    specs = pp_dict.get("param_specs")
+    normalized_specs: List[Any] = []
+    string_spec_names: set[str] = set()
+    if isinstance(specs, list):
+        for spec in specs:
+            if not isinstance(spec, dict):
+                normalized_specs.append(spec)
+                continue
+            spec_copy = dict(spec)
+            # Compatibilidad: algunos outputs usan `type` en vez de `kind`.
+            if "kind" not in spec_copy and isinstance(spec_copy.get("type"), str):
+                t = str(spec_copy.get("type")).strip().lower()
+                if t in {"integer", "number", "choice", "boolean", "string"}:
+                    spec_copy["kind"] = t
+            if _spec_prefers_string(spec_copy):
+                current_kind = str(spec_copy.get("kind") or "").strip().lower()
+                if current_kind in {"", "number", "integer"}:
+                    spec_copy["kind"] = "string"
+            name = spec_copy.get("name")
+            if isinstance(name, str) and _spec_prefers_string(spec_copy):
+                string_spec_names.add(name)
+            normalized_specs.append(spec_copy)
+        pp_dict["param_specs"] = normalized_specs
+
     raw_vars = pp_dict.get("variables")
     normalized_vars: List[Dict[str, Any]] = []
     if isinstance(raw_vars, list):
         for v in raw_vars:
             if isinstance(v, str):
+                inferred_type = "string" if v in string_spec_names else "number"
                 normalized_vars.append(
                     {
                         "name": v,
-                        "type": "number",
+                        "type": inferred_type,
                         "required": True,
                         "source": "user",
                         "default_from": "none",
@@ -1237,6 +1303,11 @@ def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
                 )
             elif isinstance(v, dict):
                 v = dict(v)
+                name = v.get("name")
+                if isinstance(name, str) and name in string_spec_names:
+                    current_type = str(v.get("type") or "").strip().lower()
+                    if current_type in {"", "number", "integer", "float"}:
+                        v["type"] = "string"
                 v.setdefault("type", "number")
                 v.setdefault("required", True)
                 v.setdefault("source", "user")
@@ -1244,17 +1315,17 @@ def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
                 normalized_vars.append(v)
     pp_dict["variables"] = normalized_vars
 
-    specs = pp_dict.get("param_specs")
-    if isinstance(specs, list):
+    if isinstance(pp_dict.get("param_specs"), list):
         var_names = {v.get("name") for v in normalized_vars if isinstance(v, dict)}
-        for spec in specs:
+        for spec in pp_dict["param_specs"]:
             if isinstance(spec, dict):
                 name = spec.get("name")
                 if name and name not in var_names:
+                    inferred_type = "string" if name in string_spec_names else "number"
                     normalized_vars.append(
                         {
                             "name": name,
-                            "type": "string",
+                            "type": inferred_type,
                             "required": True,
                             "source": "user",
                             "default_from": "none",
@@ -1263,6 +1334,40 @@ def _normalize_pricing_params_dict(pp_dict: Dict[str, Any]) -> Dict[str, Any]:
                     var_names.add(name)
     pp_dict["variables"] = normalized_vars
     return pp_dict
+
+
+def _align_categorical_types_on_model(pricing_params: PricingParams) -> PricingParams:
+    """
+    Alinea tipos en el modelo ya validado:
+    - si un param_spec tiene values textuales, su kind debe ser string;
+    - la variable homónima debe ser type=string.
+    """
+    if not isinstance(pricing_params, PricingParams):
+        return pricing_params
+
+    string_names: set[str] = set()
+    for spec in pricing_params.param_specs or []:
+        values = getattr(spec, "values", None)
+        if not isinstance(values, list) or not values:
+            continue
+        has_textual_values = any(
+            isinstance(val, str) and not _is_number_like(val)
+            for val in values
+        )
+        if not has_textual_values:
+            continue
+        if getattr(spec, "kind", None) in (ParamKind.NUMBER, ParamKind.INTEGER):
+            spec.kind = ParamKind.STRING
+        string_names.add(spec.name)
+
+    if not string_names:
+        return pricing_params
+
+    for var in pricing_params.variables or []:
+        if var.name in string_names and getattr(var, "type", None) in (VariableType.NUMBER,):
+            var.type = VariableType.STRING
+
+    return pricing_params
 
 
 def _json_safe(obj: Any) -> Any:
@@ -1362,6 +1467,7 @@ def rebuild_pricing_for_servicio(
     try:
         params_dict = llm_client.generate_json(prompt_params)
         pricing_params = PricingParams.model_validate(params_dict)
+        pricing_params = _align_categorical_types_on_model(pricing_params)
 
         # --- Post-procesado fino: limpiar allowed_values de booleanos ---
         bool_var_names = {v.name for v in pricing_params.variables if v.type == "boolean"}
@@ -1782,6 +1888,7 @@ def rebuild_pricing_servicio_ii(
             pricing_params = PricingParams.model_validate(
                 {"servicio_id": str(servicio.id), "currency": currency, "variables": [], "param_specs": []}
             )
+        pricing_params = _align_categorical_types_on_model(pricing_params)
 
         # ─────────────────────────────────────────────────────────────
         # Guardrails Pydantic: variables/param_specs deben ser listas

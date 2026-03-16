@@ -4,13 +4,15 @@ import {
   Spinner,
   IconButton,
 } from "@chakra-ui/react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 
 import { PhoneDisplay } from "@/components/ui/PhoneDisplay"
 import { FaEdit as EditIcon, FaTrash as DeleteIcon } from "react-icons/fa"
 
 import { useCuentasUsuario } from "@/hooks/useCuentasUsuario"
-import type { CuentaOut } from "@/client"
+import useCustomToast from "@/hooks/useCustomToast"
+import { CuentasService, type CuentaOut } from "@/client"
 
 type ClientesTableProps = {
   onEditarCuenta: (cuenta: CuentaOut) => void
@@ -18,7 +20,31 @@ type ClientesTableProps = {
 
 export function ClientesTable({ onEditarCuenta }: ClientesTableProps) {
   const { t } = useTranslation("userSettings")
+  const queryClient = useQueryClient()
+  const { showSuccessToast, showErrorToast } = useCustomToast()
   const { data: cuentas, isLoading, isError } = useCuentasUsuario()
+  const deleteCuenta = useMutation({
+    mutationFn: async (cuentaId: string) => {
+      await CuentasService.cuentasEliminarCuenta(cuentaId)
+    },
+    onSuccess: async () => {
+      showSuccessToast(t("clientsTable.messages.deleteSuccess"))
+      await queryClient.invalidateQueries({ queryKey: ["cuentas"] })
+    },
+    onError: (error: any) => {
+      const detail =
+        error?.body?.detail ??
+        error?.response?.data?.detail ??
+        error?.detail ??
+        error?.message ??
+        t("clientsTable.messages.deleteError")
+
+      const description =
+        typeof detail === "string" ? detail : JSON.stringify(detail)
+
+      showErrorToast(description)
+    },
+  })
 
   if (isLoading) return <Spinner />
 
@@ -74,8 +100,13 @@ export function ClientesTable({ onEditarCuenta }: ClientesTableProps) {
                   aria-label={t("clientsTable.aria.delete")}
                   colorScheme="red"
                   onClick={() => {
-                    /* confirm */
+                    const ok = window.confirm(
+                      t("clientsTable.messages.deleteConfirm"),
+                    )
+                    if (!ok) return
+                    deleteCuenta.mutate(c.id)
                   }}
+                  loading={deleteCuenta.isPending}
                 >
                   <DeleteIcon style={{ width: "1em", height: "1em" }} />
                 </IconButton>

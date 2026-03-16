@@ -254,6 +254,21 @@ def _normalize_list(value: Any) -> List[Any]:
     return value if isinstance(value, list) else []
 
 
+def _contains_nested_id(value: Any) -> bool:
+    """Detecta si una estructura contiene algún campo id / *_id en cualquier nivel."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            k_l = str(k).strip().lower()
+            if k_l == "id" or k_l.endswith("_id"):
+                return True
+            if _contains_nested_id(v):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(_contains_nested_id(item) for item in value)
+    return False
+
+
 def _extract_view_name(description: str) -> Optional[str]:
     if not isinstance(description, str):
         return None
@@ -519,9 +534,16 @@ def validate_features(features: Dict[str, Any], payload: Optional[Dict[str, Any]
         if "id" in ftype.lower():
             id_fields[fname] = meta
 
+    # `resolved_refs` can include non top-level id fields in estructuras con ids anidados
+    # (ej. `servicios_solicitados[].servicio_id`). Eso no debe bloquear el parche.
     for key in resolved_refs.keys():
-        if key not in id_fields:
-            issues.append(f"resolved_ref_not_id_field:{key}")
+        if key in id_fields:
+            continue
+        key_l = str(key).strip().lower()
+        patched_value = patch_args.get(key)
+        if key_l == "id" or key_l.endswith("_id") or _contains_nested_id(patched_value):
+            continue
+        issues.append(f"resolved_ref_not_id_field:{key}")
 
     for key in patch_args.keys():
         if key in id_fields:

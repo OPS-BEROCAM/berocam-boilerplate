@@ -207,6 +207,7 @@ def build_tools(ctx: Dict[str, Any]):
             "seleccionar:orden",
             "eliminar:orden",
             "eliminar:orden:seleccionar",
+            "eliminar:orden:*",
             "actualizar:orden",
             "actualizar:orden:seleccionar",
         ],

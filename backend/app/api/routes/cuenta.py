@@ -183,7 +183,23 @@ def eliminar_cuenta(
     cuenta = crud_cuenta.get(db, cuenta_id, empresa.id)
     if not cuenta:
         raise HTTPException(status_code=404, detail="Cuenta no encontrada")
-    crud_cuenta.remove(db, cuenta)
+    try:
+        crud_cuenta.remove(db, cuenta)
+    except IntegrityError as e:
+        db.rollback()
+        s = str(getattr(e, "orig", e)).lower()
+        if "orden_servicio" in s or "direccion_id" in s or "cuenta_id" in s:
+            raise HTTPException(
+                status_code=409,
+                detail="No se puede eliminar la cuenta porque tiene órdenes o direcciones asociadas.",
+            )
+        raise HTTPException(
+            status_code=409,
+            detail="No se puede eliminar la cuenta porque tiene datos asociados.",
+        )
+    except SQLAlchemyError:
+        db.rollback()
+        raise
     # FastAPI devolverá 204 por el decorador
     return None
 

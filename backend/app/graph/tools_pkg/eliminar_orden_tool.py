@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ConfigDict, model_validator
@@ -27,6 +27,15 @@ def _state_str(v: Any) -> str:
         return str(v.value)
     except Exception:
         return str(v)
+
+def _order_display_code(order_obj: Any, fallback_id: str) -> str:
+    try:
+        code = getattr(order_obj, "codigo", None)
+        if code:
+            return str(code)
+    except Exception:
+        pass
+    return str(fallback_id)
 
 
 class EliminarOrdenArgs(BaseModel):
@@ -86,6 +95,39 @@ class EliminarOrdenToolImpl:
                     return str(val)
         return None
 
+    def _known_order_ids_in_context(self) -> Set[str]:
+        refs = self.ctx.get("refs") or {}
+        known: Set[str] = set()
+        for ctx_key, list_key in (("order_ctx", "order_list"), ("orders_ctx", "orders")):
+            ctx = refs.get(ctx_key) or {}
+            if not isinstance(ctx, dict):
+                continue
+            entries = ctx.get(list_key) or []
+            if not isinstance(entries, list):
+                continue
+            for item in entries:
+                raw_id: Any = None
+                if isinstance(item, dict):
+                    for k in ("order_id", "orden_id", "id", "id_orden"):
+                        if item.get(k):
+                            raw_id = item.get(k)
+                            break
+                else:
+                    raw_id = item
+                uid = _to_uuid(raw_id)
+                if uid:
+                    known.add(str(uid))
+        return known
+
+    def _can_override_selected_order(self, requested_id: str, provided_order_id: Optional[str]) -> bool:
+        if not provided_order_id:
+            return False
+        known_ids = self._known_order_ids_in_context()
+        # Si no hay vista de órdenes cargada, permitimos usar el ID explícito.
+        if not known_ids:
+            return True
+        return requested_id in known_ids
+
     def _resolve_order_id(self, orden_id: Optional[str]) -> Optional[str]:
         if orden_id:
             return orden_id
@@ -107,14 +149,6 @@ class EliminarOrdenToolImpl:
                 ),
                 "missing": ["orden_id"],
             }
-        if resolved_id and selected_id and resolved_id != selected_id:
-            return {
-                "status": "error",
-                "message": (
-                    "El `orden_id` no coincide con la orden seleccionada. "
-                    "Selecciona la orden correcta e inténtalo de nuevo."
-                ),
-            }
         oid = _to_uuid(resolved_id) if resolved_id else None
         if not oid:
             return {
@@ -124,6 +158,17 @@ class EliminarOrdenToolImpl:
                     "Indica su `orden_id` para continuar."
                 ),
                 "missing": ["orden_id"],
+            }
+        selected_uuid = _to_uuid(selected_id) if selected_id else None
+        selected_norm = str(selected_uuid) if selected_uuid else None
+        resolved_norm = str(oid)
+        if selected_norm and resolved_norm != selected_norm and not self._can_override_selected_order(resolved_norm, orden_id):
+            return {
+                "status": "error",
+                "message": (
+                    "El `orden_id` no coincide con la orden seleccionada. "
+                    "Selecciona la orden correcta e inténtalo de nuevo."
+                ),
             }
 
         orden = crud_orden_servicio.get_by_id(
@@ -138,13 +183,18 @@ class EliminarOrdenToolImpl:
             }
 
         estado_actual = _state_str(getattr(orden, "estado", None)).lower()
+        order_code = _order_display_code(orden, str(orden.id))
         if estado_actual in {"cancelada", "cancelado", "canceled", "cancelled"}:
+            msg = f"La orden {order_code} ya estaba cancelada."
             return {
                 "status": "already_current",
                 "kind": "orden_cancel",
                 "orden_id": str(orden.id),
+                "order_code": order_code,
                 "estado": estado_actual or "cancelada",
-                "message": "La orden ya estaba cancelada.",
+                "summary": msg,
+                "message": msg,
+                "message_to_user": msg,
                 "echo": echo or {},
             }
 
@@ -168,12 +218,17 @@ class EliminarOrdenToolImpl:
                 "message": f"Fallo al cancelar la orden: {e}",
             }
 
+        msg_ok = f"La orden {order_code} se ha cancelado correctamente."
         return {
             "status": "ok",
             "kind": "orden_cancel",
             "orden_id": str(orden.id),
+            "order_code": order_code,
             "estado": "cancelada",
             "removed_asignaciones": removed_asignaciones,
+            "summary": msg_ok,
+            "message": msg_ok,
+            "message_to_user": msg_ok,
             "echo": echo or {},
         }
 
@@ -187,7 +242,8 @@ def build_tools(ctx: Dict[str, Any]):
         description=(
             "ENTITY=orden. Cancela una orden existente seleccionada por el usuario. "
             "No elimina registros; cambia el estado a 'cancelada'. "
-            "Entrada mínima: `orden_id` (UUID); si hay orden seleccionada, debe coincidir."
+            "Entrada mínima: `orden_id` (UUID). "
+            "Si hay orden seleccionada y llega un `orden_id` distinto, debe pertenecer a la lista de órdenes del contexto."
         ),
         args_schema=EliminarOrdenArgs,
     )

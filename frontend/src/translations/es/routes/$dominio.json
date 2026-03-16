@@ -862,6 +862,7 @@
       },
       "noData": "No hay accesos.",
       "actions": {
+        "editAccess": "Editar acceso",
         "view": "Ver",
         "cancelAccess": "Cancelar acceso"
       }
@@ -872,6 +873,7 @@
     },
     "form": {
       "title": "Nueva solicitud de acceso",
+      "editTitle": "Modificar acceso",
       "buildingLabel": "Edificio / instalación *",
       "selectBuildingPlaceholder": "Selecciona edificio",
       "addressLabel": "Dirección *",
@@ -892,7 +894,8 @@
       "companionsLabel": "Nº acompañantes",
       "vehiclePlateLabel": "Matrícula vehículo",
       "cancelButton": "Cancelar",
-      "submitButton": "Crear acceso"
+      "submitButton": "Crear acceso",
+      "submitEditButton": "Guardar cambios"
     },
     "detail": {
       "title": "Detalle del acceso",
@@ -930,6 +933,8 @@
     "toasts": {
       "createSuccess": "Acceso creado correctamente",
       "createError": "No se ha podido crear el acceso{{error}}",
+      "updateSuccess": "Acceso actualizado correctamente",
+      "updateError": "No se ha podido actualizar el acceso{{error}}",
       "cancelSuccess": "Acceso cancelado correctamente",
       "cancelError": "No se ha podido cancelar el acceso"
     },
