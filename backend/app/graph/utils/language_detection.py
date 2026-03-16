@@ -788,7 +788,6 @@ def determine_language(
             details=merged,
         )
 
-<<<<<<< HEAD
     # 9) fallback
     details = dict(common_details)
     details["reason"] = "model_disagreement_or_unavailable_or_rejected"
@@ -800,65 +799,6 @@ def determine_language(
     details["cld3_eval"] = cld3_details
     details["langid_ranked_size"] = len(langid_ranked)
     details["langid_eval"] = langid_details
-=======
-    # Solo buscamos candidatos alternativos si top1 NO está permitido.
-    # Si top1 está permitido pero no es confiable, hacemos fallback.
-    if not top1_allowed:
-        # Caso típico de textos cortos ambiguos: top1 fuera de catálogo y top2
-        # permitido casi empatado con top1. Priorizamos top2 para evitar saltos
-        # espurios a candidatos lejanos (p. ej., francés en frases en español).
-        if (l2 in allowed) and score_ok and (margin <= min_margin):
-            details["candidate_rank"] = 2
-            details["candidate_lang"] = l2
-            details["candidate_score"] = s2
-            details["candidate_margin_vs_top1"] = margin
-            details["candidate_score_ok"] = score_ok
-            details["candidate_strategy"] = "top2_near_tie_with_unallowed_top1"
-            _log_lang(
-                "determine_language.match",
-                reason="langid_top2_near_tie_with_unallowed_top1",
-                lang=l2,
-                norm=_preview(norm),
-                candidate_rank=2,
-            )
-            return LanguageDecision(
-                lang=l2,
-                decided_by="langid",
-                is_informative=True,
-                norm_text=norm,
-                details=details,
-            )
-
-        max_candidates = min(len(ranked), 8)
-        for idx in range(1, max_candidates):
-            cand_lang, cand_score = ranked[idx]
-            next_score = ranked[idx + 1][1] if (idx + 1) < len(ranked) else float("-inf")
-            cand_margin = cand_score - next_score
-            cand_score_ok = True if is_log_score_scale else (cand_score >= min_score)
-
-            if (cand_lang in allowed) and cand_score_ok and (cand_margin >= min_margin):
-                details["candidate_rank"] = idx + 1
-                details["candidate_lang"] = cand_lang
-                details["candidate_score"] = cand_score
-                details["candidate_margin"] = cand_margin
-                details["candidate_score_ok"] = cand_score_ok
-                _log_lang(
-                    "determine_language.match",
-                    reason="langid_candidate_not_allowed_top1",
-                    lang=cand_lang,
-                    norm=_preview(norm),
-                    candidate_rank=idx + 1,
-                )
-                return LanguageDecision(
-                    lang=cand_lang,
-                    decided_by="langid",
-                    is_informative=True,
-                    norm_text=norm,
-                    details=details,
-                )
-
-    details["reason"] = "langid_rejected_or_not_allowed"
->>>>>>> 1f6ee0671b22fcb6e047b67aefbbed1cd9ed8e91
     _log_lang(
         "determine_language.fallback",
         lang=fallback_lang,
