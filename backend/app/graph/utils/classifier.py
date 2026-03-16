@@ -22,6 +22,13 @@ from app.graph.utils.language_detection import (
     ChatMessage as LangChatMessage,
     determine_lang_tag,
 )
+from app.graph.utils.entry_menu import (
+    allowed_entry_proc_labels,
+    detect_entry_choice_action,
+    detect_entry_non_operational,
+    detect_entry_out_of_catalog,
+    resolve_entry_action,
+)
 
 
 class ProcLabelEnum(str, Enum):
@@ -182,7 +189,6 @@ FEATURE_DEFAULTS: Dict[str, Any] = {
 _NON_ALNUM_RE = re.compile(r"[^\w]+", re.UNICODE)
 _WS_RE = re.compile(r"\s+")
 _VIEW_RE = re.compile(r"VIEW=([A-Za-z0-9_.-]+)")
-
 
 def _normalize_lang_tag(value: Any, fallback: str = "es") -> str:
     if not isinstance(value, str):
@@ -842,12 +848,53 @@ def compose_runtime_contract(
     if proc_label not in PROC_LABEL_VALUES:
         proc_label = ProcLabelEnum.OTRO.value
 
-    # Campos reservados para el menú guiado inicial.
-    # En este commit solo exponemos el contrato de salida sin modificar rutas.
-    entry_choice = ""
-    entry_action = ""
-    entry_out_of_catalog = bool(features.get("out_of_catalog_intent"))
-    entry_non_operational = bool(no_oper_intent and not entry_out_of_catalog)
+    # Campos para menú guiado inicial (fase híbrida).
+    # Prioridad: con pending activo no se interpreta menú/entrada.
+    last_user_message = str(payload.get("last_user_message") or "")
+    enabled_function_codes = payload.get("enabled_function_codes") or []
+    pending_active = bool(pending_info)
+    entry_force_menu = False
+    if pending_active:
+        entry_choice = ""
+        entry_action = ""
+        entry_out_of_catalog = False
+        entry_non_operational = False
+    else:
+        entry_choice, entry_action = detect_entry_choice_action(
+            last_user_message,
+            enabled_function_codes,
+        )
+        entry_action = resolve_entry_action(entry_choice, entry_action, enabled_function_codes)
+        entry_out_of_catalog = bool(features.get("out_of_catalog_intent")) or detect_entry_out_of_catalog(
+            last_user_message
+        )
+        entry_non_operational = (
+            detect_entry_non_operational(last_user_message)
+            or (no_oper_intent and not entry_out_of_catalog and not entry_action)
+        )
+
+    entry_flow_active = (
+        str(payload.get("main_flow") or "").strip() in {"determinar:procedimiento", "definir:procedimiento"}
+        or str(payload.get("main_flow_candidate") or "").strip() in {"determinar:procedimiento", "definir:procedimiento"}
+    )
+    if (
+        entry_flow_active
+        and not pending_active
+        and not entry_choice
+        and not entry_action
+        and (
+            entry_out_of_catalog
+            or entry_non_operational
+            or proc_label == ProcLabelEnum.AMBIGUO.value
+            or proc_label == ProcLabelEnum.OTRO.value
+            or proc_label in {
+                label
+                for label in allowed_entry_proc_labels(enabled_function_codes)
+                if label != ProcLabelEnum.PREGUNTA_GENERAL.value
+            }
+        )
+    ):
+        entry_force_menu = True
 
     return {
         "cancel_intent": cancel_intent,
@@ -870,6 +917,7 @@ def compose_runtime_contract(
         "entry_action": entry_action,
         "entry_out_of_catalog": entry_out_of_catalog,
         "entry_non_operational": entry_non_operational,
+        "entry_force_menu": entry_force_menu,
     }
 
 
@@ -896,6 +944,7 @@ def classify_last_message(
         "lang_tag": lang_tag,
         "main_flow": llm_ctx.get("main_flow"),
         "main_flow_candidate": llm_ctx.get("main_flow_candidate"),
+        "enabled_function_codes": llm_ctx.get("enabled_function_codes") or [],
         "pending_info": llm_ctx.get("pending_info"),
         "pending_args": pending_args or {},
         "ask_spec": ask_spec or "",
