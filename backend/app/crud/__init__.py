@@ -45,6 +45,8 @@ from .acceso import crud_acceso
 from .empresa_function import crud_empresa_function
 from .llm_function import crud_llm_function
 from .workflow import crud_workflow
+from .agent_job import AgentJobCRUD
+from .agent_lock import AgentLockCRUD
 
 
 
@@ -85,4 +87,6 @@ __all__ = [
     "empresa_function",
     "llm_function",
     "crud_workflow",
+    "AgentJobCRUD",
+    "AgentLockCRUD",
 ]

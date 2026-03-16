@@ -95,6 +95,14 @@ from .workflow import (
 
 from .edificio import EdificioCreate, EdificioRead, EdificioUpdate
 from .acceso import AccesoCreate, AccesoRead, AccesoUpdate, EstadoAcceso
+from .agent_job import (
+    JobStatus,
+    JobChannel,
+    JobEnqueueRequest,
+    JobEnqueueResponse,
+    JobStatusResponse,
+)
+from .agent_lock import QueueMessage
 
 __all__ = [
     "UserCreate",
@@ -184,5 +192,10 @@ __all__ = [
     "WorkflowCreate",
     "WorkflowUpdate",
     "WorkflowRead",
-    
+    "JobStatus",
+    "JobChannel",
+    "JobEnqueueRequest",
+    "JobEnqueueResponse",
+    "JobStatusResponse",
+    "QueueMessage",
 ]

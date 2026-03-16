@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.enums.prompt_patterns import AgenteEnum, PatronEnum
 from app.core.settings_from_db import SettingsFromDB
-from app.graph.utils.prompt_vars import _get_db_blocks_cached
-from app.models import PromptBlock
+from app.graph.utils.prompt_vars import _cache_key, _get_db_blocks_cached
+from app.models import CacheStore, PromptBlock
 from app.models.empresa import Empresa
 from app.models.servicio import Servicio
 from app.services.cache_service import CacheCentral
@@ -31,8 +34,29 @@ def warm_prompt_blocks_cache(*, db: Session, ttl_seconds: int = 86400) -> int:
     Precarga en cache los prompt blocks activos para combinaciones existentes.
     Calienta base (Nestor) y overrides por empresa por separado.
     """
-    def _warm_for_empresa(empresa_id, rows) -> int:
+    # Atajo importante: no recalentar claves de prompt ya presentes y no expiradas.
+    now_utc = datetime.utcnow()
+    persist_prompt_blocks = bool(getattr(settings, "PROMPT_BLOCKS_CACHE_PERSIST_TO_DB", False))
+    if persist_prompt_blocks:
+        existing_keys = set(
+            db.execute(
+                select(CacheStore.key).where(
+                    CacheStore.key.like("prompt_blocks:%"),
+                    (CacheStore.expires_at.is_(None) | (CacheStore.expires_at > now_utc)),
+                )
+            ).scalars().all()
+        )
+    else:
+        existing_keys = set()
+
+    # Incluye las claves actualmente vivas en memoria del proceso.
+    for key in getattr(CacheCentral, "memory_cache", {}).keys():
+        if isinstance(key, str) and key.startswith("prompt_blocks:"):
+            existing_keys.add(key)
+
+    def _warm_for_empresa(empresa_id, rows) -> tuple[int, int]:
         warmed_local = 0
+        skipped_local = 0
         for locale, pattern, agent, procedimiento in rows:
             try:
                 patron_enum = PatronEnum(pattern)
@@ -46,6 +70,16 @@ def warm_prompt_blocks_cache(*, db: Session, ttl_seconds: int = 86400) -> int:
                 continue
             if agente_enum is None:
                 continue
+            cache_key = _cache_key(
+                str(empresa_id) if empresa_id else None,
+                locale,
+                patron_enum,
+                agente_enum,
+                procedimiento or "base",
+            )
+            if cache_key in existing_keys:
+                skipped_local += 1
+                continue
             _get_db_blocks_cached(
                 db,
                 empresa_id=str(empresa_id) if empresa_id else None,
@@ -55,10 +89,12 @@ def warm_prompt_blocks_cache(*, db: Session, ttl_seconds: int = 86400) -> int:
                 procedimiento=procedimiento or "base",
                 ttl_seconds=ttl_seconds,
             )
+            existing_keys.add(cache_key)
             warmed_local += 1
-        return warmed_local
+        return warmed_local, skipped_local
 
     warmed = 0
+    skipped = 0
     nestor_id = SettingsFromDB.get_nestor_empresa_id(db)
     if nestor_id:
         base_rows = db.execute(
@@ -72,7 +108,9 @@ def warm_prompt_blocks_cache(*, db: Session, ttl_seconds: int = 86400) -> int:
             .where(PromptBlock.empresa_id == nestor_id)
             .distinct()
         ).all()
-        warmed += _warm_for_empresa(nestor_id, base_rows)
+        warmed_local, skipped_local = _warm_for_empresa(nestor_id, base_rows)
+        warmed += warmed_local
+        skipped += skipped_local
 
     company_stmt = (
         select(
@@ -89,9 +127,18 @@ def warm_prompt_blocks_cache(*, db: Session, ttl_seconds: int = 86400) -> int:
         company_stmt = company_stmt.where(PromptBlock.empresa_id != nestor_id)
     company_rows = db.execute(company_stmt.distinct()).all()
     for empresa_id, locale, pattern, agent, procedimiento in company_rows:
-        warmed += _warm_for_empresa(empresa_id, [(locale, pattern, agent, procedimiento)])
+        warmed_local, skipped_local = _warm_for_empresa(
+            empresa_id,
+            [(locale, pattern, agent, procedimiento)],
+        )
+        warmed += warmed_local
+        skipped += skipped_local
 
-    _log_prompts("[prompt_cache_warm] Cache warm completado: %s combinaciones", warmed)
+    _log_prompts(
+        "[prompt_cache_warm] Cache warm prompt_blocks: calentadas=%s, ya_en_cache=%s",
+        warmed,
+        skipped,
+    )
     return warmed
 
 

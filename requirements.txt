@@ -9,6 +9,7 @@ attrs==25.3.0
 azure-cognitiveservices-speech==1.47.0
 azure-core==1.35.0
 azure-storage-blob==12.26.0
+azure-storage-queue==12.15.0
 bcrypt==4.0.0
 cachetools==5.5.2
 certifi==2025.4.26
@@ -62,6 +63,9 @@ langgraph-checkpoint==2.1.1
 langgraph-prebuilt==0.6.4
 langgraph-sdk==0.2.0
 langid==1.1.6
+# Optional primary detector (falls back to langid if unavailable).
+# Alpine note: may require build deps (e.g. g++, protobuf, protoc).
+pycld3==0.22
 langsmith==0.3.45
 lxml==5.4.0
 Mako==1.3.10

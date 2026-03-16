@@ -125,6 +125,16 @@ def _route_after_strip(state):
     meta = state.get("meta") or {}
     msgs= state.get("messages") or []
     refs= state.get("refs") or {}
+    pending = state.get("pending_info") or {}
+    pending_stage = pending.get("stage")
+    runtime_message = refs.get("runtime_message") or ""
+    logger.info(
+        "[ROUTE strip] pending_stage=%s pending_tool_calls=%s runtime_message=%s msgs=%s",
+        pending_stage,
+        len(meta.get("pending_tool_calls", {})),
+        bool(runtime_message),
+        len(msgs),
+    )
     if len(meta.get("pending_tool_calls",{})) > 0:
         logger.info(f"meta indicates {len(meta.get('pending_tool_calls'))} tool calls: {meta}")
         logger.info(f"Routing to tools because tool calls were made.")
@@ -134,7 +144,7 @@ def _route_after_strip(state):
     if has_calls:
         logger.info(f"Routing to tools because last message has tool calls.")
     else:
-        if refs.get("runtime_message"):
+        if runtime_message:
             logger.info(f"Back to llm tools filtered.")    
             return "llm"  
         else:        
@@ -147,14 +157,26 @@ def _route_after_post_tools_update(state: LGState) -> str:
    
     refs = state.get("refs") or {}
     p = state.get("pending_info") or {}
+    pending_stage = p.get("stage")
+    has_pending_tool_calls = bool(state.get("pending_tool_calls"))
+    skip_llm_pt = refs.get("skip_llm_pt")
+    logger.info(
+        "[ROUTE post_tools_update] pending_stage=%s pending_tool_calls=%s skip_llm_pt=%s",
+        pending_stage,
+        has_pending_tool_calls,
+        skip_llm_pt,
+    )
  
     if state.get("pending_tool_calls"):
+        logger.info("[ROUTE post_tools_update] -> tools (pending_tool_calls)")
         return "tools"
     # Si seguimos en confirmación → volver a llm para que emita apply_write_tool
     #if p.get("stage") == "ask_confirm":
     if refs.get("skip_llm_pt") == False:
+        logger.info("[ROUTE post_tools_update] -> llm_after_tools")
         return "llm_after_tools"
     else:
+        logger.info("[ROUTE post_tools_update] -> summary")
         return "summary"
 
     # Si no hay nada pendiente → ya puedes pasar a llm_after_tools (texto final) o summary

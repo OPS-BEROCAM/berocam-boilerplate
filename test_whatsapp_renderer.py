@@ -33,6 +33,17 @@ class TestWhatsAppRenderer(unittest.TestCase):
             ["1. *Limpieza General Básica*\n2. *Limpieza Profunda*\n3. *Limpieza Frecuente*"],
         )
 
+    def test_numbered_markdown_list_collapses_double_newlines(self) -> None:
+        src = (
+            "1. **Limpieza General Básica**\n\n"
+            "2. **Limpieza Profunda**\n\n"
+            "3. **Limpieza Frecuente**"
+        )
+        self.assertEqual(
+            render_whatsapp(src),
+            ["1. *Limpieza General Básica*\n2. *Limpieza Profunda*\n3. *Limpieza Frecuente*"],
+        )
+
     def test_header(self) -> None:
         self.assertEqual(render_whatsapp("# Titulo\ntexto"), ["Titulo\ntexto"])
 

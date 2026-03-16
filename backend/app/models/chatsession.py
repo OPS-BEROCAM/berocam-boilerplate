@@ -84,6 +84,7 @@ class ChatMessage(Base):
 
     # ID del mensaje en el canal externo (para whatsapp, etc.)
     provider_msg_id: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    job_id: Mapped[Optional[UUID]] = mapped_column(nullable=True)
 
     # Métricas del LLM
     model_name:        Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -109,6 +110,7 @@ class ChatMessage(Base):
         Index("ix_chatmessage_session_turn_seq", "session_id", "turn_index", "message_seq"),
             # el índice único filtrado para idempotencia lo creamos en la migración (ver abajo),
         Index("IX_chatmessage_session_createdat", "session_id", "created_at" ),
+        Index("ix_chatmessage_session_job_created", "session_id", "job_id", "created_at"),
             # el índice único filtrado para idempotencia lo creamos en la migración (ver abajo)            
      
     )

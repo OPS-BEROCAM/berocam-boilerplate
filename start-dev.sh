@@ -28,7 +28,7 @@ kill_group() {
 
 cleanup() {
   echo
-  echo "🛑 Apagando procesos…"
+  echo "🛑 Apagando procesos (modo síncrono)…"
   [[ -n "${BACKEND_PID:-}"  ]] && kill_group "$BACKEND_PID"
   [[ -n "${FRONTEND_PID:-}" ]] && kill_group "$FRONTEND_PID"
   restore_tty
@@ -47,6 +47,8 @@ fi
 # Matar procesos previos por puertos (best-effort)
 lsof -ti :8000 | xargs -r kill -9 2>/dev/null || true
 lsof -ti :5173 | xargs -r kill -9 2>/dev/null || true
+# Matar worker si quedó levantado por script asíncrono
+pgrep -f "app.workers.agent_queue_worker" | xargs -r kill -9 2>/dev/null || true
 
 # Activar venv
 source venv/bin/activate
@@ -63,7 +65,7 @@ PROMPTS_LOG_FILE="$(pwd)/logs/prompts/$(basename "$LOG_FILE")"
 
 # Lanzar backend en su propio grupo y SIN stdin del TTY
 # Nota: LOG_FILE se mantiene para sincronizar el nombre del prompt log con el log principal.
-setsid bash -lc 'LOG_PROMPTS_FILE="'"$PROMPTS_LOG_FILE"'" LOG_FILE="" exec uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 >> "'"$LOG_FILE"'" 2>&1' </dev/null &
+setsid bash -lc 'CHAT_ASYNC_ENABLED=false LOG_PROMPTS_FILE="'"$PROMPTS_LOG_FILE"'" LOG_FILE="" exec uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 >> "'"$LOG_FILE"'" 2>&1' </dev/null &
 BACKEND_PID=$!
 
 cd ..
@@ -88,7 +90,7 @@ cd ..
 
 # -------- lnav en PRIMER PLANO (curses) --------
 # -t: tail-mode; cuando pulses Ctrl-C o 'q', lnav sale y se dispara el trap (cleanup)
-echo "🔍 Abriendo LNAV (Ctrl-C o 'q' para salir)…"
+echo "🔍 Abriendo LNAV en modo síncrono (sin worker). Ctrl-C o 'q' para salir…"
 lnav -t "$LOG_FILE"
 
 # Si lnav termina, el trap hará cleanup automáticamente

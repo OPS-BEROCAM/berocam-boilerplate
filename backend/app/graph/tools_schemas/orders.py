@@ -201,8 +201,8 @@ class OrdenIn(BaseModel):
             "Resumen generado por el agente de la orden, incluyendo cuenta, dirección, servicios, costes y fecha."
         ),
     )
-    observaciones: str = Field(
-        ...,
+    observaciones: Optional[str] = Field(
+        default="",
         description=(
             "Indicaciones del usuario para el servicio. Puede ser una cadena vacía "
             "si el usuario no añadió nada."

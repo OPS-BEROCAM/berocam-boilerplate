@@ -6,10 +6,8 @@ Características:
 - Saludos canónicos (exact match tras normalización) -> hard override.
 - Hard override por scripts Unicode fuertes: árabe (ar), cirílico (ru), kana (ja), hanzi (zh).
 - Rechazo de mensajes no informativos (ok, emojis, etc.) y de textos sin letras.
-- Integración langid.py con:
-  - longitud mínima
-  - umbral de score por longitud
-  - margen contra el 2º candidato
+- Motor principal opcional CLD3 (pycld3 o gcld3) y fallback a langid.py.
+- Gating por probabilidad (p1 y margen p1-p2) por longitud.
 - Restricción a lista cerrada de idiomas permitidos.
 - API:
   - determine_language(text, ...) -> LanguageDecision (por mensaje)
@@ -17,12 +15,17 @@ Características:
 
 Dependencia:
 - pip install langid
+- pip install pycld3   (opcional)
+- pip install gcld3    (opcional, alternativa a pycld3)
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib
+import math
 import re
+import threading
 import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Literal
 
@@ -86,21 +89,86 @@ NON_INFORMATIVE_EXACT = {
     "👍", "👌",
 }
 
-# Gates para langid (heurísticos robustos)
-MIN_LEN_FOR_LANGID = 12
+# Gates probabilísticos por longitud para modelos estadísticos (CLD3/langid).
+MIN_LEN_FOR_MODEL = 12
 
-SCORE_THRESHOLDS: List[Tuple[int, int, float]] = [
-    (12, 25, 1.5),
-    (26, 60, 3.0),
-    (61, 10_000, 5.0),
+PROB_THRESHOLDS: List[Tuple[int, int, float]] = [
+    (12, 25, 0.75),
+    (26, 60, 0.65),
+    (61, 10_000, 0.55),
 ]
 
-MARGIN_THRESHOLDS: List[Tuple[int, int, float]] = [
-    (12, 25, 1.2),
-    (26, 10_000, 0.8),
+PROB_MARGIN_THRESHOLDS: List[Tuple[int, int, float]] = [
+    (12, 25, 0.18),
+    (26, 60, 0.10),
+    (61, 10_000, 0.06),
 ]
 
 LANG_TRACE_TOPIC = "lang_detect"
+
+
+# =============================================================================
+# OPTIONAL BACKEND: CLD3 (LAZY SINGLETON)
+# =============================================================================
+
+_CLD3 = None
+_CLD3_LOCK = threading.Lock()
+_CLD3_BACKEND: Optional[str] = None
+_GCLD3_IDENTIFIER = None
+
+
+def _get_cld3_module():
+    global _CLD3, _CLD3_BACKEND
+    if _CLD3 is False:
+        return None
+    if _CLD3 is not None:
+        return _CLD3
+    with _CLD3_LOCK:
+        if _CLD3 is False:
+            return None
+        if _CLD3 is not None:
+            return _CLD3
+        try:
+            _CLD3 = importlib.import_module("cld3")
+            _CLD3_BACKEND = "cld3"
+        except Exception:
+            try:
+                # Fallback compatible API (NNetLanguageIdentifier).
+                _CLD3 = importlib.import_module("gcld3")
+                _CLD3_BACKEND = "gcld3"
+            except Exception:
+                _CLD3 = False
+                _CLD3_BACKEND = None
+                return None
+    return _CLD3
+
+
+def _get_cld3_backend_name() -> str:
+    if _get_cld3_module() is None:
+        return "cld3"
+    return _CLD3_BACKEND or "cld3"
+
+
+def _get_gcld3_identifier(gcld3_module: Any):
+    global _GCLD3_IDENTIFIER
+    if _GCLD3_IDENTIFIER is False:
+        return None
+    if _GCLD3_IDENTIFIER is not None:
+        return _GCLD3_IDENTIFIER
+    with _CLD3_LOCK:
+        if _GCLD3_IDENTIFIER is False:
+            return None
+        if _GCLD3_IDENTIFIER is not None:
+            return _GCLD3_IDENTIFIER
+        try:
+            _GCLD3_IDENTIFIER = gcld3_module.NNetLanguageIdentifier(
+                min_num_bytes=0,
+                max_num_bytes=1000,
+            )
+        except Exception:
+            _GCLD3_IDENTIFIER = False
+            return None
+    return _GCLD3_IDENTIFIER
 
 
 # =============================================================================
@@ -119,7 +187,7 @@ class ChatMessage:
 @dataclass(frozen=True)
 class LanguageDecision:
     lang: str
-    decided_by: str  # "canonical_greeting" | "strong_script" | "langid" | "fallback"
+    decided_by: str  # "canonical_greeting" | "strong_script" | "cld3" | "langid" | "fallback"
     is_informative: bool
     norm_text: str
     details: Dict[str, Any]
@@ -258,13 +326,222 @@ def _threshold_for_length(length: int, bands: List[Tuple[int, int, float]]) -> f
     return bands[-1][2]
 
 
-def _langid_top2(norm: str) -> Tuple[Tuple[str, float], Tuple[str, float]]:
-    ranked = langid.rank(norm)
+def _normalize_lang_code(lang: Optional[str]) -> str:
+    s = (lang or "").strip().lower()
+    if not s:
+        return ""
+    s = s.replace("_", "-")
+    return s.split("-", 1)[0]
+
+
+def _softmax_from_log_scores(log_scores: Sequence[float]) -> List[float]:
+    if not log_scores:
+        return []
+    mx = max(log_scores)
+    exps = [math.exp(v - mx) for v in log_scores]
+    den = sum(exps)
+    if den <= 0.0:
+        return [0.0 for _ in exps]
+    return [v / den for v in exps]
+
+
+def _dedupe_ranked_log_scores(ranked: Sequence[Tuple[str, float]]) -> List[Tuple[str, float]]:
+    out: List[Tuple[str, float]] = []
+    pos: Dict[str, int] = {}
+    for lang, score in ranked:
+        code = _normalize_lang_code(lang)
+        if not code:
+            continue
+        try:
+            score_f = float(score)
+        except Exception:
+            continue
+        idx = pos.get(code)
+        if idx is None:
+            pos[code] = len(out)
+            out.append((code, score_f))
+        else:
+            cur = out[idx][1]
+            if score_f > cur:
+                out[idx] = (code, score_f)
+    return out
+
+
+def _rank_with_cld3(norm: str, *, top_k: int = 3) -> List[Tuple[str, float]]:
+    cld3 = _get_cld3_module()
+    if cld3 is None:
+        return []
+    backend = _get_cld3_backend_name()
+
+    ranked: List[Tuple[str, float]] = []
+
+    if backend == "gcld3":
+        identifier = _get_gcld3_identifier(cld3)
+        if identifier is None:
+            return []
+        try:
+            frequent = identifier.FindTopNMostFreqLangs(norm, top_k)
+        except Exception:
+            frequent = None
+
+        if frequent:
+            for it in frequent:
+                lang = _normalize_lang_code(getattr(it, "language", None))
+                prob = getattr(it, "probability", None)
+                try:
+                    prob_f = float(prob)
+                except Exception:
+                    continue
+                prob_f = min(max(prob_f, 1e-12), 1.0)
+                if lang:
+                    ranked.append((lang, math.log(prob_f)))
+
+        if ranked:
+            return _dedupe_ranked_log_scores(ranked)
+
+        try:
+            one = identifier.FindLanguage(norm)
+        except Exception:
+            one = None
+
+        if one is None:
+            return []
+
+        lang = _normalize_lang_code(getattr(one, "language", None))
+        prob = getattr(one, "probability", None)
+        try:
+            prob_f = float(prob)
+        except Exception:
+            prob_f = 0.0
+        prob_f = min(max(prob_f, 1e-12), 1.0)
+        if not lang:
+            return []
+        return [(lang, math.log(prob_f))]
+
+    try:
+        frequent = cld3.get_frequent_languages(norm, top_k)
+    except Exception:
+        frequent = None
+
+    if frequent:
+        for it in frequent:
+            lang = _normalize_lang_code(getattr(it, "language", None))
+            prob = getattr(it, "probability", None)
+            try:
+                prob_f = float(prob)
+            except Exception:
+                continue
+            prob_f = min(max(prob_f, 1e-12), 1.0)
+            if lang:
+                ranked.append((lang, math.log(prob_f)))
+
+    if ranked:
+        return _dedupe_ranked_log_scores(ranked)
+
+    try:
+        one = cld3.get_language(norm)
+    except Exception:
+        one = None
+
+    if one is None:
+        return []
+
+    lang = _normalize_lang_code(getattr(one, "language", None))
+    prob = getattr(one, "probability", None)
+    try:
+        prob_f = float(prob)
+    except Exception:
+        prob_f = 0.0
+    prob_f = min(max(prob_f, 1e-12), 1.0)
+    if not lang:
+        return []
+    return [(lang, math.log(prob_f))]
+
+
+def _rank_with_langid(norm: str, *, top_k: int = 8) -> List[Tuple[str, float]]:
+    ranked_raw = langid.rank(norm) or []
+    ranked: List[Tuple[str, float]] = []
+    for lang, score in ranked_raw[:top_k]:
+        code = _normalize_lang_code(lang)
+        try:
+            score_f = float(score)
+        except Exception:
+            continue
+        if code:
+            ranked.append((code, score_f))
+    return _dedupe_ranked_log_scores(ranked)
+
+
+def _evaluate_backend_probabilistic(
+    *,
+    backend: str,
+    norm: str,
+    length: int,
+    allowed: set[str],
+    ranked_log_scores: Sequence[Tuple[str, float]],
+    min_p1: float,
+    min_dp: float,
+) -> Tuple[Optional[str], Dict[str, Any]]:
+    ranked = _dedupe_ranked_log_scores(ranked_log_scores)
     if not ranked:
-        return (("und", float("-inf")), ("und", float("-inf")))
-    top1 = ranked[0]
-    top2 = ranked[1] if len(ranked) > 1 else ("und", float("-inf"))
-    return top1, top2
+        details = {
+            "backend": backend,
+            "length": length,
+            "reason": f"{backend}_empty",
+            "min_p1": min_p1,
+            "min_dp": min_dp,
+        }
+        _log_lang("determine_language.model_eval", norm=_preview(norm), **details)
+        return None, details
+
+    langs = [lang for lang, _ in ranked]
+    scores = [score for _, score in ranked]
+    probs = _softmax_from_log_scores(scores)
+
+    l1 = langs[0]
+    p1 = probs[0] if probs else 0.0
+    l2 = langs[1] if len(langs) > 1 else "und"
+    p2 = probs[1] if len(probs) > 1 else 0.0
+    dp = p1 - p2
+    top1_allowed = l1 in allowed
+    top1_confident = (p1 >= min_p1) and (dp >= min_dp)
+
+    details: Dict[str, Any] = {
+        "backend": backend,
+        "length": length,
+        "top1": l1,
+        "p1": p1,
+        "top2": l2,
+        "p2": p2,
+        "dp": dp,
+        "min_p1": min_p1,
+        "min_dp": min_dp,
+        "top1_allowed": top1_allowed,
+        "top1_confident": top1_confident,
+    }
+    _log_lang("determine_language.model_eval", norm=_preview(norm), **details)
+
+    if top1_allowed and top1_confident:
+        return l1, details
+
+    if not top1_allowed:
+        max_candidates = min(len(langs), 8)
+        for idx in range(1, max_candidates):
+            cand_lang = langs[idx]
+            cand_p = probs[idx]
+            next_p = probs[idx + 1] if (idx + 1) < len(probs) else 0.0
+            cand_dp = cand_p - next_p
+            cand_ok = (cand_p >= min_p1) and (cand_dp >= min_dp)
+            if (cand_lang in allowed) and cand_ok:
+                details["candidate_rank"] = idx + 1
+                details["candidate_lang"] = cand_lang
+                details["candidate_p"] = cand_p
+                details["candidate_dp"] = cand_dp
+                details["candidate_ok"] = cand_ok
+                return cand_lang, details
+
+    details["reason"] = f"{backend}_rejected_or_not_allowed"
+    return None, details
 
 
 def _preview(text: Any, max_chars: int = 180) -> str:
@@ -277,7 +554,7 @@ def _preview(text: Any, max_chars: int = 180) -> str:
 
 def _log_lang(event: str, **data: Any) -> None:
     try:
-        logger.debug(
+        logger.info(
             "[lang_detect] %s %s",
             event,
             data,
@@ -303,11 +580,14 @@ def determine_language(
     Orden:
     1) Normaliza
     2) Saludo canónico exact-match -> si permitido
+    2b) Saludo canónico prefijo -> si permitido
     3) Script fuerte -> si permitido
     4) No informativo / sin letras -> fallback (no informativo)
-    5) length < MIN_LEN_FOR_LANGID -> fallback (no informativo)
-    6) langid.rank + score gate + margin gate + allowed -> aceptado
-    7) fallback
+    5) length < MIN_LEN_FOR_MODEL -> fallback (no informativo)
+    6) Evalúa CLD3 probabilístico (+ allowed)
+    7) Evalúa langid probabilístico (+ allowed)
+    8) Si AMBOS son confiables y coinciden -> aceptado
+    9) fallback
     """
     allowed = set(allowed_langs)
     norm = normalize_text(text)
@@ -388,14 +668,14 @@ def determine_language(
             details={"length": length, "reason": "non_informative_or_no_letters"},
         )
 
-    # 5) Too short for langid
-    if length < MIN_LEN_FOR_LANGID:
+    # 5) Too short for model backends
+    if length < MIN_LEN_FOR_MODEL:
         _log_lang(
             "determine_language.fallback",
-            reason="too_short_for_langid",
+            reason="too_short_for_model",
             lang=fallback_lang,
             length=length,
-            min_len=MIN_LEN_FOR_LANGID,
+            min_len=MIN_LEN_FOR_MODEL,
             norm=_preview(norm),
         )
         return LanguageDecision(
@@ -403,113 +683,98 @@ def determine_language(
             decided_by="fallback",
             is_informative=False,
             norm_text=norm,
-            details={"length": length, "reason": "too_short_for_langid"},
+            details={"length": length, "reason": "too_short_for_model"},
         )
 
-    # 6) langid + gates
-    ranked = langid.rank(norm) or []
-    if not ranked:
-        details = {
-            "length": length,
-            "reason": "langid_empty",
-        }
-        _log_lang(
-            "determine_language.fallback",
-            lang=fallback_lang,
-            norm=_preview(norm),
-            **details,
-        )
-        return LanguageDecision(
-            lang=fallback_lang,
-            decided_by="fallback",
-            is_informative=False,
-            norm_text=norm,
-            details=details,
-        )
-
-    (l1, s1) = ranked[0]
-    (l2, s2) = ranked[1] if len(ranked) > 1 else ("und", float("-inf"))
-    min_score = _threshold_for_length(length, SCORE_THRESHOLDS)
-    min_margin = _threshold_for_length(length, MARGIN_THRESHOLDS)
-    margin = s1 - s2
-
-    details = {
+    min_p1 = _threshold_for_length(length, PROB_THRESHOLDS)
+    min_dp = _threshold_for_length(length, PROB_MARGIN_THRESHOLDS)
+    cld3_module = _get_cld3_module()
+    cld3_backend = _get_cld3_backend_name()
+    common_details: Dict[str, Any] = {
         "length": length,
-        "langid_top1": l1,
-        "langid_score1": s1,
-        "langid_top2": l2,
-        "langid_score2": s2,
-        "min_score": min_score,
-        "min_margin": min_margin,
-        "margin": margin,
+        "min_p1": min_p1,
+        "min_dp": min_dp,
+        "model_order": [cld3_backend, "langid"],
     }
-    _log_lang(
-        "determine_language.langid_eval",
-        norm=_preview(norm),
-        **details,
+
+    # 6) CLD3 + probabilistic gates
+    cld3_selected: Optional[str] = None
+    cld3_details: Dict[str, Any] = {
+        "backend": cld3_backend,
+        "length": length,
+        "reason": f"{cld3_backend}_unavailable",
+        "min_p1": min_p1,
+        "min_dp": min_dp,
+    }
+    cld3_ranked: List[Tuple[str, float]] = []
+    if cld3_module is None:
+        _log_lang("determine_language.model_unavailable", backend=cld3_backend, norm=_preview(norm))
+    else:
+        cld3_ranked = _rank_with_cld3(norm, top_k=3)
+        cld3_selected, cld3_details = _evaluate_backend_probabilistic(
+            backend=cld3_backend,
+            norm=norm,
+            length=length,
+            allowed=allowed,
+            ranked_log_scores=cld3_ranked,
+            min_p1=min_p1,
+            min_dp=min_dp,
+        )
+
+    # 7) langid + probabilistic gates
+    langid_ranked = _rank_with_langid(norm, top_k=8)
+    langid_selected, langid_details = _evaluate_backend_probabilistic(
+        backend="langid",
+        norm=norm,
+        length=length,
+        allowed=allowed,
+        ranked_log_scores=langid_ranked,
+        min_p1=min_p1,
+        min_dp=min_dp,
     )
 
-    # langid.rank devuelve log-scores (normalmente negativos). En esa escala
-    # el umbral absoluto min_score (positivo) no es comparable y bloquearía
-    # detecciones correctas. Para log-scores usamos margen + idioma permitido.
-    is_log_score_scale = (s1 <= 0.0) and (s2 <= 0.0)
-    score_ok = True if is_log_score_scale else (s1 >= min_score)
+    # 8) consenso entre modelos (ambos confiables y mismo idioma)
+    consensus_ok = (
+        cld3_selected is not None
+        and langid_selected is not None
+        and cld3_selected == langid_selected
+    )
+    _log_lang(
+        "determine_language.consensus_eval",
+        norm=_preview(norm),
+        cld3_backend=cld3_backend,
+        cld3_selected=cld3_selected,
+        langid_selected=langid_selected,
+        consensus_ok=consensus_ok,
+    )
 
-    details["is_log_score_scale"] = is_log_score_scale
-    details["score_ok"] = score_ok
-
-    top1_allowed = l1 in allowed
-    top1_confident = score_ok and (margin >= min_margin)
-    details["top1_allowed"] = top1_allowed
-    details["top1_confident"] = top1_confident
-
-    if top1_allowed and top1_confident:
-        _log_lang(
-            "determine_language.match",
-            reason="langid",
-            lang=l1,
-            norm=_preview(norm),
-        )
+    if consensus_ok:
+        selected_lang = cld3_selected
+        merged = dict(common_details)
+        merged["consensus_required"] = True
+        merged["consensus_ok"] = True
+        merged["consensus_lang"] = selected_lang
+        merged["cld3_eval"] = cld3_details
+        merged["langid_eval"] = langid_details
         return LanguageDecision(
-            lang=l1,
-            decided_by="langid",
+            lang=selected_lang,
+            decided_by="cld3",
             is_informative=True,
             norm_text=norm,
-            details=details,
+            details=merged,
         )
 
-    # Solo buscamos candidatos alternativos si top1 NO está permitido.
-    # Si top1 está permitido pero no es confiable, hacemos fallback.
-    if not top1_allowed:
-        max_candidates = min(len(ranked), 8)
-        for idx in range(1, max_candidates):
-            cand_lang, cand_score = ranked[idx]
-            next_score = ranked[idx + 1][1] if (idx + 1) < len(ranked) else float("-inf")
-            cand_margin = cand_score - next_score
-            cand_score_ok = True if is_log_score_scale else (cand_score >= min_score)
-
-            if (cand_lang in allowed) and cand_score_ok and (cand_margin >= min_margin):
-                details["candidate_rank"] = idx + 1
-                details["candidate_lang"] = cand_lang
-                details["candidate_score"] = cand_score
-                details["candidate_margin"] = cand_margin
-                details["candidate_score_ok"] = cand_score_ok
-                _log_lang(
-                    "determine_language.match",
-                    reason="langid_candidate_not_allowed_top1",
-                    lang=cand_lang,
-                    norm=_preview(norm),
-                    candidate_rank=idx + 1,
-                )
-                return LanguageDecision(
-                    lang=cand_lang,
-                    decided_by="langid",
-                    is_informative=True,
-                    norm_text=norm,
-                    details=details,
-                )
-
-    details["reason"] = "langid_rejected_or_not_allowed"
+    # 9) fallback
+    details = dict(common_details)
+    details["reason"] = "model_disagreement_or_unavailable_or_rejected"
+    details["consensus_required"] = True
+    details["consensus_ok"] = False
+    details["cld3_available"] = cld3_module is not None
+    details["cld3_backend"] = cld3_backend
+    details["cld3_ranked_size"] = len(cld3_ranked)
+    details["cld3_eval"] = cld3_details
+    details["langid_ranked_size"] = len(langid_ranked)
+    details["langid_eval"] = langid_details
     _log_lang(
         "determine_language.fallback",
         lang=fallback_lang,

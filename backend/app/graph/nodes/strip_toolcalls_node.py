@@ -554,7 +554,7 @@ def strip_toolcalls_node_factory(get_tools_from_state):
                     d = _decision(call)
                     nd, ask_spec = _get_new_decission(wt_name, Wtarg2, call, state, id,reason,message,pending.get("stage"))
                     if nd["args"]["decision"] == "yes" and d == "revise" and pending.get("stage")=="confirm_acceptance":
-                        logger.info(f"{log_prefix}: Degradamos a confirm: {wt_name}")
+                        logger.info(f"{log_prefix}: Degradamos a confirm_asked para forzar recálculo: {wt_name}")
                         pending_info = deepcopy(pending)
                         pending_info["stage"] = "confirm_asked"
                     if pending_info and nd["args"]["decision"] !="revise":

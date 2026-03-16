@@ -28,6 +28,7 @@ def render_whatsapp(
     text = _normalize_newlines(text)
     text = _rstrip_lines(text)
     text = _expand_inline_list_markers(text)
+    text = _collapse_numbered_markdown_list_spacing(text)
 
     text = _convert_fenced_code_blocks_to_monospaced_lines(text)
 
@@ -103,7 +104,10 @@ def _expand_inline_list_markers(text: str) -> str:
 
     Solo se aplica cuando hay al menos 2 separadores candidatos.
     """
-    sep_re = re.compile(r"\s-\s(?=(?:\*\*|[A-ZÁÉÍÓÚÑ]))")
+    # Solo trata separadores inline: requiere un carácter no-espacio antes.
+    # Así evitamos tocar bullets con indentación al inicio de línea ("  - ..."),
+    # que antes terminaban con saltos en blanco extra.
+    sep_re = re.compile(r"(?<=\S)\s+-\s(?=(?:\*\*|[A-ZÁÉÍÓÚÑ]))")
     matches = list(sep_re.finditer(text))
     if len(matches) < 2:
         return text
@@ -115,6 +119,23 @@ def _expand_inline_list_markers(text: str) -> str:
         text,
     )
     return text
+
+
+def _collapse_numbered_markdown_list_spacing(text: str) -> str:
+    """
+    Para listas numeradas Markdown (1./2) ...), colapsa líneas en blanco entre
+    ítems consecutivos:
+      1. Item A
+      
+      2. Item B
+    ->
+      1. Item A
+      2. Item B
+    """
+    pattern = re.compile(
+        r"(?m)^(\s*\d+[.)]\s+.*)\n(?:[ \t]*\n)+(?=\s*\d+[.)]\s+)"
+    )
+    return pattern.sub(r"\1\n", text)
 
 
 def _protect_inline_code(text: str) -> Tuple[str, Dict[str, str]]:

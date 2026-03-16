@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.schemas import PromptLookupRequest
 from app.graph.make_tools import get_intent_object_canon
+from app.core.config import settings
 from app.core.settings_from_db import SettingsFromDB  # Si no lo usas, puedes eliminar este import
 from app.services.prompt_lookup import build_lookup
 from app.services.cache_service import CacheCentral
@@ -143,7 +144,12 @@ def _get_db_blocks_cached(
         return {k: (v or "") for k, v in blocks.items()}
 
     return CacheCentral.get_or_set(
-        db, key, _compute, ttl=ttl_seconds, model=None
+        db,
+        key,
+        _compute,
+        ttl=ttl_seconds,
+        model=None,
+        persist=bool(getattr(settings, "PROMPT_BLOCKS_CACHE_PERSIST_TO_DB", False)),
     ) or {}
 
 
@@ -397,7 +403,7 @@ def build_prompt_vars(
             tactical_block = _concat(hint_block, tactical_block)
 
         if tactical_block.strip():
-            logger.debug(
+            logger.info(
                 _pmsg("[prompt_vars] Tactical block final (chars=%s): %s", trace_id),
                 len(tactical_block),
                 (tactical_block[:10000] + "...") if len(tactical_block) > 10000 else tactical_block,

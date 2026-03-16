@@ -21,3 +21,15 @@
 - ✅ Tests with [Pytest](https://pytest.org).
 - 📞 [Traefik](https://traefik.io) as a reverse proxy / load balancer.
 - 🚢 Deployment instructions using Dockerfile
+
+## Agent Queue (Async Jobs)
+
+Para encolar trabajos asíncronos del agente (`POST /v1/agent/jobs`) configura Azure Storage Queue con uno de estos patrones:
+
+- `AZURE_QUEUE_URL=https://<account>.queue.core.windows.net/agent-inbox`
+- `AZURE_STORAGE_ACCOUNT=<account>` y `AZURE_QUEUE_NAME=agent-inbox`
+
+Variables relacionadas:
+
+- `AZURE_STORAGE_KEY=<account_key>` (autenticación recomendada en este repo)
+- `AZURE_POISON_QUEUE_NAME=agent-inbox-poison` (consistencia con worker)

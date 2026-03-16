@@ -5,7 +5,7 @@ from app.core.config import settings
 from app.api.routes import (items, login, private, users, utils, chat, roles,empresa, empresapublica, media,
                             cuenta, direccion, usuario_canal, servicio, orden_servicio,detalle_orden_servicio,contacto,
                             disponibilidad, recurso, servicio_asignado, zona_geografica, festivos,help_request, opciones_servicio, requisitos_opcion,debug_log,prompt_block,
-                            cron,actions, edificios, accesos, cuota, empresa_function,llm_function, pricing)
+                            cron,actions, edificios, accesos, cuota, empresa_function,llm_function, pricing, agent_jobs)
 
  
 api_router = APIRouter()
@@ -47,6 +47,7 @@ api_router.include_router(accesos.router)
 api_router.include_router(cuota.router)
 api_router.include_router(empresa_function.router)
 api_router.include_router(llm_function.router)
+api_router.include_router(agent_jobs.router)
  
  
 if settings.ENVIRONMENT == "local":

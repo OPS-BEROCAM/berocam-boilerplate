@@ -63,7 +63,6 @@ from app.helpers.scheduled_confirmation import schedule_pre_confirmation_on_crea
 
 from app.utils.utils import send_email
 from app.utils.logger import logger
-
 def _jsonable(o):
     """Convierte objetos no-JSON (date, time, datetime, UUID) a str; recursivo en dict/list."""
     if o is None:
@@ -322,7 +321,7 @@ class CreateOrdenArgsLoose(BaseModel):
             raise ValueError("Falta direccion.id en la entrada.")
 
         if not data.get("orden"):
-            raise ValueError("Falta bloque orden con fecha/hora/observaciones.")
+            raise ValueError("Falta bloque orden con fecha/hora.")
 
         if not data.get("servicios"):
             raise ValueError("Debes indicar al menos un servicio.")
@@ -1068,7 +1067,12 @@ def _first_available_slot(
                 # orden_id “dummy” solo para validar (si el schema lo exige)
                 orden_id=uuid4(),
             )
-            st = crud_servicio_asignado.validar_asignacion(db=db, empresa_id=empresa_id, asignacion=cand)
+            st = crud_servicio_asignado.validar_asignacion(
+                db=db,
+                empresa_id=empresa_id,
+                asignacion=cand,
+                trace_label="orden_upsert.slot_scan",
+            )
             if st != EstadoValidacion.conflicto:
                 return (day_date, cand_time)
 
@@ -1400,6 +1404,7 @@ class _CreateOrdenTools_Original:
 # === Persistencia completa (rama confirmada) ===
 class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
     def _create_orden_persist(self, **kw) -> Dict[str, Any]:
+        logger.debug("[ORDEN_UPSERT] _create_orden_persist start")
         ord_in = (kw.get("orden") or {}) if isinstance(kw, dict) else {}
         fecha_prog = _coerce_date(ord_in.get("fecha"))
         hora_prog = _coerce_time(ord_in.get("hora_inicio") or ord_in.get("hora"))
@@ -1457,10 +1462,12 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             return {"status": "need_more_data", "missing": mm, "message": "Faltan identificadores de cuenta y/o dirección."}
 
         cuenta = db.get(Cuenta, _to_uuid(provided_cuenta_id))
+        logger.debug("[ORDEN_UPSERT] cuenta cargada cuenta_id=%s existe=%s", provided_cuenta_id, bool(cuenta))
         if not cuenta or cuenta.empresa_id != empresa_id:
             return {"status": "error", "message": "La cuenta indicada no existe o no pertenece a la empresa."}
 
         direccion = db.get(Direccion, _to_uuid(provided_direccion_id))
+        logger.debug("[ORDEN_UPSERT] direccion cargada direccion_id=%s existe=%s", provided_direccion_id, bool(direccion))
         # Validación desactivada: pertenencia dirección->cuenta.
         # if not direccion or direccion.empresa_id != empresa_id or direccion.cuenta_id != cuenta.id:
         #     return {"status": "error", "message": "La dirección indicada no existe o no pertenece a la cuenta."}
@@ -1470,7 +1477,9 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             or ord_in.get("zona_id")
             or ord_in.get("zona_nombre")
         )
+        logger.debug("[ORDEN_UPSERT] resolviendo zona zona_raw=%s", zona_raw)
         zona_res = _resolve_zona_id(db, empresa_id, zona_raw)
+        logger.debug("[ORDEN_UPSERT] zona resuelta ok=%s zona_res=%s", zona_res.get("ok"), zona_res)
         if not zona_res.get("ok"):
             return {
                 "status": "need_more_data",
@@ -1481,7 +1490,14 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         zona_id_orden = zona_res["id"]
 
         raw_servicios = [dict(s) for s in (kw.get("servicios") or [])]
+        logger.debug("[ORDEN_UPSERT] resolviendo servicios total_items=%s", len(raw_servicios))
         resolved = _resolve_servicios_to_detalles(db, empresa_id, raw_servicios)
+        logger.debug(
+            "[ORDEN_UPSERT] servicios resueltos ok=%s detalles=%s missing=%s",
+            resolved.get("ok"),
+            len(resolved.get("detalles") or []),
+            resolved.get("missing"),
+        )
         if not resolved.get("ok"):
             return {
                 "status": resolved.get("status", "need_more_data"),
@@ -1518,7 +1534,14 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             orden_id=uuid4(),  # dummy para validar
         )
 
-        estado_val = crud_servicio_asignado.validar_asignacion(db=db, empresa_id=empresa_id, asignacion=asig_try)
+        logger.debug("[ORDEN_UPSERT] validando asignacion fecha=%s hora=%s zona_id=%s tipo_servicio_id=%s", fecha_prog, hora_prog, zona_id_orden, tipo_servicio_id)
+        estado_val = crud_servicio_asignado.validar_asignacion(
+            db=db,
+            empresa_id=empresa_id,
+            asignacion=asig_try,
+            trace_label="orden_upsert.pre_create",
+        )
+        logger.debug("[ORDEN_UPSERT] validacion asignacion estado=%s", estado_val)
 
         if estado_val == EstadoValidacion.conflicto:
             # 2) Buscar primera propuesta
@@ -1577,6 +1600,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             detalles=detalles,
         )
         try:
+            logger.debug("[ORDEN_UPSERT] creando orden en DB")
             orden = crud_orden_servicio.create(
                 db=db,
                 obj_in=ord_payload,
@@ -1584,6 +1608,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 empresa_id=empresa_id,
             )
             db.commit()
+            logger.debug("[ORDEN_UPSERT] orden creada y commit ok orden_id=%s", getattr(orden, "id", None))
             try:
                 db.refresh(orden)
             except Exception:
@@ -1619,6 +1644,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         asignacion_id = None
         asignacion_echo = None
         try:
+            logger.debug("[ORDEN_UPSERT] creando/validando asignacion para orden_id=%s", getattr(orden, "id", None))
             existing = crud_servicio_asignado.get_by_orden(db, orden_id=orden.id)
             if existing:
                 asignacion_id = str(existing.id)
@@ -1636,11 +1662,15 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                     orden_id=orden.id,
                 )
                 estado_val = crud_servicio_asignado.validar_asignacion(
-                    db=db, empresa_id=empresa_id, asignacion=asignacion_in
+                    db=db,
+                    empresa_id=empresa_id,
+                    asignacion=asignacion_in,
+                    trace_label="orden_upsert.post_create",
                 )
                 asignacion_final = asignacion_in.model_copy(update={"estado_validacion": estado_val})
                 asignacion = crud_servicio_asignado.create(db=db, obj_in=asignacion_final, empresa_id=empresa_id)
                 db.commit()
+                logger.debug("[ORDEN_UPSERT] asignacion creada y commit ok asignacion_id=%s", getattr(asignacion, "id", None))
                 asignacion_id = str(asignacion.id)
                 asignacion_echo = {
                     "id": asignacion_id,
@@ -1703,12 +1733,14 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         }
 
         try:
+            logger.debug("[ORDEN_UPSERT] notificando operadores order_number=%s", order_number)
             notify_operadores_orden_creada(db, orden, order_number, echo=echo)
         except Exception:
             logger.exception("Error notificando operadores tras crear la orden %s con id %s", order_number, getattr(orden, "id", None))
 
         # Programar confirmación (mayor de ahora o planificada-24h) con canal según origen
         try:
+            logger.debug("[ORDEN_UPSERT] programando confirmacion diferida order_number=%s", order_number)
             schedule_pre_confirmation_on_create(db, orden, order_number)
         except Exception:
             logger.exception("No se pudo programar el evento PRE-on-create (orden_id=%s)", getattr(orden, "id", None))
@@ -1716,8 +1748,10 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
         # === enviar enlace del lector de QR a la cuenta ===
         access_send_result = None
         try:
+            logger.debug("[ORDEN_UPSERT] enviando access_reader order_number=%s", order_number)
             access_impl = _SendAccessReaderImpl(self.ctx)
             access_send_result = access_impl.run(orden.id)
+            logger.debug("[ORDEN_UPSERT] access_reader result=%s", access_send_result)
         except Exception:
             logger.exception(
                 "Error enviando lector de acceso tras crear la orden %s (id=%s)",
@@ -1751,6 +1785,7 @@ class _SendAccessReaderImpl:
         self.log = ctx.get("logger")
 
     def run(self, orden_id: UUID) -> Dict[str, Any]:
+        logger.debug("[ORDEN_UPSERT] access_reader run start orden_id=%s", orden_id)
         db: Session = self.ctx["db"]
         empresa_id: UUID = self.ctx["empresa_id"]
 
@@ -1812,6 +1847,7 @@ class _SendAccessReaderImpl:
         try:
             # Caso WhatsApp
             if channel_hint == "whatsapp" and phone_norm:
+                logger.debug("[ORDEN_UPSERT] access_reader sending via whatsapp to=%s", phone_norm)
                 text = (
                     "Acceso a tu servicio de limpieza.\n\n"
                     "Cuando llegue el equipo, abre este enlace para leer su código QR de acceso:\n"
@@ -1827,6 +1863,7 @@ class _SendAccessReaderImpl:
 
             # Caso web / otros -> email, si lo tenemos
             if sent_via is None and email:
+                logger.debug("[ORDEN_UPSERT] access_reader sending via email to=%s", email)
                 subject = "Enlace para acceso al servicio"
                 html = (
                     "<p>Hola,</p>"
@@ -1838,6 +1875,7 @@ class _SendAccessReaderImpl:
 
             # Fallback: si teníamos teléfono pero no se ha enviado aún
             if sent_via is None and phone_norm:
+                logger.debug("[ORDEN_UPSERT] access_reader fallback whatsapp to=%s", phone_norm)
                 text = (
                     "Acceso a tu servicio de limpieza.\n\n"
                     "Cuando llegue el equipo, abre este enlace para leer su código QR de acceso:\n"
@@ -1916,8 +1954,8 @@ class OrdenUpsertTool:
         refs_n=self.ctx.get("refs", {}) or {}
         sel_ctx = dict(refs_n.get("selected_ctx") or {})
         cot_ctx = sel_ctx.get("selected_quotation")
-        logger.info("COTIZACION: %s",cot_ctx, extra = {"pretty":"True"})
-        logger.info("REFS: %s",refs_n, extra = {"pretty":"True"})
+        logger.debug("COTIZACION: %s",cot_ctx, extra = {"pretty":"True"})
+        logger.debug("REFS: %s",refs_n, extra = {"pretty":"True"})
         
         raw = {
             "cuenta": kw.get("cuenta") or {},

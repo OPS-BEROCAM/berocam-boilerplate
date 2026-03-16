@@ -12,6 +12,8 @@ from typing import List
 from app.api.deps import CurrentUser, SessionDep
 from sqlalchemy.orm import Session
 from app.crud import get_or_create_session_for_today, create_message
+from app.crud.agent_job import AgentJobCRUD
+from app.crud.chat import get_or_create_batch_job_id
 from uuid import UUID
 from langchain_core.messages import HumanMessage, AIMessage
 from app.services.servicio_catalog_readable import build_llm_catalog_readable 
@@ -22,12 +24,16 @@ from uuid import UUID
 
 from fastapi import UploadFile
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 from app.services.llm_usage_collector import UsageTokenCollector
 import logging
 from app.utils.logger import logger
 from app.core.settings_from_db import SettingsFromDB
+from app.models import ChatMessage, ChatSession
+from app.models.empresa import Empresa
 from app.crud.session_state import crud_session_state
 from app.graph.utils.messages import build_why_string, parse_why_string, is_llm_tool_call_text
+from app.infra.queue_client import enqueue_wakeup
 
 
 
@@ -355,63 +361,178 @@ def procesar_mensaje_chat(
     current_user: Optional[CurrentUser] = None,
     mode: str = "standard",
     *,
-    provider_msg_id: Optional[str] = None, 
-     
+    provider_msg_id: Optional[str] = None,
 ):
     """
-    Procesa un mensaje desde cualquier canal (web, WhatsApp, etc.)
+    Orquesta el procesamiento de un mensaje en dos fases secuenciales:
+    1) registrar entrada del usuario.
+    2) ejecutar el procesamiento efectivo y guardar la respuesta.
+    """
+    session_db, is_new_session, user_id, user_message = _registrar_mensaje_entrada(
+        db=db,
+        empresa_id=empresa_id,
+        canal=canal,
+        canal_id=canal_id,
+        mensaje=mensaje,
+        current_user=current_user,
+        provider_msg_id=provider_msg_id,
+    )
+
+    bot_message = _procesar_mensaje_registrado(
+        db=db,
+        empresa_id=empresa_id,
+        canal=canal,
+        canal_id=canal_id,
+        mensaje=mensaje,
+        session_db=session_db,
+        user_id=user_id,
+        is_new_session=is_new_session,
+        job_id=user_message.job_id,
+        archivo=archivo,
+        timezone=timezone,
+        mode=mode,
+    )
+
+    if user_message.job_id:
+        try:
+            AgentJobCRUD(db.connection()).mark_done(user_message.job_id)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("No se pudo marcar agent_job como done en flujo síncrono")
+
+    return bot_message
+
+
+def _registrar_mensaje_entrada(
+    db: Session,
+    empresa_id: UUID,
+    canal: CanalAcceso,
+    canal_id: str,
+    mensaje: str,
+    current_user: Optional[CurrentUser] = None,
+    *,
+    provider_msg_id: Optional[str] = None,
+):
+    """
+    Fase 1: resuelve identidad/sesión y registra el mensaje de entrada.
+
+    Devuelve:
+    - session_db
+    - is_new_session
+    - user_id
+    - user_message
     - Resuelve o crea UsuarioCanal y User asociado.
     - Obtiene o crea la sesión de hoy.
     - Guarda mensaje de usuario (con idempotencia si provider_msg_id).
-    - Ejecuta el agente con el historial/informe.
-    - Guarda mensaje del bot con métricas (modelo, tokens, latencia).
-    - Ejecuta acción de negocio si el LLM devuelve JSON con 'accion'.
     """
-    # Resolver user_id desde UsuarioCanal
     if current_user:
         uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id, user_id=current_user.id)
         user_id = current_user.id
     else:
         uc = get_or_create_usuario_canal(db, empresa_id, canal, canal_id)
         user_id = uc.user_id
-
-    
-    # Obtener o crear sesión
-    session_db,is_new_session = get_or_create_session_for_today(
+        
+    session_db, is_new_session = get_or_create_session_for_today(
         db,
         empresa_id=empresa_id,
         canal=canal,
         canal_id=canal_id,
         user_id=user_id,
-        
-        
     )
-  
-    
-    # Registrar entrada del usuario (abre nuevo turno; idempotencia si provider_msg_id)
+
+    now_utc = datetime.utcnow()
+    batch_gap_seconds = max(int(getattr(settings, "BATCH_GAP_SECONDS", 15) or 15), 0)
+    wakeup_throttle_seconds = max(int(getattr(settings, "WAKEUP_THROTTLE_SECONDS", 2) or 2), 0)
+    batch_job_id, is_new_job, last_user_created_at = get_or_create_batch_job_id(
+        db,
+        session_db.id,
+        now_utc=now_utc,
+        gap_seconds=batch_gap_seconds,
+    )
 
     user_message = create_message(
         db,
         session_id=session_db.id,
         content=mensaje,
         is_user=True,
-        role ="user",
+        role="user",
         channel=str(canal_id),
-        provider_msg_id = provider_msg_id
-
+        provider_msg_id=provider_msg_id,
+        job_id=batch_job_id,
     )
 
+    effective_job_id = user_message.job_id or batch_job_id
+    empresa_dominio = db.execute(
+        select(Empresa.dominio).where(Empresa.id == empresa_id)
+    ).scalar_one_or_none()
+
+    try:
+        AgentJobCRUD(db.connection()).create_queued(
+            job_id=effective_job_id,
+            empresa_id=empresa_id,
+            dominio=str(empresa_dominio or ""),
+            canal=str(canal),
+            session_id=str(session_db.id),
+            request_json={
+                "source": "chat_ingress",
+                "reason": "batch_opened_or_updated",
+                "provider_msg_id": provider_msg_id,
+            },
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("No se pudo crear/actualizar agent_job en estado queued")
+
+    should_enqueue = is_new_job
+
+    # Si create_message devolvió un mensaje preexistente (idempotencia), no forzar wakeup de "nuevo job".
+    if user_message.job_id and user_message.job_id != batch_job_id:
+        should_enqueue = False
+    elif not should_enqueue:
+        if last_user_created_at is None:
+            should_enqueue = True
+        else:
+            age_seconds = (now_utc - last_user_created_at).total_seconds()
+            should_enqueue = age_seconds >= wakeup_throttle_seconds
+
+    if should_enqueue:
+        enqueue_wakeup(
+            {
+                "empresa_id": str(empresa_id),
+                "dominio": str(empresa_dominio or ""),
+                "session_id": str(session_db.id),
+                "job_id": str(effective_job_id),
+                "reason": "batch_opened_or_updated",
+            }
+        )
+
     logger.info(f"[USER]: {mensaje}")
-    # if provider_msg_id:
-    #     # TODO: si el turno ya tiene respuesta(s), devuélvela(s) en vez de llamar al LLM
-    #     pass
+    return session_db, is_new_session, user_id, user_message
 
 
+def _procesar_mensaje_registrado(
+    db: Session,
+    empresa_id: UUID,
+    canal: CanalAcceso,
+    canal_id: str,
+    mensaje: str,
+    session_db,
+    user_id,
+    is_new_session: bool,
+    job_id: Optional[UUID] = None,
+    archivo: Optional[UploadFile] = None,
+    timezone: Optional[str] = "UTC",
+    mode: str = "standard",
+):
+    """
+    Fase 2: ejecuta el agente sobre un mensaje ya registrado y guarda respuesta.
+    """
     # Procesar archivo (si aplica)
     if archivo:
         # archivo.file.read() si fuera necesario
         pass
-    # Construir system preamble solo en el primer turno de la sesión
 
     # Ajustar timezone usando la configurada en la empresa (cacheada)
     try:
@@ -549,6 +670,7 @@ def procesar_mensaje_chat(
         is_user=False,
         role="assistant",
         channel=str(canal_id),
+        job_id=job_id,
         model_name=model_name,
         prompt_tokens=usage.get("prompt_tokens", 0),
         completion_tokens=usage.get("completion_tokens", 0),
@@ -557,4 +679,75 @@ def procesar_mensaje_chat(
     )
 
     return bot_message
-    
+
+
+def procesar_job_batch_sync(
+    db: Session,
+    *,
+    empresa_id: UUID,
+    session_id: UUID,
+    job_id: UUID,
+    mode: str = "standard",
+    timezone: Optional[str] = "UTC",
+) -> Optional[ChatMessage]:
+    """
+    Procesa un job ya registrado en chatmessage sin crear nuevos mensajes de usuario.
+
+    Uso previsto:
+    - worker asíncrono futuro
+    - mantiene compatibilidad con el flujo síncrono actual
+    """
+    session_db = db.execute(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.empresa_id == empresa_id,
+        )
+    ).scalar_one_or_none()
+    if not session_db:
+        return None
+
+    existing_bot = db.execute(
+        select(ChatMessage)
+        .where(
+            ChatMessage.session_id == session_id,
+            ChatMessage.job_id == job_id,
+            ChatMessage.is_user == False,  # SQL Server: evita "IS 0"
+        )
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if existing_bot:
+        return existing_bot
+
+    user_msgs = db.execute(
+        select(ChatMessage)
+        .where(
+            ChatMessage.session_id == session_id,
+            ChatMessage.job_id == job_id,
+            ChatMessage.is_user == True,
+        )
+        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+    ).scalars().all()
+
+    if not user_msgs:
+        return None
+
+    merged_text = "\n".join(
+        m.content.strip() for m in user_msgs if (m.content or "").strip()
+    ).strip()
+    if not merged_text:
+        return None
+
+    return _procesar_mensaje_registrado(
+        db=db,
+        empresa_id=empresa_id,
+        canal=session_db.canal or "worker",
+        canal_id=session_db.canal_id or str(session_db.id),
+        mensaje=merged_text,
+        session_db=session_db,
+        user_id=session_db.user_id,
+        is_new_session=False,
+        job_id=job_id,
+        timezone=timezone,
+        mode=mode,
+    )

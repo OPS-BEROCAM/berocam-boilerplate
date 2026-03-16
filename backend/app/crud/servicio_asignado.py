@@ -19,6 +19,7 @@ from app.services.horario_zona import horario_para_fecha
 from app import crud
 from app.models.empresa import Empresa
 from app.core.settings_from_db import SettingsFromDB
+from app.utils.logger import logger
 
 
 class CRUDServicioAsignado:
@@ -209,6 +210,7 @@ class CRUDServicioAsignado:
         cache_requisitos_otras: dict[UUID, list[TipoServicioRecurso]] | None = None,
         cache_recursos: dict[str, tuple[list[Recurso], dict[UUID, list[RecursoDisponibilidad]]]] | None = None,
         skip_horario: bool = False,
+        trace_label: str | None = None,
     ) -> EstadoValidacion:
         """
         Valida horario de zona + capacidad real de recursos:
@@ -225,20 +227,37 @@ class CRUDServicioAsignado:
         - cache_recursos: caché de recursos y disponibilidades por tipo_recurso.
         - skip_horario: si True, no recalcula horario de zona (ya validado fuera).
         """
+        def _trace(msg: str, *args) -> None:
+            if not trace_label:
+                return
+            logger.debug("[ASIG_VALID][%s] " + msg, trace_label, *args)
+
+        _trace(
+            "start empresa_id=%s zona_id=%s fecha=%s hora=%s duracion=%s",
+            empresa_id,
+            getattr(asignacion, "zona_id", None),
+            getattr(asignacion, "fecha", None),
+            getattr(asignacion, "hora_inicio", None),
+            getattr(asignacion, "duracion_total", None),
+        )
 
         fecha = asignacion.fecha
 
         # -------- 0) Horario de la ZONA + festivos --------
         if not skip_horario:
+            _trace("query zona db.get(zona_id=%s)", asignacion.zona_id)
             zona = db.get(ZonaGeografica, asignacion.zona_id)
+            _trace("query zona done found=%s", bool(zona))
             if not zona:
                 return EstadoValidacion.conflicto
 
             try:
+                _trace("query festivo get_for_date(fecha=%s)", fecha)
                 festivo_reg = crud.crud_festivo_zona.get_for_date(
                     db, empresa_id, asignacion.zona_id, fecha
                 )
                 es_festivo = bool(festivo_reg)
+                _trace("query festivo done es_festivo=%s", es_festivo)
             except Exception:
                 es_festivo = False
 
@@ -269,6 +288,7 @@ class CRUDServicioAsignado:
             requerimientos = requerimientos_precargados
         else:
             if getattr(asignacion, "opcion_servicio_id", None):
+                _trace("query requisitos por opcion opcion_servicio_id=%s", asignacion.opcion_servicio_id)
                 requerimientos = db.execute(
                     select(TipoServicioRecurso).where(
                         TipoServicioRecurso.opcion_servicio_id == asignacion.opcion_servicio_id
@@ -276,11 +296,13 @@ class CRUDServicioAsignado:
                 ).scalars().all()
             else:
                 # por servicio (join con opciones)
+                _trace("query requisitos por servicio tipo_servicio_id=%s", asignacion.tipo_servicio_id)
                 requerimientos = db.execute(
                     select(TipoServicioRecurso)
                     .join(OpcionServicio, TipoServicioRecurso.opcion_servicio_id == OpcionServicio.id)
                     .where(OpcionServicio.servicio_id == asignacion.tipo_servicio_id)
                 ).scalars().all()
+            _trace("query requisitos done total=%s", len(requerimientos or []))
 
         if not requerimientos:
             # No hay requisitos parametrizados -> advertimos, pero no bloqueamos
@@ -308,9 +330,11 @@ class CRUDServicioAsignado:
             if ignore_asignacion_id is not None:
                 condiciones.append(ServicioAsignado.id != ignore_asignacion_id)
 
+            _trace("query otras_asignaciones same day/zona")
             otras_asignaciones = db.execute(
                 select(ServicioAsignado).where(and_(*condiciones))
             ).scalars().all()
+            _trace("query otras_asignaciones done total=%s", len(otras_asignaciones or []))
 
         # -------- Helpers locales --------
         def asign_solapa(otra: ServicioAsignado) -> bool:
@@ -364,6 +388,7 @@ class CRUDServicioAsignado:
             if cache_recursos is not None and tipo in cache_recursos:
                 recursos_candidatos, by_recurso = cache_recursos[tipo]
             else:
+                _trace("query recursos tipo=%s", tipo)
                 recursos_candidatos = db.execute(
                     select(Recurso).where(
                         Recurso.empresa_id == empresa_id,
@@ -373,6 +398,7 @@ class CRUDServicioAsignado:
                         Recurso.periodo_fin >= fecha,
                     )
                 ).scalars().all()
+                _trace("query recursos done tipo=%s total=%s", tipo, len(recursos_candidatos or []))
 
                 if not recursos_candidatos:
                     return EstadoValidacion.conflicto
@@ -380,6 +406,7 @@ class CRUDServicioAsignado:
                 # --- Filtrar por disponibilidad semanal que cubre la ventana ---
                 if recursos_candidatos:
                     recurso_ids = [r.id for r in recursos_candidatos]
+                    _trace("query disponibilidades tipo=%s recurso_ids=%s", tipo, len(recurso_ids))
                     disponibilidades = db.execute(
                         select(RecursoDisponibilidad).where(
                             RecursoDisponibilidad.recurso_id.in_(recurso_ids),
@@ -387,6 +414,7 @@ class CRUDServicioAsignado:
                             RecursoDisponibilidad.habil == True,
                         )
                     ).scalars().all()
+                    _trace("query disponibilidades done tipo=%s total=%s", tipo, len(disponibilidades or []))
                 else:
                     disponibilidades = []
 

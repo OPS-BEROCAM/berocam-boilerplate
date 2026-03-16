@@ -652,9 +652,25 @@ def _build_prompts_file_handler() -> Optional[logging.Handler]:
     return h
 
 
+def _configure_noisy_loggers() -> None:
+    """
+    Reduce ruido de librerías externas en nivel INFO.
+    Mantiene WARNING/ERROR para no ocultar problemas reales.
+    """
+    noisy_names = (
+        "azure.core.pipeline.policies.http_logging_policy",
+        "azure.storage",
+        "urllib3.connectionpool",
+    )
+    for name in noisy_names:
+        ext_logger = logging.getLogger(name)
+        ext_logger.setLevel(logging.WARNING)
+
+
 def _ensure_logger() -> logging.Logger:
     logger = logging.getLogger("app")
     logger.setLevel(_levelno(getattr(settings, "LOG_LEVEL", "INFO")))
+    _configure_noisy_loggers()
 
     if not logger.handlers:
         logger.addHandler(_build_console_handler())
@@ -688,6 +704,7 @@ def reload_logger() -> None:
             pass
 
     _SILENCED = _parse_silenced_topics(getattr(settings, "LOG_SILENCED_TOPICS", None))
+    _configure_noisy_loggers()
 
     logger.addHandler(_build_console_handler())
     fh = _build_file_handler()

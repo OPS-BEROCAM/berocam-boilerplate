@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 import json
 
-from sqlalchemy import select, and_, func 
+from sqlalchemy import select, and_, func, text
 from sqlalchemy.orm import Session
 
 from app.models import ChatSession, ChatMessage
@@ -108,6 +108,81 @@ def _dedupe_by_provider(db: Session, session_id: UUID, provider_msg_id: str) -> 
         )
     ).scalar_one_or_none()
 
+def get_or_create_batch_job_id(
+    db: Session,
+    session_id: UUID,
+    *,
+    now_utc: Optional[datetime] = None,
+    gap_seconds: int = 15,
+) -> tuple[UUID, bool, Optional[datetime]]:
+    """
+    Devuelve un job_id para batching por sesión.
+
+    - Reutiliza el último job_id de mensaje de usuario si cayó dentro de `gap_seconds`.
+    - Si no, genera uno nuevo.
+    - En SQL Server, aplica lock de sesión con UPDLOCK/HOLDLOCK para serializar esta decisión
+      y evitar doble creación concurrente.
+    """
+    now = now_utc or datetime.utcnow()
+    safe_gap = max(int(gap_seconds), 0)
+    cutoff = now - timedelta(seconds=safe_gap)
+    dialect_name = (db.get_bind().dialect.name or "").lower()
+
+    if dialect_name == "mssql":
+        # Serializa por session_id para que dos hilos no creen job_id nuevo a la vez.
+        db.execute(
+            text(
+                """
+                SELECT id
+                FROM chatsession WITH (UPDLOCK, HOLDLOCK)
+                WHERE id = :session_id
+                """
+            ),
+            {"session_id": str(session_id)},
+        ).first()
+
+        row = db.execute(
+            text(
+                """
+                SELECT TOP (1) job_id, created_at
+                FROM chatmessage WITH (UPDLOCK, HOLDLOCK)
+                WHERE session_id = :session_id
+                  AND is_user = 1
+                  AND job_id IS NOT NULL
+                ORDER BY created_at DESC, id DESC
+                """
+            ),
+            {"session_id": str(session_id)},
+        ).mappings().first()
+
+        if row:
+            last_job_id = row.get("job_id")
+            last_created_at = row.get("created_at")
+            if last_job_id and last_created_at and last_created_at >= cutoff:
+                return UUID(str(last_job_id)), False, last_created_at
+            return uuid4(), True, last_created_at
+
+        return uuid4(), True, None
+
+    stmt = (
+        select(ChatMessage.job_id, ChatMessage.created_at)
+        .where(
+            ChatMessage.session_id == session_id,
+            ChatMessage.is_user.is_(True),
+            ChatMessage.job_id.is_not(None),
+        )
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(1)
+    )
+    row = db.execute(stmt).first()
+    if row:
+        last_job_id, last_created_at = row
+        if last_job_id and last_created_at and last_created_at >= cutoff:
+            return last_job_id, False, last_created_at
+        return uuid4(), True, last_created_at
+
+    return uuid4(), True, None
+
 
 # =============================================================================
 # Mensajes (función ÚNICA: compat + extendida)
@@ -131,6 +206,7 @@ def create_message(
     total_tokens: Optional[int] = None,
     latency_ms: Optional[int] = None,
     meta_json: Optional[dict] = None,
+    job_id: Optional[UUID] = None,
 ) -> ChatMessage:
     """
     Crea un mensaje calculando turnos/orden y soportando idempotencia y métricas.
@@ -199,6 +275,7 @@ def create_message(
         total_tokens=eff_total_tokens,
         latency_ms=latency_ms,
         meta_json=None if meta_json is None else json.dumps(meta_json, ensure_ascii=False),
+        job_id=job_id,
         created_at=datetime.utcnow(),
     )
     db.add(msg)

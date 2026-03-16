@@ -35,7 +35,7 @@ class HybridCacheService:
         self.memory_cache = TTLCache(maxsize=maxsize, ttl=default_ttl)
         self.default_ttl = default_ttl
 
-    def get(self, db: Session, key: str):
+    def get(self, db: Session, key: str, *, persist: bool = True):
         """
         Obtiene un valor de la caché (primero memoria, luego base de datos).
 
@@ -49,6 +49,9 @@ class HybridCacheService:
         if key in self.memory_cache:
             return self.memory_cache[key]
 
+        if not persist:
+            return None
+
         cache_entry = db.query(CacheStore).filter(CacheStore.key == key).first()
         if cache_entry:
             # Si la entrada está expirada, la eliminamos
@@ -61,7 +64,7 @@ class HybridCacheService:
             return value
         return None
 
-    def set(self, db: Session, key: str, value: Any, ttl: Optional[int] = None):
+    def set(self, db: Session, key: str, value: Any, ttl: Optional[int] = None, *, persist: bool = True):
         """
         Establece un valor en la caché (memoria + base de datos).
 
@@ -76,6 +79,9 @@ class HybridCacheService:
 
         # Guardar en memoria
         self.memory_cache[key] = value
+
+        if not persist:
+            return
 
         # Guardar en base de datos (upsert básico, resistente a carreras)
         try:
@@ -133,6 +139,8 @@ class HybridCacheService:
         compute_fn: Callable[[], Any],
         ttl: Optional[int] = None,
         model: Optional[Type] = None,
+        *,
+        persist: bool = True,
     ):
         """
         Obtiene un valor de la caché o lo calcula si no existe, guardándolo después.
@@ -147,7 +155,7 @@ class HybridCacheService:
         Returns:
             Any: El valor obtenido o calculado (posiblemente convertido a `model`).
         """
-        value = self.get(db, key)
+        value = self.get(db, key, persist=persist)
         if value is not None:
             
             return (
@@ -169,7 +177,7 @@ class HybridCacheService:
             if model
             else result
         )
-        self.set(db, key, cache_value, ttl)
+        self.set(db, key, cache_value, ttl, persist=persist)
         return result
 
     def clear_like(self, db: Session, pattern: str):

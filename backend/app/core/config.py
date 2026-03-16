@@ -191,6 +191,9 @@ class Settings(BaseSettings):
     # -----------------------------
     META_API_BASE_URL: str | None = "https://graph.facebook.com/v23.0"
     TOKEN_LOCAL: str | None = Field(default=None, env="token_local")
+    META_HTTP_TIMEOUT_SECONDS: int = 20
+    EMAIL_HTTP_TIMEOUT_SECONDS: int = 20
+    SMTP_TIMEOUT_SECONDS: int = 20
 
     # -----------------------------
     # Azure Blob Storage
@@ -200,6 +203,15 @@ class Settings(BaseSettings):
     AZURE_STORAGE_CONTAINER: str = "data"
     AZURE_STORAGE_PUBLIC_CONTAINER: str = "public"
     AZURE_STORAGE_CONECTION  :str | None = None
+    AZURE_QUEUE_URL: str | None = None
+    AZURE_QUEUE_NAME: str = "agent-inbox"
+    AZURE_POISON_QUEUE_NAME: str = "agent-inbox-poison"
+    BATCH_GAP_SECONDS: int = 15
+    WAKEUP_THROTTLE_SECONDS: int = 2
+    # Prompt blocks:
+    # - False (default): cache solo en memoria (sin persistir en cache_store).
+    # - True: mantiene cache híbrida (memoria + DB) para prompt_blocks.
+    PROMPT_BLOCKS_CACHE_PERSIST_TO_DB: bool = False
     LOCAL_MEDIA_DIR: str = ".dev_media"
 
     # -----------------------------

@@ -25,6 +25,13 @@ def     _meta_headers(token: str) -> dict:
 def _wa_endpoint(empresa: Empresa) -> str:
     return f"{settings.META_API_BASE_URL}/{empresa.whatsapp_phone_number_id}/messages"
 
+
+def _meta_timeout_seconds() -> float:
+    try:
+        return max(float(getattr(settings, "META_HTTP_TIMEOUT_SECONDS", 20)), 1.0)
+    except Exception:
+        return 20.0
+
 def _resolve_meta_token(*, empresa: Empresa, canal: str) -> Optional[str]:
     local_token = getattr(settings, "TOKEN_LOCAL", None)
     if local_token:
@@ -147,7 +154,12 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
             curl = _format_curl_messages(endpoint, token, payload)
             logger.info("[META SERVICE] cURL /messages (texto %s/%s): %s", idx, len(parts), curl)
             logger.info(f"[META SERVICE] Payload para enviar: {payload}")
-            response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+            response = requests.post(
+                endpoint,
+                headers=_meta_headers(token),
+                json=payload,
+                timeout=_meta_timeout_seconds(),
+            )
             if response.status_code >= 300:
                 raise Exception(
                     f"Error enviando mensaje a {canal} (parte {idx}/{len(parts)}): "
@@ -163,7 +175,12 @@ def send_meta_message(empresa: Empresa, canal: str, to: str, message: str):
     }
 
     logger.info(f"[META SERVICE] Payload para enviar: {payload}")
-    response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    response = requests.post(
+        endpoint,
+        headers=_meta_headers(token),
+        json=payload,
+        timeout=_meta_timeout_seconds(),
+    )
     if response.status_code >= 300:
         raise Exception(f"Error enviando mensaje a {canal}: {response.status_code} {response.text}")
 
@@ -211,7 +228,12 @@ def send_whatsapp_read_and_typing(
         empresa.whatsapp_phone_number_id,
     )
 
-    r = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    r = requests.post(
+        endpoint,
+        headers=_meta_headers(token),
+        json=payload,
+        timeout=_meta_timeout_seconds(),
+    )
     logger.info(
         "[META SERVICE] Respuesta /messages (status+typing) -> status=%s body=%s",
         r.status_code,
@@ -265,7 +287,12 @@ def send_whatsapp_template(
     curl = _format_curl_messages(endpoint, token, payload)
     logger.info("[META SERVICE] cURL /messages (template-body): %s", curl)
 
-    r = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    r = requests.post(
+        endpoint,
+        headers=_meta_headers(token),
+        json=payload,
+        timeout=_meta_timeout_seconds(),
+    )
     if r.status_code >= 300:
         raise Exception(f"Error enviando plantilla WhatsApp: {r.status_code} {r.text}")
     return r.json()
@@ -361,9 +388,14 @@ def send_whatsapp_order_confirmation(
 
     # Log cURL
     curl = _format_curl_messages(endpoint, token, payload)
-    logger.info("[META SERVICE] cURL /messages (template+buttons): %s", curl)
+    logger.debug("[META SERVICE] cURL /messages (template+buttons): %s", curl)
 
-    r = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    r = requests.post(
+        endpoint,
+        headers=_meta_headers(token),
+        json=payload,
+        timeout=_meta_timeout_seconds(),
+    )
     if r.status_code >= 300:
         raise Exception(f"Error enviando plantilla WhatsApp: {r.status_code} {r.text}")
     return r.json()
@@ -439,7 +471,12 @@ def send_access_qr_whatsapp(
                     " + header" if image_link else " sin header", curl)
 
         logger.info(f"[META SERVICE] Enviando template ACCESO ({'con' if image_link else 'sin'} header) {tpl_name}/{tpl_lang}")
-        r = requests.post(endpoint, headers=_meta_headers(token), json=payload_tpl)
+        r = requests.post(
+            endpoint,
+            headers=_meta_headers(token),
+            json=payload_tpl,
+            timeout=_meta_timeout_seconds(),
+        )
         logger.info(
             "[META SERVICE] Respuesta TEMPLATE(ACCESO) -> status=%s body=%s",
             r.status_code, r.text
@@ -473,7 +510,12 @@ def send_access_qr_whatsapp(
     logger.info("[META SERVICE] cURL /messages (fallback %s): %s", payload.get("type"), curl)
 
     logger.info(f"[META SERVICE] Enviando acceso por WhatsApp (fallback): {payload.get('type')}")
-    response = requests.post(endpoint, headers=_meta_headers(token), json=payload)
+    response = requests.post(
+        endpoint,
+        headers=_meta_headers(token),
+        json=payload,
+        timeout=_meta_timeout_seconds(),
+    )
     logger.info(
         "[META SERVICE] Respuesta /messages (fallback) -> status=%s body=%s",
         response.status_code, response.text

@@ -274,8 +274,6 @@ def _apply_updated_args(
     def _merge_values(old_val: Any, new_val: Any, path: str, allow_new: bool) -> tuple[Any, bool]:
         if _is_missing(new_val):
             return old_val, False
-        if _is_overwrite(path):
-            return new_val, True
 
         if isinstance(old_val, dict) and isinstance(new_val, dict):
             out = dict(old_val)
@@ -319,6 +317,9 @@ def _apply_updated_args(
                         out.append(v)
                         changed = True
             return out, changed
+
+        if _is_overwrite(path):
+            return new_val, True
 
         if _should_replace_scalar(old_val, new_val, path):
             return new_val, True
@@ -580,7 +581,7 @@ def handle_pending_info(
 def _log_full_prompt(log_prefix: str, trace_id: str, prompt_messages: Sequence[BaseMessage]) -> None:
     try:
         full_prompt_text = render_prompt_for_logging(prompt_messages, hidden_tags=set())
-        logger.debug(
+        logger.info(
             "%s PROMPT COMPLETO trace_id=%s\n%s",
             log_prefix,
             trace_id,

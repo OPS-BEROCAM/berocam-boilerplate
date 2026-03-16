@@ -23,6 +23,20 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+def _email_http_timeout_seconds() -> float:
+    try:
+        return max(float(getattr(settings, "EMAIL_HTTP_TIMEOUT_SECONDS", 20)), 1.0)
+    except Exception:
+        return 20.0
+
+
+def _smtp_timeout_seconds() -> float:
+    try:
+        return max(float(getattr(settings, "SMTP_TIMEOUT_SECONDS", 20)), 1.0)
+    except Exception:
+        return 20.0
+
+
 @dataclass
 class EmailData:
     html_content: str
@@ -165,6 +179,7 @@ def send_email(
             f"https://graph.microsoft.com/v1.0/users/{emails_from_email}/sendMail",
             headers=headers,
             json=payload,
+            timeout=_email_http_timeout_seconds(),
         )
 
         if response.status_code >= 400:
@@ -211,6 +226,7 @@ def send_email(
             "port": smtp_port,
             "tls": smtp_tls,
             "ssl": smtp_ssl,
+            "timeout": _smtp_timeout_seconds(),
         }
         if smtp_user:
             smtp_options["user"] = smtp_user

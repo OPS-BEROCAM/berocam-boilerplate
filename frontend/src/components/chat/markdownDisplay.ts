@@ -34,6 +34,16 @@ export function normalizeMarkdownForDisplay(text: string): string {
     }
   }
 
+  // En listas numeradas markdown ya separadas por líneas en blanco:
+  // 1. Item A
+  //
+  // 2. Item B
+  // => colapsa el salto doble entre ítems consecutivos.
+  out = out.replace(
+    /^(\s*\d+[.)]\s+.*)\n(?:[ \t]*\n)+(?=\s*\d+[.)]\s+)/gm,
+    "$1\n",
+  );
+
   out = out.replace(/\\\[(.*?)\\\]/gs, (_m, inner) => `\n${inner}\n`);
   out = out.replace(/\\\((.*?)\\\)/gs, (_m, inner) => inner);
   out = out.replace(/\\text\{([^}]*)\}/g, "$1");

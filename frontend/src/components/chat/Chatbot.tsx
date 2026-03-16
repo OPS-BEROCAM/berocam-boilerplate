@@ -41,7 +41,7 @@ export default function Chatbot({
     data: messages = [],
     key: historyKey,
     isLoading: loadingHistory,
-  } = useChatHistory("web");
+  } = useChatHistory();
 
   const md: Components = useMemo(
     () => ({

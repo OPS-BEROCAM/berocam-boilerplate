@@ -1,6 +1,7 @@
 alembic==1.16.1
 annotated-types==0.7.0
 anyio==4.9.0
+azure-storage-queue>=12.0.0
 bcrypt==4.0.0
 cachetools==5.5.2
 certifi==2025.4.26
@@ -25,6 +26,10 @@ jsonpointer==3.0.0
 langchain==0.3.25
 langchain-core==0.3.61
 langchain-text-splitters==0.3.8
+langid==1.1.6
+# Optional primary detector (falls back to langid if unavailable).
+# Alpine note: may require build deps (e.g. g++, protobuf, protoc).
+pycld3==0.22
 langsmith==0.3.42
 lxml==5.4.0
 Mako==1.3.10

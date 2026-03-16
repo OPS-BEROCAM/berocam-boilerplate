@@ -10,22 +10,23 @@ export type ChatMessage = {
   session_id?: string;
 };
 
-const chatHistoryKey = (channel: string, email: string) =>
-  ["chat-history", channel, email] as const;
+const chatHistoryKey = (email: string) => ["chat-history", email] as const;
 
-export function useChatHistory(channel: string) {
+export function useChatHistory() {
   const { user } = useAuth();
   const email = user?.email ?? "";
 
   const query = useQuery<ChatMessage[]>({
-    queryKey: chatHistoryKey(channel, email),
+    queryKey: chatHistoryKey(email),
     enabled: !!email,        // solo cuando hay email
     staleTime: Infinity,     // nunca se considera "stale"
     gcTime: 1000 * 60 * 60,  // ⬅️ antes cacheTime, en v5 es gcTime
     queryFn: async () => {
-      const history = await ChatService.chatGetCurrentSessionHistory(channel, email);
+      const history = await ChatService.chatGetHistory();
+      const latestSession = history[0];
+      const messages = latestSession?.messages ?? [];
 
-      return history.map((m) => ({
+      return messages.map((m) => ({
         id: m.id,
         text: m.content,
         sender: m.is_user ? "user" : "bot",
@@ -36,7 +37,7 @@ export function useChatHistory(channel: string) {
 
   return {
     ...query,
-    key: chatHistoryKey(channel, email),
+    key: chatHistoryKey(email),
     email,
   };
 }

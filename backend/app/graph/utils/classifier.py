@@ -193,6 +193,20 @@ def _normalize_lang_tag(value: Any, fallback: str = "es") -> str:
     return fallback
 
 
+def _payload_lang_fallback(payload: Dict[str, Any], default: str = "es") -> str:
+    """
+    Selecciona fallback de idioma priorizando el idioma ya conocido del contexto.
+    """
+    if not isinstance(payload, dict):
+        return default
+    # Preferimos "language" porque viene del llm_ctx ("uil"), es decir, del turno previo.
+    for key in ("language", "lang_tag"):
+        val = payload.get(key)
+        if isinstance(val, str) and 2 <= len(val.strip()) <= 5:
+            return val.strip()
+    return default
+
+
 def _canon_text(text: str) -> str:
     s = (text or "").lower()
     s = _NON_ALNUM_RE.sub(" ", s)
@@ -345,7 +359,10 @@ def _normalize_features(raw: Dict[str, Any], payload: Dict[str, Any]) -> Dict[st
         if key in raw:
             features[key] = raw.get(key)
 
-    payload_lang = _normalize_lang_tag(payload.get("lang_tag"), fallback="en")
+    payload_lang = _normalize_lang_tag(
+        payload.get("lang_tag"),
+        fallback=_payload_lang_fallback(payload, default="es"),
+    )
     features["lang_tag"] = payload_lang
 
     for key in FEATURE_BOOL_KEYS:
@@ -475,10 +492,20 @@ def validate_features(features: Dict[str, Any], payload: Optional[Dict[str, Any]
     if has_patch != (patch_args != {}):
         issues.append("has_patch_mismatch")
 
+    def _is_key_within_pending(key: str) -> bool:
+        k = str(key or "").strip()
+        if not k:
+            return False
+        if k in pending_keys:
+            return True
+        # Permite rutas con notación dotted si su raíz pertenece a pending_keys.
+        root = k.split(".", 1)[0]
+        return root in pending_keys
+
     if pending_keys:
-        if set(patch_args.keys()) - pending_keys:
+        if any(not _is_key_within_pending(k) for k in patch_args.keys()):
             issues.append("patch_args_keys_outside_pending_keys")
-        if set(patch_overwrite_keys) - pending_keys:
+        if any(not _is_key_within_pending(k) for k in patch_overwrite_keys):
             issues.append("patch_overwrite_keys_outside_pending_keys")
 
     resolved_refs = features.get("resolved_refs") if isinstance(features.get("resolved_refs"), dict) else {}
@@ -646,7 +673,10 @@ def compose_runtime_contract(
     pending_args: Dict[str, Any],
     ask_spec: Optional[str],
 ) -> Dict[str, Any]:
-    lang_tag = _normalize_lang_tag(payload.get("lang_tag"), fallback="en")
+    lang_tag = _normalize_lang_tag(
+        payload.get("lang_tag"),
+        fallback=_payload_lang_fallback(payload, default="es"),
+    )
 
     cancel_intent = bool(features.get("cancel_flow_intent"))
     change_intent = bool(features.get("change_intent"))
@@ -852,10 +882,11 @@ def classify_last_message(
     write_tools_catalog: Optional[Dict[str, Any]] = None,
     prompt_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    previous_lang = _normalize_lang_tag((llm_ctx or {}).get("uil"), fallback="es")
     lang_tag = _compute_lang_tag(
         last_user_message=last_user_message,
         history_since_cut=history_since_cut,
-        fallback="es",
+        fallback=previous_lang,
     )
     llm_ctx["uil"] = lang_tag
     payload = {
