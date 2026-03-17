@@ -889,6 +889,8 @@
       "companions": "Acompañantes:",
       "entry": "Entrada:",
       "exit": "Salida:",
+      "entryMargin": "Margen entrada (min):",
+      "exitMargin": "Margen salida (min):",
       "retry": "Reintentar escaneo"
     },
     "form": {

@@ -38,9 +38,6 @@ def validar_qr(
         raise HTTPException(status_code=400, detail="Acceso cancelado")
     if acceso.estado == EstadoAcceso.expirado:
         raise HTTPException(status_code=400, detail="Acceso expirado")
-    if acceso.estado == EstadoAcceso.consumido:
-        raise HTTPException(status_code=400, detail="Acceso ya utilizado")
-
     if acceso.estado != EstadoAcceso.activo:
         raise HTTPException(status_code=400, detail=f"Acceso no válido ahora (estado={acceso.estado})")
 
@@ -56,12 +53,6 @@ def validar_qr(
         edificio_label = f"{base} - {desc}" if desc else base
     else:
         edificio_label = str(acceso.edificio_id)
-
-    # ✅ marcar como consumido
-    acceso.estado = EstadoAcceso.consumido
-    db.add(acceso)
-    db.commit()
-    db.refresh(acceso)
 
     return {
         "ok": True,

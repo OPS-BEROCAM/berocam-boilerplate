@@ -15,12 +15,13 @@ def _now() -> datetime:
 def compute_estado_temporal(acceso: Acceso, now: datetime | None = None) -> EstadoAcceso:
     """
     Calcula el estado 'pendiente/activo/expirado' en función de fecha/hora y márgenes.
-    No toca consumido/cancelado: esos mandan sobre todo.
+    Cancelado manda sobre todo. El resto debe recalcularse siempre según la ventana
+    temporal para que el acceso siga siendo válido durante todo el período autorizado.
     """
     now = now or _now()
 
-    # si ya está consumido o cancelado, respetamos eso siempre
-    if acceso.estado in (EstadoAcceso.consumido, EstadoAcceso.cancelado):
+    # cancelado siempre prevalece
+    if acceso.estado == EstadoAcceso.cancelado:
         return acceso.estado
 
     margen_entrada = acceso.margen_entrada or 0

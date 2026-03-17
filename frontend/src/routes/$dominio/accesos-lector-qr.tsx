@@ -34,6 +34,8 @@ type ScannedAccessDetails = {
   numAcompanantes?: number | null
   fechaHoraEntrada?: string | null
   fechaHoraSalida?: string | null
+  margenEntrada?: number | null
+  margenSalida?: number | null
 }
 
 export const DominioAccesosLectorQrRoute = createRoute({
@@ -166,6 +168,10 @@ function AccesosLectorQrPage() {
           typeof parsed.fecha_hora_salida === "string"
             ? parsed.fecha_hora_salida
             : null,
+        margenEntrada:
+          typeof parsed.margen_entrada === "number" ? parsed.margen_entrada : null,
+        margenSalida:
+          typeof parsed.margen_salida === "number" ? parsed.margen_salida : null,
       })
     } catch {
       const message = t("accesos.scanner.invalidQr")
@@ -287,6 +293,18 @@ function AccesosLectorQrPage() {
               <Text fontSize="sm" color="gray.700">
                 {t("accesos.scanner.exit")}{" "}
                 <strong>{new Date(details.fechaHoraSalida).toLocaleString()}</strong>
+              </Text>
+            ) : null}
+            {typeof details?.margenEntrada === "number" ? (
+              <Text fontSize="sm" color="gray.700">
+                {t("accesos.scanner.entryMargin")}{" "}
+                <strong>{details.margenEntrada}</strong>
+              </Text>
+            ) : null}
+            {typeof details?.margenSalida === "number" ? (
+              <Text fontSize="sm" color="gray.700">
+                {t("accesos.scanner.exitMargin")}{" "}
+                <strong>{details.margenSalida}</strong>
               </Text>
             ) : null}
           </VStack>
