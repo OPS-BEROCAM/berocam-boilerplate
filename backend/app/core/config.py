@@ -125,7 +125,7 @@ class Settings(BaseSettings):
         return (
             "mssql+pyodbc:///?odbc_connect="
             + urllib.parse.quote_plus(
-                f"DRIVER=ODBC Driver 17 for SQL Server;"
+                f"DRIVER=ODBC Driver 18 for SQL Server;"
                 f"SERVER={self.SQLSERVER_SERVER},{self.SQLSERVER_PORT};"
                 f"DATABASE={self.SQLSERVER_DATABASE};"
                 f"UID={self.SQLSERVER_USER};"
