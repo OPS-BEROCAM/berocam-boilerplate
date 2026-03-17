@@ -65,6 +65,12 @@ from app.graph.utils.language_detection import (
     determine_lang_tag,
     ChatMessage as LangChatMessage,
 )
+from app.graph.utils.entry_menu import (
+    allowed_entry_menu_options,
+    render_entry_menu_message,
+    resolve_entry_action,
+    proc_label_from_action,
+)
 from app.graph.utils.procedure import define_next_procedure
 from app.core.settings_from_db import SettingsFromDB
 from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
@@ -691,8 +697,6 @@ def _filter_procedure_items_by_functions(text: str, enabled_funcs: set[str]) -> 
 
     return "\n".join(out_lines)
 
-   
-
 # --------------------------------------------------------------------------- #
 # Helper: describir esquemas Pydantic (soporta anidación y $ref)             #
 # --------------------------------------------------------------------------- #
@@ -1293,6 +1297,17 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         current_trace_id = uuid4().hex
         set_trace_id(current_trace_id)
 
+        enabled_funcs: set[str] = set()
+        if allow_tools:
+            try:
+                enabled_funcs = (
+                    set(SettingsFromDB.get_empresa_function_codes(db, empresa_id))
+                    if empresa_id
+                    else set()
+                )
+            except Exception:
+                logger.exception("%s: error obteniendo funciones habilitadas de empresa", log_prefix)
+                enabled_funcs = set()
 
         #Obtiene si la últiama tool pidió saltar turno usuario
         skip_user = skip_user_turn(state)
@@ -1345,12 +1360,32 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         write_tools_catalog_for_classifier: Optional[Dict[str, Any]] = None
         history_since_cut = _history_since_cut(state)
         last_user_message = _last_user_message_from_history(history_since_cut)
+        refs_now = state.get("refs") or {}
+        entry_menu_flows = {"determinar:procedimiento", "definir:procedimiento"}
+        classifier_main_flow = str(refs_now.get("main_flow") or "").strip()
+        classifier_main_flow_candidate = str(refs_now.get("main_flow_candidate") or "").strip()
+        entry_menu_enabled_for_classifier = (
+            classifier_main_flow in entry_menu_flows
+            or classifier_main_flow_candidate in entry_menu_flows
+        )
 
         # Si hay salto de turno no debe clasificar ni aplicar pending, pero sí construir contexto para que el LLM decida qué hacer (continuar procedimiento o esperar al usuario)
          
         if not skip_user:
             try:
                 llm_ctx_class = build_llm_ctx(state)
+                llm_ctx_class["enabled_function_codes"] = sorted(enabled_funcs)
+                if entry_menu_enabled_for_classifier:
+                    llm_ctx_class["entry_menu_options"] = [
+                        {
+                            "number": i + 1,
+                            "action": option.action,
+                            "proc_label": option.proc_label,
+                        }
+                        for i, option in enumerate(allowed_entry_menu_options(enabled_funcs))
+                    ]
+                else:
+                    llm_ctx_class.pop("entry_menu_options", None)
                 if _has_task_context_marker(state):
                     llm_ctx_class["last_user_message"] = _last_user_message_from_history(history_since_cut)
                 pending_ctx = llm_ctx_class.get("pending_info") or {}
@@ -1512,12 +1547,18 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         proc_label = ""
         intent_evidence = ""
         change_intent = False
+        entry_choice = ""
+        entry_action_raw = ""
+        entry_force_menu = False
         is_pregunta_general = False
         is_apertura_social = False
         if classifier_eval:
             proc_label = str(classifier_eval.get("proc_label") or "").strip()
             intent_evidence = str(classifier_eval.get("intent_evidence") or "").strip()
             change_intent = bool(classifier_eval.get("change_intent"))
+            entry_choice = str(classifier_eval.get("entry_choice") or "").strip()
+            entry_action_raw = str(classifier_eval.get("entry_action") or "").strip()
+            entry_force_menu = bool(classifier_eval.get("entry_force_menu"))
         if mismatch_synced and proc_label == "NO_INTENT_FLOW_MISMATCH":
             logger.info(
                 "%s: proc_label NO_INTENT_FLOW_MISMATCH neutralizado tras sincronizar main_flow.",
@@ -1534,11 +1575,80 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             proc_label = ""
 
         route_for_proc = next_step in {"determinar:procedimiento", "definir:procedimiento"}
+        has_pending_info = bool(state.get("pending_info"))
+        if allow_tools and route_for_proc and not has_pending_info and (entry_choice or entry_action_raw):
+            resolved_entry_action = resolve_entry_action(entry_choice, entry_action_raw, enabled_funcs)
+            resolved_proc_label = proc_label_from_action(resolved_entry_action)
+            if resolved_proc_label:
+                logger.info(
+                    "%s: entry_menu resolved choice=%s raw_action=%s action=%s proc_label=%s",
+                    log_prefix,
+                    entry_choice or "",
+                    entry_action_raw or "",
+                    resolved_entry_action,
+                    resolved_proc_label,
+                    extra={"topic": "entry_menu_routing"},
+                )
+                proc_label = resolved_proc_label
+                intent_evidence = f"entry_action={resolved_entry_action}"
+            else:
+                logger.info(
+                    "%s: entry_menu ignored (choice=%s raw_action=%s no permitido por funciones=%s)",
+                    log_prefix,
+                    entry_choice or "",
+                    entry_action_raw or "",
+                    sorted(enabled_funcs),
+                    extra={"topic": "entry_menu_routing"},
+                )
+
         route_for_change_intent = (
-            (change_intent and state.get("pending_info") is None)
+            (change_intent and not has_pending_info)
             or proc_label == "HELP_REQUEST"
             or proc_label == "CANCELAR_PROCEDIMIENTO"
         )
+
+        # En entrada (determinar/definir), AMBIGUO debe pasar por prompt táctico
+        # para que pueda renderizar el menú dinámico (llm_ctx.entry_menu_options).
+        if (
+            allow_tools
+            and route_for_proc
+            and not has_pending_info
+            and proc_label == "AMBIGUO"
+        ):
+            logger.info(
+                "%s: proc_label AMBIGUO -> se delega al prompt táctico (sin procedure_decision inmediata).",
+                log_prefix,
+                extra={"topic": "entry_menu_routing"},
+            )
+            proc_label = ""
+
+        if (
+            allow_tools
+            and route_for_proc
+            and not has_pending_info
+            and entry_force_menu
+        ):
+            llm_ctx_proc = llm_ctx_class or build_llm_ctx(state, lang_tag=lang_override)
+            saludo_nombre = ((llm_ctx_proc.get("views") or {}).get("user") or {}).get("nombre")
+            greeting = f"Saludos {saludo_nombre}".strip() if saludo_nombre else "Saludos"
+            intro = "No tengo suficiente contexto para asociar tu mensaje a una gestion concreta."
+            menu_text = render_entry_menu_message(
+                enabled_function_codes=enabled_funcs,
+                greeting=f"[why] INTENT=consultar | OBJECT=procedimiento | REASON=menu de entrada ambiguo | DECISION=ask_data[/]\n\n{greeting}",
+                intro=intro,
+            )
+            ai_msg = AIMessage(content=menu_text)
+            result = _build_procedure_result(
+                state=state,
+                ai_msg=ai_msg,
+                allow_tools=allow_tools,
+                skip_user=skip_user,
+                log_prefix=log_prefix,
+                lang_override=lang_override,
+                procedure_name=next_step,
+            )
+            set_trace_id(None)
+            return result
 
         forced_proc_decision: Optional[str] = None
         force_no_tools_from_decision = False
@@ -1626,8 +1736,13 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 proc_for_prompt = "crear:respuesta"
                 forced_reason = "PREGUNTA_GENERAL"
             if is_apertura_social:
-                proc_for_prompt = "apertura:social"
-                forced_reason = "APERTURA_SOCIAL"
+                # En entrada, dejamos que el prompt táctico de determinar/definir
+                # gestione saludo + menú dinámico (entry_menu_options).
+                if route_for_proc and not has_pending_info:
+                    forced_reason = "APERTURA_SOCIAL_ENTRY"
+                else:
+                    proc_for_prompt = "apertura:social"
+                    forced_reason = "APERTURA_SOCIAL"
 
         refs_for_ctx = dict(state.get("refs") or {})
         prev_runtime_proc = refs_for_ctx.get("last_runtime_proc")
@@ -1650,6 +1765,17 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if lang_override:
             refs_for_ctx["lang"] = lang_override
         llm_ctx = build_llm_ctx(state, lang_tag=lang_override)
+        if proc_for_prompt in {"determinar:procedimiento", "definir:procedimiento"}:
+            llm_ctx["entry_menu_options"] = [
+                {
+                    "number": i + 1,
+                    "action": option.action,
+                    "proc_label": option.proc_label,
+                }
+                for i, option in enumerate(allowed_entry_menu_options(enabled_funcs))
+            ]
+        else:
+            llm_ctx.pop("entry_menu_options", None)
         if mismatch_synced:
             llm_ctx = dict(llm_ctx)
             llm_ctx["main_flow"] = main_flow
@@ -1780,7 +1906,6 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         if allow_tools and proc_for_prompt in {"determinar:procedimiento", "definir:procedimiento"}:
             try:
-                enabled_funcs = set(SettingsFromDB.get_empresa_function_codes(db, empresa_id)) if empresa_id else set()
                 if "tactical_block" in vars:
                     vars["tactical_block"] = _filter_procedure_items_by_functions(
                         vars["tactical_block"],
