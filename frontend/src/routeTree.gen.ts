@@ -25,6 +25,7 @@ import { Route as DominioHelprequestImport } from './routes/$dominio/help_reques
 import { Route as DominioGlobalsettingsImport } from './routes/$dominio/global_settings'
 import { Route as DominioCuotasImport } from './routes/$dominio/cuotas'
 import { Route as DominioAdminImport } from './routes/$dominio/admin'
+import { Route as DominioAccesosLectorQrImport } from './routes/$dominio/accesos-lector-qr'
 import { Route as DominioAccesosImport } from './routes/$dominio/accesos'
 import { Route as DominioLayoutImport } from './routes/$dominio/_layout'
 import { Route as DominioPlanningSettingsImport } from './routes/$dominio/planning/settings'
@@ -110,6 +111,11 @@ const DominioCuotasRoute = DominioCuotasImport.update({
 
 const DominioAdminRoute = DominioAdminImport.update({
   path: '/$dominio/admin',
+  getParentRoute: () => rootRoute,
+} as any)
+
+const DominioAccesosLectorQrRoute = DominioAccesosLectorQrImport.update({
+  path: '/$dominio/accesos-lector-qr',
   getParentRoute: () => rootRoute,
 } as any)
 
@@ -202,6 +208,10 @@ declare module '@tanstack/react-router' {
     }
     '/$dominio/accesos': {
       preLoaderRoute: typeof DominioAccesosImport
+      parentRoute: typeof rootRoute
+    }
+    '/$dominio/accesos-lector-qr': {
+      preLoaderRoute: typeof DominioAccesosLectorQrImport
       parentRoute: typeof rootRoute
     }
     '/$dominio/admin': {
@@ -320,6 +330,7 @@ declare module '@tanstack/react-router' {
 export const routeTree = rootRoute.addChildren([
   DominioLayoutRoute,
   DominioAccesosRoute,
+  DominioAccesosLectorQrRoute,
   DominioAdminRoute,
   DominioCuotasRoute,
   DominioGlobalsettingsRoute,

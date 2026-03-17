@@ -843,7 +843,8 @@
     },
     "actions": {
       "newAccess": "Nueva solicitud de acceso",
-      "refresh": "Refrescar"
+      "refresh": "Refrescar",
+      "openQrReader": "Abrir lector QR"
     },
     "error": {
       "loading": "Error cargando accesos."
@@ -870,6 +871,25 @@
     "qr": {
       "lastAccessTitle": "Último acceso creado – QR",
       "shareUrlLabel": "URL del QR para compartir:"
+    },
+    "scanner": {
+      "title": "Lector QR de accesos",
+      "description": "Apunta la cámara al QR del acceso autorizado.",
+      "invalidQr": "El QR escaneado no corresponde a un acceso válido.",
+      "success": "Acceso validado correctamente.",
+      "validationError": "No se ha podido validar el acceso.",
+      "scannedCode": "Código leído:",
+      "validated": "Acceso validado",
+      "name": "Nombre:",
+      "building": "Edificio:",
+      "phone": "Teléfono:",
+      "email": "Email:",
+      "document": "Documento:",
+      "plate": "Matrícula:",
+      "companions": "Acompañantes:",
+      "entry": "Entrada:",
+      "exit": "Salida:",
+      "retry": "Reintentar escaneo"
     },
     "form": {
       "title": "Nueva solicitud de acceso",

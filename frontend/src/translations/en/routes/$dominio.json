@@ -843,7 +843,8 @@
     },
     "actions": {
       "newAccess": "New access request",
-      "refresh": "Refresh"
+      "refresh": "Refresh",
+      "openQrReader": "Open QR reader"
     },
     "error": {
       "loading": "Error loading accesses."
@@ -870,6 +871,25 @@
     "qr": {
       "lastAccessTitle": "Last created access – QR",
       "shareUrlLabel": "QR URL to share:"
+    },
+    "scanner": {
+      "title": "Access QR reader",
+      "description": "Point the camera at the authorized access QR.",
+      "invalidQr": "The scanned QR does not correspond to a valid access.",
+      "success": "Access validated successfully.",
+      "validationError": "The access could not be validated.",
+      "scannedCode": "Scanned code:",
+      "validated": "Access validated",
+      "name": "Name:",
+      "building": "Building:",
+      "phone": "Phone:",
+      "email": "Email:",
+      "document": "Document:",
+      "plate": "License plate:",
+      "companions": "Companions:",
+      "entry": "Entry:",
+      "exit": "Exit:",
+      "retry": "Scan again"
     },
     "form": {
       "title": "New access request",

@@ -44,11 +44,12 @@ import {
   VStack,
 } from "@chakra-ui/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createRoute, redirect } from "@tanstack/react-router"
+import { createRoute, redirect, useNavigate } from "@tanstack/react-router"
 // src/routes/$dominio/accesos.tsx
 import React, { useMemo, useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import {
+  FiCamera,
   FiChevronDown,
   FiEdit2,
   FiEye,
@@ -520,6 +521,8 @@ const toDatetimeLocalInput = (value?: string | null): string => {
 
 function AccesosPage() {
   const { t } = useTranslation("$dominio")
+  const { dominio } = DominioAccesosRoute.useParams()
+  const navigate = useNavigate({ from: DominioAccesosRoute.fullPath })
   const toast = useCustomToast()
   const qc = useQueryClient()
 
@@ -940,6 +943,21 @@ function AccesosPage() {
           <HStack gap={2}>
             <Icon as={FiRefreshCcw} />
             <span>{t("accesos.actions.refresh")}</span>
+          </HStack>
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            navigate({
+              to: "/$dominio/accesos/lector-qr",
+              params: { dominio },
+            })
+          }
+        >
+          <HStack gap={2}>
+            <Icon as={FiCamera} />
+            <span>{t("accesos.actions.openQrReader")}</span>
           </HStack>
         </Button>
       </HStack>
