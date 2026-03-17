@@ -98,6 +98,8 @@ function formatDireccion(d?: DireccionRead | null): string {
 
   const parts = [
     calleNum,
+    d.nombre_edificio,
+    d.unidad,
     d.referencia,
     d.sector,
     d.poblacion,
