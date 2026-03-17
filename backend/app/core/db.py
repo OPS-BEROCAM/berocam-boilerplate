@@ -10,6 +10,10 @@ from app import crud
 engine = create_engine(
     str(settings.SQLALCHEMY_DATABASE_URI),
     pool_pre_ping=True,
+    pool_size=5,
+    max_overflow=10,
+    pool_timeout=30,
+    pool_recycle=1800,
     future=True,
 )
 
