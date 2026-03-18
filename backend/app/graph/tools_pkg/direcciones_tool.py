@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from decimal import Decimal
+import re
 
 from pydantic import BaseModel, Field, ConfigDict
 from langchain_core.tools import StructuredTool
@@ -114,6 +115,63 @@ class AddressTools:
             return None
         s = str(v).strip()
         return s or None
+
+    def _to_uuid_str(self, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        try:
+            return str(UUID(str(v)))
+        except Exception:
+            s = str(v).strip()
+            return s if s else None
+
+    def _canon_text(self, v: Any) -> str:
+        s = str(v or "").strip().lower()
+        s = re.sub(r"[^\w]+", " ", s, flags=re.UNICODE)
+        s = re.sub(r"\s+", " ", s).strip()
+        return s
+
+    def _resolve_address_selector(self, selector: Any) -> Optional[str]:
+        raw = str(selector or "").strip()
+        if not raw:
+            return None
+
+        explicit_uuid = self._to_uuid_str(raw)
+        if explicit_uuid:
+            return explicit_uuid
+
+        refs = self.ctx.get("refs") or {}
+        address_ctx = refs.get("address_ctx") or {}
+        entries = address_ctx.get("address_list") or []
+        if not isinstance(entries, list) or not entries:
+            return None
+
+        m = re.match(r"^(?:direccion|dirección|opcion|opción|numero|número)?\s*([1-9]\d*)$", raw, re.IGNORECASE)
+        if m:
+            idx = int(m.group(1)) - 1
+            if 0 <= idx < len(entries) and isinstance(entries[idx], dict):
+                return self._to_uuid_str(entries[idx].get("id"))
+
+        selector_canon = self._canon_text(raw)
+        matches: List[str] = []
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            item_id = self._to_uuid_str(item.get("id"))
+            if not item_id:
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            candidates = {self._canon_text(text)}
+            if ":" in text:
+                candidates.add(self._canon_text(text.split(":", 1)[0]))
+            if selector_canon in candidates:
+                matches.append(item_id)
+        if len(matches) == 1:
+            return matches[0]
+
+        return None
 
     def _format_address_label(self, d) -> str:
         """
@@ -322,7 +380,16 @@ class AddressTools:
         if not self.empresa_id:
             return {"status": "error", "kind": "address_select", "error_code": "empresa_id_missing", "error": "Falta empresa_id en el contexto"}
 
-        direccion = self._direccion_belongs_to_user(args.direccion_id)
+        resolved_id = self._resolve_address_selector(args.direccion_id)
+        if not resolved_id:
+            return {
+                "status": "error",
+                "kind": "address_select",
+                "error_code": "address_not_found_or_forbidden",
+                "error": "La dirección no pertenece al usuario o no existe",
+            }
+
+        direccion = self._direccion_belongs_to_user(UUID(resolved_id))
         if not direccion:
             return {"status": "error", "kind": "address_select", "error_code": "address_not_found_or_forbidden", "error": "La dirección no pertenece al usuario o no existe"}
 
@@ -471,8 +538,9 @@ class AddressTools:
             description=(
                 "Selecciona una dirección ya registrada del usuario para usarla en servicios "
                 "(por ejemplo, contratación o cambios de una orden). "
-                "Debes buscar en llm_ctx.views.address.address_list el elemento al que se refiere el usuario "
-                "y pasar su 'direccion_id'. No crea ni modifica direcciones; no crees una nueva si ya existe "
+                "Acepta como selector el UUID, el número de la lista mostrada o el texto visible de la dirección "
+                "en llm_ctx.views.address.address_list, y devuelve la dirección elegida. "
+                "No crea ni modifica direcciones; no crees una nueva si ya existe "
                 "una dirección adecuada."
             ),
             func=self._select_address,

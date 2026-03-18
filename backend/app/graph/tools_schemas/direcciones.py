@@ -28,10 +28,11 @@ class ListDireccionesArgs(BaseModel):
 
 class SelectDireccionArgs(BaseModel):
     """Selecciona (valida y devuelve) una dirección del usuario (cualquiera de sus cuentas)."""
-    direccion_id: UUID = Field(
+    direccion_id: str = Field(
         ...,
         description=(
-            "ID del item seleccionado en `llm_ctx.views.address.address_list` "
+            "Selector de la dirección elegida. Puede ser el UUID, el número 1-based de la lista "
+            "mostrada o el texto visible de la dirección en `llm_ctx.views.address.address_list` "
             "(o `llm_ctx.views.selected.selected_address_id` si ya hay una dirección seleccionada). "
             "VIEW=address.address_list"
         ),
