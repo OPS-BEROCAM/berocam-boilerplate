@@ -311,13 +311,19 @@ def on_address_select(payload: Dict[str, Any], flags: List[str], refs: Dict[str,
     add_ctx = payload.get("selected_ctx", {}) 
     logger.info("status:%s,selected_ctx:%s-payload:%s",status,add_ctx,payload,extra={"pretty":True})
 
-    if status != "already_current":
-        if status == "ok":
-            refs_n["selected_ctx"] = add_ctx
-            _add_flag(flags_n, f.ADDR_HAS_SELECTED.value)
-            _remove_flag(flags_n, f.ADDR_NOT_SELECTED.value)
-        elif status == "error":
-            logger.error("on_address_select error payload:%s",payload,extra={"pretty":True})
+    if status in {"ok", "already_current"}:
+        merged_ctx = dict((refs or {}).get("selected_ctx", {}) or {})
+        direccion_id = ((payload or {}).get("args_norm") or {}).get("direccion_id")
+        if isinstance(add_ctx, dict) and add_ctx:
+            merged_ctx.update(add_ctx)
+        if direccion_id:
+            merged_ctx["selected_address_id"] = direccion_id
+        if merged_ctx:
+            refs_n["selected_ctx"] = merged_ctx
+        _add_flag(flags_n, f.ADDR_HAS_SELECTED.value)
+        _remove_flag(flags_n, f.ADDR_NOT_SELECTED.value)
+    elif status == "error":
+        logger.error("on_address_select error payload:%s",payload,extra={"pretty":True})
 
 
     return _ret(flags_n, refs_n)

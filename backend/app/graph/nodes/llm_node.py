@@ -1576,6 +1576,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         route_for_proc = next_step in {"determinar:procedimiento", "definir:procedimiento"}
         has_pending_info = bool(state.get("pending_info"))
+
         if allow_tools and route_for_proc and not has_pending_info and (entry_choice or entry_action_raw):
             resolved_entry_action = resolve_entry_action(entry_choice, entry_action_raw, enabled_funcs)
             resolved_proc_label = proc_label_from_action(resolved_entry_action)
@@ -1631,7 +1632,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             llm_ctx_proc = llm_ctx_class or build_llm_ctx(state, lang_tag=lang_override)
             saludo_nombre = ((llm_ctx_proc.get("views") or {}).get("user") or {}).get("nombre")
             greeting = f"Saludos {saludo_nombre}".strip() if saludo_nombre else "Saludos"
-            intro = "No tengo suficiente contexto para asociar tu mensaje a una gestion concreta."
+            intro = "No he entendido todavia que gestion quieres realizar."
             menu_text = render_entry_menu_message(
                 enabled_function_codes=enabled_funcs,
                 greeting=f"[why] INTENT=consultar | OBJECT=procedimiento | REASON=menu de entrada ambiguo | DECISION=ask_data[/]\n\n{greeting}",
@@ -1743,6 +1744,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 else:
                     proc_for_prompt = "apertura:social"
                     forced_reason = "APERTURA_SOCIAL"
+        else:
+            proc_for_prompt = str((state.get("refs") or {}).get("llm_post_act") or "").strip() or None
 
         refs_for_ctx = dict(state.get("refs") or {})
         prev_runtime_proc = refs_for_ctx.get("last_runtime_proc")
@@ -1765,10 +1768,22 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         if lang_override:
             refs_for_ctx["lang"] = lang_override
         llm_ctx = build_llm_ctx(state, lang_tag=lang_override)
-        if proc_for_prompt in {"determinar:procedimiento", "definir:procedimiento"}:
+        entry_menu_prompt_flows = {"determinar:procedimiento", "definir:procedimiento"}
+        show_entry_menu = (
+            proc_for_prompt in entry_menu_prompt_flows
+            or (
+                proc_for_prompt in {"cancelled", "operacion_con_ayuda"}
+                and (
+                    str(main_flow or "").strip() in entry_menu_prompt_flows
+                    or str(main_flow_candidate or "").strip() in entry_menu_prompt_flows
+                )
+            )
+        )
+        if show_entry_menu:
             llm_ctx["entry_menu_options"] = [
                 {
                     "number": i + 1,
+                    "label": option.label,
                     "action": option.action,
                     "proc_label": option.proc_label,
                 }

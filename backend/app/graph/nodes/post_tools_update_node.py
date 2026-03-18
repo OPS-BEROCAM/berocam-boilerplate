@@ -366,6 +366,7 @@ def _extra_tool(
                 refs_n["llm_post_act"] = "operacion_con_ayuda"
                 refs_n["skip_user_turn"] = False
                 refs_n["main_flow"] = "determinar:procedimiento"
+                refs_n["main_flow_candidate"] = "determinar:procedimiento"
             elif is_crear_respuesta:
                 refs_n["llm_post_act"] = "operacion_con_ayuda"
                 refs_n["skip_user_turn"] = False
@@ -373,6 +374,7 @@ def _extra_tool(
                 refs_n["llm_post_act"]= "operacion_con_ayuda"
                 refs_n["skip_user_turn"]= False
                 refs_n["main_flow"]= "determinar:procedimiento"
+                refs_n["main_flow_candidate"] = "determinar:procedimiento"
             else:
                 refs_n["llm_post_act"]= "operacion_sin_ayuda"
                 skip_user = True
@@ -383,6 +385,25 @@ def _extra_tool(
                             skip_user = False
                             break
                 refs_n["skip_user_turn"]= skip_user
+                payload_selected_ctx = (payload or {}).get("selected_ctx")
+                payload_args_norm = (payload or {}).get("args_norm") or {}
+                args_dict = args if isinstance(args, dict) else {}
+                is_select_intent = (
+                    isinstance(intent_object, str)
+                    and intent_object.startswith("seleccionar:")
+                )
+                has_selection_id = any(
+                    isinstance(k, str) and k.endswith("_id") and bool(v)
+                    for k, v in payload_args_norm.items()
+                ) or any(
+                    isinstance(k, str) and k.endswith("_id") and bool(v)
+                    for k, v in args_dict.items()
+                )
+                is_selection_update = bool(payload_selected_ctx) or (
+                    is_select_intent and has_selection_id
+                )
+                if skip_user and (tool == "actualizar_refs_tool" or is_selection_update):
+                    refs_n["skip_llm_pt"] = True
     
 
     elif st in ["require_confirmation"]:
@@ -521,6 +542,8 @@ def _pt_apply_write_tool(
             _, flags_n, reset_refs = clear_context(flags_n)
             refs_n.update(reset_refs)
             refs_n["llm_post_act"]= "cancelled"
+            refs_n["main_flow"] = "determinar:procedimiento"
+            refs_n["main_flow_candidate"] = "determinar:procedimiento"
             refs_n["skip_user_turn"]= False
         
         #Confirmación en caso Acceptance (C4 - Accptance)
@@ -573,6 +596,8 @@ def _pt_apply_write_tool(
             _, flags_n, reset_refs = clear_context(flags_n)
             refs_n.update(reset_refs)
             refs_n["llm_post_act"]= "cancelled"  
+            refs_n["main_flow"] = "determinar:procedimiento"
+            refs_n["main_flow_candidate"] = "determinar:procedimiento"
             refs_n["skip_user_turn"]= False
         #c9b: Usuario dice no estando en collecting (salida/cancelación)
         elif p.get("stage") == "collecting":
@@ -582,6 +607,8 @@ def _pt_apply_write_tool(
             _, flags_n, reset_refs = clear_context(flags_n)
             refs_n.update(reset_refs)
             refs_n["llm_post_act"] = "cancelled"
+            refs_n["main_flow"] = "determinar:procedimiento"
+            refs_n["main_flow_candidate"] = "determinar:procedimiento"
             refs_n["skip_user_turn"] = False
 
         else:
