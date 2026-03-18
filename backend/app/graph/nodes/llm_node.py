@@ -1632,7 +1632,7 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             llm_ctx_proc = llm_ctx_class or build_llm_ctx(state, lang_tag=lang_override)
             saludo_nombre = ((llm_ctx_proc.get("views") or {}).get("user") or {}).get("nombre")
             greeting = f"Saludos {saludo_nombre}".strip() if saludo_nombre else "Saludos"
-            intro = "No he entendido todavia que gestion quieres realizar."
+            intro = "Para ayudarte mejor, elige una de estas opciones."
             menu_text = render_entry_menu_message(
                 enabled_function_codes=enabled_funcs,
                 greeting=f"[why] INTENT=consultar | OBJECT=procedimiento | REASON=menu de entrada ambiguo | DECISION=ask_data[/]\n\n{greeting}",
