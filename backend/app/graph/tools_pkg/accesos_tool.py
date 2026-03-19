@@ -4,9 +4,8 @@ from __future__ import annotations
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
-from io import BytesIO
 
-import qrcode
+from fastapi.logger import logger
 from langchain_core.tools import StructuredTool
 
 from app.models.empresa import Empresa
@@ -19,6 +18,8 @@ from app import crud
 from app.services.qr_utils import (
     build_acceso_qr_value,
     build_operator_qr_url,
+    build_public_qr_png_link,
+    build_qr_png_bytes,
 )
 from app.services.meta_service import send_access_qr_whatsapp
 from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
@@ -116,23 +117,6 @@ def _edificio_label(db, empresa_id: UUID, edificio_id: UUID) -> str:
     if desc:
         return f"{base} - {desc}"
     return base
-
-
-def _build_qr_png_bytes(value: str) -> bytes:
-    """
-    Genera un PNG (bytes) para el QR de `value`.
-    """
-    qr = qrcode.QRCode(
-        version=1,
-        box_size=8,
-        border=2,
-    )
-    qr.add_data(value)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-    buf = BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
 
 
 class CrearAccesoToolFactory:
@@ -243,7 +227,7 @@ class CrearAccesoToolFactory:
         qr_url = build_operator_qr_url(empresa, qr_value=qr_value)
 
         # PNG del QR (bytes) para email/WhatsApp
-        qr_png = _build_qr_png_bytes(qr_value)
+        qr_png = build_qr_png_bytes(qr_value)
         qr_cid = f"qr-acceso-{acceso.id}@accesos"
 
         # Etiqueta bonita de edificio (nombre + descripción)
@@ -262,6 +246,20 @@ class CrearAccesoToolFactory:
             f"- Acompañantes: {acceso.num_acompanantes}\n"
             f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n"
         )
+
+        qr_public_link: Optional[str] = None
+
+        def ensure_qr_public_link() -> Optional[str]:
+            nonlocal qr_public_link
+            if qr_public_link is not None:
+                return qr_public_link
+
+            qr_public_link = build_public_qr_png_link(
+                empresa=empresa,
+                file_stem=str(acceso.id),
+                png_bytes=qr_png,
+            )
+            return qr_public_link
 
         # ==========================
         # Notificaciones a la CUENTA asociada a la dirección
@@ -328,37 +326,44 @@ class CrearAccesoToolFactory:
                     )
                 except Exception:
                     # No rompemos la creación por fallo externo
-                    pass
+                    logger.exception(
+                        "[ACCESOS_TOOL] Error enviando email a la cuenta: %s",
+                        cuenta_email,
+                    )
 
             # WhatsApp a la cuenta (si tiene teléfono)
             if cuenta_telefono:
                 try:
                     telefono_cuenta_norm = _normalize_phone_or_none(cuenta_telefono)
                     if telefono_cuenta_norm:
-                        send_access_qr_whatsapp(
-                            empresa=empresa,
-                            to=telefono_cuenta_norm,
-                            message=resumen,
-                            image_bytes=qr_png,
-                            template_params={
-                                "edificio": edificio_label,
-                                "nombre": acceso.nombre_completo,
-                                "documento": acceso.numero_documento or "-",
-                                "telefono": acceso.telefono or "-",
-                                "email": acceso.email or "-",
-                                "entrada": acceso.fecha_hora_entrada.isoformat(),
-                                "salida": acceso.fecha_hora_salida.isoformat(),
-                                "acompanantes": str(acceso.num_acompanantes or 0),
-                                "matricula": acceso.matricula_vehiculo or "-",
-                            },
-                        )
+                        qr_link = ensure_qr_public_link()
+                        if qr_link:
+                            send_access_qr_whatsapp(
+                                empresa=empresa,
+                                to=telefono_cuenta_norm,
+                                message=resumen,
+                                image_link=qr_link,
+                                template_params={
+                                    "edificio": edificio_label,
+                                    "nombre": acceso.nombre_completo,
+                                    "documento": acceso.numero_documento or "-",
+                                    "telefono": acceso.telefono or "-",
+                                    "email": acceso.email or "-",
+                                    "entrada": acceso.fecha_hora_entrada.isoformat(),
+                                    "salida": acceso.fecha_hora_salida.isoformat(),
+                                    "acompanantes": str(acceso.num_acompanantes or 0),
+                                    "matricula": acceso.matricula_vehiculo or "-",
+                                },
+                            )
                 except Exception:
                     # Tampoco rompemos la creación por fallo externo
-                    pass
+                    logger.exception("[ACCESOS_TOOL] Error enviando WhatsApp a la cuenta")
 
         except Exception:
             # Nunca rompemos la creación del acceso por errores de notificación a la cuenta
-            pass
+            logger.exception(
+                "[ACCESOS_TOOL] Error general notificando a la cuenta de la dirección"
+            )
 
         # =================================
         # Notificaciones al AUTORIZADO
@@ -403,31 +408,36 @@ class CrearAccesoToolFactory:
                     )
                 except Exception:
                     # No rompemos la creación por fallo externo
-                    pass
+                    logger.exception(
+                        "[ACCESOS_TOOL] Error enviando email al autorizado: %s",
+                        acceso.email,
+                    )
 
             # WhatsApp al autorizado
             if acceso.telefono:
                 try:
-                    send_access_qr_whatsapp(
-                        empresa=empresa,
-                        to=acceso.telefono,
-                        message=resumen,
-                        image_bytes=qr_png,
-                        template_params={
-                            "edificio": edificio_label,
-                            "nombre": acceso.nombre_completo,
-                            "documento": acceso.numero_documento or "-",
-                            "telefono": acceso.telefono or "-",
-                            "email": acceso.email or "-",
-                            "entrada": acceso.fecha_hora_entrada.isoformat(),
-                            "salida": acceso.fecha_hora_salida.isoformat(),
-                            "acompanantes": str(acceso.num_acompanantes or 0),
-                            "matricula": acceso.matricula_vehiculo or "-",
-                        },
-                    )
+                    qr_link = ensure_qr_public_link()
+                    if qr_link:
+                        send_access_qr_whatsapp(
+                            empresa=empresa,
+                            to=acceso.telefono,
+                            message=resumen,
+                            image_link=qr_link,
+                            template_params={
+                                "edificio": edificio_label,
+                                "nombre": acceso.nombre_completo,
+                                "documento": acceso.numero_documento or "-",
+                                "telefono": acceso.telefono or "-",
+                                "email": acceso.email or "-",
+                                "entrada": acceso.fecha_hora_entrada.isoformat(),
+                                "salida": acceso.fecha_hora_salida.isoformat(),
+                                "acompanantes": str(acceso.num_acompanantes or 0),
+                                "matricula": acceso.matricula_vehiculo or "-",
+                            },
+                        )
                 except Exception:
                     # Tampoco rompemos la creación por fallo externo
-                    pass
+                    logger.exception("[ACCESOS_TOOL] Error enviando WhatsApp al autorizado")
 
         return CrearAccesoResult(
             id=str(acceso.id),

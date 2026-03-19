@@ -1,16 +1,26 @@
 # app/services/qr_utils.py
 from __future__ import annotations
-from uuid import UUID
-from urllib.parse import quote
-import json
-import qrcode
 import base64
+import json
+import logging
+import qrcode
+import re
 from io import BytesIO
+from urllib.parse import quote
+from uuid import UUID
+
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.core.config import settings
 from app.models.empresa import Empresa
 from app.models.orden_servicio import OrdenServicio
 from app.models.acceso import Acceso
+from app.services.media import upload_file
+
+logger = logging.getLogger(__name__)
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+CTRL_RE = re.compile(r"[\x00-\x1F\x7F]")
 
 def build_access_qr_value(empresa: Empresa, orden: OrdenServicio) -> str:
     """
@@ -80,6 +90,40 @@ def build_qr_png_bytes(value: str) -> bytes:
     Devuelve los bytes PNG del QR para `value`.
     """
     return _make_qr_png(value)
+
+
+def _clean_blob_name(s: str) -> str:
+    return CTRL_RE.sub("", ANSI_RE.sub("", s or "")).strip()
+
+
+def build_public_qr_png_link(*, empresa: Empresa, file_stem: str, png_bytes: bytes) -> str | None:
+    """
+    Sube el PNG del QR a media pública y devuelve la URL final para WhatsApp.
+    """
+    try:
+        uploadable = StarletteUploadFile(
+            filename=f"{file_stem}.png",
+            file=BytesIO(png_bytes),
+        )
+        blob_name = upload_file(
+            file=uploadable,
+            empresa_id=str(empresa.id),
+            is_logo=False,
+            blob_name=f"{file_stem}.png",
+            is_public=True,
+            content_type="image/png",
+        )
+        safe_blob = _clean_blob_name(blob_name)
+        if safe_blob != blob_name:
+            logger.warning("[QR] blob_name saneado: in=%r out=%r", blob_name, safe_blob)
+
+        return (
+            f"{settings.AZURE_STORAGE_CONECTION}"
+            f"{settings.AZURE_STORAGE_PUBLIC_CONTAINER}/{safe_blob}"
+        )
+    except Exception:
+        logger.exception("[QR] Error generando link público del QR")
+        return None
 
 
 def build_qr_data_uri(value: str) -> str:

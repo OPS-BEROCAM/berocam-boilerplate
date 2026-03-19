@@ -6,36 +6,26 @@ from uuid import UUID
 from datetime import datetime
 from typing import List, Optional
 
-import re
-from io import BytesIO
-from urllib.parse import quote
-
-from starlette.datastructures import UploadFile as StarletteUploadFile
-
 from app.api.deps import get_db, get_empresa_actual, get_current_user
 from app.models.empresa import Empresa
 from app.models.user import User
 from app.models.edificio import Edificio
 from app.schemas.acceso import AccesoCreate, AccesoUpdate, AccesoRead, EstadoAcceso
 from app.services.acceso_estado import sync_estado_temporal
-from app.services.qr_utils import build_acceso_qr_value, build_operator_qr_url, build_qr_png_bytes
+from app.services.qr_utils import (
+    build_acceso_qr_value,
+    build_operator_qr_url,
+    build_public_qr_png_link,
+    build_qr_png_bytes,
+)
 from app.services.meta_service import send_access_qr_whatsapp
 from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
 from app.utils.utils import send_email
-from app.services.media import upload_file
-from app.core.config import settings
 from app.core.settings_from_db import SettingsFromDB
 from app.utils.datetime_tz import to_utc, convert_datetimes
 from app import crud
 
 router = APIRouter(prefix="/accesos", tags=["accesos"])
-
-ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-CTRL_RE = re.compile(r"[\x00-\x1F\x7F]")
-
-
-def _clean_blob(s: str) -> str:
-    return CTRL_RE.sub("", ANSI_RE.sub("", s or "")).strip()
 
 
 @router.get("/", response_model=List[AccesoRead])
@@ -174,31 +164,11 @@ def crear_acceso(
         if qr_public_link is not None:
             return qr_public_link
 
-        try:
-            uploadable = StarletteUploadFile(
-                filename=f"qr-acceso-{acceso.id}.png",
-                file=BytesIO(qr_png),
-            )
-            blob_name = upload_file(
-                file=uploadable,
-                empresa_id=str(empresa.id),
-                is_logo=False,
-                blob_name=f"{acceso.id}.png",
-                is_public=True,
-                content_type="image/png",
-            )
-            safe_blob = _clean_blob(blob_name)
-            if safe_blob != blob_name:
-                logger.warning("[ACCESOS] blob_name saneado: in=%r out=%r", blob_name, safe_blob)
-
-            qr_public_link = (
-                f"{settings.AZURE_STORAGE_CONECTION}"
-                f"{settings.AZURE_STORAGE_PUBLIC_CONTAINER}/{safe_blob}"
-            )
-        except Exception as e:
-            logger.error("[ACCESOS] Error generando link público del QR: %s", e)
-            qr_public_link = None
-
+        qr_public_link = build_public_qr_png_link(
+            empresa=empresa,
+            file_stem=str(acceso.id),
+            png_bytes=qr_png,
+        )
         return qr_public_link
 
     # enviar email (y whatsapp) a la cuenta asociada a la dirección (si tiene email/teléfono)
