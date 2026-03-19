@@ -65,6 +65,10 @@ def build_tools(ctx: Dict[str, Any]) -> List[Any]:
             "eliminar:orden:*",
             "crear:pase_invitados:*",
             "actualizar:base:*",
+            "crear:acceso",
+            "actualizar:acceso",
+            "eliminar:acceso",
+            "consultar:cuotas",
         ],
         "final_flags": [],
     }
