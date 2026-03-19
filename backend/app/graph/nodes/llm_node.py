@@ -66,7 +66,9 @@ from app.graph.utils.language_detection import (
     ChatMessage as LangChatMessage,
 )
 from app.graph.utils.entry_menu import (
-    allowed_entry_menu_options,
+    build_entry_menu_greeting,
+    build_entry_menu_intro,
+    build_entry_menu_options_payload,
     render_entry_menu_message,
     resolve_entry_action,
     proc_label_from_action,
@@ -1376,14 +1378,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 llm_ctx_class = build_llm_ctx(state)
                 llm_ctx_class["enabled_function_codes"] = sorted(enabled_funcs)
                 if entry_menu_enabled_for_classifier:
-                    llm_ctx_class["entry_menu_options"] = [
-                        {
-                            "number": i + 1,
-                            "action": option.action,
-                            "proc_label": option.proc_label,
-                        }
-                        for i, option in enumerate(allowed_entry_menu_options(enabled_funcs))
-                    ]
+                    llm_ctx_class["entry_menu_options"] = build_entry_menu_options_payload(
+                        enabled_funcs,
+                        lang_tag=llm_ctx_class.get("uil") or state.get("lang") or "es",
+                    )
                 else:
                     llm_ctx_class.pop("entry_menu_options", None)
                 if _has_task_context_marker(state):
@@ -1631,10 +1629,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         ):
             llm_ctx_proc = llm_ctx_class or build_llm_ctx(state, lang_tag=lang_override)
             saludo_nombre = ((llm_ctx_proc.get("views") or {}).get("user") or {}).get("nombre")
-            greeting = f"Saludos {saludo_nombre}".strip() if saludo_nombre else "Saludos"
-            intro = "Para ayudarte mejor, elige una de estas opciones."
+            menu_lang = lang_override or llm_ctx_proc.get("uil") or state.get("lang") or "es"
+            greeting = build_entry_menu_greeting(menu_lang, saludo_nombre)
+            intro = build_entry_menu_intro(menu_lang)
             menu_text = render_entry_menu_message(
                 enabled_function_codes=enabled_funcs,
+                lang_tag=menu_lang,
                 greeting=f"[why] INTENT=consultar | OBJECT=procedimiento | REASON=menu de entrada ambiguo | DECISION=ask_data[/]\n\n{greeting}",
                 intro=intro,
             )
@@ -1780,15 +1780,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             )
         )
         if show_entry_menu:
-            llm_ctx["entry_menu_options"] = [
-                {
-                    "number": i + 1,
-                    "label": option.label,
-                    "action": option.action,
-                    "proc_label": option.proc_label,
-                }
-                for i, option in enumerate(allowed_entry_menu_options(enabled_funcs))
-            ]
+            llm_ctx["entry_menu_options"] = build_entry_menu_options_payload(
+                enabled_funcs,
+                lang_tag=lang_override or llm_ctx.get("uil") or state.get("lang") or "es",
+            )
         else:
             llm_ctx.pop("entry_menu_options", None)
         if mismatch_synced:

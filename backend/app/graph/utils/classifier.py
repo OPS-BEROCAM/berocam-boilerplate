@@ -20,6 +20,9 @@ from app.graph.utils.gestion_pending import (
 )
 from app.graph.utils.language_detection import (
     ChatMessage as LangChatMessage,
+    DEFAULT_ALLOWED_LANGS,
+    detect_requested_language_switch,
+    determine_language,
     determine_lang_tag,
 )
 from app.graph.utils.entry_menu import (
@@ -354,6 +357,14 @@ def _compute_lang_tag(
     fallback: str = "en",
 ) -> str:
     try:
+        single_msg_decision = determine_language(
+            last_user_message or "",
+            allowed_langs=DEFAULT_ALLOWED_LANGS,
+            fallback_lang=fallback,
+        )
+        if not single_msg_decision.is_informative:
+            return fallback
+
         history_msgs: List[LangChatMessage] = []
         for item in history_since_cut or []:
             if not isinstance(item, dict):
@@ -964,7 +975,11 @@ def classify_last_message(
     prompt_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     previous_lang = _normalize_lang_tag((llm_ctx or {}).get("uil"), fallback="es")
-    lang_tag = _compute_lang_tag(
+    requested_lang = detect_requested_language_switch(
+        last_user_message,
+        allowed_langs=DEFAULT_ALLOWED_LANGS,
+    )
+    lang_tag = requested_lang or _compute_lang_tag(
         last_user_message=last_user_message,
         history_since_cut=history_since_cut,
         fallback=previous_lang,

@@ -212,6 +212,20 @@ _WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
 _STRIP_EDGE_PUNCT = "!?¿¡。！？،,.؛:()[]{}\"'“”‘’`~"
 _SPLIT_PUNCT_RE = re.compile(rf"[{re.escape(_STRIP_EDGE_PUNCT)}]+", re.UNICODE)
 _CATALOG_LITERAL_RE = re.compile(r"^[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 /_\-]{0,60}$", re.UNICODE)
+_ASCII_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+", re.UNICODE)
+
+LANGUAGE_NAME_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "es": ("espanol", "español", "castellano", "spanish"),
+    "en": ("ingles", "inglés", "inges", "english", "anglais"),
+    "fr": ("frances", "francés", "french", "francais", "français"),
+}
+
+LANGUAGE_SWITCH_CUE_TOKENS = {
+    "answer", "cambia", "cambiar", "change", "contesta", "contestame",
+    "ecris", "escribe", "escribeme", "habla", "hablame", "hable",
+    "hables", "idioma", "lang", "language", "parle", "pon", "ponlo",
+    "reply", "respond", "responde", "respondeme", "speak", "switch",
+}
 
 
 def normalize_text(s: str) -> str:
@@ -230,6 +244,53 @@ def normalize_text(s: str) -> str:
     s = s.strip(_STRIP_EDGE_PUNCT)
     s = _WHITESPACE_RE.sub(" ", s).strip()
     return s
+
+
+def normalize_ascii_text(s: str) -> str:
+    if s is None:
+        return ""
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = s.lower().strip()
+    s = _ASCII_NON_ALNUM_RE.sub(" ", s)
+    s = _WHITESPACE_RE.sub(" ", s).strip()
+    return s
+
+
+def detect_requested_language_switch(
+    text: str,
+    *,
+    allowed_langs: Iterable[str] = DEFAULT_ALLOWED_LANGS,
+) -> Optional[str]:
+    norm_ascii = normalize_ascii_text(text)
+    if not norm_ascii:
+        return None
+
+    allowed = {_normalize_lang_code(lang) for lang in allowed_langs}
+    padded = f" {norm_ascii} "
+
+    for lang, aliases in LANGUAGE_NAME_ALIASES.items():
+        if lang not in allowed:
+            continue
+        for alias in aliases:
+            alias_norm = normalize_ascii_text(alias)
+            if not alias_norm:
+                continue
+            alias_phrase = f" {alias_norm} "
+            if alias_phrase not in padded:
+                continue
+
+            for prep in (" a ", " al ", " en ", " in ", " to "):
+                if f"{prep}{alias_norm} " in padded:
+                    return lang
+
+            if any(f" {cue} " in padded for cue in LANGUAGE_SWITCH_CUE_TOKENS):
+                return lang
+
+            if norm_ascii in {alias_norm, f"{alias_norm} please"}:
+                return lang
+
+    return None
 
 
 def contains_letterlike_chars(s: str) -> bool:

@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import unicodedata
 import re
 from typing import Dict, Iterable, List, Tuple
 
 from app.core.enums.empresa_functions import EmpresaFunctionalityEnum
+from app.graph.i18n.entry_menu_texts import ENTRY_MENU_COPY, ENTRY_MENU_LABELS
 
 
 @dataclass(frozen=True)
 class EntryMenuOption:
-    label: str
+    label_key: str
     action: str
     proc_label: str
     required_functions: Tuple[str, ...] = ()
@@ -23,69 +25,69 @@ _ENTRY_MENU_NUMBER_RE = re.compile(r"^(?:opcion|opción)?\s*([1-9])$")
 
 ENTRY_MENU_OPTIONS: Tuple[EntryMenuOption, ...] = (
     EntryMenuOption(
-        label="Contratar un servicio",
+        label_key="hire_service",
         action="crear:orden",
         proc_label="CONTRATAR",
         required_functions=(EmpresaFunctionalityEnum.ORDENES.value,),
         synonyms=("contratar", "crear orden", "nueva orden", "solicitar servicio", "reservar servicio"),
     ),
     EntryMenuOption(
-        label="Modificar un servicio contratado",
+        label_key="modify_service",
         action="actualizar:orden",
         proc_label="MODIFICAR_CONTRATADO",
         required_functions=(EmpresaFunctionalityEnum.ORDENES.value,),
         synonyms=("modificar orden", "cambiar orden", "actualizar orden", "editar orden"),
     ),
     EntryMenuOption(
-        label="Cancelar un servicio",
+        label_key="cancel_service",
         action="eliminar:orden",
         proc_label="CANCELAR",
         required_functions=(EmpresaFunctionalityEnum.ORDENES.value,),
         synonyms=("cancelar orden", "eliminar orden", "anular orden", "borrar orden"),
     ),
     EntryMenuOption(
-        label="Solicitar una cotizacion",
+        label_key="request_quote",
         action="crear:cotizacion",
         proc_label="COTIZACION",
         required_functions=(EmpresaFunctionalityEnum.ORDENES.value,),
         synonyms=("cotizar", "cotizacion", "cotización", "presupuesto", "precio", "precios"),
     ),
     EntryMenuOption(
-        label="Gestionar un acceso",
+        label_key="manage_access",
         action="crear:acceso",
         proc_label="ACCESOS_INVITADOS",
         required_functions=(EmpresaFunctionalityEnum.ACCESOS.value,),
         synonyms=("crear acceso", "nuevo acceso", "dar acceso", "invitar", "acceso invitado"),
     ),
     EntryMenuOption(
-        label="Modificar un acceso",
+        label_key="modify_access",
         action="actualizar:acceso",
         proc_label="ACCESOS_INVITADOS_MODIFICAR",
         required_functions=(EmpresaFunctionalityEnum.ACCESOS.value,),
         synonyms=("modificar acceso", "cambiar acceso", "actualizar acceso"),
     ),
     EntryMenuOption(
-        label="Cancelar un acceso",
+        label_key="cancel_access",
         action="eliminar:acceso",
         proc_label="ACCESOS_INVITADOS_CANCELAR",
         required_functions=(EmpresaFunctionalityEnum.ACCESOS.value,),
         synonyms=("cancelar acceso", "eliminar acceso", "revocar acceso", "borrar acceso"),
     ),
     EntryMenuOption(
-        label="Consultar cuotas",
+        label_key="view_fees",
         action="consultar:cuotas",
         proc_label="CUOTAS_CONSULTAR",
         required_functions=(EmpresaFunctionalityEnum.CUOTAS.value,),
         synonyms=("cuotas", "consultar cuotas", "ver cuotas"),
     ),
     EntryMenuOption(
-        label="Hablar con una persona",
+        label_key="human_help",
         action="crear:solicitud_ayuda",
         proc_label="HELP_REQUEST",
         synonyms=("hablar con humano", "agente humano", "soporte humano", "ayuda humana"),
     ),
     EntryMenuOption(
-        label="Preguntar sobre nuestros servicios",
+        label_key="about_services",
         action="crear:respuesta",
         proc_label="PREGUNTA_GENERAL",
         synonyms=("informacion", "información", "informarme", "informacion general", "información general"),
@@ -127,6 +129,56 @@ def _canon_text(text: str) -> str:
     s = _NON_ALNUM_RE.sub(" ", s)
     s = _WS_RE.sub(" ", s).strip()
     return s
+
+
+def _lang_key(lang_tag: str | None) -> str:
+    raw = str(lang_tag or "").strip().lower().replace("_", "-")
+    base = raw.split("-", 1)[0] if raw else "es"
+    if base in ENTRY_MENU_COPY:
+        return base
+    return "en" if base else "es"
+
+
+def _strip_accents(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in normalized if not unicodedata.combining(ch))
+
+
+def entry_menu_label(label_key: str, lang_tag: str | None = None, fallback_label: str = "") -> str:
+    lang_key = _lang_key(lang_tag)
+    labels = ENTRY_MENU_LABELS.get(lang_key) or ENTRY_MENU_LABELS["en"]
+    return labels.get(str(label_key or "").strip()) or fallback_label or str(label_key or "").strip()
+
+
+def build_entry_menu_greeting(lang_tag: str | None = None, user_name: str | None = None) -> str:
+    lang_key = _lang_key(lang_tag)
+    greeting = (ENTRY_MENU_COPY.get(lang_key) or ENTRY_MENU_COPY["en"]).get("greeting") or "Hello"
+    if user_name:
+        return f"{greeting} {str(user_name).strip()}".strip()
+    return greeting
+
+
+def build_entry_menu_intro(lang_tag: str | None = None) -> str:
+    lang_key = _lang_key(lang_tag)
+    return (ENTRY_MENU_COPY.get(lang_key) or ENTRY_MENU_COPY["en"]).get("intro") or ""
+
+
+def build_entry_menu_options_payload(
+    enabled_function_codes: Iterable[str] | None,
+    *,
+    lang_tag: str | None = None,
+) -> List[Dict[str, str | int]]:
+    payload: List[Dict[str, str | int]] = []
+    for idx, option in enumerate(allowed_entry_menu_options(enabled_function_codes), start=1):
+        payload.append(
+            {
+                "number": idx,
+                "label": entry_menu_label(option.label_key, lang_tag, fallback_label=option.label_key),
+                "action": option.action,
+                "proc_label": option.proc_label,
+            }
+        )
+    return payload
 
 
 def _tokenize(text: str) -> Tuple[str, ...]:
@@ -189,10 +241,13 @@ def allowed_entry_proc_labels(enabled_function_codes: Iterable[str] | None) -> L
 def render_entry_menu_message(
     *,
     enabled_function_codes: Iterable[str] | None,
+    lang_tag: str | None = None,
     intro: str = "",
     greeting: str = "",
 ) -> str:
     options = allowed_entry_menu_options(enabled_function_codes)
+    lang_key = _lang_key(lang_tag)
+    copy = ENTRY_MENU_COPY.get(lang_key) or ENTRY_MENU_COPY["en"]
     lines: List[str] = []
 
     if greeting:
@@ -204,11 +259,11 @@ def render_entry_menu_message(
     if options:
         if lines:
             lines.append("")
-        lines.append("Estas son las opciones disponibles:")
+        lines.append(copy["available"])
         for idx, option in enumerate(options, start=1):
-            lines.append(f"{idx}. {option.label}")
+            lines.append(f"{idx}. {entry_menu_label(option.label_key, lang_key, fallback_label=option.label_key)}")
         lines.append("")
-        lines.append("Elige una opcion por numero o por texto.")
+        lines.append(copy["choose"])
 
     return "\n".join(lines).strip()
 
@@ -216,11 +271,20 @@ def render_entry_menu_message(
 def _option_candidates(option: EntryMenuOption) -> Tuple[str, ...]:
     seen: set[str] = set()
     candidates: List[str] = []
-    for raw in (option.label, *option.synonyms):
+    translated_labels = [
+        labels.get(option.label_key)
+        for labels in ENTRY_MENU_LABELS.values()
+        if labels.get(option.label_key)
+    ]
+    for raw in (*translated_labels, *option.synonyms):
         canon = _canon_text(raw)
         if canon and canon not in seen:
             seen.add(canon)
             candidates.append(canon)
+        canon_ascii = _canon_text(_strip_accents(raw))
+        if canon_ascii and canon_ascii not in seen:
+            seen.add(canon_ascii)
+            candidates.append(canon_ascii)
     return tuple(candidates)
 
 
