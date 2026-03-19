@@ -216,21 +216,24 @@ def crear_acceso(
             <p>Este correo es informativo para que tenga constancia del acceso gestionado.</p>
             """
 
-            send_email(
-                email_to=cuenta_email,
-                subject=f"Nueva gestión de acceso en {edificio_label}",
-                html_content=html_cuenta,
-                db=db,
-                empresa_id=empresa.id,
-                inline_images=[
-                    {
-                        "cid": qr_cid,
-                        "filename": f"qr-acceso-{acceso.id}.png",
-                        "content_type": "image/png",
-                        "data": qr_png,
-                    }
-                ],
-            )
+            try:
+                send_email(
+                    email_to=cuenta_email,
+                    subject=f"Nueva gestión de acceso en {edificio_label}",
+                    html_content=html_cuenta,
+                    db=db,
+                    empresa_id=empresa.id,
+                    inline_images=[
+                        {
+                            "cid": qr_cid,
+                            "filename": f"qr-acceso-{acceso.id}.png",
+                            "content_type": "image/png",
+                            "data": qr_png,
+                        }
+                    ],
+                )
+            except Exception as e:
+                logger.error("[ACCESOS] Error enviando email a la cuenta: %s", e)
 
         # WHATSAPP A LA CUENTA (si tiene teléfono)
         if cuenta_telefono:
@@ -302,21 +305,24 @@ def crear_acceso(
               <img src="cid:{qr_cid}" alt="QR de acceso" width="220" height="220" />
             </p>
             """
-            send_email(
-                email_to=acceso.email,
-                subject="Acceso autorizado al edificio {}".format(edificio_label),
-                html_content=html,
-                db=db,
-                empresa_id=empresa.id,
-                inline_images=[
-                    {
-                        "cid": qr_cid,
-                        "filename": f"qr-acceso-{acceso.id}.png",
-                        "content_type": "image/png",
-                        "data": qr_png,
-                    }
-                ],
-            )
+            try:
+                send_email(
+                    email_to=acceso.email,
+                    subject="Acceso autorizado al edificio {}".format(edificio_label),
+                    html_content=html,
+                    db=db,
+                    empresa_id=empresa.id,
+                    inline_images=[
+                        {
+                            "cid": qr_cid,
+                            "filename": f"qr-acceso-{acceso.id}.png",
+                            "content_type": "image/png",
+                            "data": qr_png,
+                        }
+                    ],
+                )
+            except Exception as e:
+                logger.error("[ACCESOS] Error enviando email al autorizado: %s", e)
 
         # whatsapp al autorizado
         if acceso.telefono:
