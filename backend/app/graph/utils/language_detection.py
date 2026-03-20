@@ -213,6 +213,8 @@ _STRIP_EDGE_PUNCT = "!?¿¡。！？،,.؛:()[]{}\"'“”‘’`~"
 _SPLIT_PUNCT_RE = re.compile(rf"[{re.escape(_STRIP_EDGE_PUNCT)}]+", re.UNICODE)
 _CATALOG_LITERAL_RE = re.compile(r"^[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 /_\-]{0,60}$", re.UNICODE)
 _ASCII_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+", re.UNICODE)
+_ASCII_VOWEL_RUN_RE = re.compile(r"([aeiouy])\1+", re.UNICODE)
+_ASCII_CONSONANT_RUN_RE = re.compile(r"([bcdfghjklmnpqrstvwxyz])\1{2,}", re.UNICODE)
 
 LANGUAGE_NAME_ALIASES: Dict[str, Tuple[str, ...]] = {
     "es": ("espanol", "español", "castellano", "spanish"),
@@ -253,6 +255,22 @@ def normalize_ascii_text(s: str) -> str:
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     s = s.lower().strip()
     s = _ASCII_NON_ALNUM_RE.sub(" ", s)
+    s = _WHITESPACE_RE.sub(" ", s).strip()
+    return s
+
+
+def normalize_stretched_ascii_text(s: str) -> str:
+    """
+    Normaliza variantes alargadas de saludos latinos:
+    - vowels/y repetidas -> 1
+    - consonants repetidas 3+ -> 2
+    Ej.: "hellooo" -> "hello", "holaaa" -> "hola", "heyyyy" -> "hey".
+    """
+    s = normalize_ascii_text(s)
+    if not s:
+        return ""
+    s = _ASCII_VOWEL_RUN_RE.sub(r"\1", s)
+    s = _ASCII_CONSONANT_RUN_RE.sub(r"\1\1", s)
     s = _WHITESPACE_RE.sub(" ", s).strip()
     return s
 
@@ -341,6 +359,13 @@ def canonical_greeting_lang(norm: str) -> Optional[str]:
         for lang, greetings in CANONICAL_GREETINGS.items():
             if all(p in greetings for p in parts):
                 return lang
+
+    stretched_norm = normalize_stretched_ascii_text(norm)
+    if stretched_norm:
+        for lang, greetings in CANONICAL_GREETINGS.items():
+            for g in greetings:
+                if stretched_norm == normalize_stretched_ascii_text(g):
+                    return lang
     return None
 
 
@@ -364,6 +389,20 @@ def canonical_greeting_prefix_lang(norm: str) -> Optional[str]:
                 idx = len(g)
                 if idx < len(norm) and norm[idx] in valid_sep:
                     return lang
+
+    stretched_norm = normalize_stretched_ascii_text(norm)
+    if stretched_norm:
+        for lang, greetings in CANONICAL_GREETINGS.items():
+            for g in greetings:
+                stretched_greeting = normalize_stretched_ascii_text(g)
+                if not stretched_greeting:
+                    continue
+                if stretched_norm == stretched_greeting:
+                    return lang
+                if stretched_norm.startswith(stretched_greeting):
+                    idx = len(stretched_greeting)
+                    if idx < len(stretched_norm) and stretched_norm[idx] == " ":
+                        return lang
 
     return None
 
