@@ -257,6 +257,7 @@ def crear_acceso(
                             empresa=empresa,
                             to=cuenta_telefono_envio,
                             message=resumen,
+                            language_code=getattr(user, "language", None) or getattr(empresa, "default_language", "es"),
                             image_link=qr_link,
                             template_params={
                                 "edificio": edificio_label,
@@ -333,6 +334,7 @@ def crear_acceso(
                         empresa=empresa,
                         to=acceso.telefono,
                         message=resumen,
+                        language_code=getattr(user, "language", None) or getattr(empresa, "default_language", "es"),
                         image_link=qr_link,  # <-- link público al QR
                         template_params={
                             "edificio": edificio_label,

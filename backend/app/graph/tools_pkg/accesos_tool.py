@@ -24,6 +24,7 @@ from app.services.qr_utils import (
 from app.services.meta_service import send_access_qr_whatsapp
 from app.utils.phone import normalize_phone_for_storage, PhoneNumberError
 from app.utils.utils import send_email
+from app.crud.session_state import crud_session_state
 
 from app.graph.tools_schemas.accesos import CrearAccesoArgs, CrearAccesoResult
 
@@ -137,6 +138,29 @@ class CrearAccesoToolFactory:
             return self.ctx[key]
         return getattr(self.ctx, key)
 
+    def _resolve_language_code(self, db, empresa: Empresa) -> str:
+        if isinstance(self.ctx, dict):
+            raw_lang = self.ctx.get("lang")
+            if isinstance(raw_lang, str) and raw_lang.strip():
+                return raw_lang.strip()
+
+            refs = self.ctx.get("refs") or {}
+            refs_lang = refs.get("lang")
+            if isinstance(refs_lang, str) and refs_lang.strip():
+                return refs_lang.strip()
+
+            session_id = self.ctx.get("session_id")
+            if session_id:
+                try:
+                    snap = crud_session_state.get_state(db, session_id) or {}
+                    snap_lang = str(snap.get("lang") or "").strip()
+                    if snap_lang:
+                        return snap_lang
+                except Exception:
+                    logger.exception("[ACCESOS_TOOL] Error resolviendo idioma desde session_state")
+
+        return str(getattr(empresa, "default_language", "es") or "es").strip()
+
     def _crear_acceso_impl(self, **raw_kwargs) -> CrearAccesoResult:
         """
         Implementación real del tool.
@@ -191,6 +215,7 @@ class CrearAccesoToolFactory:
 
         # Construimos el AccesoCreate de tu backend
         enviar_autorizado = bool(args.enviar_autorizado)
+        language_code = self._resolve_language_code(db, empresa)
         acceso_in = AccesoCreate(
             edificio_id=edificio_id,
             direccion_id=args.direccion_id,  # puede ser None
@@ -342,6 +367,7 @@ class CrearAccesoToolFactory:
                                 empresa=empresa,
                                 to=telefono_cuenta_norm,
                                 message=resumen,
+                                language_code=language_code,
                                 image_link=qr_link,
                                 template_params={
                                     "edificio": edificio_label,
@@ -422,6 +448,7 @@ class CrearAccesoToolFactory:
                             empresa=empresa,
                             to=acceso.telefono,
                             message=resumen,
+                            language_code=language_code,
                             image_link=qr_link,
                             template_params={
                                 "edificio": edificio_label,

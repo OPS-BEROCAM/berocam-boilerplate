@@ -45,6 +45,15 @@ def _resolve_meta_token(*, empresa: Empresa, canal: str) -> Optional[str]:
     return None
 
 
+def _normalize_template_lang_code(raw: Optional[str], default: str = "es") -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return default
+    value = value.replace("_", "-")
+    base = value.split("-", 1)[0].strip().lower()
+    return base or default
+
+
 # ----------------------------- Helpers cURL (logs) -----------------------------
 
 def _redact_token(tok: str) -> str:
@@ -409,6 +418,7 @@ def send_access_qr_whatsapp(
     to: str,
     message: str,
     template_params: Optional[Dict[str, str]] = None,
+    language_code: Optional[str] = None,
     image_link: Optional[str] = None,  # LINK público de tu /media/file/...
 ) -> dict:
     """
@@ -431,7 +441,12 @@ def send_access_qr_whatsapp(
         raise ValueError("Empresa no tiene configurado WhatsApp (access_token / token_local)")
 
     tpl_name = getattr(empresa, "whatsapp_template_access_name", None)
-    tpl_lang = getattr(empresa, "whatsapp_template_access_lang", None) or "es"
+    tpl_lang = _normalize_template_lang_code(
+        language_code
+        or getattr(empresa, "whatsapp_template_access_lang", None)
+        or getattr(empresa, "default_language", None)
+        or "es"
+    )
 
     logger.info(
         "[META SERVICE] Envío ACCESO a %s (tpl=%s/%s, image_link=%s)",
