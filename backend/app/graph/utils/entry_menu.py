@@ -123,6 +123,15 @@ ENTRY_OUT_OF_CATALOG_HINTS: Tuple[str, ...] = (
     "cupón",
 )
 
+ENTRY_MENU_REQUEST_HINTS: Tuple[str, ...] = (
+    "menu",
+    "option",
+    "options",
+    "opcion",
+    "opciones",
+    "opcions",
+)
+
 
 def _canon_text(text: str) -> str:
     s = (text or "").lower()
@@ -161,6 +170,11 @@ def build_entry_menu_greeting(lang_tag: str | None = None, user_name: str | None
 def build_entry_menu_intro(lang_tag: str | None = None) -> str:
     lang_key = _lang_key(lang_tag)
     return (ENTRY_MENU_COPY.get(lang_key) or ENTRY_MENU_COPY["en"]).get("intro") or ""
+
+
+def build_entry_menu_post_action_intro(lang_tag: str | None = None) -> str:
+    lang_key = _lang_key(lang_tag)
+    return (ENTRY_MENU_COPY.get(lang_key) or ENTRY_MENU_COPY["en"]).get("post_action_intro") or ""
 
 
 def build_entry_menu_options_payload(
@@ -362,6 +376,19 @@ def detect_entry_out_of_catalog(last_user_message: str) -> bool:
         msg, ("rd$", "usd", "eur", "euros", "pesos", "$")
     )
     return has_amount_signal or has_currency_signal
+
+
+def detect_entry_menu_request(last_user_message: str) -> bool:
+    msg = _canon_text(last_user_message)
+    if not msg:
+        return False
+    msg_ascii = _canon_text(_strip_accents(last_user_message))
+    tokens = set(_tokenize(msg_ascii or msg))
+    if "menu" in tokens:
+        return True
+    if tokens and tokens.issubset(set(ENTRY_MENU_REQUEST_HINTS)):
+        return True
+    return False
 
 
 def resolve_entry_action(

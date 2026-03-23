@@ -68,6 +68,7 @@ from app.graph.utils.language_detection import (
 from app.graph.utils.entry_menu import (
     build_entry_menu_greeting,
     build_entry_menu_intro,
+    build_entry_menu_post_action_intro,
     build_entry_menu_options_payload,
     render_entry_menu_message,
     resolve_entry_action,
@@ -1786,6 +1787,30 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
             )
         else:
             llm_ctx.pop("entry_menu_options", None)
+
+        if (
+            not allow_tools
+            and proc_for_prompt == "operacion_con_ayuda"
+            and show_entry_menu
+        ):
+            menu_lang = lang_override or llm_ctx.get("uil") or state.get("lang") or "es"
+            menu_text = render_entry_menu_message(
+                enabled_function_codes=enabled_funcs,
+                lang_tag=menu_lang,
+                intro=build_entry_menu_post_action_intro(menu_lang),
+            )
+            ai_msg = AIMessage(content=menu_text)
+            result = _build_procedure_result(
+                state=state,
+                ai_msg=ai_msg,
+                allow_tools=allow_tools,
+                skip_user=False,
+                log_prefix=log_prefix,
+                lang_override=menu_lang,
+                procedure_name=proc_for_prompt,
+            )
+            set_trace_id(None)
+            return result
         if mismatch_synced:
             llm_ctx = dict(llm_ctx)
             llm_ctx["main_flow"] = main_flow

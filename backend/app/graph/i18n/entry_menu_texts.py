@@ -47,18 +47,21 @@ ENTRY_MENU_COPY: Dict[str, Dict[str, str]] = {
     "es": {
         "greeting": "Hola",
         "intro": "Para ayudarte mejor, elige una de estas opciones.",
+        "post_action_intro": "La operación se ha completado correctamente.",
         "available": "Estas son las opciones disponibles:",
         "choose": "Elige una opción por número o por texto.",
     },
     "en": {
         "greeting": "Hello",
         "intro": "To help you better, choose one of these options.",
+        "post_action_intro": "The operation has been completed successfully.",
         "available": "These are the available options:",
         "choose": "Choose an option by number or by text.",
     },
     "fr": {
         "greeting": "Bonjour",
         "intro": "Pour mieux vous aider, choisissez l'une de ces options.",
+        "post_action_intro": "L'opération a été effectuée avec succès.",
         "available": "Voici les options disponibles :",
         "choose": "Choisissez une option par numéro ou par texte.",
     },
