@@ -21,6 +21,7 @@ from app.pricing_ast_v2.crear_cotizacion_tool import (
     CrearCotizacionResponse,
 )
 from app.services.cache_service import CacheCentral  
+from app.crud.session_state import crud_session_state
 
 # -------------------------------------------------------------------
 # SCHEMAS QUE VERÁ EL LLM (wrapper "bonito" para LangGraph)
@@ -94,11 +95,41 @@ class PricingASTTools:
     """
 
     def __init__(self, ctx: Dict[str, Any]):
+        self.ctx = ctx
         self.db: Session = ctx["db"]
         self.logger = ctx.get("logger")
         self.empresa_id: UUID = ctx["empresa_id"]
         self.session_id = ctx.get("session_id")
         self.user_id = ctx.get("user_id")
+
+    @staticmethod
+    def _normalize_lang_code(raw: Optional[str]) -> str:
+        value = str(raw or "").strip().lower()
+        if not value:
+            return "es"
+        return value.split("-", 1)[0].split("_", 1)[0] or "es"
+
+    def _resolve_language_code(self, refs: Optional[Dict[str, Any]] = None) -> str:
+        if isinstance(self.ctx, dict):
+            raw_lang = self.ctx.get("lang")
+            if isinstance(raw_lang, str) and raw_lang.strip():
+                return self._normalize_lang_code(raw_lang)
+
+        if isinstance(refs, dict):
+            refs_lang = refs.get("lang")
+            if isinstance(refs_lang, str) and refs_lang.strip():
+                return self._normalize_lang_code(refs_lang)
+
+        if self.session_id:
+            try:
+                snap = crud_session_state.get_state(self.db, self.session_id) or {}
+                snap_lang = str(snap.get("lang") or "").strip()
+                if snap_lang:
+                    return self._normalize_lang_code(snap_lang)
+            except Exception:
+                logger.exception("[pricing_ast_tools] Error resolving language from session_state")
+
+        return "es"
 
     # ------------- Tool 1: lectura de parámetros de pricing -------------
 
@@ -172,6 +203,7 @@ class PricingASTTools:
             empresa_id=str(self.empresa_id),
             currency=currency,
             servicios_solicitados=lineas_payload,
+            lang=self._resolve_language_code(refs),
         )
 
         resp: CrearCotizacionResponse = _crear_cotizacion(

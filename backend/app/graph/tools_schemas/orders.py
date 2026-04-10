@@ -190,9 +190,9 @@ class OrdenIn(BaseModel):
         description=(
             "Método de pago elegido por el usuario. "
             "Valores válidos EXACTOS: efectivo | tarjeta | transferencia. "
-            "Si el usuario dice: cash/efectivo -> efectivo; "
-            "tarjeta/credit card/tarjeta de crédito -> tarjeta; "
-            "transferencia/transfer/bank transfer -> transferencia."
+            "Si el usuario dice: cash/efectivo/espèces -> efectivo; "
+            "tarjeta/credit card/tarjeta de crédito/carte -> tarjeta; "
+            "transferencia/transfer/bank transfer/virement -> transferencia."
         ),
     )
     resumen: str = Field(
@@ -267,6 +267,8 @@ class OrdenIn(BaseModel):
             "pago en efectivo",
             "cash on delivery",
             "cod",
+            "especes",
+            "espèces",
         }:
             return "efectivo"
         if base in {
@@ -279,6 +281,8 @@ class OrdenIn(BaseModel):
             "debit card",
             "card",
             "pago con tarjeta",
+            "carte",
+            "carte bancaire",
         }:
             return "tarjeta"
         if base in {
@@ -287,6 +291,8 @@ class OrdenIn(BaseModel):
             "transferencia bancaria",
             "bank transfer",
             "wire transfer",
+            "virement",
+            "virement bancaire",
         } or "transfer" in base:
             return "transferencia"
         if base in {

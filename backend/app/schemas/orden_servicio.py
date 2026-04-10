@@ -97,11 +97,26 @@ class OrdenServicioRead(OrdenServicioBase):
             v = value.strip().lower().replace("_", " ")
             if v in {"link de pago", "link pago", "link de pagos", "payment link", "pay link"}:
                 return MetodoPago.tarjeta
-            if v in {"transferencia", "transfer", "bank transfer", "transferencia bancaria"}:
+            if v in {
+                "transferencia",
+                "transfer",
+                "bank transfer",
+                "transferencia bancaria",
+                "virement",
+                "virement bancaire",
+            }:
                 return MetodoPago.transferencia
-            if v in {"tarjeta", "tarjeta de credito", "tarjeta de crédito", "credit card", "card"}:
+            if v in {
+                "tarjeta",
+                "tarjeta de credito",
+                "tarjeta de crédito",
+                "credit card",
+                "card",
+                "carte",
+                "carte bancaire",
+            }:
                 return MetodoPago.tarjeta
-            if v in {"efectivo", "cash"}:
+            if v in {"efectivo", "cash", "especes", "espèces"}:
                 return MetodoPago.efectivo
         return value
 

@@ -26,6 +26,23 @@ Number = Union[int, float]
 logger = logging.getLogger(__name__)
 
 
+def _normalize_lang_code(raw: Optional[str]) -> str:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return "es"
+    return value.split("-", 1)[0].split("_", 1)[0] or "es"
+
+
+def _format_number(value: Any) -> str:
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return f"{value:.2f}"
+    return str(value)
+
+
 def _humanize_param_name(name: str) -> str:
     if not name:
         return ""
@@ -86,17 +103,119 @@ def _build_ask_item(
     instruction: str,
     pricing_params: Optional[PricingParams],
     extra_hint: Optional[str] = None,
+    lang: str = "es",
 ) -> str:
     enum_values_text = _enum_values_text_for_param(pricing_params, field_name)
     if enum_values_text:
-        instruction = f"{instruction}. Elige una opción de esta lista: {enum_values_text}"
+        if lang == "fr":
+            instruction = f"{instruction}. Choisissez une option dans cette liste : {enum_values_text}"
+        elif lang == "en":
+            instruction = f"{instruction}. Choose an option from this list: {enum_values_text}"
+        else:
+            instruction = f"{instruction}. Elige una opción de esta lista: {enum_values_text}"
     else:
         range_text = _range_text_for_param(pricing_params, field_name)
         if range_text:
-            instruction = f"{instruction}. Rango válido: {range_text}"
+            if lang == "fr":
+                instruction = f"{instruction}. Plage valide : {range_text}"
+            elif lang == "en":
+                instruction = f"{instruction}. Valid range: {range_text}"
+            else:
+                instruction = f"{instruction}. Rango válido: {range_text}"
     if extra_hint:
         instruction = f"{instruction}. {extra_hint}"
     return f"servicio={servicio_id} | campo={field_name} | instrucciones={instruction}"
+
+
+def _extract_min_max(cond: Any) -> tuple[Optional[Number], Optional[Number]]:
+    if not isinstance(cond, dict):
+        return None, None
+    mn = cond.get("min")
+    mx = cond.get("max")
+    return (
+        mn if isinstance(mn, (int, float)) else None,
+        mx if isinstance(mx, (int, float)) else None,
+    )
+
+
+def _build_quote_summary_message(
+    *,
+    lang: str,
+    currency: str,
+    total: Number,
+    line_details: List[Dict[str, Any]],
+) -> str:
+    amount_txt = _format_number(total)
+
+    if len(line_details) == 1:
+        detail = line_details[0]
+        variables = detail.get("variables") or {}
+        superficie = variables.get("superficie_m2")
+        total_line = detail.get("total")
+        applies_when = detail.get("applies_when") or {}
+
+        if isinstance(superficie, (int, float)) and isinstance(total_line, (int, float)) and superficie > 0:
+            rate_txt = _format_number(total_line / superficie)
+            mn, mx = _extract_min_max(applies_when.get("superficie_m2"))
+
+            if lang == "fr":
+                range_txt = (
+                    f", applicable aux surfaces entre {_format_number(mn)} et {_format_number(mx)} metres carres"
+                    if mn is not None and mx is not None
+                    else ""
+                )
+                return (
+                    f"Le service demande correspond a une surface de {_format_number(superficie)} metres carres. "
+                    f"Le cout total de ce service est de {amount_txt} {currency}. "
+                    f"Ce prix est base sur un tarif de {rate_txt} {currency} par metre carre{range_txt}."
+                )
+            if lang == "en":
+                range_txt = (
+                    f", applicable to surfaces between {_format_number(mn)} and {_format_number(mx)} square meters"
+                    if mn is not None and mx is not None
+                    else ""
+                )
+                return (
+                    f"The requested service corresponds to an area of {_format_number(superficie)} square meters. "
+                    f"The total cost of this service is {amount_txt} {currency}. "
+                    f"This price is based on a rate of {rate_txt} {currency} per square meter{range_txt}."
+                )
+            range_txt = (
+                f", aplicable para superficies entre {_format_number(mn)} y {_format_number(mx)} metros cuadrados"
+                if mn is not None and mx is not None
+                else ""
+            )
+            return (
+                f"El servicio solicitado corresponde a una superficie de {_format_number(superficie)} metros cuadrados. "
+                f"El costo total de este servicio es de {amount_txt} {currency}. "
+                f"Este precio se basa en una tarifa de {rate_txt} {currency} por metro cuadrado{range_txt}."
+            )
+
+    if lang == "fr":
+        return f"Le montant total du devis est de {amount_txt} {currency}."
+    if lang == "en":
+        return f"The total quote amount is {amount_txt} {currency}."
+    return f"El importe total de la cotización es de {amount_txt} {currency}."
+
+
+def _build_quote_confirmation_message(
+    *,
+    lang: str,
+    currency: str,
+    total: Number,
+    line_details: List[Dict[str, Any]],
+) -> str:
+    summary = _build_quote_summary_message(
+        lang=lang,
+        currency=currency,
+        total=total,
+        line_details=line_details,
+    )
+    if lang == "fr":
+        return f"{summary} Etes-vous d'accord avec ce devis ?"
+    if lang == "en":
+        return f"{summary} Do you agree with this quote?"
+    return f"{summary} ¿Está de acuerdo con esta cotización?"
 
 
 def _normalize_required_variables_case(
@@ -220,6 +339,7 @@ class CrearCotizacionRequest(BaseModel):
     empresa_id: str
     currency: str = "EUR"
     servicios_solicitados: List[CrearCotizacionLineaInput]
+    lang: Optional[str] = None
 
 
 class CotizacionLineaOut(BaseModel):
@@ -1041,6 +1161,7 @@ def crear_cotizacion_tool(
     La decisión de opción y el cálculo del precio son estrictamente deterministas.
     """
     empresa_id = payload.empresa_id
+    lang = _normalize_lang_code(payload.lang)
 
     # Cache por servicio para evitar recargas repetidas en cotizaciones con varias líneas.
     service_ctx: Dict[str, Dict[str, Any]] = {}
@@ -1048,6 +1169,7 @@ def crear_cotizacion_tool(
     currency: Optional[str] = None
     total: Number = 0
     lineas_out: List[CotizacionLineaOut] = []
+    line_details: List[Dict[str, Any]] = []
     missing_all: List[Tuple[str, List[str]]] = []
 
     for linea in payload.servicios_solicitados:
@@ -1087,10 +1209,21 @@ def crear_cotizacion_tool(
             currency = currency or payload.currency or "EUR"
             over_max_reason = _detect_over_max_for_manual_quote(opciones_with_ast, line_variables)
             if over_max_reason:
-                msg = (
-                    "Para los valores indicados no existe tarifa automática. "
-                    "Voy a derivar tu caso a una persona del equipo para cotización manual."
-                )
+                if lang == "fr":
+                    msg = (
+                        "Il n'existe pas de tarif automatique pour les valeurs indiquees. "
+                        "Je vais transmettre votre demande a une personne de l'equipe pour un devis manuel."
+                    )
+                elif lang == "en":
+                    msg = (
+                        "There is no automatic rate for the values provided. "
+                        "I will forward your case to a team member for a manual quote."
+                    )
+                else:
+                    msg = (
+                        "Para los valores indicados no existe tarifa automática. "
+                        "Voy a derivar tu caso a una persona del equipo para cotización manual."
+                    )
                 servicio_nombre = (servicio.nombre or "").strip() or "N/D"
                 summary = (
                     "Cotización manual requerida por rango fuera de cobertura automática. "
@@ -1134,19 +1267,35 @@ def crear_cotizacion_tool(
                 for name in ask_fields
             }
             ask_items = [
-                _build_ask_item(
-                    servicio_id=linea.servicio_id,
-                    field_name=name,
-                    instruction=f"Indica un valor válido para {name}",
-                    pricing_params=pricing_params,
-                    extra_hint=constraint_hints.get(name),
-                )
+                    _build_ask_item(
+                        servicio_id=linea.servicio_id,
+                        field_name=name,
+                        instruction=(
+                            f"Indiquez une valeur valide pour {name}" if lang == "fr"
+                            else f"Provide a valid value for {name}" if lang == "en"
+                            else f"Indica un valor válido para {name}"
+                        ),
+                        pricing_params=pricing_params,
+                        extra_hint=constraint_hints.get(name),
+                        lang=lang,
+                    )
                 for name in ask_fields
             ]
-            msg = (
-                "Ninguna opción de pricing coincide con las variables proporcionadas para el servicio "
-                f"{linea.servicio_id}. Revisa los valores e indícalos de nuevo."
-            )
+            if lang == "fr":
+                msg = (
+                    "Aucune option de tarification ne correspond aux variables fournies pour le service "
+                    f"{linea.servicio_id}. Verifiez les valeurs et indiquez-les de nouveau."
+                )
+            elif lang == "en":
+                msg = (
+                    "No pricing option matches the variables provided for service "
+                    f"{linea.servicio_id}. Please review the values and provide them again."
+                )
+            else:
+                msg = (
+                    "Ninguna opción de pricing coincide con las variables proporcionadas para el servicio "
+                    f"{linea.servicio_id}. Revisa los valores e indícalos de nuevo."
+                )
             cot_out = CotizacionOut(
                 currency=currency,
                 total=0,
@@ -1183,19 +1332,35 @@ def crear_cotizacion_tool(
                 for name in ask_fields
             }
             ask_items = [
-                _build_ask_item(
-                    servicio_id=linea.servicio_id,
-                    field_name=name,
-                    instruction=f"Aclara el valor de {name}",
-                    pricing_params=pricing_params,
-                    extra_hint=constraint_hints.get(name),
-                )
+                    _build_ask_item(
+                        servicio_id=linea.servicio_id,
+                        field_name=name,
+                        instruction=(
+                            f"Precisez la valeur de {name}" if lang == "fr"
+                            else f"Clarify the value of {name}" if lang == "en"
+                            else f"Aclara el valor de {name}"
+                        ),
+                        pricing_params=pricing_params,
+                        extra_hint=constraint_hints.get(name),
+                        lang=lang,
+                    )
                 for name in ask_fields
             ]
-            msg = (
-                "Hay más de una opción de pricing posible con las variables actuales para el servicio "
-                f"{linea.servicio_id}. Aclara los valores para desambiguar. Detalle: {e}"
-            )
+            if lang == "fr":
+                msg = (
+                    "Il existe plus d'une option de tarification possible avec les variables actuelles pour le service "
+                    f"{linea.servicio_id}. Precisez les valeurs pour lever l'ambiguite. Detail : {e}"
+                )
+            elif lang == "en":
+                msg = (
+                    "There is more than one possible pricing option with the current variables for service "
+                    f"{linea.servicio_id}. Clarify the values to disambiguate. Detail: {e}"
+                )
+            else:
+                msg = (
+                    "Hay más de una opción de pricing posible con las variables actuales para el servicio "
+                    f"{linea.servicio_id}. Aclara los valores para desambiguar. Detalle: {e}"
+                )
             cot_out = CotizacionOut(
                 currency=currency,
                 total=0,
@@ -1220,10 +1385,21 @@ def crear_cotizacion_tool(
                 or opcion.descripcion
                 or "N/D"
             )
-            msg = (
-                "Para esta opción no hay tarifa automática disponible. "
-                "Voy a derivar tu caso a una persona del equipo para cotización manual."
-            )
+            if lang == "fr":
+                msg = (
+                    "Il n'y a pas de tarif automatique disponible pour cette option. "
+                    "Je vais transmettre votre demande a une personne de l'equipe pour un devis manuel."
+                )
+            elif lang == "en":
+                msg = (
+                    "There is no automatic rate available for this option. "
+                    "I will forward your case to a team member for a manual quote."
+                )
+            else:
+                msg = (
+                    "Para esta opción no hay tarifa automática disponible. "
+                    "Voy a derivar tu caso a una persona del equipo para cotización manual."
+                )
             summary = (
                 "Cotización manual requerida por opción marcada como 'A conversar'. "
                 f"Servicio={servicio_nombre} [id={linea.servicio_id}]. "
@@ -1250,10 +1426,21 @@ def crear_cotizacion_tool(
 
         if _is_empty_formula(pf_ast.formula):
             currency = currency or payload.currency or "EUR"
-            msg = (
-                "Para los valores indicados no hay tarifa automática disponible. "
-                "Voy a derivar tu caso a una persona del equipo para cotización manual."
-            )
+            if lang == "fr":
+                msg = (
+                    "Il n'y a pas de tarif automatique disponible pour les valeurs indiquees. "
+                    "Je vais transmettre votre demande a une personne de l'equipe pour un devis manuel."
+                )
+            elif lang == "en":
+                msg = (
+                    "There is no automatic rate available for the provided values. "
+                    "I will forward your case to a team member for a manual quote."
+                )
+            else:
+                msg = (
+                    "Para los valores indicados no hay tarifa automática disponible. "
+                    "Voy a derivar tu caso a una persona del equipo para cotización manual."
+                )
             servicio_nombre = (servicio.nombre or "").strip() or "N/D"
             opcion_nombre = (
                 (pf_ast.metadata.option_name if pf_ast.metadata else None)
@@ -1296,10 +1483,21 @@ def crear_cotizacion_tool(
             base_result = _eval_formula(base_formula, line_variables)
         except PricingEvalError as exc:
             currency = currency or payload.currency or "EUR"
-            msg = (
-                "No pude calcular la tarifa automática con los datos recibidos. "
-                "Voy a derivar tu caso a una persona del equipo para cotización manual."
-            )
+            if lang == "fr":
+                msg = (
+                    "Je n'ai pas pu calculer le tarif automatique avec les donnees recues. "
+                    "Je vais transmettre votre demande a une personne de l'equipe pour un devis manuel."
+                )
+            elif lang == "en":
+                msg = (
+                    "I could not calculate the automatic rate with the provided data. "
+                    "I will forward your case to a team member for a manual quote."
+                )
+            else:
+                msg = (
+                    "No pude calcular la tarifa automática con los datos recibidos. "
+                    "Voy a derivar tu caso a una persona del equipo para cotización manual."
+                )
             servicio_nombre = (servicio.nombre or "").strip() or "N/D"
             opcion_nombre = (
                 (pf_ast.metadata.option_name if pf_ast.metadata else None)
@@ -1381,6 +1579,14 @@ def crear_cotizacion_tool(
                 explicacion=explicacion,
             )
         )
+        line_details.append(
+            {
+                "servicio_id": linea.servicio_id,
+                "variables": dict(line_variables),
+                "total": total_line,
+                "applies_when": (_get_applies_when(opcion, pf_ast) or {}),
+            }
+        )
 
         total += total_line if isinstance(total_line, (int, float)) else 0
 
@@ -1401,12 +1607,22 @@ def crear_cotizacion_tool(
                     _build_ask_item(
                         servicio_id=sid,
                         field_name=m,
-                        instruction=f"Proporciona valor para {m}",
+                        instruction=(
+                            f"Indiquez une valeur pour {m}" if lang == "fr"
+                            else f"Provide a value for {m}" if lang == "en"
+                            else f"Proporciona valor para {m}"
+                        ),
                         pricing_params=pricing_params_for_sid,
+                        lang=lang,
                     )
                 )
 
-        msg = "Faltan parámetros de pricing: " + "; ".join(lines_text)
+        if lang == "fr":
+            msg = "Des parametres de tarification sont manquants : " + "; ".join(lines_text)
+        elif lang == "en":
+            msg = "Pricing parameters are missing: " + "; ".join(lines_text)
+        else:
+            msg = "Faltan parámetros de pricing: " + "; ".join(lines_text)
         ask_spec = "\n".join(ask_items) if ask_items else None
 
         cot_out = CotizacionOut(
@@ -1428,14 +1644,12 @@ def crear_cotizacion_tool(
 
     currency = currency or payload.currency or "EUR"
 
-    if len(lineas_out) == 1:
-        mensaje_resumen = lineas_out[0].explicacion
-    else:
-        partes = [str(l.explicacion or l.mensaje or "") for l in lineas_out if (l.explicacion or l.mensaje)]
-        if partes:
-            mensaje_resumen = " ".join(partes) + f" Total: {total} {currency}."
-        else:
-            mensaje_resumen = f"Total: {total} {currency}."
+    mensaje_resumen = _build_quote_summary_message(
+        lang=lang,
+        currency=currency,
+        total=total,
+        line_details=line_details,
+    )
 
     cot_out = CotizacionOut(
         currency=currency,
@@ -1444,15 +1658,12 @@ def crear_cotizacion_tool(
         mensaje_resumen=mensaje_resumen,
     )
 
-    def _strip_option_from_message(text: Optional[str]) -> Optional[str]:
-        if not text:
-            return text
-        # Quita frases "Opción: ... ." y "Fuente: ... ." del mensaje visible.
-        text = re.sub(r"\\bOpción:\\s*[^.]+\\.\\s*", "", text)
-        text = re.sub(r"\\bFuente:\\s*[^.]+\\.\\s*", "", text)
-        return text.strip()
-
-    msg_user = _strip_option_from_message(mensaje_resumen)
+    msg_user = _build_quote_confirmation_message(
+        lang=lang,
+        currency=currency,
+        total=total,
+        line_details=line_details,
+    )
 
     return CrearCotizacionResponse(
         empresa_id=empresa_id,

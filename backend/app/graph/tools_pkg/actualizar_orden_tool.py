@@ -24,6 +24,7 @@ from app.models.opcion_servicio import OpcionServicio
 from app.crud.servicio_asignado import crud_servicio_asignado
 from app.schemas.servicio_asignado import EstadoValidacion, ServicioAsignadoCreate
 from app.graph.tools_schemas.orders import UpdateOrdenArgs as StrictUpdateOrdenArgs
+from app.crud.session_state import crud_session_state
 import re
 
 
@@ -104,6 +105,83 @@ def _jsonable_date(d: Optional[date]) -> Optional[str]:
 
 def _jsonable_time(t: Optional[time]) -> Optional[str]:
     return t.strftime("%H:%M") if t else None
+
+
+def _normalize_lang_code(raw: Optional[str]) -> str:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return "es"
+    return value.split("-", 1)[0].split("_", 1)[0] or "es"
+
+
+def _resolve_ctx_lang(ctx: Dict[str, Any], refs: Optional[Dict[str, Any]] = None) -> str:
+    raw_lang = ctx.get("lang")
+    if isinstance(raw_lang, str) and raw_lang.strip():
+        return _normalize_lang_code(raw_lang)
+
+    ctx_refs = ctx.get("refs") or {}
+    refs_lang = ctx_refs.get("lang")
+    if isinstance(refs_lang, str) and refs_lang.strip():
+        return _normalize_lang_code(refs_lang)
+
+    if isinstance(refs, dict):
+        refs_lang = refs.get("lang")
+        if isinstance(refs_lang, str) and refs_lang.strip():
+            return _normalize_lang_code(refs_lang)
+
+    session_id = ctx.get("session_id")
+    db = ctx.get("db")
+    if session_id and db is not None:
+        try:
+            snap = crud_session_state.get_state(db, session_id) or {}
+            snap_lang = str(snap.get("lang") or "").strip()
+            if snap_lang:
+                return _normalize_lang_code(snap_lang)
+        except Exception:
+            pass
+
+    return "es"
+
+
+def _slot_unavailable_message(
+    lang: str,
+    requested_date: Any,
+    requested_time: Any,
+    proposal_date: Optional[Any] = None,
+    proposal_time: Optional[Any] = None,
+) -> str:
+    requested = f"{requested_date} {requested_time}"
+    if proposal_date is not None and proposal_time is not None:
+        proposed = f"{proposal_date} {proposal_time}"
+        if lang == "en":
+            return (
+                f"The requested date and time ({requested}) are not available. "
+                f"The first available option is {proposed}."
+            )
+        if lang == "fr":
+            return (
+                f"La date et l'heure demandees ({requested}) ne sont pas disponibles. "
+                f"La premiere proposition est {proposed}."
+            )
+        return (
+            f"La fecha/hora solicitadas ({requested}) no están disponibles. "
+            f"Primera propuesta: {proposed}."
+        )
+
+    if lang == "en":
+        return (
+            f"The requested date and time ({requested}) are not available. "
+            "I could not find an available slot in the search range."
+        )
+    if lang == "fr":
+        return (
+            f"La date et l'heure demandees ({requested}) ne sont pas disponibles. "
+            "Je n'ai trouve aucun creneau disponible dans la plage de recherche."
+        )
+    return (
+        f"La fecha/hora solicitadas ({requested}) no están disponibles. "
+        "No encontré hueco en el rango de búsqueda."
+    )
 
 def _round_up_to_step(t: time, step_min: int) -> time:
     m = t.hour * 60 + t.minute
@@ -1093,15 +1171,18 @@ class UpdateOrdenToolImpl:
                             except Exception:
                                 pass
 
+                            lang = _resolve_ctx_lang(self.ctx, kw.get("refs"))
                             if proposal:
                                 p_date, p_time = proposal
                                 return {
                                     "status": "need_more_data",
                                     "missing": ["fecha", "hora"],
-                                    "message": (
-                                        f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
-                                        f"no están disponibles. Primera propuesta: "
-                                        f"{p_date} {p_time.strftime('%H:%M')}."
+                                    "message": _slot_unavailable_message(
+                                        lang,
+                                        target_date,
+                                        target_time.strftime("%H:%M"),
+                                        p_date,
+                                        p_time.strftime("%H:%M"),
                                     ),
                                     "propuesta": {
                                         "fecha": p_date.isoformat(),
@@ -1112,9 +1193,10 @@ class UpdateOrdenToolImpl:
                             return {
                                 "status": "need_more_data",
                                 "missing": ["fecha", "hora"],
-                                "message": (
-                                    f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
-                                    "no están disponibles y no encontré hueco en el rango de búsqueda."
+                                "message": _slot_unavailable_message(
+                                    lang,
+                                    target_date,
+                                    target_time.strftime("%H:%M"),
                                 ),
                             }
 
@@ -1197,15 +1279,18 @@ class UpdateOrdenToolImpl:
                                 except Exception:
                                     pass
 
+                                lang = _resolve_ctx_lang(self.ctx, kw.get("refs"))
                                 if proposal:
                                     p_date, p_time = proposal
                                     return {
                                         "status": "need_more_data",
                                         "missing": ["fecha", "hora"],
-                                        "message": (
-                                            f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
-                                            f"no están disponibles. Primera propuesta: "
-                                            f"{p_date} {p_time.strftime('%H:%M')}."
+                                        "message": _slot_unavailable_message(
+                                            lang,
+                                            target_date,
+                                            target_time.strftime("%H:%M"),
+                                            p_date,
+                                            p_time.strftime("%H:%M"),
                                         ),
                                         "propuesta": {
                                             "fecha": p_date.isoformat(),
@@ -1216,9 +1301,10 @@ class UpdateOrdenToolImpl:
                                 return {
                                     "status": "need_more_data",
                                     "missing": ["fecha", "hora"],
-                                    "message": (
-                                        f"La fecha/hora solicitadas ({target_date} {target_time.strftime('%H:%M')}) "
-                                        "no están disponibles y no encontré hueco en el rango de búsqueda."
+                                    "message": _slot_unavailable_message(
+                                        lang,
+                                        target_date,
+                                        target_time.strftime("%H:%M"),
                                     ),
                                 }
 

@@ -57,6 +57,7 @@ from app.models.direccion import Direccion
 from app.models.empresa import Empresa
 from app.services.qr_utils import build_access_qr_value, build_reader_url
 from app.services.meta_service import send_meta_message
+from app.crud.session_state import crud_session_state
 
 from app.helpers.email import notify_operadores_orden_creada
 from app.helpers.scheduled_confirmation import schedule_pre_confirmation_on_create
@@ -74,6 +75,83 @@ def _jsonable(o):
     if isinstance(o, dict):
         return {k: _jsonable(v) for k, v in o.items()}
     return o
+
+
+def _normalize_lang_code(raw: Optional[str]) -> str:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return "es"
+    return value.split("-", 1)[0].split("_", 1)[0] or "es"
+
+
+def _resolve_ctx_lang(ctx: Dict[str, Any], refs: Optional[Dict[str, Any]] = None) -> str:
+    raw_lang = ctx.get("lang")
+    if isinstance(raw_lang, str) and raw_lang.strip():
+        return _normalize_lang_code(raw_lang)
+
+    ctx_refs = ctx.get("refs") or {}
+    refs_lang = ctx_refs.get("lang")
+    if isinstance(refs_lang, str) and refs_lang.strip():
+        return _normalize_lang_code(refs_lang)
+
+    if isinstance(refs, dict):
+        refs_lang = refs.get("lang")
+        if isinstance(refs_lang, str) and refs_lang.strip():
+            return _normalize_lang_code(refs_lang)
+
+    session_id = ctx.get("session_id")
+    db = ctx.get("db")
+    if session_id and db is not None:
+        try:
+            snap = crud_session_state.get_state(db, session_id) or {}
+            snap_lang = str(snap.get("lang") or "").strip()
+            if snap_lang:
+                return _normalize_lang_code(snap_lang)
+        except Exception:
+            logger.exception("[orden_upsert_tool] Error resolving language from session_state")
+
+    return "es"
+
+
+def _slot_unavailable_message(
+    lang: str,
+    requested_date: Any,
+    requested_time: Any,
+    proposal_date: Optional[Any] = None,
+    proposal_time: Optional[Any] = None,
+) -> str:
+    requested = f"{requested_date} {requested_time}"
+    if proposal_date is not None and proposal_time is not None:
+        proposed = f"{proposal_date} {proposal_time}"
+        if lang == "en":
+            return (
+                f"The requested date and time ({requested}) are not available. "
+                f"The first available option is {proposed}."
+            )
+        if lang == "fr":
+            return (
+                f"La date et l'heure demandees ({requested}) ne sont pas disponibles. "
+                f"La premiere proposition est {proposed}."
+            )
+        return (
+            f"La fecha/hora solicitadas ({requested}) no están disponibles. "
+            f"Primera propuesta: {proposed}."
+        )
+
+    if lang == "en":
+        return (
+            f"The requested date and time ({requested}) are not available. "
+            "I could not find an available slot in the search range."
+        )
+    if lang == "fr":
+        return (
+            f"La date et l'heure demandees ({requested}) ne sont pas disponibles. "
+            "Je n'ai trouve aucun creneau disponible dans la plage de recherche."
+        )
+    return (
+        f"La fecha/hora solicitadas ({requested}) no están disponibles. "
+        "No encontré hueco en el rango de búsqueda."
+    )
 
 
 def _servicios_from_cotizacion(cot: Any) -> List[Dict[str, Any]]:
@@ -981,7 +1059,7 @@ def _resolve_servicios_to_detalles(
 
 
 def _resolve_zona_id(
-    db: Session, empresa_id: UUID, raw: Union[str, UUID, None]
+    db: Session, empresa_id: UUID, raw: Union[str, UUID, None], lang: str = "es"
 ) -> Dict[str, Any]:
     zonas = (
         db.query(ZonaGeografica)
@@ -994,9 +1072,15 @@ def _resolve_zona_id(
     if raw is None or str(raw).strip() == "":
         if len(zonas) == 1:
             return {"ok": True, "id": zonas[0].id}
+        if lang == "fr":
+            message = "La zone est manquante. Indiquez le nom exact ou choisissez une option."
+        elif lang == "en":
+            message = "The zone is missing. Provide the exact name or choose an option."
+        else:
+            message = "Falta la zona. Indica el nombre exacto o elige una opción."
         return {
             "ok": False,
-            "message": "Falta la zona. Indica el nombre exacto o elige una opción.",
+            "message": message,
             "options": suggestions,
         }
 
@@ -1010,9 +1094,15 @@ def _resolve_zona_id(
     if hit:
         return {"ok": True, "id": hit.id}
 
+    if lang == "fr":
+        message = "Je n'ai pas pu reconnaître la zone. Indiquez le nom exact ou choisissez une option."
+    elif lang == "en":
+        message = "I couldn't recognize the zone. Provide the exact name or choose an option."
+    else:
+        message = "No pude reconocer la zona. Indica el nombre exacto o elige una opción."
     return {
         "ok": False,
-        "message": "No pude reconocer la zona. Indica el nombre exacto o elige una opción.",
+        "message": message,
         "options": suggestions,
     }
 
@@ -1478,7 +1568,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
             or ord_in.get("zona_nombre")
         )
         logger.debug("[ORDEN_UPSERT] resolviendo zona zona_raw=%s", zona_raw)
-        zona_res = _resolve_zona_id(db, empresa_id, zona_raw)
+        zona_res = _resolve_zona_id(db, empresa_id, zona_raw, lang=_resolve_ctx_lang(self.ctx))
         logger.debug("[ORDEN_UPSERT] zona resuelta ok=%s zona_res=%s", zona_res.get("ok"), zona_res)
         if not zona_res.get("ok"):
             return {
@@ -1560,18 +1650,19 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 horizon_days=horizon_days,
             )
 
+            lang = _resolve_ctx_lang(self.ctx, refs)
             if proposal:
                 p_date, p_time = proposal
-                msg = (
-                    f"La fecha/hora solicitadas ({fecha_prog} {hora_prog}) no están disponibles. "
-                    f"Primera propuesta: {p_date} {p_time.strftime('%H:%M')}."
+                msg = _slot_unavailable_message(
+                    lang,
+                    fecha_prog,
+                    hora_prog,
+                    p_date,
+                    p_time.strftime("%H:%M"),
                 )
                 propuesta_payload = {"fecha": str(p_date), "hora_inicio": p_time.strftime("%H:%M")}
             else:
-                msg = (
-                    f"La fecha/hora solicitadas ({fecha_prog} {hora_prog}) no están disponibles. "
-                    "No encontré hueco en el rango de búsqueda."
-                )
+                msg = _slot_unavailable_message(lang, fecha_prog, hora_prog)
                 propuesta_payload = None
 
             return _jsonable({
@@ -1579,6 +1670,7 @@ class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
                 # aunque venían informadas, las ponemos en missing para forzar re-elección
                 "missing": ["orden.fecha", "orden.hora_inicio"],
                 "message": msg,
+                "message_to_user": msg,
                 "propuesta": propuesta_payload,
             })
 
