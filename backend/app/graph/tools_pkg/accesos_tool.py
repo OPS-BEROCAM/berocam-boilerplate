@@ -1,7 +1,7 @@
 # graph/tools_pkg/accesos_tool.py
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 from datetime import datetime
 
@@ -118,6 +118,201 @@ def _edificio_label(db, empresa_id: UUID, edificio_id: UUID) -> str:
     if desc:
         return f"{base} - {desc}"
     return base
+
+
+def _lang_key(raw: Optional[str]) -> str:
+    lang = str(raw or "es").strip().lower().replace("_", "-")
+    return lang.split("-")[0] if lang else "es"
+
+
+def _build_access_summary(*, lang_code: str, edificio_label: str, acceso: AccesoModel) -> str:
+    lang = _lang_key(lang_code)
+    texts = {
+        "es": {
+            "title": "Acceso autorizado",
+            "building": "Edificio",
+            "name": "Nombre",
+            "document": "Documento",
+            "phone": "Teléfono",
+            "email": "Email",
+            "entry": "Entrada",
+            "exit": "Salida",
+            "companions": "Acompañantes",
+            "plate": "Matrícula",
+        },
+        "en": {
+            "title": "Authorized access",
+            "building": "Building",
+            "name": "Name",
+            "document": "Document",
+            "phone": "Phone",
+            "email": "Email",
+            "entry": "Entry",
+            "exit": "Exit",
+            "companions": "Companions",
+            "plate": "License plate",
+        },
+        "fr": {
+            "title": "Acces autorisé",
+            "building": "Bâtiment",
+            "name": "Nom",
+            "document": "Document",
+            "phone": "Téléphone",
+            "email": "E-mail",
+            "entry": "Entrée",
+            "exit": "Sortie",
+            "companions": "Accompagnants",
+            "plate": "Plaque d'immatriculation",
+        },
+    }.get(lang, {
+        "title": "Acceso autorizado",
+        "building": "Edificio",
+        "name": "Nombre",
+        "document": "Documento",
+        "phone": "Teléfono",
+        "email": "Email",
+        "entry": "Entrada",
+        "exit": "Salida",
+        "companions": "Acompañantes",
+        "plate": "Matrícula",
+    })
+
+    return (
+        f"{texts['title']}:\n"
+        f"- {texts['building']}: {edificio_label}\n"
+        f"- {texts['name']}: {acceso.nombre_completo}\n"
+        f"- {texts['document']}: {acceso.numero_documento or '-'}\n"
+        f"- {texts['phone']}: {acceso.telefono or '-'}\n"
+        f"- {texts['email']}: {acceso.email or '-'}\n"
+        f"- {texts['entry']}: {acceso.fecha_hora_entrada.isoformat()}\n"
+        f"- {texts['exit']}: {acceso.fecha_hora_salida.isoformat()}\n"
+        f"- {texts['companions']}: {acceso.num_acompanantes}\n"
+        f"- {texts['plate']}: {acceso.matricula_vehiculo or '-'}\n"
+    )
+
+
+def _resolve_selected_address_label(state: Dict[str, Any], direccion_id: Optional[str]) -> Optional[str]:
+    if not direccion_id:
+        return None
+
+    refs = state.get("refs") or {}
+    address_ctx = refs.get("address_ctx") or {}
+    candidates = list(address_ctx.get("address_list") or []) + list(address_ctx.get("address_list_raw") or [])
+
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("id") or item.get("direccion_id") or "") != str(direccion_id):
+            continue
+        text = item.get("text") or item.get("direccion_completa") or item.get("selected_address")
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+
+    return None
+
+
+def _build_access_confirm_message(args: Dict[str, Any], state: Dict[str, Any]) -> str:
+    refs = state.get("refs") or {}
+    lang = _lang_key(state.get("lang") or refs.get("lang"))
+    selected_ctx = refs.get("selected_ctx") or {}
+    direccion_id = args.get("direccion_id") or selected_ctx.get("selected_address_id")
+    address_label = _resolve_selected_address_label(state, str(direccion_id) if direccion_id else None)
+
+    texts = {
+        "es": {
+            "intro": "Voy a crear un acceso con los siguientes datos:",
+            "address": "Dirección",
+            "name": "Nombre completo",
+            "document": "Número de documento",
+            "email": "Email",
+            "phone": "Teléfono móvil",
+            "plate": "Matrícula del vehículo",
+            "companions": "Número de acompañantes",
+            "entry": "Fecha y hora de entrada",
+            "exit": "Fecha y hora de salida",
+            "send": "Enviar acceso al autorizado",
+            "yes": "Sí",
+            "no": "No",
+            "confirm": "¿Confirma que desea proceder con la creación de este acceso?",
+        },
+        "en": {
+            "intro": "I am going to create an access with the following details:",
+            "address": "Address",
+            "name": "Full name",
+            "document": "Document number",
+            "email": "Email",
+            "phone": "Mobile phone",
+            "plate": "Vehicle license plate",
+            "companions": "Number of companions",
+            "entry": "Entry date and time",
+            "exit": "Exit date and time",
+            "send": "Send access to the authorized person",
+            "yes": "Yes",
+            "no": "No",
+            "confirm": "Do you confirm that you want to proceed with creating this access?",
+        },
+        "fr": {
+            "intro": "Je vais créer un accès avec les informations suivantes :",
+            "address": "Adresse",
+            "name": "Nom complet",
+            "document": "Numéro de document",
+            "email": "E-mail",
+            "phone": "Téléphone mobile",
+            "plate": "Plaque d'immatriculation",
+            "companions": "Nombre d'accompagnants",
+            "entry": "Date et heure d'entrée",
+            "exit": "Date et heure de sortie",
+            "send": "Envoyer l'accès à la personne autorisée",
+            "yes": "Oui",
+            "no": "Non",
+            "confirm": "Confirmez-vous que vous souhaitez procéder à la création de cet accès ?",
+        },
+    }.get(lang, {})
+
+    if not texts:
+        texts = {
+            "intro": "Voy a crear un acceso con los siguientes datos:",
+            "address": "Dirección",
+            "name": "Nombre completo",
+            "document": "Número de documento",
+            "email": "Email",
+            "phone": "Teléfono móvil",
+            "plate": "Matrícula del vehículo",
+            "companions": "Número de acompañantes",
+            "entry": "Fecha y hora de entrada",
+            "exit": "Fecha y hora de salida",
+            "send": "Enviar acceso al autorizado",
+            "yes": "Sí",
+            "no": "No",
+            "confirm": "¿Confirma que desea proceder con la creación de este acceso?",
+        }
+
+    lines = [texts["intro"], ""]
+
+    ordered_fields = [
+        ("nombre_completo", texts["name"]),
+        ("numero_documento", texts["document"]),
+        ("email", texts["email"]),
+        ("telefono", texts["phone"]),
+        ("matricula_vehiculo", texts["plate"]),
+        ("num_acompanantes", texts["companions"]),
+        ("fecha_hora_entrada", texts["entry"]),
+        ("fecha_hora_salida", texts["exit"]),
+    ]
+
+    if address_label:
+        lines.append(f"{texts['address']}: {address_label}")
+
+    for key, label in ordered_fields:
+        value = args.get(key)
+        if value not in (None, "", []):
+            lines.append(f"{label}: {value}")
+
+    if "enviar_autorizado" in args:
+        lines.append(f"{texts['send']}: {texts['yes'] if args.get('enviar_autorizado') else texts['no']}")
+
+    lines.extend(["", texts["confirm"]])
+    return "\n".join(lines)
 
 
 class CrearAccesoToolFactory:
@@ -259,17 +454,10 @@ class CrearAccesoToolFactory:
         edificio_label = _edificio_label(db, empresa.id, acceso.edificio_id)
 
         # Mensaje resumen para correo/whatsapp
-        resumen = (
-            f"Acceso autorizado:\n"
-            f"- Edificio: {edificio_label}\n"
-            f"- Nombre: {acceso.nombre_completo}\n"
-            f"- Documento: {acceso.numero_documento or '-'}\n"
-            f"- Teléfono: {acceso.telefono or '-'}\n"
-            f"- Email: {acceso.email or '-'}\n"
-            f"- Entrada: {acceso.fecha_hora_entrada.isoformat()}\n"
-            f"- Salida: {acceso.fecha_hora_salida.isoformat()}\n"
-            f"- Acompañantes: {acceso.num_acompanantes}\n"
-            f"- Matrícula: {acceso.matricula_vehiculo or '-'}\n"
+        resumen = _build_access_summary(
+            lang_code=language_code,
+            edificio_label=edificio_label,
+            acceso=acceso,
         )
 
         qr_public_link: Optional[str] = None
@@ -526,6 +714,7 @@ class CrearAccesoToolFactory:
                 "domain": "accesos",
                 "write": True,
                 "confirmation": "Runtime",
+                "confirm_message_builder": _build_access_confirm_message,
                 "is_visible": True,
                 "tags": ["accesos", "qr", "autorizaciones"],
                 "aliases": [
