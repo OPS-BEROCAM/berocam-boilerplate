@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
 from decimal import Decimal
 
@@ -18,6 +18,7 @@ from app.graph.tools_schemas.cuotas import (
     CuotaItem,
     CuotaLineaOut,
 )
+from app.crud.session_state import crud_session_state
 
 
 def _fmt(val) -> Optional[str]:
@@ -51,6 +52,170 @@ def _direccion_label(d: Optional[Direccion]) -> str:
     return f"{etiqueta}: {label}" if etiqueta else label
 
 
+def _normalize_lang_code(raw: Optional[str]) -> str:
+    lang = str(raw or "es").strip().lower().replace("_", "-")
+    return lang.split("-")[0] if lang else "es"
+
+
+def _resolve_ctx_lang(ctx: object) -> str:
+    if isinstance(ctx, dict):
+        raw_lang = ctx.get("lang")
+        if isinstance(raw_lang, str) and raw_lang.strip():
+            return _normalize_lang_code(raw_lang)
+
+        ctx_refs = ctx.get("refs") or {}
+        refs_lang = ctx_refs.get("lang")
+        if isinstance(refs_lang, str) and refs_lang.strip():
+            return _normalize_lang_code(refs_lang)
+
+        session_id = ctx.get("session_id")
+        db = ctx.get("db")
+        if session_id and db is not None:
+            try:
+                snap = crud_session_state.get_state(db, session_id) or {}
+                snap_lang = str(snap.get("lang") or "").strip()
+                if snap_lang:
+                    return _normalize_lang_code(snap_lang)
+            except Exception:
+                pass
+
+    return "es"
+
+
+def _cuotas_texts(lang: str) -> Dict[str, str]:
+    return {
+        "es": {
+            "found": "Cuotas encontradas:",
+            "none": "No hay cuotas.",
+            "address": "dir",
+            "due": "venc",
+            "payment": "pago",
+            "type": "tipo",
+            "lines": "líneas",
+            "no_value": "—",
+            "community_fee": "Cuota comunidad",
+        },
+        "en": {
+            "found": "Installments found:",
+            "none": "No installments found.",
+            "address": "addr",
+            "due": "due",
+            "payment": "payment",
+            "type": "type",
+            "lines": "lines",
+            "no_value": "—",
+            "community_fee": "Community fee",
+        },
+        "fr": {
+            "found": "Charges trouvées :",
+            "none": "Aucune charge trouvée.",
+            "address": "adr",
+            "due": "échéance",
+            "payment": "paiement",
+            "type": "type",
+            "lines": "lignes",
+            "no_value": "—",
+            "community_fee": "Charge de copropriété",
+        },
+    }.get(lang, {
+        "found": "Cuotas encontradas:",
+        "none": "No hay cuotas.",
+        "address": "dir",
+        "due": "venc",
+        "payment": "pago",
+        "type": "tipo",
+        "lines": "líneas",
+        "no_value": "—",
+        "community_fee": "Cuota comunidad",
+    })
+
+
+def _translate_estado_cuota(raw: Optional[str], lang: str) -> str:
+    value = str(raw or "").strip().split(".")[-1]
+    return {
+        "es": {
+            "pendiente": "pendiente",
+            "pagada": "pagada",
+            "impagada": "impagada",
+            "anulada": "anulada",
+        },
+        "en": {
+            "pendiente": "pending",
+            "pagada": "paid",
+            "impagada": "unpaid",
+            "anulada": "cancelled",
+        },
+        "fr": {
+            "pendiente": "en attente",
+            "pagada": "payée",
+            "impagada": "impayée",
+            "anulada": "annulée",
+        },
+    }.get(lang, {}).get(value, value or str(raw or ""))
+
+
+def _translate_tipo_pago(raw: Optional[str], lang: str) -> str:
+    value = str(raw or "").strip().split(".")[-1]
+    return {
+        "es": {
+            "sin_definir": "sin definir",
+            "domiciliacion": "domiciliación",
+            "transferencia": "transferencia",
+            "bizum": "bizum",
+            "efectivo": "efectivo",
+            "tarjeta": "tarjeta",
+            "otro": "otro",
+        },
+        "en": {
+            "sin_definir": "not set",
+            "domiciliacion": "direct debit",
+            "transferencia": "bank transfer",
+            "bizum": "bizum",
+            "efectivo": "cash",
+            "tarjeta": "card",
+            "otro": "other",
+        },
+        "fr": {
+            "sin_definir": "non défini",
+            "domiciliacion": "prélèvement automatique",
+            "transferencia": "virement bancaire",
+            "bizum": "bizum",
+            "efectivo": "espèces",
+            "tarjeta": "carte",
+            "otro": "autre",
+        },
+    }.get(lang, {}).get(value, value or str(raw or ""))
+
+
+def _translate_line_text(raw: Optional[str], lang: str) -> Optional[str]:
+    value = _fmt(raw)
+    if not value:
+        return None
+    known = {
+        "Cuota comunidad": {
+            "es": "Cuota comunidad",
+            "en": "Community fee",
+            "fr": "Charge de copropriété",
+        },
+        "Cuota mes": {
+            "es": "Cuota mes",
+            "en": "Monthly fee",
+            "fr": "Charge mensuelle",
+        },
+        "Gastos reparaciones": {
+            "es": "Gastos reparaciones",
+            "en": "Repair expenses",
+            "fr": "Frais de réparation",
+        },
+        "reparaciones fuera cuota": {
+            "es": "reparaciones fuera cuota",
+            "en": "repairs outside the regular fee",
+            "fr": "réparations hors charge régulière",
+        },
+    }
+    return known.get(value, {}).get(lang, value)
+
+
 class CuotasToolFactory:
     """
     Tool para CONSULTAR cuotas de comunidad.
@@ -66,6 +231,8 @@ class CuotasToolFactory:
 
     def _listar_cuotas_impl(self, **raw_kwargs) -> ListarCuotasResult:
         args = ListarCuotasArgs(**raw_kwargs)
+        lang = _resolve_ctx_lang(self.ctx)
+        texts = _cuotas_texts(lang)
 
         db = self._get_ctx("db")
         try:
@@ -152,18 +319,23 @@ class CuotasToolFactory:
         lines = []
         for it in items:
             lineas_txt = "; ".join(
-                f"{ln.concepto} ({ln.importe} €)"
-                + (f": {ln.descripcion}" if ln.descripcion else "")
+                f"{_translate_line_text(ln.concepto, lang) or ln.concepto} ({ln.importe} €)"
+                + (
+                    f": {_translate_line_text(ln.descripcion, lang) or ln.descripcion}"
+                    if ln.descripcion else ""
+                )
                 for ln in it.lineas
-            ) or "—"
+            ) or texts["no_value"]
             lines.append(
-                f"- {it.anio}/{it.mes:02d} · {it.estado_pago} · {it.importe_total} € "
-                f"({it.propietario_nombre}) [dir: {it.direccion_label}] "
-                f"venc: {it.fecha_vencimiento or '—'} pago: {it.fecha_pago or '—'} "
-                f"tipo: {it.tipo_pago} · líneas: {lineas_txt}"
+                f"- {it.anio}/{it.mes:02d} · {_translate_estado_cuota(it.estado_pago, lang)} · {it.importe_total} € "
+                f"({it.propietario_nombre}) [{texts['address']}: {it.direccion_label}] "
+                f"{texts['due']}: {it.fecha_vencimiento or texts['no_value']} "
+                f"{texts['payment']}: {it.fecha_pago or texts['no_value']} "
+                f"{texts['type']}: {_translate_tipo_pago(it.tipo_pago, lang)} · "
+                f"{texts['lines']}: {lineas_txt}"
             )
 
-        message = "Cuotas encontradas:\n" + "\n".join(lines) if lines else "No hay cuotas."
+        message = texts["found"] + "\n" + "\n".join(lines) if lines else texts["none"]
 
         return ListarCuotasResult(total=len(items), items=items, message=message)
 
