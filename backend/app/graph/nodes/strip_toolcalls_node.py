@@ -467,6 +467,31 @@ def strip_toolcalls_node_factory(get_tools_from_state):
 
             return fallback or ""
 
+        def _build_runtime_confirm_message(
+            tool: Any,
+            raw_args: Dict[str, Any],
+            state: Dict[str, Any],
+            current_message: str = "",
+        ) -> str:
+            """
+            Permite a una tool aportar un builder opcional para el message de
+            confirmación cuando el runtime promociona revise -> ask_confirm.
+            """
+            if isinstance(current_message, str) and current_message.strip():
+                return current_message
+
+            meta = getattr(tool, "metadata", {}) or {}
+            builder = meta.get("confirm_message_builder")
+            if not callable(builder):
+                return current_message or ""
+
+            try:
+                built = builder(canon(raw_args or {}), state)
+                return built if isinstance(built, str) else (current_message or "")
+            except Exception:
+                logger.exception("%s: confirm_message_builder failed for %s", log_prefix, getattr(tool, "name", "<unknown>"))
+                return current_message or ""
+
         def _get_new_decission(wt_name, wt_args, call, state, id, reason,message,stage_pending="") -> Tuple[Dict[str, Any], List[Any]| None]:
             """
             Normaliza la decisión del LLM para un write tool y construye la call
@@ -520,6 +545,8 @@ def strip_toolcalls_node_factory(get_tools_from_state):
             #reason = _extract_why( wt_args)
             
             tool_message = _resolve_apply_write_message(call, message)
+            if new_dec == "ask_confirm" and req_conf == "Runtime":
+                tool_message = _build_runtime_confirm_message(tool, wt_args, state, tool_message)
 
             payload_args = {
                 "decision": new_dec,

@@ -156,6 +156,16 @@ def _get_by_path(root: Any, path: str) -> Any:
             return None
     return cur
 
+
+def _lang_key_from_state(state: Dict[str, Any]) -> str:
+    raw = (
+        state.get("lang")
+        or (state.get("refs") or {}).get("lang")
+        or "es"
+    )
+    lang = str(raw).strip().lower().replace("_", "-")
+    return lang.split("-")[0] if lang else "es"
+
 def extract_field_meta(schema_cls: Any) -> Dict[str, Dict[str, Any]]:
     """
     Metadatos por campo desde el JSON Schema:
@@ -170,9 +180,9 @@ def extract_field_meta(schema_cls: Any) -> Dict[str, Dict[str, Any]]:
     for fname, spec in props.items():
         extras = {}
         for k, v in spec.items():
-            if k in {"ask","autofill","choices_ref","choice_id","choice_label","label","format","summary","optional"}:
+            if k in {"ask","autofill","choices_ref","choice_id","choice_label","label","format","summary","optional","ask_i18n","label_i18n"}:
                 extras[k] = v
-            elif k.startswith("x-") and k[2:] in {"ask","autofill","choices_ref","choice_id","choice_label","label","format","summary","optional"}:
+            elif k.startswith("x-") and k[2:] in {"ask","autofill","choices_ref","choice_id","choice_label","label","format","summary","optional","ask_i18n","label_i18n"}:
                 extras[k[2:]] = v
         meta[fname] = {
             "title": spec.get("title") or fname,
@@ -472,13 +482,24 @@ def build_ask_spec_from_schema(
             fields_to_ask = [fields_to_ask]
 
     # ---- Construcción de cada item ----
+    lang = _lang_key_from_state(state)
     for fname in fields_to_ask:
         fmeta = fields_meta.get(fname, {}) or {}
         title = fmeta.get("title") or fname
         extras = fmeta.get("extras", {}) or {}
+        label_i18n = extras.get("label_i18n") or {}
+        ask_i18n = extras.get("ask_i18n") or {}
 
-        label = extras.get("label") or title
-        ask = extras.get("ask") or f"¿{title}?"
+        label = (
+            (label_i18n.get(lang) if isinstance(label_i18n, dict) else None)
+            or extras.get("label")
+            or title
+        )
+        ask = (
+            (ask_i18n.get(lang) if isinstance(ask_i18n, dict) else None)
+            or extras.get("ask")
+            or f"¿{title}?"
+        )
         fmt = extras.get("format")
 
         partes = [

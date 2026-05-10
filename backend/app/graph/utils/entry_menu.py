@@ -16,6 +16,7 @@ class EntryMenuOption:
     proc_label: str
     required_functions: Tuple[str, ...] = ()
     synonyms: Tuple[str, ...] = ()
+    show_in_menu: bool = True
 
 
 _NON_ALNUM_RE = re.compile(r"[^\w]+", re.UNICODE)
@@ -91,6 +92,7 @@ ENTRY_MENU_OPTIONS: Tuple[EntryMenuOption, ...] = (
         action="crear:respuesta",
         proc_label="PREGUNTA_GENERAL",
         synonyms=("informacion", "información", "informarme", "informacion general", "información general"),
+        show_in_menu=False,
     ),
 )
 
@@ -241,7 +243,11 @@ def _contains_any_phrase(text: str, phrases: Iterable[str]) -> bool:
 
 def allowed_entry_menu_options(enabled_function_codes: Iterable[str] | None) -> List[EntryMenuOption]:
     enabled_codes = _enabled_codes_set(enabled_function_codes)
-    return [opt for opt in ENTRY_MENU_OPTIONS if _is_option_enabled(opt, enabled_codes)]
+    return [
+        opt
+        for opt in ENTRY_MENU_OPTIONS
+        if opt.show_in_menu and _is_option_enabled(opt, enabled_codes)
+    ]
 
 
 def allowed_entry_actions(enabled_function_codes: Iterable[str] | None) -> List[str]:
