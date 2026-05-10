@@ -1,0 +1,6 @@
+2026-04-17 23:13:59 [ERROR] app: [langfuse] Error ejecutando auth_check
+2026-04-17 23:13:59 [INFO] app: [langfuse] initialized environment=local sample_rate=0.1 auth_ok=None
+2026-04-17 23:16:31 [INFO] app: [langfuse] initialized environment=local sample_rate=0.1 auth_ok=True
+2026-04-17 23:17:34 [INFO] app: [langfuse] initialized environment=local sample_rate=0.1 auth_ok=True
+2026-04-17 23:18:02 [INFO] app: [langfuse] initialized environment=local sample_rate=0.1 auth_ok=True
+2026-04-17 23:21:02 [INFO] app: [langfuse] initialized environment=local sample_rate=1.0 auth_ok=True

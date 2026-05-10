@@ -9,6 +9,8 @@ attrs==25.3.0
 azure-cognitiveservices-speech==1.47.0
 azure-core==1.35.0
 azure-storage-blob==12.26.0
+azure-storage-queue==12.15.0
+backoff==2.2.1
 bcrypt==4.0.0
 cachetools==5.5.2
 certifi==2025.4.26
@@ -33,6 +35,8 @@ et_xmlfile==2.0.0
 executing==2.2.1
 fastapi==0.115.12
 frozenlist==1.7.0
+gcld3==3.0.13
+googleapis-common-protos==1.74.0
 greenlet==3.2.2
 h11==0.16.0
 httpcore==1.0.9
@@ -40,6 +44,7 @@ httptools==0.6.4
 httpx==0.28.1
 httpx-sse==0.4.0
 idna==3.10
+importlib_metadata==8.7.1
 iniconfig==2.1.0
 ipykernel==7.0.1
 ipython==9.6.0
@@ -57,6 +62,7 @@ langchain-community==0.3.25
 langchain-core==0.3.74
 langchain-openai==0.3.22
 langchain-text-splitters==0.3.8
+langfuse==4.3.1
 langgraph==0.6.5
 langgraph-checkpoint==2.1.1
 langgraph-prebuilt==0.6.4
@@ -77,6 +83,12 @@ nest-asyncio==1.6.0
 numpy==2.3.0
 openai==1.86.0
 openpyxl==3.1.5
+opentelemetry-api==1.41.0
+opentelemetry-exporter-otlp-proto-common==1.41.0
+opentelemetry-exporter-otlp-proto-http==1.41.0
+opentelemetry-proto==1.41.0
+opentelemetry-sdk==1.41.0
+opentelemetry-semantic-conventions==0.62b0
 orjson==3.10.18
 ormsgpack==1.10.0
 packaging==24.2
@@ -91,6 +103,7 @@ pluggy==1.6.0
 premailer==3.10.0
 prompt_toolkit==3.0.52
 propcache==0.3.2
+protobuf==6.33.6
 psutil==7.1.1
 ptyprocess==0.7.0
 pure_eval==0.2.3
@@ -136,6 +149,8 @@ uvloop==0.21.0
 watchfiles==1.0.5
 wcwidth==0.2.14
 websockets==15.0.1
+wrapt==1.17.3
 xxhash==3.5.0
 yarl==1.20.1
+zipp==3.23.1
 zstandard==0.23.0

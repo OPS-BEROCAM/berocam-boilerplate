@@ -1,12 +1,19 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Dict, Iterable, Optional
 
 from app.services.llm import llm_dec
+from app.services.langfuse import build_langchain_config
 from app.utils.logger import logger
 
 
-def generate_message_variant(template: str, lang_tag: Optional[str]) -> str:
+def generate_message_variant(
+    template: str,
+    lang_tag: Optional[str],
+    *,
+    callbacks: Optional[Iterable[Any]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> str:
     base = (template or "").strip()
     if not base:
         return ""
@@ -23,7 +30,15 @@ def generate_message_variant(template: str, lang_tag: Optional[str]) -> str:
     )
 
     try:
-        resp = llm_dec.invoke(prompt)
+        invoke_config = build_langchain_config(
+            callbacks=callbacks,
+            metadata={
+                **dict(metadata or {}),
+                "node": "message_variant",
+            },
+            auto_langfuse=not callbacks,
+        )
+        resp = llm_dec.invoke(prompt, config=invoke_config)
         content = (getattr(resp, "content", "") or "").strip()
         if content:
             return content

@@ -33,6 +33,7 @@ from langchain_core.language_models import BaseLanguageModel
 from app.crud.help_request import crud_help_request
 from app.schemas.help_request import HelpRequestCreate, HelpRequestUpdate
 from app.graph.state.state_types import LGState
+from app.services.langfuse import build_langchain_config
 
 
 # ================================================================
@@ -617,7 +618,16 @@ def redactar_mensaje_usuario_con_minimodelo(
         )
     )
 
-    resp = mini_model.invoke([sys, human])
+    runnable_ctx = state.get("runnable") or {}
+    invoke_config = build_langchain_config(
+        callbacks=runnable_ctx.get("callbacks"),
+        metadata={
+            **dict(runnable_ctx.get("trace_metadata") or {}),
+            "node": "gran_hermano",
+            "step": "user_fallback",
+        },
+    )
+    resp = mini_model.invoke([sys, human], config=invoke_config)
     text = resp.content if isinstance(resp.content, str) else str(resp.content)
     return text.strip()
 

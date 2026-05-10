@@ -6,6 +6,7 @@ import json
 import re
 
 from app.services.llm import llm_dec
+from app.services.langfuse import build_langchain_config
 from app.graph.utils.message_variants import generate_message_variant
 from app.graph.utils.prompt_vars import build_prompt_vars
 from app.core.enums.prompt_patterns import PatronEnum, AgenteEnum
@@ -252,7 +253,17 @@ def classify_pending_response(
     )
 
     try:
-        mini_resp = llm_dec.invoke(prompt)
+        callbacks = (prompt_context or {}).get("callbacks")
+        trace_metadata = dict((prompt_context or {}).get("trace_metadata") or {})
+        invoke_config = build_langchain_config(
+            callbacks=callbacks,
+            metadata={
+                **trace_metadata,
+                "node": "gestion_pending_classify",
+            },
+            auto_langfuse=not callbacks,
+        )
+        mini_resp = llm_dec.invoke(prompt, config=invoke_config)
         content = getattr(mini_resp, "content", "") or ""
         data = _extract_json_obj(content)
     except Exception:
@@ -407,6 +418,16 @@ def _generate_response_payload(
     )
 
     try:
+        callbacks = (prompt_context or {}).get("callbacks")
+        trace_metadata = dict((prompt_context or {}).get("trace_metadata") or {})
+        invoke_config = build_langchain_config(
+            callbacks=callbacks,
+            metadata={
+                **trace_metadata,
+                "node": "gestion_pending_response",
+            },
+            auto_langfuse=not callbacks,
+        )
         if prompt_context and prompt_context.get("db"):
             vars_prompt = build_prompt_vars(
                 db=prompt_context["db"],
@@ -427,9 +448,9 @@ def _generate_response_payload(
             vars_prompt["tactical_block"] = _wrap_tactical(prompt)
             messages = [HumanMessage(content=str(payload.get("last_user_message") or ""))]
             formatted = PROMPT_MINI.format_messages(messages=messages, **vars_prompt)
-            resp = llm_dec.invoke(formatted)
+            resp = llm_dec.invoke(formatted, config=invoke_config)
         else:
-            resp = llm_dec.invoke(prompt)
+            resp = llm_dec.invoke(prompt, config=invoke_config)
         content = getattr(resp, "content", "") or ""
         data = _extract_json_obj(content)
     except Exception:
@@ -503,4 +524,14 @@ def build_pending_message(
     if not rendered:
         return rendered
 
-    return generate_message_variant(rendered, llm_ctx.get("uil") or "es")
+    callbacks = (prompt_context or {}).get("callbacks")
+    trace_metadata = dict((prompt_context or {}).get("trace_metadata") or {})
+    return generate_message_variant(
+        rendered,
+        llm_ctx.get("uil") or "es",
+        callbacks=callbacks,
+        metadata={
+            **trace_metadata,
+            "node": "gestion_pending_variant",
+        },
+    )

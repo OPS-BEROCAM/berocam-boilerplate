@@ -16,6 +16,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 # ⚙️ Ajusta este import a tu módulo real de settings
 from app.core.config import settings
+from app.services.langfuse import init_langfuse, shutdown_langfuse
 
 # 🚀 Logger central (inicializa handlers y formato según .env)
 from app.utils.logger import logger
@@ -107,7 +108,13 @@ from app.core.container import bootstrap
 @app.on_event("startup")
 def startup_seed_workflow():
     bootstrap()
+    init_langfuse()
     logger.info("✅ Workflow seed cargado en memoria")
+
+
+@app.on_event("shutdown")
+def shutdown_observability():
+    shutdown_langfuse()
 
 # --- CORS ---
 if settings.all_cors_origins:

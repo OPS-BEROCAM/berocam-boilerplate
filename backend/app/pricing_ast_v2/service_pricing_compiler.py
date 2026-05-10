@@ -1589,7 +1589,18 @@ def rebuild_pricing_servicio_ii(
     try:
         ai_client = getattr(llm_client, "llm", None) or getattr(llm_client, "llm_mini", None)
         if ai_client and hasattr(ai_client, "invoke"):
-            msg = ai_client.invoke(prompt)
+            from app.services.langfuse import build_langchain_config, build_langfuse_metadata
+
+            invoke_config = build_langchain_config(
+                metadata=build_langfuse_metadata(
+                    tags=["pricing", "pricing_rebuild_v2"],
+                    metadata={
+                        "servicio_id": str(servicio.id),
+                    },
+                ),
+                auto_langfuse=True,
+            )
+            msg = ai_client.invoke(prompt, config=invoke_config)
             raw_content = getattr(msg, "content", msg)
             if not isinstance(raw_content, str):
                 try:

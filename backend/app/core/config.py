@@ -1,6 +1,7 @@
 from __future__ import annotations
 import secrets
 import warnings
+from pathlib import Path
 from typing import Annotated, Any, Literal, Dict, Optional
 
 from pydantic import (
@@ -72,11 +73,13 @@ def parse_topics_env(v: Any) -> Dict[str, bool]:
             topics[name] = enabled
     return topics
 
+ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        # Usa el .env de la raíz (ajusta si tu estructura es distinta)
-        env_file="../.env",
+        # Usa el .env de la raíz del repo con ruta absoluta.
+        env_file=str(ROOT_ENV_FILE),
         env_ignore_empty=True,
         extra="ignore",
     )
@@ -149,6 +152,17 @@ class Settings(BaseSettings):
     # -----------------------------
     AZURE_SPEECH_KEY: Optional[str] = None
     AZURE_SPEECH_REGION: Optional[str] = None
+
+    # -----------------------------
+    # Langfuse
+    # -----------------------------
+    LANGFUSE_ENABLED: bool = False
+    LANGFUSE_PUBLIC_KEY: str = ""
+    LANGFUSE_SECRET_KEY: str = ""
+    LANGFUSE_BASE_URL: str = "https://cloud.langfuse.com"
+    LANGFUSE_TRACING_ENABLED: bool = True
+    LANGFUSE_SAMPLE_RATE: float = Field(default=1.0, ge=0.0, le=1.0)
+    LANGFUSE_TRACING_ENVIRONMENT: Optional[str] = None
 
 
     # -----------------------------

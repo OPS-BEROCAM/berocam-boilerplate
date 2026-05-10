@@ -5,6 +5,7 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.state.state_types import LGState
 from app.services.llm import llm, llm_summarizer, llm_tools
+from app.services.langfuse import build_langchain_config
 from app.services.llm_usage_collector import UsageTokenCollector
 from app.graph.utils.gran_hermano import (
     GranHermanoIssue,
@@ -923,6 +924,8 @@ def _build_prompt_context(
             "summary_text": (state.get("memory") or {}).get("rolling_summary") or "",
             "chat_mode": (state.get("context") or {}).get("chat_mode"),
             "trace_id": trace_id,
+            "callbacks": list(((state.get("runnable") or {}).get("callbacks") or [])),
+            "trace_metadata": dict(((state.get("runnable") or {}).get("trace_metadata") or {})),
         }
     except Exception:
         logger.exception("Error construyendo prompt_context")
@@ -1847,6 +1850,9 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         collector = UsageTokenCollector()
         # Importante: pasamos callbacks por config para este run
+        runnable_ctx = state.get("runnable") or {}
+        runtime_callbacks = list(runnable_ctx.get("callbacks") or [])
+        runtime_trace_metadata = dict(runnable_ctx.get("trace_metadata") or {})
 
         pi = llm_ctx.get("pending_info")
 
@@ -1953,10 +1959,24 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
 
         tz_local = _to_tz(timezone_str)
 
+        invoke_metadata = dict(runtime_trace_metadata)
+        invoke_metadata.update(
+            {
+                "node": "llm",
+                "allow_tools": allow_tools,
+                "procedure": proc_for_prompt or "",
+            }
+        )
+        invoke_config = build_langchain_config(
+            callbacks=runtime_callbacks,
+            extra_callbacks=[collector],
+            metadata=invoke_metadata,
+        )
+
         def _invoke_with_policy_fallback(prompt_messages):
             """Invoca el modelo y, si salta policy 400, devuelve fallback en idioma del usuario."""
             try:
-                msg = model.invoke(prompt_messages, config={"callbacks": [collector]})
+                msg = model.invoke(prompt_messages, config=invoke_config)
                 return sanitize_ai_msg_content_on_toolcall(msg), None
             except BadRequestError as e:
                 if "content management policy" in str(e).lower():
@@ -1978,7 +1998,18 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                         f"Texto del usuario (pista de idioma, puede incluir varios mensajes): '''{lang_hint or base_safe}'''"
                     )
                     try:
-                        safe_text = (llm_summarizer or model).invoke(safe_prompt).content
+                        safe_invoke_config = build_langchain_config(
+                            callbacks=runtime_callbacks,
+                            metadata={
+                                **runtime_trace_metadata,
+                                "node": "llm",
+                                "fallback": "content_policy",
+                            },
+                        )
+                        safe_text = (llm_summarizer or model).invoke(
+                            safe_prompt,
+                            config=safe_invoke_config,
+                        ).content
                     except Exception:
                         safe_text = base_safe
 

@@ -8,6 +8,7 @@ import re
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.services.llm import llm_dec
+from app.services.langfuse import build_langchain_config
 from app.graph.utils.prompt_viewer import render_prompt_for_logging
 from app.graph.utils.prompt_vars import build_prompt_vars
 from app.core.enums.prompt_patterns import PatronEnum, AgenteEnum
@@ -614,6 +615,16 @@ def _invoke_feature_extractor(
     retry_instruction: Optional[str] = None,
 ) -> Dict[str, Any]:
     try:
+        callbacks = (prompt_context or {}).get("callbacks")
+        trace_metadata = dict((prompt_context or {}).get("trace_metadata") or {})
+        invoke_config = build_langchain_config(
+            callbacks=callbacks,
+            metadata={
+                **trace_metadata,
+                "node": "classifier",
+            },
+            auto_langfuse=not callbacks,
+        )
         if prompt_context and prompt_context.get("db"):
             vars_prompt = build_prompt_vars(
                 db=prompt_context["db"],
@@ -650,12 +661,12 @@ def _invoke_feature_extractor(
                 HumanMessage(content=f"Contexto JSON:\n{json.dumps(payload, ensure_ascii=False)}")
             )
             formatted = PROMPT_MINI.format_messages(messages=messages, **vars_prompt)
-            mini_resp = llm_dec.invoke(formatted)
+            mini_resp = llm_dec.invoke(formatted, config=invoke_config)
         else:
             fallback_prompt = f"Contexto JSON:\n{json.dumps(payload, ensure_ascii=False)}"
             if retry_instruction:
                 fallback_prompt = retry_instruction + "\n\n" + fallback_prompt
-            mini_resp = llm_dec.invoke(fallback_prompt)
+            mini_resp = llm_dec.invoke(fallback_prompt, config=invoke_config)
         content = getattr(mini_resp, "content", "") or ""
         logger.info(
             "[classifier] raw_output %s",

@@ -20,6 +20,7 @@ Nodo de ejecución de tools con idempotencia y dedupe semántico.
 import json
 import logging
 from app.utils.logger import logger
+from app.services.langfuse import build_langchain_config
 import uuid
 import re
 from datetime import datetime, timezone, timedelta
@@ -93,7 +94,15 @@ def _clean_why(name, args: Dict[str, Any]) -> Any:
 from typing import Any, Dict
 from pydantic import BaseModel, ValidationError
 
-def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
+def _call_tool(
+    name: str,
+    tool: Any,
+    args: Dict[str, Any],
+    refs,
+    *,
+    callbacks: Optional[List[Any]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Any:
     # Eliminación del why, salvo que sea apply_write_tool
     args = _clean_why(name, args)
 
@@ -107,6 +116,12 @@ def _call_tool(name: str, tool: Any, args: Dict[str, Any], refs) -> Any:
     try:
         if hasattr(tool, "invoke"):
             # LangChain hará la validación con args_schema sobre ESTE dict (cuenta_id + refs)
+            invoke_config = build_langchain_config(
+                callbacks=callbacks,
+                metadata=metadata,
+            )
+            if invoke_config:
+                return tool.invoke(args, config=invoke_config)
             return tool.invoke(args)
 
         if hasattr(tool, "run"):
@@ -556,7 +571,21 @@ def safe_tools_node_factory(get_tools_from_state):
             try:
                 logger.debug("%s Ejecutando tool=%s tid=%s args=%s", log_prefix, name, tid, args)
                 refs = state.get("refs") or {}
-                result = _call_tool(name, tool, args, refs)
+                runnable_ctx = state.get("runnable") or {}
+                tool_metadata = {
+                    **dict(runnable_ctx.get("trace_metadata") or {}),
+                    "node": "tools",
+                    "tool_name": name,
+                    "tool_call_id": tid,
+                }
+                result = _call_tool(
+                    name,
+                    tool,
+                    args,
+                    refs,
+                    callbacks=runnable_ctx.get("callbacks"),
+                    metadata=tool_metadata,
+                )
                 if isinstance(result, BaseModel):
                     # Normaliza resultados pydantic a dict para tool handlers/JSON.
                     try:

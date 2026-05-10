@@ -63,6 +63,7 @@ langgraph==0.6.5
 langgraph-checkpoint==2.1.1
 langgraph-prebuilt==0.6.4
 langgraph-sdk==0.2.0
+langfuse>=4,<5
 langid==1.1.6
 langsmith==0.3.45
 lxml==5.4.0
