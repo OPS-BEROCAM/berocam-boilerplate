@@ -1301,16 +1301,15 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
         set_trace_id(current_trace_id)
 
         enabled_funcs: set[str] = set()
-        if allow_tools:
-            try:
-                enabled_funcs = (
-                    set(SettingsFromDB.get_empresa_function_codes(db, empresa_id))
-                    if empresa_id
-                    else set()
-                )
-            except Exception:
-                logger.exception("%s: error obteniendo funciones habilitadas de empresa", log_prefix)
-                enabled_funcs = set()
+        try:
+            enabled_funcs = (
+                set(SettingsFromDB.get_empresa_function_codes(db, empresa_id))
+                if empresa_id
+                else set()
+            )
+        except Exception:
+            logger.exception("%s: error obteniendo funciones habilitadas de empresa", log_prefix)
+            enabled_funcs = set()
 
         #Obtiene si la últiama tool pidió saltar turno usuario
         skip_user = skip_user_turn(state)
@@ -1564,7 +1563,10 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 log_prefix,
             )
             proc_label = ""
-        if proc_label == "PREGUNTA_GENERAL":
+        if proc_label == "PREGUNTA_GENERAL" and str(main_flow or "").startswith("crear:solicitud_ayuda"):
+            logger.info("%s: PREGUNTA_GENERAL ignorada dentro de crear:solicitud_ayuda", log_prefix)
+            proc_label = ""
+        elif proc_label == "PREGUNTA_GENERAL":
             logger.info("%s: procedimiento PREGUNTA_GENERAL -> dejar flujo normal", log_prefix)
             is_pregunta_general = True
             proc_label = ""
