@@ -22,6 +22,13 @@ from app.graph.state.state_io import from_snapshot_dict
 from app.graph.utils.node_logger import NodeLogHandler
 from app.graph.utils.history import load_history_from_db, last_n_keep_last_tools, build_messages_for_llm, build_messages_for_llm_compact,inspect_messages,debug_dump_selection
 from app.graph.PrintToolCb import PrintToolCb  # Para debug, imprime los mensajes del grafo
+from app.services.langfuse import (
+    build_langchain_config,
+    build_langfuse_metadata,
+    create_langfuse_handler,
+    get_langfuse_client,
+    merge_callbacks,
+)
  
 from app.crud.session_state import crud_session_state
 from app.crud.user import has_valid_contact
@@ -328,6 +335,22 @@ def run_turn(
     
     handler = NodeLogHandler()
     hd2 = PrintToolCb()  # Para debug, imprime los mensajes del grafo
+    langfuse_handler = create_langfuse_handler()
+    root_callbacks = merge_callbacks([handler, hd2, langfuse_handler])
+    trace_metadata = build_langfuse_metadata(
+        session_id=str(session_id),
+        user_id=str(user_id) if user_id else None,
+        tags=["langgraph", "run_turn", f"canal_{canal}"],
+        metadata={
+            "empresa_id": str(empresa_id) if empresa_id else None,
+            "canal": canal,
+            "chat_mode": ctx.get("chat_mode"),
+        },
+    )
+    invoke_config = build_langchain_config(
+        callbacks=root_callbacks,
+        metadata=trace_metadata,
+    )
 
     initial_state = LGState({
         "session_id": session_id,
@@ -338,7 +361,15 @@ def run_turn(
         "context": context,
         "policy": policy,
         "flags": flags,
-        "runnable": {"db": db, "logger": logger},
+        "runnable": {
+            "db": db,
+            "logger": logger,
+            "session_id": session_id,
+            "empresa_id": empresa_id,
+            "user_id": user_id,
+            "callbacks": root_callbacks,
+            "trace_metadata": trace_metadata,
+        },
         "messages": messages,  # <- lista de BaseMessage
         "meta": meta or {},
         "memory": memory or {},
@@ -351,9 +382,14 @@ def run_turn(
 
     final_state: LGState = APP_GRAPH.invoke(
         initial_state,
-        config={
-            "callbacks": [handler, hd2],  # Puedes añadir más callbacks si necesitas
-        }
+        config=invoke_config,
     )
+
+    langfuse_client = get_langfuse_client()
+    if langfuse_client is not None:
+        try:
+            langfuse_client.flush()
+        except Exception:
+            logger.exception("RUNNER: error haciendo flush de Langfuse")
 
     return final_state

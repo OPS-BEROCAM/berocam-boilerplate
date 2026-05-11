@@ -2,6 +2,7 @@ import json
 from typing import Any, Dict, Optional, Literal
 
 from app.pricing_ast_v2.service_pricing_compiler import LLMClientProtocol   
+from app.services.langfuse import build_langchain_config, build_langfuse_metadata
 from app.utils.logger import logger
 from app.services.llm import llm_strict_pricing, llm_pricing
 
@@ -53,7 +54,14 @@ class PricingLLMClient(LLMClientProtocol):
         )
 
         # Llamada síncrona LangChain
-        ai_message = llm.invoke(prompt)
+        invoke_config = build_langchain_config(
+            metadata=build_langfuse_metadata(
+                tags=["pricing", "pricing_client"],
+                metadata={"model_selector": model or "mini"},
+            ),
+            auto_langfuse=True,
+        )
+        ai_message = llm.invoke(prompt, config=invoke_config)
 
         content = getattr(ai_message, "content", ai_message)
 

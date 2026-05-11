@@ -26,6 +26,7 @@ jsonpointer==3.0.0
 langchain==0.3.25
 langchain-core==0.3.61
 langchain-text-splitters==0.3.8
+langfuse>=4,<5
 langid==1.1.6
 # Optional primary detector (falls back to langid if unavailable).
 # Alpine note: may require build deps (e.g. g++, protobuf, protoc).

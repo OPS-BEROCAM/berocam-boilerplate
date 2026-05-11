@@ -9,6 +9,7 @@ except Exception:
     ChatMessage = None  # para isinstance seguro
 
 from app.services.llm import llm_summarizer
+from app.services.langfuse import build_langchain_config
 import logging
 from app.utils.logger import logger
 
@@ -100,6 +101,14 @@ def summary_node_factory(
 
     def _summary_node(state: Dict[str, Any]) -> Dict[str, Any]:
         mem: Dict[str, Any] = state.setdefault("memory", {})
+        runnable_ctx = state.get("runnable") or {}
+        invoke_config = build_langchain_config(
+            callbacks=runnable_ctx.get("callbacks"),
+            metadata={
+                **dict(runnable_ctx.get("trace_metadata") or {}),
+                "node": "summary",
+            },
+        )
         # Corrección: el rolling summary previo vive en "rolling_summary"
         prev_summary: str = (mem.get("rolling_summary") or "").strip()
         covered_upto: Optional[str] = mem.get("covered_upto_msg_id")
@@ -157,7 +166,7 @@ def summary_node_factory(
                 pass
 
             try:
-                ai = llm_summarizer.invoke(prompt)
+                ai = llm_summarizer.invoke(prompt, config=invoke_config)
                 candidate = (ai.content or "").strip()
                 if candidate:
                     new_summary = candidate  # acumulativo

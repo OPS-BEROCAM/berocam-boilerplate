@@ -18,6 +18,7 @@ from app.models.cache_store import CacheStore
 
 # Reutilizamos el mismo LLM que usa LangGraph
 from app.services.llm import llm
+from app.services.langfuse import build_langchain_config, build_langfuse_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +294,20 @@ METADATOS SESIÓN:
 
     prompt = f"{AUDIT_SYSTEM_PROMPT}\n\n{meta}\n\nHISTORIAL COMPLETO:\n{history_text}\n"
     try:
-        res = llm.invoke(prompt)
+        invoke_config = build_langchain_config(
+            metadata=build_langfuse_metadata(
+                session_id=str(session.id),
+                user_id=str(session.user_id) if session.user_id else None,
+                tags=["chat_audit"],
+                metadata={
+                    "empresa_id": str(empresa_id),
+                    "dominio": dominio,
+                    "node": "chat_audit",
+                },
+            ),
+            auto_langfuse=True,
+        )
+        res = llm.invoke(prompt, config=invoke_config)
         content = getattr(res, "content", res)
         return _safe_json_from_llm(str(content))
     except Exception as e:
