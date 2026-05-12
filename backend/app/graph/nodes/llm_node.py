@@ -29,6 +29,8 @@ PENDING_ACTION_CONTINUE = "continue"
 
 TASK_CONTEXT_MARKER = "<<<TASK_CONTEXT_START:"
 
+POST_MENU_VISIBLE_TOOLS = {"listar_cuotas_tool"}
+
 from app.core.enums.prompt_patterns import (
     PatronEnum,
     AgenteEnum,
@@ -1804,6 +1806,12 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 lang_tag=menu_lang,
                 intro=build_entry_menu_post_action_intro(menu_lang),
             )
+            last_indication = (state.get("refs") or {}).get("last_turn_indication")
+            if isinstance(last_indication, dict):
+                from_tool = str(last_indication.get("from_tool") or "")
+                text = str(last_indication.get("text") or "").strip()
+                if from_tool in POST_MENU_VISIBLE_TOOLS and text:
+                    menu_text = f"{text}\n\n{menu_text}"
             ai_msg = AIMessage(content=menu_text)
             result = _build_procedure_result(
                 state=state,
