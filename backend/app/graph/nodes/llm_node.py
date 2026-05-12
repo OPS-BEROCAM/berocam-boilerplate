@@ -1806,6 +1806,8 @@ def llm_node_factory2(get_tools_from_state: Callable[[Dict[str, Any]], Any],allo
                 lang_tag=menu_lang,
                 intro=build_entry_menu_post_action_intro(menu_lang),
             )
+            # Conserva la salida final de tools cuyo resultado es la respuesta;
+            # esta rama directa de menú la ocultaría.
             last_indication = (state.get("refs") or {}).get("last_turn_indication")
             if isinstance(last_indication, dict):
                 from_tool = str(last_indication.get("from_tool") or "")
