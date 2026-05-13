@@ -145,10 +145,12 @@ def resolve_order_selector(ctx: Dict[str, Any], selector: Any) -> Optional[str]:
     if not raw:
         return None
 
-    # UUID explícito.
-    explicit_uuid = _to_str_uuid(raw)
-    if explicit_uuid:
-        return explicit_uuid
+    # UUID explícito. No acepta cualquier string aquí: códigos como
+    # OLI-000110 deben resolverse contra la lista visible de órdenes.
+    try:
+        return str(UUID(raw))
+    except Exception:
+        pass
 
     entries = _extract_order_entries(ctx)
     if not entries:
