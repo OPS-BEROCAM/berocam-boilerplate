@@ -1495,6 +1495,7 @@ class _CreateOrdenTools_Original:
 class _CreateOrdenTools_Full(_CreateOrdenTools_Original):
     def _create_orden_persist(self, **kw) -> Dict[str, Any]:
         logger.debug("[ORDEN_UPSERT] _create_orden_persist start")
+        refs: Dict[str, Any] = self.ctx.get("refs", {}) or {}
         ord_in = (kw.get("orden") or {}) if isinstance(kw, dict) else {}
         fecha_prog = _coerce_date(ord_in.get("fecha"))
         hora_prog = _coerce_time(ord_in.get("hora_inicio") or ord_in.get("hora"))
